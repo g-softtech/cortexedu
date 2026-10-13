@@ -1,0 +1,260 @@
+// SchoolOS Core Identity & Tenancy Schema Baseline
+// Pinned Prisma Engine v5.22.0
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// -------------------------------------------------------------
+// ENUMS
+// -------------------------------------------------------------
+
+enum PlatformRole {
+  SUPER_ADMIN
+  PLATFORM_OPERATOR
+  PARTNER_ADMIN
+  USER
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+  ARCHIVED
+}
+
+enum SchoolStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+  REVOKED
+}
+
+enum AuditAction {
+  AUTH_LOGIN_SUCCESS
+  AUTH_LOGIN_FAILED
+  AUTH_LOGOUT
+  USER_REGISTERED
+  USER_SUSPENDED
+  USER_ACTIVATED
+  PASSWORD_RESET_REQUESTED
+  PASSWORD_RESET_COMPLETED
+  MEMBERSHIP_CREATED
+  MEMBERSHIP_REVOKED
+  ROLE_ASSIGNED
+  ROLE_REVOKED
+  WORKSPACE_SWITCHED
+}
+
+// -------------------------------------------------------------
+// IDENTITY & ACCOUNTS
+// -------------------------------------------------------------
+
+model User {
+  id                  String       @id @default(uuid())
+  email               String       @unique
+  passwordHash        String
+  firstName           String
+  lastName            String
+  phone               String?
+  platformRole        PlatformRole @default(USER)
+  isActive            Boolean      @default(true)
+  isSuspended         Boolean      @default(false)
+  suspendedReason     String?
+  lastLoginAt         DateTime?
+  failedLoginAttempts Int          @default(0)
+  lockoutUntil        DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  tenantMemberships   TenantMembership[]
+  schoolAccess        UserSchoolAccess[]
+  auditLogs           SecurityAuditLog[]
+
+  @@index([email])
+  @@index([platformRole])
+  @@map("users")
+}
+
+// -------------------------------------------------------------
+// TENANCY & SCHOOLS
+// -------------------------------------------------------------
+
+model Tenant {
+  id          String       @id @default(uuid())
+  name        String
+  slug        String       @unique
+  status      TenantStatus @default(ACTIVE)
+  domain      String?      @unique
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  schools           School[]
+  memberships       TenantMembership[]
+  roles             Role[]
+  schoolAccess      UserSchoolAccess[]
+  auditLogs         SecurityAuditLog[]
+
+  @@index([slug])
+  @@index([status])
+  @@map("tenants")
+}
+
+model School {
+  id          String       @id @default(uuid())
+  tenantId    String
+  name        String
+  code        String
+  status      SchoolStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userSchoolAccess  UserSchoolAccess[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("schools")
+}
+
+// -------------------------------------------------------------
+// ROLES, PERMISSIONS & MEMBERSHIPS
+// -------------------------------------------------------------
+
+model Role {
+  id          String   @id @default(uuid())
+  tenantId    String?  // null indicates canonical global role template
+  name        String
+  code        String
+  description String?
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant           Tenant?                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roleAssignments  MemberRoleAssignment[]
+  rolePermissions  RolePermission[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  module      String
+  description String?
+  createdAt   DateTime @default(now())
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String     @id @default(uuid())
+  roleId       String
+  permissionId String
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model TenantMembership {
+  id        String           @id @default(uuid())
+  tenantId  String
+  userId    String
+  status    MembershipStatus @default(ACTIVE)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleAssignments MemberRoleAssignment[]
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("tenant_memberships")
+}
+
+model MemberRoleAssignment {
+  id           String           @id @default(uuid())
+  membershipId String
+  roleId       String
+  createdAt    DateTime         @default(now())
+
+  membership   TenantMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  role         Role             @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([membershipId, roleId])
+  @@index([membershipId])
+  @@index([roleId])
+  @@map("member_role_assignments")
+}
+
+// -------------------------------------------------------------
+// WORKSPACE & SCHOOL ACCESS
+// -------------------------------------------------------------
+
+model UserSchoolAccess {
+  id        String           @id @default(uuid())
+  userId    String
+  tenantId  String
+  schoolId  String
+  status    MembershipStatus @default(ACTIVE)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school    School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, schoolId])
+  @@index([userId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@map("user_school_access")
+}
+
+// -------------------------------------------------------------
+// SECURITY AUDIT LOGS
+// -------------------------------------------------------------
+
+model SecurityAuditLog {
+  id        String      @id @default(uuid())
+  userId    String?
+  tenantId  String?
+  action    AuditAction
+  resource  String
+  ipAddress String?
+  userAgent String?
+  metadata  Json?
+  createdAt DateTime    @default(now())
+
+  user      User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tenant    Tenant?     @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([tenantId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("security_audit_logs")
+}

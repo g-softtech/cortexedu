@@ -1,0 +1,23 @@
+{
+  "name": "@schoolos/database",
+  "version": "2.0.0",
+  "description": "SchoolOS Database Layer and Identity Models",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "prisma:generate": "prisma generate",
+    "prisma:migrate:dev": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
+    "build": "tsc -b",
+    "test": "node test/integrity.test.js"
+  },
+  "dependencies": {
+    "@prisma/client": "5.22.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "dotenv": "^16.4.5",
+    "prisma": "5.22.0",
+    "typescript": "^5.4.5"
+  }
+}

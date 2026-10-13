@@ -1,0 +1,16 @@
+{
+  "name": "schoolos-monorepo",
+  "version": "2.0.0",
+  "private": true,
+  "description": "SchoolOS Enterprise Multi-Tenant Platform",
+  "scripts": {
+    "dev:api": "pnpm --filter @schoolos/api dev",
+    "dev:web": "pnpm --filter @schoolos/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}

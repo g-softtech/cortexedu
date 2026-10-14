@@ -28,6 +28,12 @@ enum TenantStatus {
   ARCHIVED
 }
 
+enum AcademicStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
 enum SchoolStatus {
   ACTIVE
   INACTIVE
@@ -106,6 +112,10 @@ model Tenant {
   roles             Role[]
   schoolAccess      UserSchoolAccess[]
   auditLogs         SecurityAuditLog[]
+  academicYears     AcademicYear[]
+  academicTerms     AcademicTerm[]
+  classes           Class[]
+  classArms         ClassArm[]
 
   @@index([slug])
   @@index([status])
@@ -124,6 +134,10 @@ model School {
   tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   campuses          Campus[]
   userSchoolAccess  UserSchoolAccess[]
+  academicYears     AcademicYear[]
+  academicTerms     AcademicTerm[]
+  classes           Class[]
+  classArms         ClassArm[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -144,6 +158,7 @@ model Campus {
   tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school            School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   userSchoolAccess  UserSchoolAccess[]
+  classArms         ClassArm[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -283,4 +298,108 @@ model SecurityAuditLog {
   @@index([action])
   @@index([createdAt])
   @@map("security_audit_logs")
+}
+
+
+// -------------------------------------------------------------
+// ACADEMIC STRUCTURE (Step 4)
+// -------------------------------------------------------------
+
+model AcademicYear {
+  id        String         @id @default(uuid())
+  tenantId  String
+  schoolId  String
+  name      String         // e.g., "2026/2027 Academic Session"
+  code      String         // e.g., "2026-2027"
+  startDate DateTime
+  endDate   DateTime
+  isCurrent Boolean        @default(false)
+  status    AcademicStatus @default(ACTIVE)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school    School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  terms     AcademicTerm[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, code])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([isCurrent])
+  @@map("academic_years")
+}
+
+model AcademicTerm {
+  id             String         @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  academicYearId String
+  name           String         // e.g., "First Term", "Term 1"
+  code           String         // e.g., "TERM-1"
+  startDate      DateTime
+  endDate        DateTime
+  isCurrent      Boolean        @default(false)
+  status         AcademicStatus @default(ACTIVE)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear   AcademicYear   @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([academicYearId, code])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([academicYearId])
+  @@index([isCurrent])
+  @@map("academic_terms")
+}
+
+model Class {
+  id           String         @id @default(uuid())
+  tenantId     String
+  schoolId     String
+  name         String         // e.g., "Grade 10", "Senior Secondary 1"
+  code         String         // e.g., "SS1"
+  displayOrder Int            @default(0)
+  status       AcademicStatus @default(ACTIVE)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  arms         ClassArm[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, code])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@map("classes")
+}
+
+model ClassArm {
+  id        String         @id @default(uuid())
+  tenantId  String
+  schoolId  String
+  classId   String
+  campusId  String?
+  name      String         // e.g., "Gold", "Arm A"
+  code      String         // e.g., "SS1-A"
+  capacity  Int?
+  status    AcademicStatus @default(ACTIVE)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school    School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  class     Class          @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  campus    Campus?        @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([classId, code])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([classId])
+  @@index([campusId])
+  @@map("class_arms")
 }

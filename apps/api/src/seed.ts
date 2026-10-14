@@ -5,7 +5,7 @@ dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env.development") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
-import { db, PlatformRole, TenantStatus, SchoolStatus, MembershipStatus } from "@schoolos/database";
+import { db, PlatformRole, TenantStatus, SchoolStatus, MembershipStatus, AcademicStatus } from "@schoolos/database";
 import * as argon2 from "argon2";
 
 async function seed() {
@@ -266,6 +266,117 @@ async function seed() {
     },
   });
   console.log("  ✓ Suspended User:", suspendedUser.email, "(Access blocked)");
+
+
+  // 11. Academic Structure for Demo High School (DHS)
+  const academicYear = await db.academicYear.upsert({
+    where: { schoolId_code: { schoolId: highSchool.id, code: "2026-2027" } },
+    update: { isCurrent: true, status: AcademicStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      name: "2026/2027 Academic Session",
+      code: "2026-2027",
+      startDate: new Date("2026-09-01"),
+      endDate: new Date("2027-07-20"),
+      isCurrent: true,
+      status: AcademicStatus.ACTIVE,
+    },
+  });
+  console.log("  ✓ Academic Year:", academicYear.name, `(${academicYear.code})`);
+
+  const term1 = await db.academicTerm.upsert({
+    where: { academicYearId_code: { academicYearId: academicYear.id, code: "TERM-1" } },
+    update: { isCurrent: true, status: AcademicStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      academicYearId: academicYear.id,
+      name: "First Term",
+      code: "TERM-1",
+      startDate: new Date("2026-09-01"),
+      endDate: new Date("2026-12-15"),
+      isCurrent: true,
+      status: AcademicStatus.ACTIVE,
+    },
+  });
+
+  const term2 = await db.academicTerm.upsert({
+    where: { academicYearId_code: { academicYearId: academicYear.id, code: "TERM-2" } },
+    update: { isCurrent: false, status: AcademicStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      academicYearId: academicYear.id,
+      name: "Second Term",
+      code: "TERM-2",
+      startDate: new Date("2027-01-10"),
+      endDate: new Date("2027-04-10"),
+      isCurrent: false,
+      status: AcademicStatus.ACTIVE,
+    },
+  });
+  console.log("    ✓ Terms:", term1.name, "(Current),", term2.name);
+
+  // Classes for Demo High School
+  const classSS1 = await db.class.upsert({
+    where: { schoolId_code: { schoolId: highSchool.id, code: "SS1" } },
+    update: { status: AcademicStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      name: "Senior Secondary 1",
+      code: "SS1",
+      displayOrder: 1,
+      status: AcademicStatus.ACTIVE,
+    },
+  });
+
+  const classSS2 = await db.class.upsert({
+    where: { schoolId_code: { schoolId: highSchool.id, code: "SS2" } },
+    update: { status: AcademicStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      name: "Senior Secondary 2",
+      code: "SS2",
+      displayOrder: 2,
+      status: AcademicStatus.ACTIVE,
+    },
+  });
+  console.log("  ✓ Classes:", classSS1.name, ",", classSS2.name);
+
+  // Class Arms assigned to specific Campuses
+  const armGold = await db.classArm.upsert({
+    where: { classId_code: { classId: classSS1.id, code: "SS1-GOLD" } },
+    update: { status: AcademicStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      classId: classSS1.id,
+      campusId: campusHighMain.id, // High School Main Campus
+      name: "Gold",
+      code: "SS1-GOLD",
+      capacity: 35,
+      status: AcademicStatus.ACTIVE,
+    },
+  });
+
+  const armSilver = await db.classArm.upsert({
+    where: { classId_code: { classId: classSS1.id, code: "SS1-SILVER" } },
+    update: { status: AcademicStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      classId: classSS1.id,
+      campusId: campusHighNorth.id, // High School North Wing
+      name: "Silver",
+      code: "SS1-SILVER",
+      capacity: 30,
+      status: AcademicStatus.ACTIVE,
+    },
+  });
+  console.log("    ✓ Arms: SS1 Gold (Main Campus), SS1 Silver (North Wing)");
 
   console.log("\n=== SEED COMPLETE ===");
   process.exit(0);

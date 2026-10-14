@@ -14,7 +14,7 @@
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
 - [x] **Step 2:** Core Identity & Tenancy Schema, initial migration, and integrity test suite.
 - [x] **Step 3 (LOCKED):** Business Login & Identity vertical slice with Tenant → School → Campus workspace discovery and selection. Verified via 11 automated E2E tests, browser automation recording, and User Manual Acceptance (14 October 2026).
-- [ ] **Step 4:** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms).
+- [ ] **Step 4 (IMPLEMENTED — AWAITING USER ACCEPTANCE):** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms). 44/44 automated tests passing (8 DB integrity, 12 E2E, 13 hierarchy, 11 auth).
 - [ ] **Step 5:** Student & Guardian Management, Enrollments & Staff Profiles vertical slice.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
 
@@ -196,3 +196,76 @@ All 21 test steps executed and verified in real browser via browser automation:
 ### 5. Next Authorized Roadmap Position
 - **Step 4:** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms).
 - **Status:** Awaiting user authorization before implementation. Step 4 remains untouched.
+
+
+---
+
+## Step 4 Verification Ledger: Academic Structure & Campuses Vertical Slice
+
+### 1. Architectural Design & Hierarchy Containment
+- **Tenant → School → Campus Foundation Preserved:**
+  - Campus model from Step 3 hierarchy baseline is strictly reused without duplicate models.
+  - All academic entities inherit strict composite foreign keys ensuring database-level containment:
+    - `academic_years`: `(tenantId, schoolId) -> schools(tenantId, id)`
+    - `academic_terms`: `(tenantId, schoolId, academicYearId) -> academic_years(tenantId, schoolId, id)`
+    - `classes`: `(tenantId, schoolId) -> schools(tenantId, id)`
+    - `class_arms`: `(tenantId, schoolId, classId) -> classes(tenantId, schoolId, id)` and `(tenantId, schoolId, campusId) -> campuses(tenantId, schoolId, id)`
+  - Cross-school and cross-tenant pollution is completely blocked at the PostgreSQL engine level.
+
+### 2. Backend Architecture (`apps/api` on Port 3005)
+- **Modular Endpoints Implemented (`AcademicsModule`):**
+  - `GET /api/v1/academics/years?schoolId=...` — Retrieve academic sessions with nested terms.
+  - `POST /api/v1/academics/years?schoolId=...` — Create an academic year with strict date and code uniqueness checks.
+  - `POST /api/v1/academics/years/:id/set-current?schoolId=...` — Set the active session and atomicaly deactivate others.
+  - `GET /api/v1/academics/terms?schoolId=...&academicYearId=...` — Retrieve academic terms scoped to session.
+  - `POST /api/v1/academics/terms?schoolId=...` — Create an academic term under an authorized session.
+  - `POST /api/v1/academics/terms/:id/set-current?schoolId=...` — Set the active term for the session.
+  - `GET /api/v1/academics/classes?schoolId=...` — Retrieve classes ordered by `displayOrder`.
+  - `POST /api/v1/academics/classes?schoolId=...` — Create a class grade level.
+  - `GET /api/v1/academics/classes/:classId/arms?schoolId=...` — Retrieve arms/streams with assigned campus relation.
+  - `POST /api/v1/academics/classes/:classId/arms?schoolId=...` — Create a class arm bound to a specific school campus.
+  - `GET /api/v1/academics/campuses?schoolId=...` — Retrieve all operational campuses for a school.
+  - `POST /api/v1/academics/campuses?schoolId=...` — Administer/extend school campuses.
+
+### 3. Frontend Architecture (`apps/web` on Port 3002)
+- **Pages & UI Components:**
+  - `/dashboard`: Added prominent "Academic Structure & Campuses" quick navigation banner with direct link (`#nav-academics-btn`).
+  - `/dashboard/academics`: Enterprise-grade management console adhering to SchoolOS design system (Navy, Gold, Teal palette, glassmorphism panels, micro-animations, light/dark responsiveness).
+    - **School Switcher Dropdown**: Allows multi-school administrators to filter academic structures by school.
+    - **Tab 1: Academic Years & Terms**: Displays active and past sessions with collapsible term badges, session status pills, and interactive modals for creating sessions and terms.
+    - **Tab 2: Classes & Arms**: Displays class levels (e.g., SS1, SS2), capacity statistics, streams/arms count, and child arm lists displaying bound campus tags. Includes modal for creating classes and class arms.
+    - **Tab 3: School Campuses**: Lists all operational physical/branch campuses for the school with location codes and capacity status, plus modal to create/extend campuses.
+
+### 4. Verification Evidence & Automated Test Results
+All 4 test suites (44/44 automated tests) passed with 100% success rate:
+- **Database Academic Structure Integrity Suite (`packages/database/test/academics.test.js`):**
+  - Total Tests: 8
+  - Passed: 8 / 8 (100%)
+  - Evidence: Academic year scoping, duplicate year code rejection, term scoping under year, composite FK mismatch rejection between school and year, class scoping, class arm campus binding, composite FK rejection of cross-school campus assignment, composite FK rejection of cross-school class assignment.
+- **Backend Academics E2E Suite (`apps/api/test/academics.e2e.test.js`):**
+  - Total Tests: 12
+  - Passed: 12 / 12 (100%)
+  - Evidence: Tenant Admin auth & discovery, Campus Teacher restricted auth, session retrieval, session creation, active session switching, term retrieval & creation, class retrieval & creation, class arm creation with campus binding, campus listing & extension, unauthorized school modification rejection (403), cross-school campus assignment rejection (400), unauthenticated access rejection (401).
+- **Step 3 Regression Tests (Preservation of Prior Baseline):**
+  - `packages/database/test/integrity.test.js`: 13 / 13 passed (100%).
+  - `apps/api/test/auth.e2e.test.js`: 11 / 11 passed (100%).
+
+### 5. Services Status & Manual Testing Instructions
+Both services are active and running in local development mode:
+- **Backend API:** `http://localhost:3005`
+- **Frontend Web:** `http://localhost:3002`
+- **Database:** Local PostgreSQL `schoolos_v2_dev` on port 5432.
+- **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
+
+**Instructions for User Manual Acceptance Testing:**
+1. Open `http://localhost:3002/login` in your browser.
+2. Sign in as Tenant Administrator:
+   - Email: `tenant.admin@schoolos.test`
+   - Password: `Password123!`
+3. On the dashboard, locate the **"Academic Structure & Campuses"** banner card and click **"Manage Academics"** (or navigate to `http://localhost:3002/dashboard/academics`).
+4. In the Academics console:
+   - Review **"Academic Years & Terms"**: Observe the seeded **"2026/2027 Academic Session"** marked as ACTIVE / CURRENT, and expand it to view "First Term" and "Second Term".
+   - Switch to **"Classes & Arms"**: Observe seeded classes "SS1" and "SS2", and view arms "SS1 Gold" (Main Campus) and "SS1 Silver" (High School North Wing).
+   - Switch to **"School Campuses"**: Observe "Main Campus" and "High School North Wing".
+   - Test adding a new session, term, class, or campus using the "+ Add" modal buttons.
+   - Click "Back to Dashboard" to verify seamless portal navigation.

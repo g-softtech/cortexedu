@@ -22,6 +22,6 @@ import { JwtAuthGuard } from "./guards/jwt-auth.guard.js";
     AuditRepository,
     JwtAuthGuard,
   ],
-  exports: [AuthService, JwtAuthGuard],
+  exports: [AuthService, JwtAuthGuard, UserRepository, TenantRepository, AuditRepository, JwtModule],
 })
 export class IdentityModule {}

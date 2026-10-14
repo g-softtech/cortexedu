@@ -13,7 +13,7 @@
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
 - [x] **Step 2:** Core Identity & Tenancy Schema, initial migration, and integrity test suite.
-- [x] **Step 3:** Backend Business Login & Identity vertical slice + Frontend Login/Dashboard + End-to-end Browser Verification.
+- [x] **Step 3 (LOCKED):** Business Login & Identity vertical slice with Tenant → School → Campus workspace discovery and selection. Verified via 11 automated E2E tests, browser automation recording, and User Manual Acceptance (14 October 2026).
 - [ ] **Step 4:** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms).
 - [ ] **Step 5:** Student & Guardian Management, Enrollments & Staff Profiles vertical slice.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
@@ -151,3 +151,48 @@ All 21 test steps executed and verified in real browser via browser automation:
 - **School Administrator (School-Wide):** `school.admin@schoolos.test` / `Password123!`
 - **Campus Teacher (Campus-Restricted):** `campus.teacher@schoolos.test` / `Password123!`
 - **Suspended Account:** `suspended@schoolos.test` / `Password123!`
+
+
+---
+
+## Step 3 Formal Sign-Off & Lock
+
+### 1. Manual Acceptance Record
+- **Sign-Off Date:** 14 October 2026
+- **Status:** **ACCEPTED & LOCKED**
+- **User Acceptance Statement:** "I have completed manual browser testing of Business Login, and everything works as expected."
+- **Scope Verified:**
+  - Login page layout, branding, and deterministic account pills.
+  - Multi-tier workspace discovery (Organization -> School -> Campus).
+  - Server-side authorization and workspace selection.
+  - Rejection of invalid credentials and suspended accounts.
+  - Session preservation on page reload (tab-scoped session).
+  - Clean logout and session invalidation.
+
+### 2. Reconciliation of Verification Evidence
+- **Automated Database Integrity Suite (`packages/database/test/integrity.test.js`):**
+  - 13 / 13 tests passed (100%).
+  - Verified composite foreign keys, partial unique indexes, multi-campus coexistence, and cross-tenant/cross-school constraint enforcement.
+- **Automated Backend E2E Suite (`apps/api/test/auth.e2e.test.js`):**
+  - 11 / 11 tests passed (100%).
+  - Verified authentication, JWT issuance, /me context, role discovery, authorized workspace selection, and 401/403 negative branches.
+- **Live Browser Automation:**
+  - 21-step verification executed via browser subagent.
+  - Video recording archived: `schoolos_v2_hierarchy_login_1791939553888.webp`.
+- **Manual Verification:**
+  - Verified directly in browser by the User at `http://localhost:3002/login`.
+
+### 3. Checkpoint & Provenance Ledger
+- `ec1abf7`: `feat(database): implement Tenant -> School -> Campus hierarchy with composite FKs and partial unique indexes`
+- `896102d`: `feat(identity): implement Tenant -> School -> Campus workspace discovery and selection in Business Login slice`
+
+### 4. Working-Tree & Remote Status
+- **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
+- **Branch:** `main`
+- **Git Remote:** None configured (`git remote -v` empty). No push attempted or claimed.
+- **Legacy Workspaces:** Original and recovery workspaces untouched.
+- **Legacy Process:** Port 3000 (PID 16868) untouched.
+
+### 5. Next Authorized Roadmap Position
+- **Step 4:** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms).
+- **Status:** Awaiting user authorization before implementation. Step 4 remains untouched.

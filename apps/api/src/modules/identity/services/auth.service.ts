@@ -2,6 +2,7 @@ import {
   Injectable,
   UnauthorizedException,
   ForbiddenException,
+  BadRequestException,
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import * as argon2 from "argon2";
@@ -9,7 +10,7 @@ import { PlatformRole, AuditAction } from "@schoolos/database";
 import { UserRepository } from "../repositories/user.repository.js";
 import { TenantRepository } from "../repositories/tenant.repository.js";
 import { AuditRepository } from "../repositories/audit.repository.js";
-import { LoginDto } from "../dto/auth.dto.js";
+import { LoginDto, SelectWorkspaceDto } from "../dto/auth.dto.js";
 
 @Injectable()
 export class AuthService {
@@ -71,7 +72,7 @@ export class AuthService {
     // Reset failed attempts & update last login
     await this.userRepo.updateLastLogin(user.id);
 
-    // Generate short-lived JWT access token
+    // Generate short-lived JWT access token (15m TTL)
     const payload = {
       sub: user.id,
       email: user.email,
@@ -117,6 +118,7 @@ export class AuthService {
         lastName: user.lastName,
         platformRole: PlatformRole.SUPER_ADMIN,
         portalType: "SUPER_ADMIN",
+        accessLevel: "PLATFORM_SUPER_ADMIN",
         redirectUrl: "/dashboard",
       };
     }
@@ -126,9 +128,22 @@ export class AuthService {
     const schoolAccesses = await this.tenantRepo.getUserSchoolAccess(user.id);
 
     const primaryMembership = memberships[0];
-    const primarySchool = schoolAccesses[0];
-
     const roles = primaryMembership?.roleAssignments.map(ra => ra.role.code) || [];
+
+    // Determine primary access context
+    const hasTenantAdmin = roles.includes("TENANT_ADMIN");
+    const primarySchoolAccess = schoolAccesses[0];
+
+    let accessLevel = "CAMPUS_SPECIFIC";
+    let portalType = "CAMPUS_USER";
+
+    if (hasTenantAdmin) {
+      accessLevel = "ORGANIZATION_WIDE";
+      portalType = "TENANT_ADMIN";
+    } else if (primarySchoolAccess && primarySchoolAccess.campusId === null) {
+      accessLevel = "SCHOOL_WIDE";
+      portalType = "SCHOOL_ADMIN";
+    }
 
     return {
       userId: user.id,
@@ -136,11 +151,14 @@ export class AuthService {
       firstName: user.firstName,
       lastName: user.lastName,
       platformRole: user.platformRole,
-      portalType: roles.includes("TENANT_ADMIN") ? "TENANT_ADMIN" : "SCHOOL_ADMIN",
+      portalType,
+      accessLevel,
       tenantId: primaryMembership?.tenantId || null,
       tenantName: primaryMembership?.tenant?.name || null,
-      schoolId: primarySchool?.schoolId || null,
-      schoolName: primarySchool?.school?.name || null,
+      schoolId: primarySchoolAccess?.schoolId || null,
+      schoolName: primarySchoolAccess?.school?.name || null,
+      campusId: primarySchoolAccess?.campusId || null,
+      campusName: primarySchoolAccess?.campus?.name || null,
       roles,
       redirectUrl: "/dashboard",
     };
@@ -154,40 +172,261 @@ export class AuthService {
 
     const workspaces: any[] = [];
 
-    // If platform super admin, add platform management workspace
+    // 1. Platform Super Admin Workspace & Global Hierarchy Discovery
     if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      // Platform Administration Root
       workspaces.push({
         type: "PLATFORM",
         id: "platform-root",
         name: "SchoolOS Platform Administration",
         role: "SUPER_ADMIN",
-        schools: [],
+        accessLevel: "PLATFORM_SUPER_ADMIN",
       });
+
+      // Discovers all organizations in system
+      const allTenants = await this.tenantRepo.getAllTenantsWithHierarchy();
+      for (const t of allTenants) {
+        workspaces.push({
+          type: "TENANT",
+          tenantId: t.id,
+          tenantName: t.name,
+          slug: t.slug,
+          role: "SUPER_ADMIN",
+          isOrganizationWide: true,
+          accessLevel: "PLATFORM_SUPER_ADMIN",
+          schools: t.schools.map(s => ({
+            schoolId: s.id,
+            schoolName: s.name,
+            schoolCode: s.code,
+            accessType: "ORGANIZATION_WIDE",
+            campuses: s.campuses.map(c => ({
+              campusId: c.id,
+              campusName: c.name,
+              campusCode: c.code,
+              isAuthorized: true,
+            })),
+          })),
+        });
+      }
+      return workspaces;
     }
 
-    // Add tenant organizations and authorized schools
+    // 2. Regular Tenanted Users: Grouped by Tenant -> School -> Campus
     const memberships = await this.tenantRepo.getUserMemberships(user.id);
     const schoolAccesses = await this.tenantRepo.getUserSchoolAccess(user.id);
 
     for (const m of memberships) {
-      const tenantSchools = schoolAccesses
-        .filter(sa => sa.tenantId === m.tenantId)
-        .map(sa => ({
-          id: sa.school.id,
-          name: sa.school.name,
-          code: sa.school.code,
-        }));
+      const roles = m.roleAssignments.map(ra => ra.role.code);
+      const isTenantAdmin = roles.includes("TENANT_ADMIN");
 
-      workspaces.push({
-        type: "TENANT",
-        tenantId: m.tenant.id,
-        tenantName: m.tenant.name,
-        slug: m.tenant.slug,
-        roles: m.roleAssignments.map(ra => ra.role.code),
-        schools: tenantSchools,
-      });
+      if (isTenantAdmin) {
+        // Organization-Wide Access: Can access all schools and campuses in this tenant
+        const fullTenant = await this.tenantRepo.getTenantWithHierarchy(m.tenantId);
+        if (fullTenant) {
+          workspaces.push({
+            type: "TENANT",
+            tenantId: fullTenant.id,
+            tenantName: fullTenant.name,
+            slug: fullTenant.slug,
+            roles,
+            isOrganizationWide: true,
+            accessLevel: "ORGANIZATION_WIDE",
+            schools: fullTenant.schools.map(s => ({
+              schoolId: s.id,
+              schoolName: s.name,
+              schoolCode: s.code,
+              accessType: "ORGANIZATION_WIDE",
+              campuses: s.campuses.map(c => ({
+                campusId: c.id,
+                campusName: c.name,
+                campusCode: c.code,
+                isAuthorized: true,
+              })),
+            })),
+          });
+        }
+      } else {
+        // Scoped Access: Filter schools and campuses user is authorized for
+        const userAccessesInTenant = schoolAccesses.filter(sa => sa.tenantId === m.tenantId);
+
+        // Group by schoolId
+        const schoolMap = new Map<string, { school: any; records: any[] }>();
+        for (const sa of userAccessesInTenant) {
+          if (!schoolMap.has(sa.schoolId)) {
+            schoolMap.set(sa.schoolId, { school: sa.school, records: [] });
+          }
+          schoolMap.get(sa.schoolId)!.records.push(sa);
+        }
+
+        const discoveredSchools: any[] = [];
+
+        for (const [sId, group] of schoolMap.entries()) {
+          const hasSchoolWide = group.records.some(r => r.campusId === null);
+
+          if (hasSchoolWide) {
+            // School-Wide Access: Can access all campuses in this school
+            const fullSchool = await this.tenantRepo.getSchool(sId);
+            discoveredSchools.push({
+              schoolId: group.school.id,
+              schoolName: group.school.name,
+              schoolCode: group.school.code,
+              accessType: "SCHOOL_WIDE",
+              campuses: (fullSchool?.campuses || []).map(c => ({
+                campusId: c.id,
+                campusName: c.name,
+                campusCode: c.code,
+                isAuthorized: true,
+              })),
+            });
+          } else {
+            // Campus-Specific Access: Only specific campus(es)
+            const authorizedCampusRecords = group.records.filter(r => r.campusId !== null && r.campus);
+            discoveredSchools.push({
+              schoolId: group.school.id,
+              schoolName: group.school.name,
+              schoolCode: group.school.code,
+              accessType: "CAMPUS_RESTRICTED",
+              campuses: authorizedCampusRecords.map(r => ({
+                campusId: r.campus.id,
+                campusName: r.campus.name,
+                campusCode: r.campus.code,
+                isAuthorized: true,
+              })),
+            });
+          }
+        }
+
+        workspaces.push({
+          type: "TENANT",
+          tenantId: m.tenant.id,
+          tenantName: m.tenant.name,
+          slug: m.tenant.slug,
+          roles,
+          isOrganizationWide: false,
+          accessLevel: discoveredSchools.some(s => s.accessType === "SCHOOL_WIDE") ? "SCHOOL_WIDE" : "CAMPUS_SPECIFIC",
+          schools: discoveredSchools,
+        });
+      }
     }
 
     return workspaces;
+  }
+
+  async selectWorkspace(userId: string, dto: SelectWorkspaceDto) {
+    const user = await this.userRepo.findById(userId);
+    if (!user || !user.isActive || user.isSuspended) {
+      throw new UnauthorizedException("Session invalid or suspended");
+    }
+
+    // Platform Super Admin handling
+    if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      if (dto.tenantId === "platform-root") {
+        return {
+          activeWorkspace: {
+            type: "PLATFORM",
+            id: "platform-root",
+            name: "SchoolOS Platform Administration",
+            accessLevel: "PLATFORM_SUPER_ADMIN",
+            role: "SUPER_ADMIN",
+          },
+        };
+      }
+    }
+
+    // Verify tenant membership
+    const memberships = await this.tenantRepo.getUserMemberships(user.id);
+    const membership = memberships.find(m => m.tenantId === dto.tenantId);
+
+    if (user.platformRole !== PlatformRole.SUPER_ADMIN && !membership) {
+      throw new ForbiddenException("Unauthorized: You do not have membership in the requested organization");
+    }
+
+    const tenant = membership?.tenant || (await this.tenantRepo.getTenantWithHierarchy(dto.tenantId));
+    if (!tenant) {
+      throw new BadRequestException("Organization does not exist");
+    }
+
+    const roles = membership?.roleAssignments.map(ra => ra.role.code) || [];
+    const isTenantAdmin = user.platformRole === PlatformRole.SUPER_ADMIN || roles.includes("TENANT_ADMIN");
+
+    let resolvedSchool: any = null;
+    let resolvedCampus: any = null;
+    let accessLevel = isTenantAdmin ? "ORGANIZATION_WIDE" : "CAMPUS_SPECIFIC";
+
+    // Validate school if requested
+    if (dto.schoolId) {
+      resolvedSchool = await this.tenantRepo.getSchool(dto.schoolId);
+      if (!resolvedSchool || resolvedSchool.tenantId !== dto.tenantId) {
+        throw new ForbiddenException("Relational integrity violation: School does not belong to the requested organization");
+      }
+
+      if (!isTenantAdmin) {
+        // Verify user has school access
+        const schoolAccesses = await this.tenantRepo.getUserSchoolAccess(user.id, dto.tenantId);
+        const schoolRecords = schoolAccesses.filter(sa => sa.schoolId === dto.schoolId);
+
+        if (schoolRecords.length === 0) {
+          throw new ForbiddenException("Unauthorized: You do not have access to this school");
+        }
+
+        const hasSchoolWide = schoolRecords.some(sa => sa.campusId === null);
+        if (hasSchoolWide) {
+          accessLevel = "SCHOOL_WIDE";
+        } else {
+          // User is campus-restricted in this school
+          if (!dto.campusId) {
+            throw new ForbiddenException("Unauthorized: You have campus-restricted access to this school. Please select a specific campus.");
+          }
+          const hasCampusAccess = schoolRecords.some(sa => sa.campusId === dto.campusId);
+          if (!hasCampusAccess) {
+            throw new ForbiddenException("Unauthorized: You do not have access to this specific campus");
+          }
+          accessLevel = "CAMPUS_SPECIFIC";
+        }
+      }
+    }
+
+    // Validate campus if requested
+    if (dto.campusId) {
+      resolvedCampus = await this.tenantRepo.getCampus(dto.campusId);
+      if (!resolvedCampus) {
+        throw new BadRequestException("Campus not found");
+      }
+
+      // Database relational integrity check
+      if (resolvedCampus.tenantId !== dto.tenantId || (resolvedSchool && resolvedCampus.schoolId !== resolvedSchool.id)) {
+        throw new ForbiddenException("Relational integrity violation: Campus does not belong to the specified school or organization");
+      }
+    }
+
+    await this.auditRepo.log({
+      userId: user.id,
+      tenantId: dto.tenantId,
+      action: AuditAction.WORKSPACE_SWITCHED,
+      resource: "auth.workspace",
+      metadata: {
+        tenantId: dto.tenantId,
+        schoolId: dto.schoolId,
+        campusId: dto.campusId,
+        accessLevel,
+      },
+    });
+
+    return {
+      activeWorkspace: {
+        type: "TENANT",
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        slug: tenant.slug,
+        schoolId: resolvedSchool?.id || null,
+        schoolName: resolvedSchool?.name || null,
+        schoolCode: resolvedSchool?.code || null,
+        campusId: resolvedCampus?.id || null,
+        campusName: resolvedCampus?.name || null,
+        campusCode: resolvedCampus?.code || null,
+        accessLevel,
+        roles: isTenantAdmin ? ["TENANT_ADMIN"] : roles,
+      },
+    };
   }
 }

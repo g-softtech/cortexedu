@@ -107,3 +107,47 @@ pnpm --filter @schoolos/web start
 ### 4. Next Roadmap Position
 - Resume Step 3: Update Business Login workspace discovery API (`apps/api`), seed data, and frontend workspace selection (`apps/web`) to use the Tenant → School → Campus hierarchy.
 - Do not begin Step 4 until Step 3 workspace discovery is verified.
+
+
+---
+
+## Step 3 Resumption Verification Ledger: Business Login & Workspace Hierarchy Slice
+
+### 1. Backend Architecture (`apps/api` on Port 3005)
+- **Modular Endpoints Implemented:**
+  - `POST /api/v1/auth/login` — Argon2id password verification, account suspension enforcement, JWT issuance (15m TTL), audit logging.
+  - `GET /api/v1/auth/me` — Identity context returning platform role, primary tenant/school/campus, portal routing.
+  - `GET /api/v1/auth/workspaces` — Hierarchy discovery grouped by **Organization (Tenant) → School → Campus**, partitioning Organization-Wide, School-Wide, and Campus-Specific access.
+  - `POST /api/v1/auth/select-workspace` — Server-side authorized workspace selection with strict cross-school and cross-tenant relational validation.
+  - `POST /api/v1/auth/logout` — Session invalidation endpoint.
+- **Automated E2E Test Suite (`apps/api/test/auth.e2e.test.js`):**
+  - Total Tests: 11
+  - Passed: 11 / 11 (100%)
+  - Evidence: Verified Super Admin login/workspaces, Tenant Admin org-wide discovery, School Admin school-wide discovery, Campus Teacher campus-restricted discovery, authorized workspace switching, server-side rejection of unauthorized switches (403), cross-school campus relational violation rejection (403), invalid credentials rejection (401), suspended user rejection (401), route protection (401), logout (200).
+
+### 2. Frontend Architecture (`apps/web` on Port 3002)
+- **Framework:** Next.js v16 (App Router, Turbopack, React 19).
+- **Session Security:** Tab-scoped session storage (`sessionStorage`) combined with in-memory tokens. Token survives tab reloads, is automatically destroyed when the tab is closed, and never persists indefinitely like localStorage.
+- **Pages & UX:**
+  - `/login` — SchoolOS branded enterprise login card with quick-fill demo pills for all 5 test roles, password visibility toggle, responsive error alerts.
+  - `/dashboard` — Identity header with role badges, active session indicator, current active workspace scope banner, and hierarchy-based workspace discovery displaying Organization → School → Campus cards with interactive workspace selection.
+
+### 3. Live Browser Verification Results
+All 21 test steps executed and verified in real browser via browser automation:
+- [x] Login page branding and layout verified at `http://localhost:3002/login`.
+- [x] Tenant Admin (`tenant.admin@schoolos.test`) logged in and navigated to `/dashboard`.
+- [x] Organization-wide access verified across all schools and campuses.
+- [x] Switched workspace to "High School North Wing", verified dynamic toast and updated scope banner.
+- [x] Page reload on `/dashboard` verified: authenticated session restored.
+- [x] Signed out cleanly back to `/login`.
+- [x] Suspended account (`suspended@schoolos.test`) rejected with descriptive error alert.
+- [x] Invalid password rejected with "Invalid email or password" alert.
+- [x] Campus Teacher (`campus.teacher@schoolos.test`) logged in: verified restricted to Demo High School and ONLY High School North Wing.
+- [x] Browser recording archived as WebP video artifact (`schoolos_v2_hierarchy_login_1791939553888.webp`).
+
+### 4. Deterministic Test Credentials
+- **Platform Super Admin (Business Login):** `admin@schoolos.test` / `Password123!`
+- **Tenant Administrator (Org-Wide):** `tenant.admin@schoolos.test` / `Password123!`
+- **School Administrator (School-Wide):** `school.admin@schoolos.test` / `Password123!`
+- **Campus Teacher (Campus-Restricted):** `campus.teacher@schoolos.test` / `Password123!`
+- **Suspended Account:** `suspended@schoolos.test` / `Password123!`

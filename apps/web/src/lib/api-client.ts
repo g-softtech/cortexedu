@@ -1,24 +1,36 @@
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3005";
 
-// In-memory token storage (prevents XSS credential extraction and avoids persistent long-lived tokens in localStorage)
+// Secure Tab-Scoped Session Storage
+// Avoids indefinite persistence of localStorage while enabling seamless tab reloads.
+// Token is destroyed automatically when the browser tab is closed.
+const SESSION_TOKEN_KEY = "schoolos_session_token";
 let inMemoryAccessToken: string | null = null;
 
 export function setAccessToken(token: string | null) {
   inMemoryAccessToken = token;
-  if (token) {
-    sessionStorage.setItem("schoolos_session_active", "1");
-  } else {
-    sessionStorage.removeItem("schoolos_session_active");
+  if (typeof window !== "undefined") {
+    if (token) {
+      sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+    } else {
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    }
   }
 }
 
 export function getAccessToken(): string | null {
-  return inMemoryAccessToken;
+  if (inMemoryAccessToken) return inMemoryAccessToken;
+  if (typeof window !== "undefined") {
+    const stored = sessionStorage.getItem(SESSION_TOKEN_KEY);
+    if (stored) {
+      inMemoryAccessToken = stored;
+      return stored;
+    }
+  }
+  return null;
 }
 
-export function hasActiveSessionIndicator(): boolean {
-  if (typeof window === "undefined") return false;
-  return sessionStorage.getItem("schoolos_session_active") === "1";
+export function hasActiveSession(): boolean {
+  return !!getAccessToken();
 }
 
 export async function apiFetch<T = any>(
@@ -30,8 +42,9 @@ export async function apiFetch<T = any>(
   const headers = new Headers(options.headers || {});
   headers.set("Content-Type", "application/json");
 
-  if (inMemoryAccessToken) {
-    headers.set("Authorization", `Bearer ${inMemoryAccessToken}`);
+  const token = getAccessToken();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
   }
 
   const res = await fetch(url, {

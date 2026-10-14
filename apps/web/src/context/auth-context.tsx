@@ -1,7 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { apiFetch, setAccessToken, getAccessToken, hasActiveSessionIndicator } from '@/lib/api-client';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { apiFetch, setAccessToken, getAccessToken } from '@/lib/api-client';
 
 export interface UserContext {
   userId: string;
@@ -10,30 +10,93 @@ export interface UserContext {
   lastName: string;
   platformRole: string;
   portalType: string;
+  accessLevel?: string;
   tenantId?: string | null;
   tenantName?: string | null;
   schoolId?: string | null;
   schoolName?: string | null;
+  campusId?: string | null;
+  campusName?: string | null;
   roles?: string[];
   redirectUrl?: string;
 }
 
+export interface CampusWorkspace {
+  campusId: string;
+  campusName: string;
+  campusCode: string;
+  isAuthorized: boolean;
+}
+
+export interface SchoolWorkspace {
+  schoolId: string;
+  schoolName: string;
+  schoolCode: string;
+  accessType: 'ORGANIZATION_WIDE' | 'SCHOOL_WIDE' | 'CAMPUS_RESTRICTED';
+  campuses: CampusWorkspace[];
+}
+
+export interface TenantWorkspace {
+  type: 'TENANT';
+  tenantId: string;
+  tenantName: string;
+  slug: string;
+  roles?: string[];
+  isOrganizationWide: boolean;
+  accessLevel: string;
+  schools: SchoolWorkspace[];
+}
+
+export interface PlatformWorkspace {
+  type: 'PLATFORM';
+  id: string;
+  name: string;
+  role: string;
+  accessLevel: string;
+}
+
+export type WorkspaceItem = PlatformWorkspace | TenantWorkspace;
+
+export interface ActiveWorkspace {
+  type: string;
+  id?: string;
+  name?: string;
+  tenantId?: string;
+  tenantName?: string;
+  slug?: string;
+  schoolId?: string | null;
+  schoolName?: string | null;
+  schoolCode?: string | null;
+  campusId?: string | null;
+  campusName?: string | null;
+  campusCode?: string | null;
+  accessLevel?: string;
+  role?: string;
+  roles?: string[];
+}
+
 interface AuthContextType {
   user: UserContext | null;
+  activeWorkspace: ActiveWorkspace | null;
+  workspaces: WorkspaceItem[];
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (token: string, userSummary?: any) => Promise<UserContext>;
+  login: (token: string) => Promise<UserContext>;
   logout: () => Promise<void>;
+  selectWorkspace: (tenantId: string, schoolId?: string, campusId?: string) => Promise<ActiveWorkspace>;
   refreshIdentity: () => Promise<UserContext | null>;
+  loadWorkspaces: () => Promise<WorkspaceItem[]>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserContext | null>(null);
+  const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspace | null>(null);
+  const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  const fetchIdentity = async (): Promise<UserContext | null> => {
+  const fetchIdentity = useCallback(async (): Promise<UserContext | null> => {
     try {
       const res = await apiFetch<UserContext>('api/v1/auth/me');
       if (res.data) {
@@ -41,30 +104,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return res.data;
       }
       return null;
-    } catch (err) {
+    } catch {
       setUser(null);
       setAccessToken(null);
       return null;
     }
-  };
+  }, []);
 
-  useEffect(() => {
-    // On page reload, if session indicator was present but token in-memory is lost:
-    // in strict in-memory model, reload prompts sign-in or fetches refresh token.
-    if (getAccessToken()) {
-      fetchIdentity().finally(() => setIsLoading(false));
-    } else {
-      setIsLoading(false);
+  const loadWorkspaces = useCallback(async (): Promise<WorkspaceItem[]> => {
+    try {
+      const res = await apiFetch<WorkspaceItem[]>('api/v1/auth/workspaces');
+      if (res.data) {
+        setWorkspaces(res.data);
+        return res.data;
+      }
+      return [];
+    } catch {
+      setWorkspaces([]);
+      return [];
     }
   }, []);
 
-  const login = async (token: string, userSummary?: any): Promise<UserContext> => {
+  useEffect(() => {
+    const token = getAccessToken();
+    if (token) {
+      fetchIdentity()
+        .then((userData) => {
+          if (userData) {
+            loadWorkspaces();
+          }
+        })
+        .finally(() => setIsLoading(false));
+    } else {
+      setIsLoading(false);
+    }
+  }, [fetchIdentity, loadWorkspaces]);
+
+  const login = async (token: string): Promise<UserContext> => {
     setAccessToken(token);
     const context = await fetchIdentity();
     if (!context) {
       throw new Error("Unable to load user identity context");
     }
+    await loadWorkspaces();
     return context;
+  };
+
+  const selectWorkspace = async (tenantId: string, schoolId?: string, campusId?: string): Promise<ActiveWorkspace> => {
+    const res = await apiFetch<{ activeWorkspace: ActiveWorkspace }>('api/v1/auth/select-workspace', {
+      method: 'POST',
+      body: JSON.stringify({ tenantId, schoolId, campusId }),
+    });
+
+    if (!res.data?.activeWorkspace) {
+      throw new Error(res.message || "Failed to switch workspace");
+    }
+
+    setActiveWorkspace(res.data.activeWorkspace);
+    return res.data.activeWorkspace;
   };
 
   const logout = async () => {
@@ -75,6 +172,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setAccessToken(null);
       setUser(null);
+      setActiveWorkspace(null);
+      setWorkspaces([]);
     }
   };
 
@@ -82,11 +181,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        activeWorkspace,
+        workspaces,
         isAuthenticated: !!user,
         isLoading,
         login,
         logout,
+        selectWorkspace,
         refreshIdentity: fetchIdentity,
+        loadWorkspaces,
       }}
     >
       {children}

@@ -1,68 +1,87 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/context/auth-context';
-import { apiFetch } from '@/lib/api-client';
-import { Shield, Building2, School, LogOut, CheckCircle2, User, Layers } from 'lucide-react';
+import { useAuth, WorkspaceItem, TenantWorkspace } from '@/context/auth-context';
+import { 
+  Shield, 
+  LogOut, 
+  Building2, 
+  School, 
+  MapPin, 
+  Layers, 
+  CheckCircle2, 
+  ArrowRight,
+  Check,
+  AlertCircle
+} from 'lucide-react';
 
 export default function DashboardPage() {
-  const { user, isAuthenticated, isLoading, logout } = useAuth();
-  const [workspaces, setWorkspaces] = useState<any[]>([]);
-  const [isFetchingWorkspaces, setIsFetchingWorkspaces] = useState(true);
+  const { user, activeWorkspace, workspaces, selectWorkspace, logout, isLoading, isAuthenticated } = useAuth();
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [switchMessage, setSwitchMessage] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const router = useRouter();
-
-  useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
-      router.push('/login');
-      return;
-    }
-
-    if (isAuthenticated) {
-      apiFetch<any[]>('api/v1/auth/workspaces')
-        .then((res) => {
-          if (res.data) setWorkspaces(res.data);
-        })
-        .finally(() => setIsFetchingWorkspaces(false));
-    }
-  }, [isLoading, isAuthenticated, router]);
 
   const handleLogout = async () => {
     await logout();
     router.push('/login');
   };
 
-  if (isLoading || !user) {
+  const handleSelectWorkspace = async (tenantId: string, schoolId?: string, campusId?: string, label?: string) => {
+    const key = `${tenantId}_${schoolId || ''}_${campusId || ''}`;
+    setSwitching(key);
+    setSwitchMessage(null);
+    setSwitchError(null);
+
+    try {
+      await selectWorkspace(tenantId, schoolId, campusId);
+      setSwitchMessage(`Switched to ${label || 'workspace'} successfully!`);
+      setTimeout(() => setSwitchMessage(null), 4000);
+    } catch (err: any) {
+      setSwitchError(err.message || 'Failed to select workspace');
+      setTimeout(() => setSwitchError(null), 5000);
+    } finally {
+      setSwitching(null);
+    }
+  };
+
+  if (isLoading) {
     return (
       <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <p style={{ color: 'var(--text-secondary)' }}>Loading authenticated workspace...</p>
+        <p style={{ color: 'var(--text-secondary)' }}>Loading authenticated session...</p>
       </main>
     );
   }
 
+  if (!isAuthenticated || !user) {
+    router.push('/login');
+    return null;
+  }
+
   return (
-    <main style={{ minHeight: '100vh', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '2rem', maxWidth: '1000px', margin: '0 auto' }}>
-      {/* Top Bar */}
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '1.25rem' }}>
+    <main style={{ minHeight: '100vh', padding: '2rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '2rem', maxWidth: '1100px', margin: '0 auto' }}>
+      {/* Top Header */}
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <div style={{
-            width: '44px',
-            height: '44px',
-            borderRadius: '10px',
+            width: '46px',
+            height: '46px',
+            borderRadius: '12px',
             background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.2) 0%, rgba(13, 148, 136, 0.2) 100%)',
             border: '1px solid rgba(245, 158, 11, 0.3)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
           }}>
-            <Shield size={22} color="#F59E0B" />
+            <Shield size={24} color="#F59E0B" />
           </div>
           <div>
-            <h1 style={{ fontSize: '1.4rem', fontWeight: 800 }}>
+            <h1 style={{ fontSize: '1.45rem', fontWeight: 800 }}>
               School<span className="gold-gradient-text">OS</span> Portal
             </h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-              Greenfield Rebuild &bull; Verified Environment
+              Tenant &rarr; School &rarr; Campus Workspace Hierarchy
             </p>
           </div>
         </div>
@@ -73,8 +92,45 @@ export default function DashboardPage() {
         </button>
       </header>
 
-      {/* Identity Card */}
-      <section className="glass-panel" style={{ padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      {/* Notification Toast */}
+      {switchMessage && (
+        <div style={{
+          background: 'rgba(16, 185, 129, 0.15)',
+          border: '1px solid #10B981',
+          color: '#6EE7B7',
+          padding: '0.75rem 1.25rem',
+          borderRadius: '10px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.5rem',
+          fontSize: '0.9rem',
+          fontWeight: 600
+        }}>
+          <CheckCircle2 size={18} />
+          <span>{switchMessage}</span>
+        </div>
+      )}
+
+      {switchError && (
+        <div style={{
+          background: 'var(--danger-bg)',
+          border: '1px solid var(--danger)',
+          color: '#FCA5A5',
+          padding: '0.75rem 1.25rem',
+          borderRadius: '10px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.5rem',
+          fontSize: '0.9rem',
+          fontWeight: 600
+        }}>
+          <AlertCircle size={18} />
+          <span>{switchError}</span>
+        </div>
+      )}
+
+      {/* Active Identity Card */}
+      <section className="glass-panel" style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <div style={{
@@ -100,7 +156,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <span style={{
               background: user.platformRole === 'SUPER_ADMIN' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(20, 184, 166, 0.15)',
               border: user.platformRole === 'SUPER_ADMIN' ? '1px solid var(--gold-primary)' : '1px solid var(--teal-primary)',
@@ -127,76 +183,261 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Tenant / School association info */}
-        {user.tenantName && (
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-            gap: '1rem',
-            paddingTop: '1rem',
-            borderTop: '1px solid var(--border-subtle)'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <Building2 size={20} color="var(--gold-glow)" />
-              <div>
-                <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Organization</p>
-                <p style={{ fontSize: '0.95rem', fontWeight: 600 }}>{user.tenantName}</p>
-              </div>
-            </div>
+        {/* Active Workspace Banner */}
+        <div style={{
+          background: 'rgba(15, 39, 68, 0.6)',
+          border: '1px solid var(--border-focus)',
+          borderRadius: '10px',
+          padding: '1rem 1.25rem',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1rem'
+        }}>
+          <div>
+            <span style={{ fontSize: '0.75rem', color: 'var(--gold-glow)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
+              Current Active Workspace Scope:
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.25rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '1.05rem', fontWeight: 700 }}>
+                {activeWorkspace ? (
+                  activeWorkspace.type === 'PLATFORM' 
+                    ? activeWorkspace.name 
+                    : `${activeWorkspace.tenantName} ${activeWorkspace.schoolName ? `› ${activeWorkspace.schoolName}` : ''} ${activeWorkspace.campusName ? `› ${activeWorkspace.campusName}` : ''}`
+                ) : (
+                  user.tenantName ? `${user.tenantName} ${user.schoolName ? `› ${user.schoolName}` : ''} ${user.campusName ? `› ${user.campusName}` : ''}` : 'Platform Root'
+                )}
+              </span>
 
-            {user.schoolName && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <School size={20} color="var(--teal-accent)" />
-                <div>
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Assigned Campus</p>
-                  <p style={{ fontSize: '0.95rem', fontWeight: 600 }}>{user.schoolName}</p>
-                </div>
-              </div>
-            )}
+              <span style={{
+                fontSize: '0.75rem',
+                padding: '2px 8px',
+                borderRadius: '6px',
+                fontWeight: 700,
+                background: (activeWorkspace?.accessLevel || user.accessLevel) === 'ORGANIZATION_WIDE'
+                  ? 'rgba(245, 158, 11, 0.2)'
+                  : (activeWorkspace?.accessLevel || user.accessLevel) === 'SCHOOL_WIDE'
+                    ? 'rgba(20, 184, 166, 0.2)'
+                    : 'rgba(59, 130, 246, 0.2)',
+                color: (activeWorkspace?.accessLevel || user.accessLevel) === 'ORGANIZATION_WIDE'
+                  ? '#FDE68A'
+                  : (activeWorkspace?.accessLevel || user.accessLevel) === 'SCHOOL_WIDE'
+                    ? '#5EEAD4'
+                    : '#93C5FD',
+                border: '1px solid currentColor'
+              }}>
+                {activeWorkspace?.accessLevel || user.accessLevel || 'ORGANIZATION_WIDE'}
+              </span>
+            </div>
           </div>
-        )}
+        </div>
       </section>
 
-      {/* Authorized Workspaces Section */}
-      <section style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <Layers size={20} color="var(--gold-glow)" />
-          <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Authorized Workspaces</h3>
+      {/* Hierarchy Workspaces Section */}
+      <section style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          <Layers size={22} color="var(--gold-glow)" />
+          <h3 style={{ fontSize: '1.3rem', fontWeight: 700 }}>
+            Authorized Hierarchy Workspaces
+          </h3>
         </div>
 
-        {isFetchingWorkspaces ? (
-          <p style={{ color: 'var(--text-secondary)' }}>Discovering workspaces...</p>
-        ) : workspaces.length === 0 ? (
+        {workspaces.length === 0 ? (
           <p style={{ color: 'var(--text-muted)' }}>No authorized workspaces found for this identity.</p>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.25rem' }}>
-            {workspaces.map((ws, i) => (
-              <div key={i} className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--teal-accent)' }}>
-                    {ws.type}
-                  </span>
-                  {ws.role && (
-                    <span style={{ fontSize: '0.7rem', background: 'rgba(255,255,255,0.08)', padding: '2px 6px', borderRadius: '4px' }}>
-                      {ws.role}
-                    </span>
-                  )}
-                </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
+            {workspaces.map((ws: WorkspaceItem, wsIdx: number) => {
+              if (ws.type === 'PLATFORM') {
+                return (
+                  <div key={wsIdx} className="glass-panel" style={{ padding: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                      <div style={{
+                        width: '42px',
+                        height: '42px',
+                        borderRadius: '10px',
+                        background: 'rgba(245, 158, 11, 0.15)',
+                        border: '1px solid var(--gold-primary)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}>
+                        <Shield size={20} color="#F59E0B" />
+                      </div>
+                      <div>
+                        <h4 style={{ fontSize: '1.15rem', fontWeight: 700 }}>{ws.name}</h4>
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Global Platform Governance &bull; Cross-Tenant Authority</p>
+                      </div>
+                    </div>
 
-                <h4 style={{ fontSize: '1.05rem', fontWeight: 700 }}>
-                  {ws.name || ws.tenantName}
-                </h4>
+                    <button
+                      id="select-platform-root-btn"
+                      onClick={() => handleSelectWorkspace('platform-root', undefined, undefined, 'Platform Administration')}
+                      className="btn-primary"
+                      style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+                    >
+                      <span>Select Platform Root</span>
+                      <ArrowRight size={14} />
+                    </button>
+                  </div>
+                );
+              }
 
-                {ws.schools && ws.schools.length > 0 && (
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                    <span style={{ fontWeight: 600 }}>Campuses:</span>
-                    {ws.schools.map((s: any, si: number) => (
-                      <span key={si} style={{ paddingLeft: '0.5rem' }}>&bull; {s.name} ({s.code})</span>
+              const tenantWs = ws as TenantWorkspace;
+              return (
+                <div key={wsIdx} className="glass-panel" style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                  {/* Organization Level (Tenant) */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '1rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <div style={{
+                        width: '38px',
+                        height: '38px',
+                        borderRadius: '8px',
+                        background: 'rgba(217, 119, 6, 0.15)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}>
+                        <Building2 size={20} color="#F59E0B" />
+                      </div>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--gold-glow)', textTransform: 'uppercase' }}>
+                            Organization (Tenant)
+                          </span>
+                          <span style={{
+                            fontSize: '0.65rem',
+                            padding: '1px 6px',
+                            borderRadius: '4px',
+                            fontWeight: 700,
+                            background: tenantWs.isOrganizationWide ? 'rgba(245, 158, 11, 0.2)' : 'rgba(59, 130, 246, 0.2)',
+                            color: tenantWs.isOrganizationWide ? '#FDE68A' : '#93C5FD'
+                          }}>
+                            {tenantWs.isOrganizationWide ? 'ORGANIZATION-WIDE' : 'SCOPED ACCESS'}
+                          </span>
+                        </div>
+                        <h4 style={{ fontSize: '1.2rem', fontWeight: 700 }}>
+                          {tenantWs.tenantName}
+                        </h4>
+                      </div>
+                    </div>
+
+                    {tenantWs.isOrganizationWide && (
+                      <button
+                        onClick={() => handleSelectWorkspace(tenantWs.tenantId, undefined, undefined, tenantWs.tenantName)}
+                        className="btn-secondary"
+                        style={{ padding: '0.4rem 0.85rem', fontSize: '0.8rem' }}
+                      >
+                        <Check size={14} />
+                        <span>Select Organization Scope</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Schools Level */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                    {tenantWs.schools.map((school, sIdx) => (
+                      <div key={sIdx} style={{
+                        background: 'rgba(15, 39, 68, 0.4)',
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: '10px',
+                        padding: '1.25rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '1rem'
+                      }}>
+                        {/* School Header */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                            <School size={18} color="var(--teal-accent)" />
+                            <div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                <span style={{ fontSize: '0.7rem', color: 'var(--teal-accent)', fontWeight: 700, textTransform: 'uppercase' }}>
+                                  School
+                                </span>
+                                <span style={{
+                                  fontSize: '0.65rem',
+                                  padding: '1px 6px',
+                                  borderRadius: '4px',
+                                  fontWeight: 600,
+                                  background: school.accessType === 'SCHOOL_WIDE' || school.accessType === 'ORGANIZATION_WIDE'
+                                    ? 'rgba(20, 184, 166, 0.2)'
+                                    : 'rgba(147, 197, 253, 0.2)',
+                                  color: school.accessType === 'SCHOOL_WIDE' || school.accessType === 'ORGANIZATION_WIDE'
+                                    ? '#5EEAD4'
+                                    : '#93C5FD'
+                                }}>
+                                  {school.accessType}
+                                </span>
+                              </div>
+                              <h5 style={{ fontSize: '1.05rem', fontWeight: 700 }}>
+                                {school.schoolName} ({school.schoolCode})
+                              </h5>
+                            </div>
+                          </div>
+
+                          {(school.accessType === 'SCHOOL_WIDE' || school.accessType === 'ORGANIZATION_WIDE') && (
+                            <button
+                              onClick={() => handleSelectWorkspace(tenantWs.tenantId, school.schoolId, undefined, school.schoolName)}
+                              className="btn-secondary"
+                              style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem' }}
+                            >
+                              <span>Select Entire School</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Campuses Level */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', paddingLeft: '1rem', borderLeft: '2px solid var(--border-subtle)' }}>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                            Authorized Campuses:
+                          </span>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '0.75rem' }}>
+                            {school.campuses.map((campus, cIdx) => (
+                              <div key={cIdx} style={{
+                                background: 'rgba(255, 255, 255, 0.04)',
+                                border: '1px solid var(--border-subtle)',
+                                borderRadius: '8px',
+                                padding: '0.75rem 1rem',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '0.5rem'
+                              }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                  <MapPin size={15} color="var(--gold-glow)" />
+                                  <div>
+                                    <p style={{ fontSize: '0.85rem', fontWeight: 600 }}>{campus.campusName}</p>
+                                    <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Code: {campus.campusCode}</p>
+                                  </div>
+                                </div>
+
+                                <button
+                                  id={`select-campus-${campus.campusCode.toLowerCase()}`}
+                                  onClick={() => handleSelectWorkspace(tenantWs.tenantId, school.schoolId, campus.campusId, campus.campusName)}
+                                  style={{
+                                    background: 'rgba(20, 184, 166, 0.15)',
+                                    border: '1px solid var(--teal-primary)',
+                                    color: '#5EEAD4',
+                                    borderRadius: '6px',
+                                    padding: '3px 8px',
+                                    fontSize: '0.7rem',
+                                    cursor: 'pointer',
+                                    fontWeight: 600
+                                  }}
+                                >
+                                  Select Campus
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
                     ))}
                   </div>
-                )}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

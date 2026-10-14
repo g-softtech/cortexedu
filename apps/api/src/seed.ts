@@ -9,9 +9,9 @@ import { db, PlatformRole, TenantStatus, SchoolStatus, MembershipStatus } from "
 import * as argon2 from "argon2";
 
 async function seed() {
-  console.log("=== SEEDING DETERMINISTIC TEST IDENTITIES IN schoolos_v2_dev ===");
+  console.log("=== SEEDING DETERMINISTIC HIERARCHY IDENTITIES IN schoolos_v2_dev ===");
 
-  // 1. Password hashes
+  // 1. Common deterministic password
   const password = "Password123!";
   const passwordHash = await argon2.hash(password);
 
@@ -29,31 +29,91 @@ async function seed() {
       isSuspended: false,
     },
   });
-  console.log("✓ Platform Super Admin:", superAdmin.email);
+  console.log("  ✓ Platform Super Admin:", superAdmin.email);
 
-  // 3. Demo Tenant & School
+  // 3. Organization (Tenant): Demo Academy Trust
   const tenant = await db.tenant.upsert({
     where: { slug: "demo-academy" },
-    update: { status: TenantStatus.ACTIVE },
+    update: { name: "Demo Academy Trust", status: TenantStatus.ACTIVE },
     create: {
-      name: "SchoolOS Demo Academy",
+      name: "Demo Academy Trust",
       slug: "demo-academy",
       status: TenantStatus.ACTIVE,
+      domain: "demo.schoolos.test",
     },
   });
+  console.log("  ✓ Organization (Tenant):", tenant.name, `(${tenant.slug})`);
 
-  const school = await db.school.upsert({
-    where: { tenantId_code: { tenantId: tenant.id, code: "DEMO-MAIN" } },
-    update: { status: SchoolStatus.ACTIVE },
+  // 4. Schools under Demo Academy Trust
+  // School 1: Demo High School
+  const highSchool = await db.school.upsert({
+    where: { tenantId_code: { tenantId: tenant.id, code: "DHS" } },
+    update: { name: "Demo High School", status: SchoolStatus.ACTIVE },
     create: {
       tenantId: tenant.id,
-      name: "Demo Academy Main Campus",
-      code: "DEMO-MAIN",
+      name: "Demo High School",
+      code: "DHS",
       status: SchoolStatus.ACTIVE,
     },
   });
+  console.log("  ✓ School 1:", highSchool.name, `(${highSchool.code})`);
 
-  // 4. Tenant Admin Role
+  // School 2: Demo Elementary School
+  const elementarySchool = await db.school.upsert({
+    where: { tenantId_code: { tenantId: tenant.id, code: "DES" } },
+    update: { name: "Demo Elementary School", status: SchoolStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      name: "Demo Elementary School",
+      code: "DES",
+      status: SchoolStatus.ACTIVE,
+    },
+  });
+  console.log("  ✓ School 2:", elementarySchool.name, `(${elementarySchool.code})`);
+
+  // 5. Campuses under Schools
+  // Campuses under Demo High School
+  const campusHighMain = await db.campus.upsert({
+    where: { schoolId_code: { schoolId: highSchool.id, code: "MAIN" } },
+    update: { name: "High School Main Campus", status: SchoolStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      name: "High School Main Campus",
+      code: "MAIN",
+      status: SchoolStatus.ACTIVE,
+    },
+  });
+  console.log("    ✓ Campus 1.1:", campusHighMain.name, "under", highSchool.name);
+
+  const campusHighNorth = await db.campus.upsert({
+    where: { schoolId_code: { schoolId: highSchool.id, code: "NORTH" } },
+    update: { name: "High School North Wing", status: SchoolStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      name: "High School North Wing",
+      code: "NORTH",
+      status: SchoolStatus.ACTIVE,
+    },
+  });
+  console.log("    ✓ Campus 1.2:", campusHighNorth.name, "under", highSchool.name);
+
+  // Campus under Demo Elementary School
+  const campusElemPrimary = await db.campus.upsert({
+    where: { schoolId_code: { schoolId: elementarySchool.id, code: "PRIMARY" } },
+    update: { name: "Elementary Primary Campus", status: SchoolStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: elementarySchool.id,
+      name: "Elementary Primary Campus",
+      code: "PRIMARY",
+      status: SchoolStatus.ACTIVE,
+    },
+  });
+  console.log("    ✓ Campus 2.1:", campusElemPrimary.name, "under", elementarySchool.name);
+
+  // 6. Roles in Tenant
   const tenantAdminRole = await db.role.upsert({
     where: { tenantId_code: { tenantId: tenant.id, code: "TENANT_ADMIN" } },
     update: {},
@@ -65,7 +125,42 @@ async function seed() {
     },
   });
 
-  // 5. Tenant Admin User
+  const schoolAdminRole = await db.role.upsert({
+    where: { tenantId_code: { tenantId: tenant.id, code: "SCHOOL_ADMIN" } },
+    update: {},
+    create: {
+      tenantId: tenant.id,
+      name: "School Administrator",
+      code: "SCHOOL_ADMIN",
+      isSystem: true,
+    },
+  });
+
+  const teacherRole = await db.role.upsert({
+    where: { tenantId_code: { tenantId: tenant.id, code: "TEACHER" } },
+    update: {},
+    create: {
+      tenantId: tenant.id,
+      name: "Teacher",
+      code: "TEACHER",
+      isSystem: true,
+    },
+  });
+
+  // Helper to ensure UserSchoolAccess
+  async function ensureSchoolAccess(userId: string, tenantId: string, schoolId: string, campusId: string | null) {
+    const existing = await db.userSchoolAccess.findFirst({
+      where: { userId, tenantId, schoolId, campusId },
+    });
+    if (!existing) {
+      return db.userSchoolAccess.create({
+        data: { userId, tenantId, schoolId, campusId, status: MembershipStatus.ACTIVE },
+      });
+    }
+    return existing;
+  }
+
+  // 7. Identity 2: Tenant Administrator (Organization-Wide Access)
   const tenantAdminUser = await db.user.upsert({
     where: { email: "tenant.admin@schoolos.test" },
     update: { passwordHash, isActive: true, isSuspended: false, platformRole: PlatformRole.USER },
@@ -80,41 +175,85 @@ async function seed() {
     },
   });
 
-  const membership = await db.tenantMembership.upsert({
+  const membershipTA = await db.tenantMembership.upsert({
     where: { tenantId_userId: { tenantId: tenant.id, userId: tenantAdminUser.id } },
     update: { status: MembershipStatus.ACTIVE },
-    create: {
-      tenantId: tenant.id,
-      userId: tenantAdminUser.id,
-      status: MembershipStatus.ACTIVE,
-    },
+    create: { tenantId: tenant.id, userId: tenantAdminUser.id, status: MembershipStatus.ACTIVE },
   });
 
   await db.memberRoleAssignment.upsert({
-    where: { membershipId_roleId: { membershipId: membership.id, roleId: tenantAdminRole.id } },
+    where: { membershipId_roleId: { membershipId: membershipTA.id, roleId: tenantAdminRole.id } },
     update: {},
+    create: { membershipId: membershipTA.id, roleId: tenantAdminRole.id },
+  });
+  console.log("  ✓ Tenant Admin:", tenantAdminUser.email, "(Organization-Wide Access to all schools and campuses)");
+
+  // 8. Identity 3: School Administrator (School-Wide Access to Demo High School, campusId = NULL)
+  const schoolAdminUser = await db.user.upsert({
+    where: { email: "school.admin@schoolos.test" },
+    update: { passwordHash, isActive: true, isSuspended: false, platformRole: PlatformRole.USER },
     create: {
-      membershipId: membership.id,
-      roleId: tenantAdminRole.id,
+      email: "school.admin@schoolos.test",
+      passwordHash,
+      firstName: "Charles",
+      lastName: "Xavier",
+      platformRole: PlatformRole.USER,
+      isActive: true,
+      isSuspended: false,
     },
   });
 
-  await db.userSchoolAccess.upsert({
-    where: { userId_schoolId: { userId: tenantAdminUser.id, schoolId: school.id } },
+  const membershipSA = await db.tenantMembership.upsert({
+    where: { tenantId_userId: { tenantId: tenant.id, userId: schoolAdminUser.id } },
     update: { status: MembershipStatus.ACTIVE },
+    create: { tenantId: tenant.id, userId: schoolAdminUser.id, status: MembershipStatus.ACTIVE },
+  });
+
+  await db.memberRoleAssignment.upsert({
+    where: { membershipId_roleId: { membershipId: membershipSA.id, roleId: schoolAdminRole.id } },
+    update: {},
+    create: { membershipId: membershipSA.id, roleId: schoolAdminRole.id },
+  });
+
+  // School-wide access to Demo High School (campusId is null)
+  await ensureSchoolAccess(schoolAdminUser.id, tenant.id, highSchool.id, null);
+  console.log("  ✓ School Admin:", schoolAdminUser.email, "(School-Wide Access to Demo High School: all campuses)");
+
+  // 9. Identity 4: Campus Teacher (Campus-Specific Access to North Wing only)
+  const campusTeacherUser = await db.user.upsert({
+    where: { email: "campus.teacher@schoolos.test" },
+    update: { passwordHash, isActive: true, isSuspended: false, platformRole: PlatformRole.USER },
     create: {
-      userId: tenantAdminUser.id,
-      tenantId: tenant.id,
-      schoolId: school.id,
-      status: MembershipStatus.ACTIVE,
+      email: "campus.teacher@schoolos.test",
+      passwordHash,
+      firstName: "Grace",
+      lastName: "Hopper",
+      platformRole: PlatformRole.USER,
+      isActive: true,
+      isSuspended: false,
     },
   });
-  console.log("✓ Tenant Administrator:", tenantAdminUser.email, "->", tenant.name);
 
-  // 6. Suspended User (for security testing)
+  const membershipCT = await db.tenantMembership.upsert({
+    where: { tenantId_userId: { tenantId: tenant.id, userId: campusTeacherUser.id } },
+    update: { status: MembershipStatus.ACTIVE },
+    create: { tenantId: tenant.id, userId: campusTeacherUser.id, status: MembershipStatus.ACTIVE },
+  });
+
+  await db.memberRoleAssignment.upsert({
+    where: { membershipId_roleId: { membershipId: membershipCT.id, roleId: teacherRole.id } },
+    update: {},
+    create: { membershipId: membershipCT.id, roleId: teacherRole.id },
+  });
+
+  // Campus-specific access to High School North Wing
+  await ensureSchoolAccess(campusTeacherUser.id, tenant.id, highSchool.id, campusHighNorth.id);
+  console.log("  ✓ Campus Teacher:", campusTeacherUser.email, "(Campus-Restricted Access to North Wing only)");
+
+  // 10. Identity 5: Suspended User (Negative testing)
   const suspendedUser = await db.user.upsert({
     where: { email: "suspended@schoolos.test" },
-    update: { isSuspended: true, suspendedReason: "Compliance investigation" },
+    update: { isSuspended: true, suspendedReason: "Account suspended for compliance verification" },
     create: {
       email: "suspended@schoolos.test",
       passwordHash,
@@ -123,12 +262,12 @@ async function seed() {
       platformRole: PlatformRole.USER,
       isActive: true,
       isSuspended: true,
-      suspendedReason: "Compliance investigation",
+      suspendedReason: "Account suspended for compliance verification",
     },
   });
-  console.log("✓ Suspended User:", suspendedUser.email);
+  console.log("  ✓ Suspended User:", suspendedUser.email, "(Access blocked)");
 
-  console.log("=== SEED COMPLETE ===");
+  console.log("\n=== SEED COMPLETE ===");
   process.exit(0);
 }
 

@@ -4,17 +4,17 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
 import { apiFetch } from '@/lib/api-client';
-import { Shield, Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, AlertCircle, Sparkles } from 'lucide-react';
+import { Shield, Lock, Mail, Eye, EyeOff, ArrowRight, Loader2, AlertCircle, Sparkles } from 'lucide-react';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const router = useRouter();
   const { login } = useAuth();
+  const router = useRouter();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,7 +28,7 @@ export default function LoginPage() {
       });
 
       if (res.data?.accessToken) {
-        const identity = await login(res.data.accessToken, res.data.user);
+        const identity = await login(res.data.accessToken);
         router.push(identity.redirectUrl || '/dashboard');
       } else {
         setError('Login failed: Authentication token missing');
@@ -51,11 +51,11 @@ export default function LoginPage() {
     }}>
       <div className="glass-panel" style={{
         width: '100%',
-        maxWidth: '440px',
+        maxWidth: '480px',
         padding: '2.5rem 2rem',
         display: 'flex',
         flexDirection: 'column',
-        gap: '1.75rem',
+        gap: '1.5rem',
         animation: 'fadeIn 0.5s ease'
       }}>
         {/* Brand Header */}
@@ -79,12 +79,12 @@ export default function LoginPage() {
               School<span className="gold-gradient-text">OS</span>
             </h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              Enterprise Education Operating System
+              Enterprise Tenancy &bull; School &bull; Campus Authentication
             </p>
           </div>
         </div>
 
-        {/* Demo Credentials Quick-Fill Pill */}
+        {/* Demo Credentials Quick-Fill Pills */}
         <div style={{
           background: 'rgba(13, 148, 136, 0.08)',
           border: '1px dashed var(--teal-primary)',
@@ -93,12 +93,12 @@ export default function LoginPage() {
           fontSize: '0.8rem',
           display: 'flex',
           flexDirection: 'column',
-          gap: '0.35rem'
+          gap: '0.4rem'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--teal-accent)', fontWeight: 600 }}>
-            <Sparkles size={14} /> Quick Demo Accounts:
+            <Sparkles size={14} /> Quick Demo Accounts (Tenant &rarr; School &rarr; Campus):
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
             <button
               type="button"
               id="fill-super-admin"
@@ -106,11 +106,12 @@ export default function LoginPage() {
               style={{
                 background: 'rgba(255, 255, 255, 0.06)',
                 border: '1px solid var(--border-subtle)',
-                color: 'var(--text-primary)',
-                padding: '2px 8px',
+                color: '#FDE68A',
+                padding: '3px 8px',
                 borderRadius: '6px',
                 cursor: 'pointer',
-                fontSize: '0.75rem'
+                fontSize: '0.75rem',
+                fontWeight: 600
               }}
             >
               Super Admin
@@ -122,30 +123,66 @@ export default function LoginPage() {
               style={{
                 background: 'rgba(255, 255, 255, 0.06)',
                 border: '1px solid var(--border-subtle)',
-                color: 'var(--text-primary)',
-                padding: '2px 8px',
+                color: '#5EEAD4',
+                padding: '3px 8px',
                 borderRadius: '6px',
                 cursor: 'pointer',
-                fontSize: '0.75rem'
+                fontSize: '0.75rem',
+                fontWeight: 600
               }}
             >
-              Tenant Admin
+              Tenant Admin (Org-Wide)
+            </button>
+            <button
+              type="button"
+              id="fill-school-admin"
+              onClick={() => { setEmail('school.admin@schoolos.test'); setPassword('Password123!'); }}
+              style={{
+                background: 'rgba(255, 255, 255, 0.06)',
+                border: '1px solid var(--border-subtle)',
+                color: '#93C5FD',
+                padding: '3px 8px',
+                borderRadius: '6px',
+                cursor: 'pointer',
+                fontSize: '0.75rem',
+                fontWeight: 600
+              }}
+            >
+              School Admin (School-Wide)
+            </button>
+            <button
+              type="button"
+              id="fill-campus-teacher"
+              onClick={() => { setEmail('campus.teacher@schoolos.test'); setPassword('Password123!'); }}
+              style={{
+                background: 'rgba(255, 255, 255, 0.06)',
+                border: '1px solid var(--border-subtle)',
+                color: '#C4B5FD',
+                padding: '3px 8px',
+                borderRadius: '6px',
+                cursor: 'pointer',
+                fontSize: '0.75rem',
+                fontWeight: 600
+              }}
+            >
+              Campus Teacher (North Wing)
             </button>
             <button
               type="button"
               id="fill-suspended"
               onClick={() => { setEmail('suspended@schoolos.test'); setPassword('Password123!'); }}
               style={{
-                background: 'rgba(255, 255, 255, 0.06)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-primary)',
-                padding: '2px 8px',
+                background: 'rgba(239, 68, 68, 0.15)',
+                border: '1px solid rgba(239, 68, 68, 0.4)',
+                color: '#FCA5A5',
+                padding: '3px 8px',
                 borderRadius: '6px',
                 cursor: 'pointer',
-                fontSize: '0.75rem'
+                fontSize: '0.75rem',
+                fontWeight: 600
               }}
             >
-              Suspended User
+              Suspended Account
             </button>
           </div>
         </div>
@@ -237,7 +274,7 @@ export default function LoginPage() {
         </form>
 
         <div style={{ textAlign: 'center', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-          Connected to Greenfield API &bull; Port 3005 &bull; Isolated Database
+          Connected to Greenfield API &bull; Port 3005 &bull; Database: schoolos_v2_dev
         </div>
       </div>
     </main>

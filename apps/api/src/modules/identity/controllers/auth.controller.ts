@@ -10,7 +10,7 @@ import {
   Headers,
 } from "@nestjs/common";
 import { AuthService } from "../services/auth.service.js";
-import { LoginDto, ApiResponseDto } from "../dto/auth.dto.js";
+import { LoginDto, SelectWorkspaceDto, ApiResponseDto } from "../dto/auth.dto.js";
 import { JwtAuthGuard } from "../guards/jwt-auth.guard.js";
 
 @Controller("api/v1/auth")
@@ -48,6 +48,20 @@ export class AuthController {
     return {
       success: true,
       data: workspaces,
+    };
+  }
+
+  @Post("select-workspace")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  async selectWorkspace(
+    @Req() req: any,
+    @Body() dto: SelectWorkspaceDto,
+  ): Promise<ApiResponseDto<any>> {
+    const result = await this.authService.selectWorkspace(req.user.sub, dto);
+    return {
+      success: true,
+      data: result,
     };
   }
 

@@ -15,7 +15,10 @@
 - [x] **Step 2:** Core Identity & Tenancy Schema, initial migration, and integrity test suite.
 - [x] **Step 3 (LOCKED):** Business Login & Identity vertical slice with Tenant → School → Campus workspace discovery and selection. Verified via 11 automated E2E tests, browser automation recording, and User Manual Acceptance (14 October 2026).
 - [x] **Step 4 (LOCKED):** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms). Verified via 44 automated tests across 4 test suites, persistence after refresh, access-boundary checks, and User Manual Acceptance (14 October 2026).
-- [ ] **Step 5:** Student & Guardian Management, Enrollments & Staff Profiles vertical slice.
+- [ ] **Step 5: Student, Guardian, Enrollment & Staff Profiles Vertical Slice (APPROVED ARCHITECTURE — PLANNING CHECKPOINT)**
+  - [ ] **Step 5A:** Student Directory & Guardian Linking Vertical Slice (Admissions, Concurrency-Safe Student Numbering, Tenant Guardians, Primary Guardian Partial Unique Index).
+  - [ ] **Step 5B:** Student Academic Enrollments & Class Placement Vertical Slice (Optional Initial Placement, Atomic Transfers, Withdrawal, Relational Integrity, Class Rosters).
+  - [ ] **Step 5C:** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
 
 ---
@@ -303,7 +306,7 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
 
 ### 4. Checkpoint & Provenance Ledger
 - **Step 4 Implementation Commit:** `291921e` (`feat(academics): implement Academic Structure & Campuses vertical slice`)
-- **Step 4 Documentation Lock Commit:** *(recorded upon commit)*
+- **Step 4 Documentation Lock Commit:** `0bc7183` (`docs: record Step 4 manual acceptance and lock`)
 - **Git Branch:** `main`
 - **Working-Tree Status:** Clean
 - **Git Remote / Push Status:** Committed locally, not pushed. No Git remote exists (`git remote -v` is empty).
@@ -311,5 +314,234 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 
 ### 5. Next Authorized Roadmap Position
-- **Step 5:** Student & Guardian Management, Enrollments & Staff Profiles vertical slice.
-- **Status:** Awaiting user authorization before implementation begins. Step 5 remains untouched.
+- **Step 5:** Student, Guardian, Enrollment & Staff Profiles vertical slice.
+- **Current Phase:** Architecture Planning Checkpoint Approved (Documentation Locked).
+- **Next Authorized Action:** Awaiting explicit user authorization to begin **Sub-Phase 5A** implementation. Sub-Phase 5A remains untouched.
+
+
+---
+
+## Step 5 Master Architecture & Implementation Specification: Student, Guardian, Enrollment & Staff Profiles
+
+### 1. Architectural Foundation & Core Decisions
+
+#### Decision 1: Concurrency-Safe Student Number Generation
+- **Format:** Configurable human-readable student number based on school code, admission year, and sequence: e.g. `{SCHOOL_CODE}/{YEAR}/{SEQUENCE:04d}` (e.g. `DHS/2026/0001`).
+- **Concurrency Safety:** Generation is backed by an atomic sequence table (`school_sequences`) operating inside an isolated transaction with `SELECT ... FOR UPDATE` or atomic increment. The generation never relies on counting existing student records (`COUNT(*)`), eliminating race conditions under concurrent admissions.
+- **Database Uniqueness:** Enforced at the PostgreSQL engine level via `@@unique([schoolId, studentNumber])`.
+- **Manual Overrides:** Disabled by default; the system strictly guarantees sequential, collision-free numbers across retries and concurrent user requests.
+
+#### Decision 2: Distinct Student Registration vs. Academic Placement
+- **Separation of Concerns:** A student can be admitted/registered to a school without immediate class placement. Initial academic enrollment is **optional** during registration.
+- **No Incomplete Records:** If enrollment details (Academic Year, Class, Campus) are omitted during admission, no placeholder or partial enrollment record is created. The student profile is created with `Student.status = 'ACTIVE'` (or `'APPLIED'`) and an empty enrollment timeline.
+- **Subsequent Placement:** The student can be placed into an academic class and stream at any subsequent time via the formal enrollment workflow, at which point full relational validation is enforced.
+
+#### Technical Rule 1: Student Status vs. Enrollment Status
+- **`Student.status` (Person Lifecycle in School):**
+  - Allowed Values: `APPLIED`, `ACTIVE`, `INACTIVE`, `SUSPENDED`, `EXPELLED`, `GRADUATED`, `WITHDRAWN`.
+  - Represents the student's legal and administrative standing with the school.
+- **`StudentEnrollment.status` (Class/Stream Placement Standing):**
+  - Allowed Values: `ACTIVE`, `TRANSFERRED`, `WITHDRAWN`, `COMPLETED`, `PROMOTED`, `REPEATING`.
+  - Represents the student's academic placement in a specific class arm for an academic session.
+- **Coexistence & Atomic Cascading:**
+  - A student retains historical `TRANSFERRED` or `COMPLETED` enrollment records while their overall `Student.status` remains `ACTIVE`.
+  - If a student is marked `WITHDRAWN` or `EXPELLED` at the school level, any currently `ACTIVE` enrollment is atomically transitioned to `WITHDRAWN` within the same transaction.
+
+#### Technical Rule 2: Multi-Tier Relational Integrity for Enrollments
+- **Composite Foreign Key Containment:**
+  Every enrollment record is anchored to the student's authoritative school and tenant:
+  - `(tenantId, schoolId, studentId) -> students(tenantId, schoolId, id)`
+  - `(tenantId, schoolId, academicYearId) -> academic_years(tenantId, schoolId, id)`
+  - `(tenantId, schoolId, classId) -> classes(tenantId, schoolId, id)`
+  - `(tenantId, schoolId, campusId) -> campuses(tenantId, schoolId, id)`
+  - When `classArmId` is provided: `(tenantId, schoolId, classArmId) -> class_arms(tenantId, schoolId, id)`
+- **Arm and Campus Alignment:**
+  - In addition to composite foreign keys, service validation verifies that:
+    1. The selected `classArm.classId` matches the enrollment's `classId`.
+    2. The selected `classArm.campusId` matches the enrollment's `campusId`.
+  - Cross-class and cross-campus arm assignments are strictly rejected with `HTTP 400 Bad Request`.
+
+#### Technical Rule 3: Single-Campus vs. Multi-Campus Reconciliation
+- In a single-campus school, the default campus is automatically assigned to all enrollments.
+- In a multi-campus school, campus assignment is mandatory. If a class arm has an assigned campus, the enrollment's campus must agree with the arm's campus.
+
+#### Technical Rule 4: Enrollment History, Permitted Transitions & Atomic Transactions
+- **At Most One Active Enrollment:** Enforced by PostgreSQL partial unique index:
+  ```sql
+  CREATE UNIQUE INDEX "student_enrollments_active_idx" 
+  ON "student_enrollments"("studentId", "academicYearId") 
+  WHERE "status" = 'ACTIVE';
+  ```
+- **Atomic Transfer Boundary:**
+  A transfer between classes, streams, or campuses is executed inside an atomic Prisma transaction (`prisma.$transaction`):
+  1. Validate target class, arm, and campus relational integrity.
+  2. Transition current active enrollment: `status = 'TRANSFERRED'`, `endDate = now()`.
+  3. Insert new enrollment: `status = 'ACTIVE'`, `startDate = now()`, `notes = transferReason`.
+  4. Update `Student.currentCampusId` to target campus.
+  5. Roll back 100% if any step or validation fails, leaving the previous enrollment completely intact.
+- **Historical Preservation:** Previous enrollments are permanently retained to preserve historical academic standing, report card generation, and audit compliance.
+
+#### Technical Rule 5: Tenant-Scoped Guardians & Primary Designation
+- **Tenant Scope:** Guardians belong to `tenantId` and can link to multiple students across schools within the organization.
+- **Single Primary Guardian:** Enforced by PostgreSQL partial unique index:
+  ```sql
+  CREATE UNIQUE INDEX "student_guardians_primary_idx" 
+  ON "student_guardians"("studentId") 
+  WHERE "isPrimary" = true;
+  ```
+- **Primary Change & Unlink Rules:**
+  - Designating a new primary guardian uses an atomic transaction that sets `isPrimary = false` on the prior primary guardian before marking the new primary guardian.
+  - Unlinking a primary guardian removes the link cleanly; it does **not** silently reassign primary status to another guardian.
+- **Duplicate Prevention:** Contact details (phone, email) are not assumed globally unique. Searches return matching tenant guardians with existing student links. Creation warns when duplicate names/contacts are detected, allowing the user to link the existing record instead of creating duplicates.
+
+#### Technical Rule 6: Server-Derived Zero-Trust Authorization
+- All operations extract verified user identity, tenant ID, school memberships, and role permissions from the authenticated JWT session.
+- Client-supplied IDs in request parameters are treated as selectors only, never proof of access.
+- **Role Permissions:**
+  - `MANAGE_STUDENTS`, `MANAGE_ENROLLMENTS`, `MANAGE_STAFF`: Restricted to `SUPER_ADMIN`, `TENANT_ADMIN`, and `SCHOOL_ADMIN`.
+  - `VIEW_STUDENTS`, `VIEW_STAFF`: Granted to administrators and authorized teachers.
+- **Campus-Restricted Staff:** Staff assigned to a specific campus (e.g. `Campus Teacher` at North Wing) may only view students and staff whose active placement is stationed at that campus. Students without campus assignment or in other campuses are strictly filtered out.
+
+#### Technical Rule 7: Staff HR Profiles vs. User Login Separation
+- Creating a `StaffProfile` represents human resource employment metadata (`staffNumber`, `designation`, `joiningDate`, `staffType`) and does **not** create a Business Login `User` account.
+- **Account Linking:** An existing `User` can be explicitly linked to a `StaffProfile` by an authorized administrator provided:
+  1. The user belongs to the same `tenantId`.
+  2. The user has authorized school access.
+  3. The user is not already linked to another staff profile in that school: `@@unique([schoolId, userId])`.
+  4. The action is recorded in `security_audit_logs`.
+- **Employment Status Independence:** If staff status transitions to `ON_LEAVE` or `TERMINATED`, the user account is not deleted, but access guards block staff-level portal operations.
+
+#### Technical Rule 8: QR Attendance Scope Isolation
+- Attendance scanning, check-in/out recording, QR token rotation, and kiosk devices are strictly out of scope for Step 5.
+- The domain models will include an opaque, non-guessable `credentialToken` field (32-byte cryptographically secure random string) as a future integration hook. Raw database UUIDs will never be exposed as credentials.
+
+#### Technical Rule 9: Greenfield Backend Fidelity with Existing Frontend
+- The existing frontend in `schoolOS/apps/web-app` is inspected strictly as a product and workflow reference.
+- The new backend in `schoolOS-v2` is implemented greenfield using modern NestJS patterns, clean Prisma models, and composite PostgreSQL foreign keys.
+
+---
+
+### 2. Sub-Phase Execution Blueprint
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│ Step 5 Execution Roadmap:                                              │
+│                                                                        │
+│ Step 5A: Student Directory & Guardian Linking                          │
+│          (Admissions, Sequence Numbering, Tenant Guardians)            │
+│          └── Verification: 8 DB Tests + 12 E2E Tests + Browser UX      │
+│          └── Gate: Documented & Checkpointed                           │
+│                 │                                                      │
+│                 ▼                                                      │
+│ Step 5B: Student Academic Enrollments & Class Placement                │
+│          (Optional Placement, Atomic Transfers, Withdrawals, Rosters) │
+│          └── Verification: 8 DB Tests + 12 E2E Tests + Browser UX      │
+│          └── Gate: Documented & Checkpointed                           │
+│                 │                                                      │
+│                 ▼                                                      │
+│ Step 5C: Staff Profiles & Campus Allocations                           │
+│          (HR Employment Profiles, Age >= 18 Check, Account Binding)   │
+│          └── Verification: 6 DB Tests + 10 E2E Tests + Browser UX      │
+│          └── Gate: Step 5 Final Acceptance & Locking                   │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### Sub-Phase 5A: Student Directory & Guardian Linking Vertical Slice
+
+1. **Database Schema (`packages/database`):**
+   - Models: `Student`, `Guardian`, `StudentGuardian`, `SchoolSequence`.
+   - Enums: `StudentStatus` (`APPLIED`, `ACTIVE`, `INACTIVE`, `SUSPENDED`, `EXPELLED`, `GRADUATED`, `WITHDRAWN`), `Gender` (`MALE`, `FEMALE`, `OTHER`), `GuardianRelationship` (`FATHER`, `MOTHER`, `GUARDIAN`, `STEP_FATHER`, `STEP_MOTHER`, `UNCLE`, `AUNT`, `SIBLING`, `OTHER`).
+   - Unique constraints: `@@unique([schoolId, studentNumber])`, `@@unique([studentId, guardianId])`, `@@unique([schoolId, sequenceType, year])`.
+   - Partial unique index: Single primary guardian per student (`WHERE "isPrimary" = true`).
+   - Composite FKs: `students(tenantId, schoolId) -> schools(tenantId, id)`.
+2. **Backend API (`apps/api`):**
+   - `GET /api/v1/students`: Paginated student directory with search (`name`, `studentNumber`), status filter, and campus filtering.
+   - `POST /api/v1/students`: Register student with concurrency-safe sequence generation (`DHS/2026/0001`) and DOB < admission date validation.
+   - `GET /api/v1/students/:id`: Student profile with linked guardians and summary status.
+   - `PATCH /api/v1/students/:id`: Update personal and contact details.
+   - `GET /api/v1/guardians`: Organization-wide guardian search with duplicate warning flags.
+   - `POST /api/v1/guardians`: Create tenant guardian record.
+   - `POST /api/v1/students/:id/guardians/link`: Link guardian to student with atomic primary guardian toggle.
+   - `DELETE /api/v1/students/:id/guardians/:guardianId`: Unlink guardian without silent reassignment.
+3. **Frontend Integration (`apps/web`):**
+   - Navigation: Add "Students & Guardians" link in Dashboard.
+   - Implement `/dashboard/students` with Students & Guardians tabs, debounced search, responsive data table, and modal dialogs.
+   - Implement `/dashboard/students/[studentId]` profile view.
+4. **Verification & Acceptance Criteria:**
+   - Database tests: Composite FK containment, duplicate student number rejection, concurrent sequence generation, single-primary index enforcement.
+   - Backend E2E tests: Student registration, DOB validation, guardian search, duplicate warnings, primary swap, unlink, 403 unauthorized school rejection, 401 protection.
+   - Regression: All 44 Step 3 & 4 tests must pass (100%).
+   - Manual Browser Acceptance: Register student, link guardian, search guardians, verify persistence after refresh.
+   - Checkpoint: `feat(students): implement student directory and guardian linking vertical slice`.
+
+---
+
+### Sub-Phase 5B: Student Academic Enrollments & Class Placement Vertical Slice
+
+1. **Database Schema (`packages/database`):**
+   - Model: `StudentEnrollment`.
+   - Enum: `EnrollmentStatus` (`ACTIVE`, `TRANSFERRED`, `WITHDRAWN`, `COMPLETED`, `PROMOTED`, `REPEATING`).
+   - Partial unique index: At most one `ACTIVE` enrollment per student per academic session (`WHERE status = 'ACTIVE'`).
+   - Composite FKs:
+     - `(tenantId, schoolId, studentId) -> students(tenantId, schoolId, id)`
+     - `(tenantId, schoolId, campusId) -> campuses(tenantId, schoolId, id)`
+     - `(tenantId, schoolId, academicYearId) -> academic_years(tenantId, schoolId, id)`
+     - `(tenantId, schoolId, classId) -> classes(tenantId, schoolId, id)`
+     - `(tenantId, schoolId, classArmId) -> class_arms(tenantId, schoolId, id)` (nullable)
+2. **Backend API (`apps/api`):**
+   - `GET /api/v1/students/:id/enrollments`: Student enrollment history timeline.
+   - `POST /api/v1/students/:id/enrollments`: Create academic enrollment with class, arm, and campus validation.
+   - `POST /api/v1/students/:id/enrollments/transfer`: Atomic transfer closing active enrollment as `TRANSFERRED` and opening new `ACTIVE` enrollment.
+   - `POST /api/v1/students/:id/enrollments/withdraw`: Mark enrollment as `WITHDRAWN` with exit date and notes.
+   - `GET /api/v1/academics/classes/:classId/roster`: Class roster for active session/arm.
+3. **Frontend Integration (`apps/web`):**
+   - Update `/dashboard/students/[studentId]` with Enrollments timeline.
+   - Implement Enroll Student Modal, Class/Campus Transfer Modal, and Withdrawal Modal.
+   - Connect optional enrollment selector inside the Create Student registration modal.
+4. **Verification & Acceptance Criteria:**
+   - Database tests: Partial unique index rejecting dual active enrollments, cross-campus arm rejection, atomic rollback verification.
+   - Backend E2E tests: Initial placement, atomic transfer, withdrawal, class roster filtering, 400 cross-class/cross-campus arm rejection.
+   - Regression: All prior tests passing (100%).
+   - Manual Browser Acceptance: Place student in class/arm, transfer student, withdraw student, verify timeline persistence.
+   - Checkpoint: `feat(enrollments): implement student academic enrollments vertical slice`.
+
+---
+
+### Sub-Phase 5C: Staff Profiles & Campus Allocations Vertical Slice
+
+1. **Database Schema (`packages/database`):**
+   - Model: `StaffProfile`.
+   - Enums: `StaffType` (`TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT`), `StaffStatus` (`ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `TERMINATED`, `RESIGNED`).
+   - Unique constraints: `@@unique([schoolId, staffNumber])`, `@@unique([schoolId, userId])`.
+   - Composite FKs:
+     - `(tenantId, schoolId) -> schools(tenantId, id)`
+     - `(tenantId, schoolId, primaryCampusId) -> campuses(tenantId, schoolId, id)` (nullable)
+     - `userId -> users(id)` (nullable)
+2. **Backend API (`apps/api`):**
+   - `GET /api/v1/staff`: Paginated staff directory with search, type filter, and campus filtering.
+   - `POST /api/v1/staff`: Register staff member with minimum age validation (>= 18 years on joining date).
+   - `GET /api/v1/staff/:id`: Staff profile with employment details and user link status.
+   - `PATCH /api/v1/staff/:id`: Update staff designation and employment information.
+   - `PATCH /api/v1/staff/:id/status`: Transition employment status with audit logging.
+   - `POST /api/v1/staff/:id/link-user`: Securely bind an existing tenant `User` to the staff profile.
+3. **Frontend Integration (`apps/web`):**
+   - Navigation: Add "Staff Directory" link in Dashboard.
+   - Implement `/dashboard/staff` table with filters, search, and Create Staff modal.
+   - Implement `/dashboard/staff/[staffId]` profile page with status management.
+4. **Verification & Acceptance Criteria:**
+   - Database tests: Composite FK containment, duplicate staff number rejection, unique user link constraint.
+   - Backend E2E tests: Staff CRUD, age validation (< 18 rejected), status transitions, campus filtering, user linking, 403 authorization.
+   - Regression: All prior tests passing (100%).
+   - Manual Browser Acceptance: Create staff, update status, link user, verify persistence after refresh.
+   - Checkpoint: `feat(staff): implement staff profiles and campus allocations vertical slice`.
+
+---
+
+### 3. Sub-Phase Gating & Completion Protocol
+No sub-phase will be marked complete or locked until:
+1. All automated database integrity and API E2E tests for the sub-phase pass with 100% success rate.
+2. The complete regression suite for locked Steps 3, 4, and preceding Step 5 slices passes with 100% success rate.
+3. The vertical slice is verified in the real browser by the user at `http://localhost:3002`.
+4. A dedicated, clean documentation and Git checkpoint commit is created.

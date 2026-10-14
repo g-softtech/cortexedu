@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 3 Complete (Business Login & Identity Vertical Slice Verified)
+## Status: Step 4 Complete & Locked (Academic Structure & Campuses Vertical Slice Verified)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -14,7 +14,7 @@
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
 - [x] **Step 2:** Core Identity & Tenancy Schema, initial migration, and integrity test suite.
 - [x] **Step 3 (LOCKED):** Business Login & Identity vertical slice with Tenant → School → Campus workspace discovery and selection. Verified via 11 automated E2E tests, browser automation recording, and User Manual Acceptance (14 October 2026).
-- [ ] **Step 4 (IMPLEMENTED — AWAITING USER ACCEPTANCE):** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms). 44/44 automated tests passing (8 DB integrity, 12 E2E, 13 hierarchy, 11 auth).
+- [x] **Step 4 (LOCKED):** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms). Verified via 44 automated tests across 4 test suites, persistence after refresh, access-boundary checks, and User Manual Acceptance (14 October 2026).
 - [ ] **Step 5:** Student & Guardian Management, Enrollments & Staff Profiles vertical slice.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
 
@@ -269,3 +269,47 @@ Both services are active and running in local development mode:
    - Switch to **"School Campuses"**: Observe "Main Campus" and "High School North Wing".
    - Test adding a new session, term, class, or campus using the "+ Add" modal buttons.
    - Click "Back to Dashboard" to verify seamless portal navigation.
+
+
+---
+
+## Step 4 Formal Sign-Off & Lock
+
+### 1. Manual Acceptance Record
+- **Sign-Off Date:** 14 October 2026
+- **Status:** **ACCEPTED & LOCKED**
+- **User Acceptance Statement:** "I have completed manual browser testing of Step 4: Academic Structure & Campuses, and all tests passed."
+- **Scope Verified by User in Real Browser:**
+  - **Academic Years:** Active/Current session management, session creation, switching active sessions.
+  - **Academic Terms:** Scoped terms display, term creation, active term designation.
+  - **Classes (Grade Levels):** Class creation, ordering, and grade hierarchy display.
+  - **Class Arms (Streams):** Stream creation with strict campus association and campus badge display.
+  - **Campus Management:** Operational campus discovery and campus extension under active school.
+  - **Persistence:** All newly created and modified academic entities persisted reliably across browser refreshes and page reloads.
+  - **Access Boundaries:** Multi-school switching, scoped data filtering, and unauthorized operation blocking verified.
+
+### 2. Access-Boundary & Relational Integrity Results
+- **Cross-School Campus Isolation:** Database composite foreign keys `class_arms(tenantId, schoolId, campusId) -> campuses(tenantId, schoolId, id)` strictly prevent assigning a campus from School B to an arm in School A (verified via automated test: HTTP 400).
+- **Authorization Enforcement:** Campus Teacher (restricted to North Wing) attempting to mutate elementary school structures is blocked with HTTP 403 Forbidden.
+- **Tenant Isolation:** Enforced at database engine level via composite foreign keys spanning `tenantId` across all academic entities.
+- **Authentication Protection:** Protected academic endpoints reject requests lacking valid bearer tokens with HTTP 401 Unauthorized.
+
+### 3. Automated Verification Evidence Summary
+All 4 automated test suites (44/44 tests) verified with 100% pass rates:
+- **Database Academic Structure Integrity Suite (`packages/database/test/academics.test.js`):** 8 / 8 passed (100%).
+- **Database Hierarchy Integrity Suite (`packages/database/test/integrity.test.js`):** 13 / 13 passed (100%).
+- **Backend Academics E2E Suite (`apps/api/test/academics.e2e.test.js`):** 12 / 12 passed (100%).
+- **Business Login & Workspace Hierarchy E2E Suite (`apps/api/test/auth.e2e.test.js`):** 11 / 11 passed (100%).
+
+### 4. Checkpoint & Provenance Ledger
+- **Step 4 Implementation Commit:** `291921e` (`feat(academics): implement Academic Structure & Campuses vertical slice`)
+- **Step 4 Documentation Lock Commit:** *(recorded upon commit)*
+- **Git Branch:** `main`
+- **Working-Tree Status:** Clean
+- **Git Remote / Push Status:** Committed locally, not pushed. No Git remote exists (`git remote -v` is empty).
+- **Legacy Workspaces:** Original (`schoolOS`) and recovery (`schoolOS-recovery-c`) workspaces preserved completely untouched.
+- **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
+
+### 5. Next Authorized Roadmap Position
+- **Step 5:** Student & Guardian Management, Enrollments & Staff Profiles vertical slice.
+- **Status:** Awaiting user authorization before implementation begins. Step 5 remains untouched.

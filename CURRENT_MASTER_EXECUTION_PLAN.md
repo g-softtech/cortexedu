@@ -72,3 +72,38 @@ pnpm --filter @schoolos/web start
 - **Platform Super Admin (Business Login):** `admin@schoolos.test` / `Password123!`
 - **Tenant Administrator:** `tenant.admin@schoolos.test` / `Password123!`
 - **Suspended Account:** `suspended@schoolos.test` / `Password123!`
+
+
+---
+
+## Hierarchy Correction Checkpoint: Tenant → School → Campus Baseline
+
+### 1. Architectural Correction
+- **Domain Hierarchy Enforced:** Organization (Tenant) → School → Campus.
+- **Relational Integrity:**
+  - Added `Campus` model with `@@unique([tenantId, schoolId, id])` and `@@unique([schoolId, code])`.
+  - Added composite foreign key `campuses(tenantId, schoolId) -> schools(tenantId, id)`.
+  - Updated `UserSchoolAccess` with composite foreign keys:
+    - `user_school_access(tenantId, schoolId) -> schools(tenantId, id)`
+    - `user_school_access(tenantId, schoolId, campusId) -> campuses(tenantId, schoolId, id)`
+  - Prevents cross-tenant and cross-school assignments at the database engine level.
+
+### 2. Access Uniqueness & NULL Semantics
+- Implemented dual partial unique indexes in PostgreSQL:
+  - `user_school_access_school_wide_idx`: `ON "user_school_access"("userId", "schoolId") WHERE "campusId" IS NULL` (at most 1 school-wide access row per user per school).
+  - `user_school_access_campus_specific_idx`: `ON "user_school_access"("userId", "schoolId", "campusId") WHERE "campusId" IS NOT NULL` (unique campus assignments per user).
+- Multi-campus coexistence: A user can hold separate access records for multiple campuses within the same school.
+- Zero data loss: Pre-existing school-wide access records remain intact with `campusId = NULL`.
+
+### 3. Verification Evidence
+- **Migration:** `20261014003000_add_campus_hierarchy` applied cleanly to `schoolos_v2_dev`.
+- **Drift Audit:** `prisma migrate status` confirms database schema is up to date, 2 applied migrations, 0 drift.
+- **Client Generation:** Prisma Client v5.22.0 regenerated and `@schoolos/database` compiled without errors.
+- **Automated Integrity Test Suite (`packages/database/test/integrity.test.js`):**
+  - Total Tests: 13
+  - Passed: 13 / 13 (100%)
+  - Evidence: Verified tenant slug uniqueness, per-tenant school code uniqueness, campus creation under school, cross-tenant campus rejection (negative FK test), role/permission bindings, user membership, school-wide access creation, duplicate school-wide rejection (partial index), multi-campus coexistence, duplicate campus rejection (partial index), cross-school campus rejection (negative composite FK test), cross-tenant school rejection (negative composite FK test), and preservation of pre-existing seed access rows.
+
+### 4. Next Roadmap Position
+- Resume Step 3: Update Business Login workspace discovery API (`apps/api`), seed data, and frontend workspace selection (`apps/web`) to use the Tenant → School → Campus hierarchy.
+- Do not begin Step 4 until Step 3 workspace discovery is verified.

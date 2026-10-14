@@ -1,61 +1,74 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 2 Complete (Core Identity & Tenancy Baseline Locked)
+## Status: Step 3 Complete (Business Login & Identity Vertical Slice Verified)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
 - **Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev`.
-- **Backend Port:** 3005
-- **Frontend Port:** 3002
+- **Backend API:** Port `3005` (`http://localhost:3005`)
+- **Frontend Web:** Port `3002` (`http://localhost:3002`)
+- **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
 - [x] **Step 2:** Core Identity & Tenancy Schema, initial migration, and integrity test suite.
-- [ ] **Step 3:** Backend Business Login & Identity vertical slice (`POST /api/v1/auth/login`, `GET /api/v1/auth/me`, workspace discovery).
-- [ ] **Step 4:** Frontend Application Shell, bespoke styling system, and Login interface.
-- [ ] **Step 5:** End-to-end integration verification (API + Real Browser against port 3005).
-- [ ] **Step 6:** Phase lock and Git checkpoint.
+- [x] **Step 3:** Backend Business Login & Identity vertical slice + Frontend Login/Dashboard + End-to-end Browser Verification.
+- [ ] **Step 4:** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms).
+- [ ] **Step 5:** Student & Guardian Management, Enrollments & Staff Profiles vertical slice.
+- [ ] **Step 6:** Phase locking & production readiness checkpoint.
 
 ---
 
-## Step 2 Verification Ledger
+## Step 3 Verification Ledger
 
-### 1. Database Schema & Migration
-- **Schema File:** `packages/database/prisma/schema.prisma`
-- **Migration Name:** `20261013084102_init`
-- **Applied Status:** 1 migration applied cleanly to `schoolos_v2_dev`. Database schema is up to date.
-- **Engine Version:** Prisma v5.22.0.
+### 1. Backend Architecture (`apps/api`)
+- **Framework:** NestJS v10 modular backend with strict 4-tier separation.
+- **Endpoints Implemented:**
+  - `POST /api/v1/auth/login` — Argon2id password verification, lockout protection, JWT issuance (15m TTL), audit logging.
+  - `GET /api/v1/auth/me` — Authoritative user context, platform/tenant role separation, portal routing.
+  - `GET /api/v1/auth/workspaces` — Workspace discovery partitioned by platform root vs tenant-scoped campuses.
+  - `POST /api/v1/auth/logout` — Session invalidation endpoint.
+- **Automated E2E Test Suite (`apps/api/test/auth.e2e.test.js`):**
+  - Total Tests: 10
+  - Passed: 10 / 10 (100%)
+  - Evidence: Verified Super Admin login, /me, workspaces, Tenant Admin login, /me, workspaces, invalid password (401), suspended user rejection (401), missing token protection (401), logout (200).
 
-### 2. Verified Tables (11 Total)
-1. `_prisma_migrations` — Migration ledger.
-2. `users` — Global user identity, unique normalized email, passwordHash, status, lockout timestamps.
-3. `tenants` — Tenant organization boundary with unique slug, status, domain.
-4. `schools` — School entities scoped to tenants with unique `(tenantId, code)`.
-5. `roles` — System template and tenant-scoped roles with unique `(tenantId, code)`.
-6. `permissions` — Fine-grained capability definitions.
-7. `role_permissions` — Many-to-many role-to-permission mapping with cascade deletes.
-8. `tenant_memberships` — Explicit user-to-tenant memberships with unique `(tenantId, userId)`.
-9. `member_role_assignments` — Role assignments per membership with restricted role deletion.
-10. `user_school_access` — Explicit school workspace access with unique `(userId, schoolId)`.
-11. `security_audit_logs` — Immutable security and authentication event ledger with `onDelete: SetNull`.
+### 2. Frontend Architecture (`apps/web`)
+- **Framework:** Next.js v16 (App Router, React 19).
+- **Styling:** Vanilla CSS design system with custom properties (`globals.css`).
+  - Brand Palette: Navy (`#0A192F`, `#0F2744`), Gold (`#D97706`, `#F59E0B`), Teal (`#0D9488`, `#14B8A6`).
+  - Features: Glassmorphism panels, glowing borders, smooth shadows, micro-animations, light/dark mode toggle.
+- **Pages:**
+  - `/login` — SchoolOS branded login card, email/password inputs, password visibility toggle, quick demo account pills, live error notifications.
+  - `/dashboard` — Authenticated identity card with platform role badge, organization info, assigned campus, authorized workspace list, and sign out button.
+- **Session Security:** In-memory token storage prevents persistent token theft from browser localStorage; session validation via `/api/v1/auth/me`.
 
-### 3. Automated Integrity Test Results (`packages/database/test/integrity.test.js`)
-- **Total Tests:** 10
-- **Passed:** 10 / 10 (100%)
-- **Test Details:**
-  1. `User Creation with distinct Platform Roles` (PASS)
-  2. `User Email uniqueness enforced at database level` (PASS)
-  3. `Tenant creation with unique slugs` (PASS)
-  4. `Schools scoped to tenants with unique codes per tenant` (PASS)
-  5. `Roles and Permissions with Tenant Scoping` (PASS)
-  6. `Tenant Memberships and Role Bindings` (PASS)
-  7. `UserSchoolAccess binds user to authorized schools in tenancy` (PASS)
-  8. `Strict Cross-Tenant Isolation in database queries` (PASS)
-  9. `Security Audit Log recording and non-destructive foreign keys` (PASS)
-  10. `Referential integrity cascades properly on Tenant deletion` (PASS)
+### 3. Live Browser Verification Results
+All tests executed in real browser via browser automation at `http://localhost:3002/login`:
+- [x] Page branding & layout verified in dark and light modes.
+- [x] Super Admin login (`admin@schoolos.test`) redirected to `/dashboard`.
+- [x] Dashboard display verified: "Platform SuperAdmin", "BUSINESS LOGIN: SUPER_ADMIN", "SchoolOS Platform Administration" workspace.
+- [x] Secure sign out verified: redirected to `/login`.
+- [x] Invalid credentials tested: error alert displayed "Invalid email or password".
+- [x] Suspended account tested: error alert displayed "Account is deactivated or suspended. Please contact your administrator."
+- [x] Browser recording captured and archived as WebP video artifact.
 
 ---
 
-## Next Milestone
-- **Step 3: Backend Business Login & Identity Vertical Slice** (Building the NestJS auth controller, services, argon2 password verification, JWT issuance, and `/auth/me` workspace discovery against `@schoolos/database`).
+## Service Startup Commands
+
+```powershell
+# 1. Start Backend API (Port 3005)
+cd C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2
+pnpm --filter @schoolos/api start
+
+# 2. Start Frontend Web (Port 3002)
+cd C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2
+pnpm --filter @schoolos/web start
+```
+
+## Test Credentials
+- **Platform Super Admin (Business Login):** `admin@schoolos.test` / `Password123!`
+- **Tenant Administrator:** `tenant.admin@schoolos.test` / `Password123!`
+- **Suspended Account:** `suspended@schoolos.test` / `Password123!`

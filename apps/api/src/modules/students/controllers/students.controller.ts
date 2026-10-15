@@ -1,0 +1,133 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Body,
+  Param,
+  Query,
+  Req,
+  UseGuards,
+  HttpCode,
+} from "@nestjs/common";
+import { StudentsService } from "../services/students.service.js";
+import {
+  CreateStudentDto,
+  UpdateStudentDto,
+  CreateGuardianDto,
+  LinkGuardianDto,
+} from "../dto/students.dto.js";
+import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
+
+@Controller("api/v1/students")
+@UseGuards(JwtAuthGuard)
+export class StudentsController {
+  constructor(private readonly studentsService: StudentsService) {}
+
+  // -------------------------------------------------------------
+  // STUDENTS DIRECTORY & PROFILE
+  // -------------------------------------------------------------
+
+  @Get()
+  async getStudents(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Query("campusId") campusId?: string,
+    @Query("status") status?: string,
+    @Query("search") search?: string,
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+  ) {
+    const data = await this.studentsService.getStudents(req.user.sub, schoolId, {
+      campusId,
+      status,
+      search,
+      page: page ? parseInt(page, 10) : 1,
+      limit: limit ? parseInt(limit, 10) : 50,
+    });
+    return { success: true, data };
+  }
+
+  @Post()
+  async createStudent(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: CreateStudentDto,
+  ) {
+    const data = await this.studentsService.createStudent(req.user.sub, schoolId, dto);
+    return { success: true, data };
+  }
+
+  @Get("guardians/search")
+  async searchGuardians(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Query("search") search?: string,
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+  ) {
+    const data = await this.studentsService.searchGuardians(
+      req.user.sub,
+      schoolId,
+      search,
+      page ? parseInt(page, 10) : 1,
+      limit ? parseInt(limit, 10) : 50,
+    );
+    return { success: true, data };
+  }
+
+  @Post("guardians")
+  async createGuardian(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: CreateGuardianDto,
+  ) {
+    const result = await this.studentsService.createGuardian(req.user.sub, schoolId, dto);
+    return { success: true, data: result.guardian, warning: result.duplicateWarning };
+  }
+
+  @Get(":id")
+  async getStudentById(
+    @Req() req: any,
+    @Param("id") studentId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.studentsService.getStudentById(req.user.sub, schoolId, studentId);
+    return { success: true, data };
+  }
+
+  @Patch(":id")
+  async updateStudent(
+    @Req() req: any,
+    @Param("id") studentId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: UpdateStudentDto,
+  ) {
+    const data = await this.studentsService.updateStudent(req.user.sub, schoolId, studentId, dto);
+    return { success: true, data };
+  }
+
+  @Post(":id/guardians/link")
+  async linkGuardian(
+    @Req() req: any,
+    @Param("id") studentId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: LinkGuardianDto,
+  ) {
+    const data = await this.studentsService.linkGuardian(req.user.sub, schoolId, studentId, dto);
+    return { success: true, data };
+  }
+
+  @Delete(":id/guardians/:guardianId")
+  @HttpCode(200)
+  async unlinkGuardian(
+    @Req() req: any,
+    @Param("id") studentId: string,
+    @Param("guardianId") guardianId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    await this.studentsService.unlinkGuardian(req.user.sub, schoolId, studentId, guardianId);
+    return { success: true, message: "Guardian unlinked successfully" };
+  }
+}

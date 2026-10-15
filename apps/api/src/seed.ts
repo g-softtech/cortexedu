@@ -5,7 +5,7 @@ dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env.development") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
-import { db, PlatformRole, TenantStatus, SchoolStatus, MembershipStatus, AcademicStatus } from "@schoolos/database";
+import { db, PlatformRole, TenantStatus, SchoolStatus, MembershipStatus, AcademicStatus, StudentStatus, Gender, GuardianRelationship } from "@schoolos/database";
 import * as argon2 from "argon2";
 
 async function seed() {
@@ -377,6 +377,126 @@ async function seed() {
     },
   });
   console.log("    ✓ Arms: SS1 Gold (Main Campus), SS1 Silver (North Wing)");
+
+  // 12. Student & Guardian Domain Seeds (Step 5A)
+  // Demo Student 1: Emeka Okonkwo at High School Main Campus
+  const student1 = await db.student.upsert({
+    where: { schoolId_studentNumber: { schoolId: highSchool.id, studentNumber: "DHS/2026/0001" } },
+    update: { currentCampusId: campusHighMain.id, status: StudentStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      currentCampusId: campusHighMain.id,
+      studentNumber: "DHS/2026/0001",
+      firstName: "Emeka",
+      lastName: "Okonkwo",
+      middleName: "Chidi",
+      gender: Gender.MALE,
+      dateOfBirth: new Date("2010-04-15"),
+      admissionDate: new Date("2026-09-01"),
+      nationality: "Nigerian",
+      status: StudentStatus.ACTIVE,
+    },
+  });
+
+  // Demo Student 2: Amina Yusuf at High School North Wing
+  const student2 = await db.student.upsert({
+    where: { schoolId_studentNumber: { schoolId: highSchool.id, studentNumber: "DHS/2026/0002" } },
+    update: { currentCampusId: campusHighNorth.id, status: StudentStatus.ACTIVE },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      currentCampusId: campusHighNorth.id,
+      studentNumber: "DHS/2026/0002",
+      firstName: "Amina",
+      lastName: "Yusuf",
+      gender: Gender.FEMALE,
+      dateOfBirth: new Date("2010-08-22"),
+      admissionDate: new Date("2026-09-01"),
+      nationality: "Nigerian",
+      status: StudentStatus.ACTIVE,
+    },
+  });
+  console.log("  ✓ Seeded Students:", student1.studentNumber, "(Main Campus),", student2.studentNumber, "(North Wing)");
+
+  // Demo Guardian 1: Chief Ngozi Okonkwo
+  let guardian1 = await db.guardian.findFirst({
+    where: { tenantId: tenant.id, phone: "+2348030001111" }
+  });
+  if (!guardian1) {
+    guardian1 = await db.guardian.create({
+      data: {
+        tenantId: tenant.id,
+        firstName: "Chief Ngozi",
+        lastName: "Okonkwo",
+        email: "ngozi.okonkwo@family.test",
+        phone: "+2348030001111",
+        address: "14 Victoria Island, Lagos",
+        occupation: "Civil Engineer",
+      }
+    });
+  }
+
+  // Demo Guardian 2: Alhaji Bello Yusuf
+  let guardian2 = await db.guardian.findFirst({
+    where: { tenantId: tenant.id, phone: "+2348030002222" }
+  });
+  if (!guardian2) {
+    guardian2 = await db.guardian.create({
+      data: {
+        tenantId: tenant.id,
+        firstName: "Alhaji Bello",
+        lastName: "Yusuf",
+        email: "bello.yusuf@family.test",
+        phone: "+2348030002222",
+        address: "8 Maitama District, Abuja",
+        occupation: "Chartered Accountant",
+      }
+    });
+  }
+  console.log("  ✓ Seeded Guardians:", guardian1.firstName, guardian1.lastName, ",", guardian2.firstName, guardian2.lastName);
+
+  // Link Primary Guardians
+  await db.studentGuardian.upsert({
+    where: { studentId_guardianId: { studentId: student1.id, guardianId: guardian1.id } },
+    update: { isPrimary: true, isEmergencyContact: true },
+    create: {
+      tenantId: tenant.id,
+      studentId: student1.id,
+      guardianId: guardian1.id,
+      relationship: GuardianRelationship.FATHER,
+      isPrimary: true,
+      isEmergencyContact: true,
+    },
+  });
+
+  await db.studentGuardian.upsert({
+    where: { studentId_guardianId: { studentId: student2.id, guardianId: guardian2.id } },
+    update: { isPrimary: true, isEmergencyContact: true },
+    create: {
+      tenantId: tenant.id,
+      studentId: student2.id,
+      guardianId: guardian2.id,
+      relationship: GuardianRelationship.FATHER,
+      isPrimary: true,
+      isEmergencyContact: true,
+    },
+  });
+  console.log("    ✓ Linked Primary Guardians for Emeka Okonkwo and Amina Yusuf");
+
+  // Sync SchoolSequence for 2026
+  await db.schoolSequence.upsert({
+    where: { schoolId_prefix_year: { schoolId: highSchool.id, prefix: "STUDENT", year: 2026 } },
+    update: { currentValue: 2 },
+    create: {
+      tenantId: tenant.id,
+      schoolId: highSchool.id,
+      prefix: "STUDENT",
+      year: 2026,
+      currentValue: 2,
+    },
+  });
+  console.log("    ✓ Synced SchoolSequence for DHS 2026 (currentValue: 2)");
 
   console.log("\n=== SEED COMPLETE ===");
   process.exit(0);

@@ -4,7 +4,8 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, WorkspaceItem, TenantWorkspace } from '@/context/auth-context';
 import { 
-  Shield, 
+  Shield,
+  Users, 
   LogOut, 
   Building2, 
   School, 
@@ -279,6 +280,55 @@ export default function DashboardPage() {
           style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
         >
           <span>Manage Academics</span>
+          <ArrowRight size={16} />
+        </button>
+      </section>
+
+      {/* Step 5A: Student Directory & Guardian Linking Quick Access Banner */}
+      <section className="glass-panel" style={{
+        padding: '1.25rem 1.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        background: 'linear-gradient(135deg, rgba(15, 39, 68, 0.7) 0%, rgba(245, 158, 11, 0.12) 100%)',
+        border: '1px solid rgba(245, 158, 11, 0.35)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '10px',
+            background: 'rgba(245, 158, 11, 0.2)',
+            border: '1px solid var(--gold-primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#FDE68A'
+          }}>
+            <Users size={22} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              Students & Guardians Directory
+              <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(20, 184, 166, 0.2)', color: '#5EEAD4', border: '1px solid rgba(20, 184, 166, 0.4)' }}>
+                Step 5A Slice
+              </span>
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Student Profiles, School-Scoped Sequence IDs, and Tenant Guardian Relationships
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="nav-students-btn"
+          onClick={() => router.push('/dashboard/students')}
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
+        >
+          <span>Manage Students & Guardians</span>
           <ArrowRight size={16} />
         </button>
       </section>

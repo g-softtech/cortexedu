@@ -1,0 +1,315 @@
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from "@nestjs/common";
+import { db, PlatformRole } from "@schoolos/database";
+import { StudentsRepository } from "../repositories/students.repository.js";
+import {
+  CreateStudentDto,
+  UpdateStudentDto,
+  CreateGuardianDto,
+  LinkGuardianDto,
+} from "../dto/students.dto.js";
+
+@Injectable()
+export class StudentsService {
+  constructor(private readonly studentsRepo: StudentsRepository) {}
+
+  /**
+   * Authorize caller access to target school and derive tenant context
+   */
+  private async authorizeSchoolAccess(userId: string, schoolId: string) {
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      include: {
+        tenantMemberships: {
+          include: {
+            roleAssignments: {
+              include: {
+                role: true,
+              },
+            },
+          },
+        },
+        schoolAccess: {
+          include: { school: true, campus: true },
+        },
+      },
+    });
+
+    if (!user) {
+      throw new ForbiddenException("Authenticated identity not found");
+    }
+
+    if (!schoolId) {
+      throw new BadRequestException("schoolId query parameter is required");
+    }
+
+    const school = await db.school.findUnique({ where: { id: schoolId } });
+    if (!school) {
+      throw new NotFoundException("School not found");
+    }
+
+    if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      return {
+        tenantId: school.tenantId,
+        school,
+        isCampusRestricted: false,
+        authorizedCampusId: null,
+      };
+    }
+
+    // Check membership in the school's tenant
+    const membership = user.tenantMemberships.find(
+      (m) => m.tenantId === school.tenantId && m.status === "ACTIVE",
+    );
+    if (!membership) {
+      throw new ForbiddenException("User does not belong to this organization");
+    }
+
+    // Check if user is a Tenant Admin
+    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const isTenantAdmin = roles.includes("TENANT_ADMIN");
+
+    if (isTenantAdmin) {
+      return {
+        tenantId: school.tenantId,
+        school,
+        isCampusRestricted: false,
+        authorizedCampusId: null,
+      };
+    }
+
+    // Check school access
+    const access = user.schoolAccess.find((a) => a.schoolId === schoolId && a.status === "ACTIVE");
+    if (!access) {
+      throw new ForbiddenException("User lacks authorization for this school");
+    }
+
+    return {
+      tenantId: access.tenantId,
+      school: access.school,
+      isCampusRestricted: access.campusId !== null,
+      authorizedCampusId: access.campusId,
+    };
+  }
+
+  async getStudents(
+    userId: string,
+    schoolId: string,
+    filter: { campusId?: string; status?: any; search?: string; page?: number; limit?: number },
+  ) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+
+    // If caller is campus restricted, enforce their campus
+    let targetCampusId = filter.campusId;
+    if (auth.isCampusRestricted) {
+      targetCampusId = auth.authorizedCampusId!;
+    }
+
+    const page = Math.max(1, filter.page || 1);
+    const limit = Math.min(100, Math.max(1, filter.limit || 50));
+    const skip = (page - 1) * limit;
+
+    return this.studentsRepo.findStudents({
+      tenantId: auth.tenantId,
+      schoolId,
+      campusId: targetCampusId,
+      status: filter.status,
+      search: filter.search,
+      skip,
+      take: limit,
+    });
+  }
+
+  async getStudentById(userId: string, schoolId: string, studentId: string) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+    const student = await this.studentsRepo.findStudentById(studentId, schoolId);
+    if (!student) {
+      throw new NotFoundException("Student record not found in this school");
+    }
+
+    if (auth.isCampusRestricted && student.currentCampusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Access to student from another campus is forbidden");
+    }
+
+    return student;
+  }
+
+  async createStudent(userId: string, schoolId: string, dto: CreateStudentDto) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+
+    if (auth.isCampusRestricted) {
+      if (dto.currentCampusId && dto.currentCampusId !== auth.authorizedCampusId) {
+        throw new ForbiddenException("Cannot register student into a different campus");
+      }
+      dto.currentCampusId = auth.authorizedCampusId!;
+    }
+
+    // Validate DOB < admissionDate
+    if (dto.dateOfBirth && dto.admissionDate) {
+      const dob = new Date(dto.dateOfBirth);
+      const adm = new Date(dto.admissionDate);
+      if (dob >= adm) {
+        throw new BadRequestException("Date of birth must be prior to admission date");
+      }
+    }
+
+    // Validate currentCampusId belongs to this school if provided
+    if (dto.currentCampusId) {
+      const campus = await db.campus.findFirst({
+        where: { id: dto.currentCampusId, schoolId, tenantId: auth.tenantId },
+      });
+      if (!campus) {
+        throw new BadRequestException("Specified campus does not belong to this school");
+      }
+    }
+
+    // Concurrency-safe sequential student number generation
+    const year = dto.admissionDate
+      ? new Date(dto.admissionDate).getFullYear()
+      : new Date().getFullYear();
+
+    let studentNumber: string;
+    if (dto.customStudentNumber && dto.customStudentNumber.trim()) {
+      const customNum = dto.customStudentNumber.trim();
+      const existing = await db.student.findUnique({
+        where: { schoolId_studentNumber: { schoolId, studentNumber: customNum } },
+      });
+      if (existing) {
+        throw new BadRequestException(`Student number "${customNum}" is already in use at this school`);
+      }
+      studentNumber = customNum;
+    } else {
+      studentNumber = await this.studentsRepo.generateStudentNumber(
+        auth.tenantId,
+        schoolId,
+        auth.school.code,
+        year,
+      );
+    }
+
+    try {
+      return await this.studentsRepo.createStudent(auth.tenantId, schoolId, studentNumber, dto);
+    } catch (err: any) {
+      if (err.code === "P2002" || err.message?.includes("Unique constraint")) {
+        throw new BadRequestException(`Student number "${studentNumber}" already exists in this school`);
+      }
+      throw err;
+    }
+  }
+
+  async updateStudent(userId: string, schoolId: string, studentId: string, dto: UpdateStudentDto) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+    const existing = await this.studentsRepo.findStudentById(studentId, schoolId);
+    if (!existing) {
+      throw new NotFoundException("Student record not found in this school");
+    }
+
+    if (auth.isCampusRestricted && existing.currentCampusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Cannot modify student from another campus");
+    }
+
+    if (dto.dateOfBirth && dto.admissionDate) {
+      if (new Date(dto.dateOfBirth) >= new Date(dto.admissionDate)) {
+        throw new BadRequestException("Date of birth must be prior to admission date");
+      }
+    }
+
+    if (dto.currentCampusId) {
+      const campus = await db.campus.findFirst({
+        where: { id: dto.currentCampusId, schoolId, tenantId: auth.tenantId },
+      });
+      if (!campus) {
+        throw new BadRequestException("Specified campus does not belong to this school");
+      }
+    }
+
+    return this.studentsRepo.updateStudent(studentId, schoolId, dto);
+  }
+
+  // GUARDIAN SERVICES
+  async searchGuardians(userId: string, schoolId: string, search?: string, page = 1, limit = 50) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+    const skip = (Math.max(1, page) - 1) * limit;
+    return this.studentsRepo.findGuardians(auth.tenantId, search, skip, limit);
+  }
+
+  async createGuardian(userId: string, schoolId: string, dto: CreateGuardianDto) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+
+    // Duplicate detection warning
+    const duplicate = await this.studentsRepo.findGuardianDuplicate(
+      auth.tenantId,
+      dto.firstName,
+      dto.lastName,
+      dto.phone,
+      dto.email,
+    );
+
+    const guardian = await this.studentsRepo.createGuardian(auth.tenantId, dto);
+
+    return {
+      guardian,
+      duplicateWarning: duplicate
+        ? {
+            message: "A guardian with matching name and contact details already exists in this tenant.",
+            existingGuardianId: duplicate.id,
+          }
+        : null,
+    };
+  }
+
+  async linkGuardian(userId: string, schoolId: string, studentId: string, dto: LinkGuardianDto) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+    const student = await this.studentsRepo.findStudentById(studentId, schoolId);
+    if (!student) {
+      throw new NotFoundException("Student record not found in this school");
+    }
+
+    if (auth.isCampusRestricted && student.currentCampusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Cannot link guardian to student from another campus");
+    }
+
+    const guardian = await db.guardian.findFirst({
+      where: { id: dto.guardianId, tenantId: auth.tenantId },
+    });
+    if (!guardian) {
+      throw new NotFoundException("Guardian not found in this tenant organization");
+    }
+
+    return this.studentsRepo.linkGuardian(auth.tenantId, studentId, dto.guardianId, {
+      relationship: dto.relationship,
+      isPrimary: dto.isPrimary,
+      isEmergencyContact: dto.isEmergencyContact,
+    });
+  }
+
+  async unlinkGuardian(userId: string, schoolId: string, studentId: string, guardianId: string) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+    const student = await this.studentsRepo.findStudentById(studentId, schoolId);
+    if (!student) {
+      throw new NotFoundException("Student record not found in this school");
+    }
+
+    if (auth.isCampusRestricted && student.currentCampusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Cannot modify student from another campus");
+    }
+
+    const link = await db.studentGuardian.findUnique({
+      where: {
+        studentId_guardianId: {
+          studentId,
+          guardianId,
+        },
+      },
+    });
+    if (!link) {
+      throw new NotFoundException("Guardian link not found for this student");
+    }
+
+    return this.studentsRepo.unlinkGuardian(studentId, guardianId);
+  }
+}

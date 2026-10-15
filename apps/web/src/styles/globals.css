@@ -9,6 +9,7 @@
   --bg-card: rgba(10, 25, 46, 0.85);
   --bg-card-hover: rgba(15, 39, 68, 0.9);
   --bg-input: rgba(15, 23, 42, 0.7);
+  --bg-secondary: #0F172A;
   --border-card: rgba(217, 119, 6, 0.25);
   --border-subtle: rgba(255, 255, 255, 0.1);
   --border-focus: #F59E0B;
@@ -42,6 +43,7 @@
   --bg-card: rgba(255, 255, 255, 0.95);
   --bg-card-hover: #FFFFFF;
   --bg-input: #F1F5F9;
+  --bg-secondary: #F1F5F9;
   --border-card: rgba(217, 119, 6, 0.3);
   --border-subtle: rgba(0, 0, 0, 0.1);
   --border-focus: #D97706;
@@ -232,3 +234,125 @@ h1, h2, h3, h4, h5, h6 {
   background: rgba(255, 255, 255, 0.15);
   border-color: var(--border-focus);
 }
+
+/* -------------------------------------------------------------
+ * Dropdown & Select Readability (Defect 1)
+ * ------------------------------------------------------------- */
+select, .select-field {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.6rem 0.85rem;
+  font-size: 0.9rem;
+  font-family: var(--font-sans);
+  outline: none;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+select:focus, .select-field:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+
+select:disabled, .select-field:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background-color: var(--bg-input);
+}
+
+/* Explicit option readability in all browser engines and OS themes */
+select option {
+  background-color: #0F172A;
+  color: #F8FAFC;
+  padding: 0.5rem;
+  font-size: 0.9rem;
+}
+
+[data-theme="light"] select option {
+  background-color: #FFFFFF;
+  color: #0F172A;
+}
+
+select option:checked {
+  background-color: #1E3A8A;
+  color: #FFFFFF;
+}
+
+[data-theme="light"] select option:checked {
+  background-color: #E2E8F0;
+  color: #0F172A;
+}
+
+/* -------------------------------------------------------------
+ * Pagination Controls (Defect 5)
+ * ------------------------------------------------------------- */
+.pagination-container {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.pagination-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 0.5rem;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.pagination-btn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: var(--border-focus);
+  color: #FDE68A;
+}
+
+.pagination-btn.active {
+  background: var(--gold-primary);
+  border-color: var(--gold-glow);
+  color: #070B14;
+  font-weight: 700;
+}
+
+.pagination-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Modal Error Container (Defect 3) */
+.modal-error-banner {
+  background: var(--danger-bg);
+  border: 1px solid var(--danger);
+  color: #FCA5A5;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+

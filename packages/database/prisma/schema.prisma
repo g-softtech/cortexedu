@@ -34,6 +34,34 @@ enum AcademicStatus {
   ARCHIVED
 }
 
+enum StudentStatus {
+  APPLIED
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  EXPELLED
+  GRADUATED
+  WITHDRAWN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum GuardianRelationship {
+  FATHER
+  MOTHER
+  GUARDIAN
+  STEP_FATHER
+  STEP_MOTHER
+  UNCLE
+  AUNT
+  SIBLING
+  OTHER
+}
+
 enum SchoolStatus {
   ACTIVE
   INACTIVE
@@ -116,6 +144,10 @@ model Tenant {
   academicTerms     AcademicTerm[]
   classes           Class[]
   classArms         ClassArm[]
+  students          Student[]
+  guardians         Guardian[]
+  studentGuardians  StudentGuardian[]
+  schoolSequences   SchoolSequence[]
 
   @@index([slug])
   @@index([status])
@@ -138,6 +170,8 @@ model School {
   academicTerms     AcademicTerm[]
   classes           Class[]
   classArms         ClassArm[]
+  students          Student[]
+  schoolSequences   SchoolSequence[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -159,6 +193,7 @@ model Campus {
   school            School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   userSchoolAccess  UserSchoolAccess[]
   classArms         ClassArm[]
+  students          Student[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -402,4 +437,103 @@ model ClassArm {
   @@index([classId])
   @@index([campusId])
   @@map("class_arms")
+}
+
+
+// -------------------------------------------------------------
+// STUDENT & GUARDIAN DOMAIN (Step 5A)
+// -------------------------------------------------------------
+
+model Student {
+  id              String        @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  currentCampusId String?
+  studentNumber   String        // e.g. "DHS/2026/0001"
+  firstName       String
+  lastName        String
+  middleName      String?
+  gender          Gender        @default(MALE)
+  dateOfBirth     DateTime?
+  admissionDate   DateTime      @default(now())
+  nationality     String?
+  status          StudentStatus @default(ACTIVE)
+  photoUrl        String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school          School        @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  currentCampus   Campus?       @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  guardians       StudentGuardian[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, studentNumber])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([currentCampusId])
+  @@index([status])
+  @@map("students")
+}
+
+model Guardian {
+  id          String   @id @default(uuid())
+  tenantId    String
+  firstName   String
+  lastName    String
+  email       String?
+  phone       String?
+  address     String?
+  occupation  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  students    StudentGuardian[]
+
+  @@index([tenantId])
+  @@index([email])
+  @@index([phone])
+  @@map("guardians")
+}
+
+model StudentGuardian {
+  id                 String               @id @default(uuid())
+  tenantId           String
+  studentId          String
+  guardianId         String
+  relationship       GuardianRelationship @default(GUARDIAN)
+  isPrimary          Boolean              @default(false)
+  isEmergencyContact Boolean              @default(false)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  tenant             Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student            Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  guardian           Guardian             @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, guardianId])
+  @@index([tenantId])
+  @@index([studentId])
+  @@index([guardianId])
+  @@map("student_guardians")
+}
+
+model SchoolSequence {
+  id           String   @id @default(uuid())
+  tenantId     String
+  schoolId     String
+  prefix       String   // e.g., "STUDENT"
+  year         Int      // e.g., 2026
+  currentValue Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School   @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([schoolId, prefix, year])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@map("school_sequences")
 }

@@ -565,6 +565,66 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
 
 ---
 
+### Step 5B Quality Audit & Cross-Cutting Fix: Cross-Application In-Modal Error Handling
+
+1. **Inventory of Audited Modals (12 Total across `schoolOS-v2`):**
+   - **Academics (`/dashboard/academics`):**
+     1. Create Academic Session / Year (`isYearModalOpen`)
+     2. Create Academic Term (`isTermModalOpen`)
+     3. Create Academic Class (`isClassModalOpen`)
+     4. Create Class Arm / Stream (`isArmModalOpen`)
+     5. Create School Campus (`isCampusModalOpen`)
+     6. Class & Arm Roster Viewer (`isRosterModalOpen`)
+   - **Student & Guardian Directory (`/dashboard/students`):**
+     7. Register New Student (`isStudentModalOpen`)
+     8. Create Guardian Profile (`isGuardianModalOpen`)
+   - **Student Profile Lifecycle (`/dashboard/students/[studentId]`):**
+     9. Link Guardian to Student (`isLinkModalOpen`)
+     10. Enroll Student in Class (`isEnrollModalOpen`)
+     11. Transfer Class or Campus (`isTransferModalOpen`)
+     12. Withdraw Student (`isWithdrawModalOpen`)
+
+2. **Root Cause Analysis:**
+   - In `academics/page.tsx`, modal submission errors were captured by handlers and routed to page-level `error` state.
+   - The page error banner was rendered in normal static flow behind the fixed modal backdrop overlay (`position: fixed, inset: 0, zIndex: 1000, background: rgba(0,0,0,0.7)`), making it completely invisible to users while the modal was open.
+   - None of the 5 creation modals in `academics/page.tsx` contained an in-modal error container or pending submission state (`isSubmitting`), allowing duplicate submissions.
+   - In `students/page.tsx` and `students/[studentId]/page.tsx`, modal open triggers failed to reset `modalError(null)`, leaving stale error messages on reopened modals.
+   - Contrast issue: `.modal-error-banner` text color `#FCA5A5` had insufficient contrast in Light Mode against alert backgrounds.
+
+3. **Corrections Implemented:**
+   - **CSS Theme Tokens (`apps/web/src/styles/globals.css`):**
+     - Defined `--danger-text: #FCA5A5;` for dark mode and `--danger-text: #991B1B;` for light mode (`[data-theme="light"]`).
+     - Updated `.modal-error-banner` to use `color: var(--danger-text)` ensuring WCAG AA compliant contrast in both light and dark modes.
+   - **Academics Modals (`academics/page.tsx`):**
+     - Added `modalError` and `isSubmitting` states.
+     - Added client-side date & required field validation (e.g. End Date strictly after Start Date).
+     - Bound in-modal error banner (`<div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">`) inside all 5 creation modals.
+     - Disabled submit buttons during submission with dynamic loading labels (`Creating Session...`, `Creating Term...`, etc.).
+     - Reset `setModalError(null)` on modal open triggers and Cancel buttons.
+     - Preserved all user-entered inputs on API/validation failure without closing modals.
+   - **Student & Guardian Directory (`students/page.tsx`):**
+     - Added `setModalError(null)` to `#register-student-btn` and `#create-guardian-btn` triggers.
+     - Added `role="alert" aria-live="assertive"` for screen-reader error announcements.
+   - **Student Profile Lifecycle (`students/[studentId]/page.tsx`):**
+     - Added `setModalError(null)` to `#link-guardian-btn` trigger.
+     - Added `role="alert" aria-live="assertive"` to all 4 dialog error banners (Enroll, Transfer, Withdraw, Link Guardian).
+
+4. **Verification Evidence:**
+   - **TypeScript & Web Production Build:** `pnpm --filter @schoolos/web build` passed with zero errors.
+   - **API Regression Suites:** 100% PASS (60/60 tests):
+     - `node apps/api/test/academics.e2e.test.js` (12/12 PASS)
+     - `node apps/api/test/enrollments.e2e.test.js` (14/14 PASS)
+     - `node apps/api/test/auth.e2e.test.js` (11/11 PASS)
+     - `node apps/api/test/students.e2e.test.js` (23/23 PASS)
+   - **Automated Browser Testing:**
+     - Verified invalid Session date (End Date < Start Date): modal stayed open, `#modal-error-alert` showed "End Date must be strictly after Start Date", inputs preserved (`academics_session_error_1792099108221.png`).
+     - Verified duplicate Class code (SS1): modal stayed open, `#modal-error-alert` displayed server conflict error "Class with code 'SS1' already exists for this school", inputs preserved (`academics_class_error_1792099444888.png`).
+     - Verified student registration date validation (DOB > Admission Date): modal stayed open, in-modal error alert displayed, inputs preserved (`student_registration_modal_error_1792099631760.png`).
+     - Verified Link Guardian validation and stale error reset on modal reopen.
+     - Verified high-contrast error rendering in both Dark Mode and Light Mode.
+
+---
+
 ### Sub-Phase 5C: Staff Profiles & Campus Allocations Vertical Slice
 
 1. **Database Schema (`packages/database`):**

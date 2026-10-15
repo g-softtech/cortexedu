@@ -37,6 +37,8 @@ export default function AcademicsPage() {
   const [loadingData, setLoadingData] = useState<boolean>(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Modals
   const [isYearModalOpen, setIsYearModalOpen] = useState(false);
@@ -187,18 +189,37 @@ export default function AcademicsPage() {
   // Actions
   const handleCreateYear = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
+    if (!yearName.trim()) {
+      setModalError('Session Name is required');
+      return;
+    }
+    if (!yearCode.trim()) {
+      setModalError('Session Code is required');
+      return;
+    }
+    if (!yearStart || !yearEnd) {
+      setModalError('Start Date and End Date are required');
+      return;
+    }
+    if (new Date(yearEnd) <= new Date(yearStart)) {
+      setModalError('End Date must be strictly after Start Date');
+      return;
+    }
     try {
+      setIsSubmitting(true);
       await apiFetch(`api/v1/academics/years?schoolId=${selectedSchoolId}`, {
         method: 'POST',
         body: JSON.stringify({
-          name: yearName,
-          code: yearCode,
+          name: yearName.trim(),
+          code: yearCode.trim(),
           startDate: new Date(yearStart).toISOString(),
           endDate: new Date(yearEnd).toISOString(),
           isCurrent: yearIsCurrent,
         }),
       });
       setIsYearModalOpen(false);
+      setModalError(null);
       setYearName('');
       setYearCode('');
       setYearStart('');
@@ -206,7 +227,9 @@ export default function AcademicsPage() {
       showToast('Academic Year created successfully!');
       loadAcademicsData();
     } catch (err: any) {
-      setError(err.message);
+      setModalError(err.message || 'Failed to create academic session');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -218,25 +241,48 @@ export default function AcademicsPage() {
       showToast('Current Academic Session updated!');
       loadAcademicsData();
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Failed to update current academic session');
     }
   };
 
   const handleCreateTerm = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
+    if (!termYearId) {
+      setModalError('Academic session is required');
+      return;
+    }
+    if (!termName.trim()) {
+      setModalError('Term Name is required');
+      return;
+    }
+    if (!termCode.trim()) {
+      setModalError('Term Code is required');
+      return;
+    }
+    if (!termStart || !termEnd) {
+      setModalError('Start Date and End Date are required');
+      return;
+    }
+    if (new Date(termEnd) <= new Date(termStart)) {
+      setModalError('End Date must be strictly after Start Date');
+      return;
+    }
     try {
+      setIsSubmitting(true);
       await apiFetch(`api/v1/academics/terms?schoolId=${selectedSchoolId}`, {
         method: 'POST',
         body: JSON.stringify({
           academicYearId: termYearId,
-          name: termName,
-          code: termCode,
+          name: termName.trim(),
+          code: termCode.trim(),
           startDate: new Date(termStart).toISOString(),
           endDate: new Date(termEnd).toISOString(),
           isCurrent: false,
         }),
       });
       setIsTermModalOpen(false);
+      setModalError(null);
       setTermName('');
       setTermCode('');
       setTermStart('');
@@ -244,7 +290,9 @@ export default function AcademicsPage() {
       showToast('Term created successfully!');
       loadAcademicsData();
     } catch (err: any) {
-      setError(err.message);
+      setModalError(err.message || 'Failed to create academic term');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -256,44 +304,73 @@ export default function AcademicsPage() {
       showToast('Current Academic Term updated!');
       loadAcademicsData();
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Failed to update current academic term');
     }
   };
 
   const handleCreateClass = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
+    if (!className.trim()) {
+      setModalError('Class Name is required');
+      return;
+    }
+    if (!classCode.trim()) {
+      setModalError('Class Code is required');
+      return;
+    }
     try {
+      setIsSubmitting(true);
       await apiFetch(`api/v1/academics/classes?schoolId=${selectedSchoolId}`, {
         method: 'POST',
         body: JSON.stringify({
-          name: className,
-          code: classCode,
+          name: className.trim(),
+          code: classCode.trim(),
           displayOrder: classes.length + 1,
         }),
       });
       setIsClassModalOpen(false);
+      setModalError(null);
       setClassName('');
       setClassCode('');
       showToast('Class created successfully!');
       loadAcademicsData();
     } catch (err: any) {
-      setError(err.message);
+      setModalError(err.message || 'Failed to create academic class');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleCreateArm = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
+    if (!armName.trim()) {
+      setModalError('Arm Name is required');
+      return;
+    }
+    if (!armCode.trim()) {
+      setModalError('Arm Code is required');
+      return;
+    }
+    const capNum = parseInt(armCapacity, 10);
+    if (isNaN(capNum) || capNum <= 0) {
+      setModalError('Capacity must be a positive integer');
+      return;
+    }
     try {
+      setIsSubmitting(true);
       await apiFetch(`api/v1/academics/classes/${armClassId}/arms?schoolId=${selectedSchoolId}`, {
         method: 'POST',
         body: JSON.stringify({
-          name: armName,
-          code: armCode,
-          capacity: parseInt(armCapacity, 10) || 35,
+          name: armName.trim(),
+          code: armCode.trim(),
+          capacity: capNum || 35,
           campusId: armCampusId || undefined,
         }),
       });
       setIsArmModalOpen(false);
+      setModalError(null);
       setArmName('');
       setArmCode('');
       setArmCapacity('35');
@@ -301,27 +378,42 @@ export default function AcademicsPage() {
       showToast('Class Arm created successfully!');
       loadAcademicsData();
     } catch (err: any) {
-      setError(err.message);
+      setModalError(err.message || 'Failed to create class stream (arm)');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleCreateCampus = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
+    if (!campusName.trim()) {
+      setModalError('Campus Name is required');
+      return;
+    }
+    if (!campusCode.trim()) {
+      setModalError('Campus Code is required');
+      return;
+    }
     try {
+      setIsSubmitting(true);
       await apiFetch(`api/v1/academics/campuses?schoolId=${selectedSchoolId}`, {
         method: 'POST',
         body: JSON.stringify({
-          name: campusName,
-          code: campusCode,
+          name: campusName.trim(),
+          code: campusCode.trim(),
         }),
       });
       setIsCampusModalOpen(false);
+      setModalError(null);
       setCampusName('');
       setCampusCode('');
       showToast('Campus created successfully!');
       loadAcademicsData();
     } catch (err: any) {
-      setError(err.message);
+      setModalError(err.message || 'Failed to create campus');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -406,10 +498,10 @@ export default function AcademicsPage() {
       )}
 
       {error && (
-        <div style={{
+        <div role="alert" aria-live="assertive" style={{
           background: 'var(--danger-bg)',
           border: '1px solid var(--danger)',
-          color: '#FCA5A5',
+          color: 'var(--danger-text)',
           padding: '0.75rem 1.25rem',
           borderRadius: '10px',
           display: 'flex',
@@ -500,7 +592,7 @@ export default function AcademicsPage() {
                 <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Academic Sessions</h3>
                 <button
                   id="open-create-year-btn"
-                  onClick={() => setIsYearModalOpen(true)}
+                  onClick={() => { setModalError(null); setIsYearModalOpen(true); }}
                   className="btn-primary"
                   style={{ padding: '0.45rem 0.95rem', fontSize: '0.85rem' }}
                 >
@@ -558,7 +650,7 @@ export default function AcademicsPage() {
                           )}
                           <button
                             id={`add-term-btn-${y.code}`}
-                            onClick={() => { setTermYearId(y.id); setIsTermModalOpen(true); }}
+                            onClick={() => { setModalError(null); setTermYearId(y.id); setIsTermModalOpen(true); }}
                             style={{
                               background: 'rgba(20, 184, 166, 0.15)',
                               border: '1px solid var(--teal-primary)',
@@ -659,7 +751,7 @@ export default function AcademicsPage() {
                   </div>
                   <button
                     id="open-create-class-btn"
-                    onClick={() => setIsClassModalOpen(true)}
+                    onClick={() => { setModalError(null); setIsClassModalOpen(true); }}
                     className="btn-primary"
                     style={{ padding: '0.45rem 0.95rem', fontSize: '0.85rem' }}
                   >
@@ -821,7 +913,7 @@ export default function AcademicsPage() {
                             </button>
                             <button
                               id={`add-arm-btn-${c.code}`}
-                              onClick={() => { setArmClassId(c.id); setIsArmModalOpen(true); }}
+                              onClick={() => { setModalError(null); setArmClassId(c.id); setIsArmModalOpen(true); }}
                               style={{
                                 background: 'rgba(217, 119, 6, 0.15)',
                                 border: '1px solid var(--gold-primary)',
@@ -1016,7 +1108,7 @@ export default function AcademicsPage() {
                 <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>School Campuses</h3>
                 <button
                   id="open-create-campus-btn"
-                  onClick={() => setIsCampusModalOpen(true)}
+                  onClick={() => { setModalError(null); setIsCampusModalOpen(true); }}
                   className="btn-primary"
                   style={{ padding: '0.45rem 0.95rem', fontSize: '0.85rem' }}
                 >
@@ -1079,6 +1171,14 @@ export default function AcademicsPage() {
         }}>
           <div className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 700 }}>New Academic Session</h3>
+
+            {modalError && (
+              <div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
+                <AlertCircle size={18} />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleCreateYear} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Session Name</label>
@@ -1137,11 +1237,11 @@ export default function AcademicsPage() {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <button type="button" onClick={() => setIsYearModalOpen(false)} className="btn-secondary">
+                <button type="button" onClick={() => { setIsYearModalOpen(false); setModalError(null); }} className="btn-secondary">
                   Cancel
                 </button>
-                <button id="submit-create-year-btn" type="submit" className="btn-primary">
-                  Create Session
+                <button id="submit-create-year-btn" type="submit" disabled={isSubmitting} className="btn-primary">
+                  {isSubmitting ? 'Creating Session...' : 'Create Session'}
                 </button>
               </div>
             </form>
@@ -1157,6 +1257,14 @@ export default function AcademicsPage() {
         }}>
           <div className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Add Term to Session</h3>
+
+            {modalError && (
+              <div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
+                <AlertCircle size={18} />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleCreateTerm} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Term Name</label>
@@ -1206,11 +1314,11 @@ export default function AcademicsPage() {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <button type="button" onClick={() => setIsTermModalOpen(false)} className="btn-secondary">
+                <button type="button" onClick={() => { setIsTermModalOpen(false); setModalError(null); }} className="btn-secondary">
                   Cancel
                 </button>
-                <button id="submit-create-term-btn" type="submit" className="btn-primary">
-                  Create Term
+                <button id="submit-create-term-btn" type="submit" disabled={isSubmitting} className="btn-primary">
+                  {isSubmitting ? 'Creating Term...' : 'Create Term'}
                 </button>
               </div>
             </form>
@@ -1226,6 +1334,14 @@ export default function AcademicsPage() {
         }}>
           <div className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 700 }}>New Academic Class</h3>
+
+            {modalError && (
+              <div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
+                <AlertCircle size={18} />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleCreateClass} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Class Name</label>
@@ -1251,11 +1367,11 @@ export default function AcademicsPage() {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <button type="button" onClick={() => setIsClassModalOpen(false)} className="btn-secondary">
+                <button type="button" onClick={() => { setIsClassModalOpen(false); setModalError(null); }} className="btn-secondary">
                   Cancel
                 </button>
-                <button id="submit-create-class-btn" type="submit" className="btn-primary">
-                  Create Class
+                <button id="submit-create-class-btn" type="submit" disabled={isSubmitting} className="btn-primary">
+                  {isSubmitting ? 'Creating Class...' : 'Create Class'}
                 </button>
               </div>
             </form>
@@ -1271,6 +1387,14 @@ export default function AcademicsPage() {
         }}>
           <div className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Add Stream (Arm)</h3>
+
+            {modalError && (
+              <div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
+                <AlertCircle size={18} />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleCreateArm} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Arm Name</label>
@@ -1323,11 +1447,11 @@ export default function AcademicsPage() {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <button type="button" onClick={() => setIsArmModalOpen(false)} className="btn-secondary">
+                <button type="button" onClick={() => { setIsArmModalOpen(false); setModalError(null); }} className="btn-secondary">
                   Cancel
                 </button>
-                <button id="submit-create-arm-btn" type="submit" className="btn-primary">
-                  Create Arm
+                <button id="submit-create-arm-btn" type="submit" disabled={isSubmitting} className="btn-primary">
+                  {isSubmitting ? 'Creating Arm...' : 'Create Arm'}
                 </button>
               </div>
             </form>
@@ -1343,6 +1467,14 @@ export default function AcademicsPage() {
         }}>
           <div className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 700 }}>New Campus</h3>
+
+            {modalError && (
+              <div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
+                <AlertCircle size={18} />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleCreateCampus} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Campus Name</label>
@@ -1368,11 +1500,11 @@ export default function AcademicsPage() {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <button type="button" onClick={() => setIsCampusModalOpen(false)} className="btn-secondary">
+                <button type="button" onClick={() => { setIsCampusModalOpen(false); setModalError(null); }} className="btn-secondary">
                   Cancel
                 </button>
-                <button id="submit-create-campus-btn" type="submit" className="btn-primary">
-                  Create Campus
+                <button id="submit-create-campus-btn" type="submit" disabled={isSubmitting} className="btn-primary">
+                  {isSubmitting ? 'Creating Campus...' : 'Create Campus'}
                 </button>
               </div>
             </form>
@@ -1444,7 +1576,7 @@ export default function AcademicsPage() {
             </div>
 
             {rosterError && (
-              <div className="modal-error-banner">
+              <div className="modal-error-banner" role="alert" aria-live="assertive">
                 <AlertCircle size={18} />
                 <span>{rosterError}</span>
               </div>

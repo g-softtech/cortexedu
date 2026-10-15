@@ -316,7 +316,7 @@ function StudentDetailContent() {
   if (error || !student) {
     return (
       <main style={{ minHeight: '100vh', padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
-        <div style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger)', color: '#FCA5A5', padding: '1.5rem', borderRadius: '12px' }}>
+        <div role="alert" aria-live="assertive" style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger)', color: 'var(--danger-text)', padding: '1.5rem', borderRadius: '12px' }}>
           <p style={{ fontWeight: 700 }}>{error || 'Student profile not found'}</p>
           <Link href={schoolId ? `/dashboard/students?schoolId=${schoolId}` : '/dashboard/students'} style={{ color: '#5EEAD4', display: 'inline-block', marginTop: '1rem' }}>
             &larr; Back to Student Directory
@@ -571,7 +571,7 @@ function StudentDetailContent() {
             </div>
             <button
               id="link-guardian-btn"
-              onClick={() => { setIsLinkModalOpen(true); searchGuardians(''); }}
+              onClick={() => { setModalError(null); setIsLinkModalOpen(true); searchGuardians(''); }}
               style={{
                 fontSize: '0.8rem',
                 fontWeight: 700,
@@ -739,7 +739,7 @@ function StudentDetailContent() {
             </p>
 
             {modalError && (
-              <div id="modal-error-alert" className="modal-error-banner">
+              <div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
                 <AlertCircle size={18} />
                 <span>{modalError}</span>
               </div>
@@ -855,7 +855,7 @@ function StudentDetailContent() {
             </p>
 
             {modalError && (
-              <div id="modal-error-alert" className="modal-error-banner">
+              <div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
                 <AlertCircle size={18} />
                 <span>{modalError}</span>
               </div>
@@ -974,7 +974,7 @@ function StudentDetailContent() {
             </p>
 
             {modalError && (
-              <div id="modal-error-alert" className="modal-error-banner">
+              <div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
                 <AlertCircle size={18} />
                 <span>{modalError}</span>
               </div>
@@ -1054,7 +1054,7 @@ function StudentDetailContent() {
 
             {/* Modal Error Alert */}
             {modalError && (
-              <div id="modal-error-alert" className="modal-error-banner">
+              <div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
                 <AlertCircle size={18} />
                 <span>{modalError}</span>
               </div>

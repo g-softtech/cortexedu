@@ -382,7 +382,7 @@ function StudentsDirectoryContent() {
         </div>
       )}
       {error && (
-        <div style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger)', color: '#FCA5A5', padding: '0.75rem 1.25rem', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div role="alert" aria-live="assertive" style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger)', color: 'var(--danger-text)', padding: '0.75rem 1.25rem', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <AlertCircle size={18} />
           <span>{error}</span>
         </div>
@@ -467,12 +467,12 @@ function StudentsDirectoryContent() {
           </div>
 
           {activeTab === 'students' ? (
-            <button id="register-student-btn" onClick={() => setIsStudentModalOpen(true)} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}>
+            <button id="register-student-btn" onClick={() => { setModalError(null); setIsStudentModalOpen(true); }} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}>
               <UserPlus size={16} />
               <span>Register Student</span>
             </button>
           ) : (
-            <button id="create-guardian-btn" onClick={() => setIsGuardianModalOpen(true)} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}>
+            <button id="create-guardian-btn" onClick={() => { setModalError(null); setIsGuardianModalOpen(true); }} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}>
               <UserPlus size={16} />
               <span>New Guardian</span>
             </button>
@@ -684,7 +684,7 @@ function StudentsDirectoryContent() {
 
             {/* Modal Error Alert (Defect 3) */}
             {modalError && (
-              <div id="modal-error-alert" className="modal-error-banner">
+              <div id="modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
                 <AlertCircle size={18} />
                 <span>{modalError}</span>
               </div>
@@ -803,7 +803,7 @@ function StudentsDirectoryContent() {
 
             {/* Modal Error Alert (Defect 3) */}
             {modalError && (
-              <div id="guardian-modal-error-alert" className="modal-error-banner">
+              <div id="guardian-modal-error-alert" className="modal-error-banner" role="alert" aria-live="assertive">
                 <AlertCircle size={18} />
                 <span>{modalError}</span>
               </div>

@@ -30,7 +30,8 @@
   --teal-glow: rgba(20, 184, 166, 0.2);
 
   --danger: #EF4444;
-  --danger-bg: rgba(239, 68, 68, 0.12);
+  --danger-bg: rgba(239, 68, 68, 0.14);
+  --danger-text: #FCA5A5;
   --success: #10B981;
   --success-bg: rgba(16, 185, 129, 0.12);
 
@@ -53,6 +54,9 @@
   --text-muted: #94A3B8;
 
   --navy-primary: #0F172A;
+  --danger: #DC2626;
+  --danger-bg: rgba(220, 38, 38, 0.1);
+  --danger-text: #991B1B;
   --shadow-card: 0 20px 35px -10px rgba(15, 23, 42, 0.1), 0 0 15px rgba(217, 119, 6, 0.05);
   --shadow-btn: 0 8px 18px -4px rgba(217, 119, 6, 0.3);
 }
@@ -341,11 +345,11 @@ select option:checked {
   cursor: not-allowed;
 }
 
-/* Modal Error Container (Defect 3) */
+/* Modal Error Container (Cross-Application In-Modal Alert) */
 .modal-error-banner {
   background: var(--danger-bg);
   border: 1px solid var(--danger);
-  color: #FCA5A5;
+  color: var(--danger-text);
   padding: 0.75rem 1rem;
   border-radius: 8px;
   display: flex;
@@ -354,5 +358,6 @@ select option:checked {
   font-size: 0.85rem;
   font-weight: 600;
   line-height: 1.4;
+  margin-bottom: 0.25rem;
 }
 

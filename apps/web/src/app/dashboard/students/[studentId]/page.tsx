@@ -1,6 +1,5 @@
 'use client';
 
-
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
@@ -21,7 +20,12 @@ import {
   Trash2,
   Star,
   Layers,
-  GraduationCap
+  GraduationCap,
+  ArrowRightLeft,
+  LogOut,
+  Clock,
+  Sparkles,
+  BookOpen
 } from 'lucide-react';
 
 function StudentDetailContent() {
@@ -33,6 +37,11 @@ function StudentDetailContent() {
   const router = useRouter();
 
   const [student, setStudent] = useState<any>(null);
+  const [enrollments, setEnrollments] = useState<any[]>([]);
+  const [academicYears, setAcademicYears] = useState<any[]>([]);
+  const [classes, setClasses] = useState<any[]>([]);
+  const [campuses, setCampuses] = useState<any[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -48,12 +57,33 @@ function StudentDetailContent() {
   const [isPrimary, setIsPrimary] = useState(false);
   const [isEmergencyContact, setIsEmergencyContact] = useState(false);
 
+  // Enroll Modal
+  const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
+  const [enrollYearId, setEnrollYearId] = useState('');
+  const [enrollClassId, setEnrollClassId] = useState('');
+  const [enrollArmId, setEnrollArmId] = useState('');
+  const [enrollCampusId, setEnrollCampusId] = useState('');
+  const [enrollDate, setEnrollDate] = useState(new Date().toISOString().split('T')[0]);
+
+  // Transfer Modal
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
+  const [transferYearId, setTransferYearId] = useState('');
+  const [transferClassId, setTransferClassId] = useState('');
+  const [transferArmId, setTransferArmId] = useState('');
+  const [transferCampusId, setTransferCampusId] = useState('');
+  const [transferDate, setTransferDate] = useState(new Date().toISOString().split('T')[0]);
+  const [transferReason, setTransferReason] = useState('');
+
+  // Withdraw Modal
+  const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
+  const [withdrawDate, setWithdrawDate] = useState(new Date().toISOString().split('T')[0]);
+  const [withdrawReason, setWithdrawReason] = useState('Relocation');
+  const [withdrawNotes, setWithdrawNotes] = useState('');
+
   const schoolId = querySchoolId || activeWorkspace?.schoolId || (workspaces.find(w => w.type === 'TENANT') as TenantWorkspace | undefined)?.schools?.[0]?.schoolId;
 
   const loadStudentProfile = useCallback(async () => {
     if (!studentId || !schoolId) return;
-    setLoading(true);
-    setError(null);
     try {
       const res = await apiFetch<any>(`/api/v1/students/${studentId}?schoolId=${schoolId}`);
       if (res.success) {
@@ -61,14 +91,52 @@ function StudentDetailContent() {
       }
     } catch (err: any) {
       setError(err.message || 'Failed to load student profile');
-    } finally {
-      setLoading(false);
     }
   }, [studentId, schoolId]);
 
+  const loadEnrollments = useCallback(async () => {
+    if (!studentId || !schoolId) return;
+    try {
+      const res = await apiFetch<any>(`/api/v1/students/${studentId}/enrollments?schoolId=${schoolId}`);
+      if (res.success) {
+        setEnrollments(res.data || []);
+      }
+    } catch (err: any) {
+      // ignore or log
+    }
+  }, [studentId, schoolId]);
+
+  const loadAcademicsData = useCallback(async () => {
+    if (!schoolId) return;
+    try {
+      const [yearsRes, classesRes, campusesRes] = await Promise.all([
+        apiFetch<any[]>(`/api/v1/academics/years?schoolId=${schoolId}`),
+        apiFetch<any[]>(`/api/v1/academics/classes?schoolId=${schoolId}`),
+        apiFetch<any[]>(`/api/v1/academics/campuses?schoolId=${schoolId}`),
+      ]);
+      setAcademicYears(yearsRes.data || []);
+      setClasses(classesRes.data || []);
+      setCampuses(campusesRes.data || []);
+
+      const currentYear = (yearsRes.data || []).find((y: any) => y.isCurrent) || (yearsRes.data || [])[0];
+      if (currentYear) {
+        setEnrollYearId(currentYear.id);
+        setTransferYearId(currentYear.id);
+      }
+    } catch (err: any) {
+      // non-fatal
+    }
+  }, [schoolId]);
+
   useEffect(() => {
-    loadStudentProfile();
-  }, [loadStudentProfile]);
+    const init = async () => {
+      setLoading(true);
+      setError(null);
+      await Promise.all([loadStudentProfile(), loadEnrollments(), loadAcademicsData()]);
+      setLoading(false);
+    };
+    init();
+  }, [loadStudentProfile, loadEnrollments, loadAcademicsData]);
 
   const searchGuardians = async (query: string) => {
     setGuardianSearch(query);
@@ -135,6 +203,108 @@ function StudentDetailContent() {
     }
   };
 
+  // Step 5B Handlers
+  const handleEnrollStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setModalError(null);
+    if (!enrollClassId) {
+      setModalError('Please select a class');
+      return;
+    }
+    try {
+      setIsSubmitting(true);
+      const res = await apiFetch<any>(`/api/v1/students/${studentId}/enrollments?schoolId=${schoolId}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          academicYearId: enrollYearId || undefined,
+          classId: enrollClassId,
+          classArmId: enrollArmId || undefined,
+          campusId: enrollCampusId || undefined,
+          enrollmentDate: enrollDate || undefined,
+        }),
+      });
+      if (res.success) {
+        setMessage('Student successfully placed in class');
+        setIsEnrollModalOpen(false);
+        setModalError(null);
+        await Promise.all([loadStudentProfile(), loadEnrollments()]);
+        setTimeout(() => setMessage(null), 4000);
+      }
+    } catch (err: any) {
+      setModalError(err.message || 'Failed to enroll student');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleTransferStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setModalError(null);
+    if (!transferClassId) {
+      setModalError('Please select a destination class');
+      return;
+    }
+    if (!transferReason.trim()) {
+      setModalError('Please state a reason for this transfer');
+      return;
+    }
+    try {
+      setIsSubmitting(true);
+      const res = await apiFetch<any>(`/api/v1/students/${studentId}/enrollments/transfer?schoolId=${schoolId}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          destinationAcademicYearId: transferYearId || undefined,
+          destinationClassId: transferClassId,
+          destinationClassArmId: transferArmId || undefined,
+          destinationCampusId: transferCampusId || undefined,
+          transferDate: transferDate || undefined,
+          reason: transferReason,
+        }),
+      });
+      if (res.success) {
+        setMessage('Student transfer executed atomically');
+        setIsTransferModalOpen(false);
+        setModalError(null);
+        setTransferReason('');
+        await Promise.all([loadStudentProfile(), loadEnrollments()]);
+        setTimeout(() => setMessage(null), 4000);
+      }
+    } catch (err: any) {
+      setModalError(err.message || 'Failed to transfer student');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleWithdrawStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setModalError(null);
+    try {
+      setIsSubmitting(true);
+      const res = await apiFetch<any>(`/api/v1/students/${studentId}/enrollments/withdraw?schoolId=${schoolId}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          exitDate: withdrawDate || undefined,
+          reason: withdrawReason || undefined,
+          notes: withdrawNotes || undefined,
+        }),
+      });
+      if (res.success) {
+        setMessage('Student withdrawn successfully');
+        setIsWithdrawModalOpen(false);
+        setModalError(null);
+        setWithdrawReason('Relocation');
+        setWithdrawNotes('');
+        await Promise.all([loadStudentProfile(), loadEnrollments()]);
+        setTimeout(() => setMessage(null), 4000);
+      }
+    } catch (err: any) {
+      setModalError(err.message || 'Failed to withdraw student');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   if (loading) {
     return (
       <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -155,6 +325,10 @@ function StudentDetailContent() {
       </main>
     );
   }
+
+  const activeEnrollment = enrollments.find(e => e.status === 'ACTIVE');
+  const availableArmsForEnrollClass = classes.find(c => c.id === enrollClassId)?.arms || [];
+  const availableArmsForTransferClass = classes.find(c => c.id === transferClassId)?.arms || [];
 
   return (
     <main style={{ minHeight: '100vh', padding: '2rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '2rem', maxWidth: '1000px', margin: '0 auto' }}>
@@ -182,14 +356,97 @@ function StudentDetailContent() {
               <span style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.85rem', padding: '2px 8px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.2)', color: '#FDE68A', border: '1px solid rgba(245, 158, 11, 0.4)' }}>
                 {student.studentNumber}
               </span>
-              <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '4px', fontWeight: 700, background: student.status === 'ACTIVE' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)', color: student.status === 'ACTIVE' ? '#6EE7B7' : '#FCA5A5', border: '1px solid currentColor' }}>
+              <span id="student-status-badge" style={{
+                fontSize: '0.75rem',
+                padding: '2px 8px',
+                borderRadius: '4px',
+                fontWeight: 700,
+                background: student.status === 'ACTIVE' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                color: student.status === 'ACTIVE' ? '#6EE7B7' : '#FCA5A5',
+                border: '1px solid currentColor'
+              }}>
                 {student.status}
               </span>
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.25rem' }}>
-              Admission Date: {new Date(student.admissionDate).toLocaleDateString()} &bull; Campus: {student.currentCampus ? student.currentCampus.name : 'Unassigned'}
+              Admission Date: {new Date(student.admissionDate).toLocaleDateString()} &bull; Campus Station: {student.currentCampus ? student.currentCampus.name : 'Unassigned'}
             </p>
           </div>
+        </div>
+
+        {/* Action button header shortcuts */}
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          {!activeEnrollment && student.status === 'ACTIVE' && (
+            <button
+              id="open-enroll-modal-btn"
+              onClick={() => {
+                setModalError(null);
+                setEnrollCampusId(student.currentCampusId || '');
+                setIsEnrollModalOpen(true);
+              }}
+              className="btn-primary"
+              style={{ fontSize: '0.85rem', padding: '0.5rem 1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+            >
+              <GraduationCap size={16} />
+              <span>Enroll in Class</span>
+            </button>
+          )}
+
+          {activeEnrollment && (
+            <>
+              <button
+                id="open-transfer-modal-btn"
+                onClick={() => {
+                  setModalError(null);
+                  setTransferClassId('');
+                  setTransferArmId('');
+                  setTransferCampusId(activeEnrollment.campusId || student.currentCampusId || '');
+                  setTransferYearId(activeEnrollment.academicYearId);
+                  setIsTransferModalOpen(true);
+                }}
+                style={{
+                  background: 'rgba(245, 158, 11, 0.15)',
+                  border: '1px solid var(--gold-primary)',
+                  color: '#FDE68A',
+                  borderRadius: '8px',
+                  padding: '0.5rem 1rem',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem'
+                }}
+              >
+                <ArrowRightLeft size={16} />
+                <span>Transfer Class / Campus</span>
+              </button>
+
+              <button
+                id="open-withdraw-modal-btn"
+                onClick={() => {
+                  setModalError(null);
+                  setIsWithdrawModalOpen(true);
+                }}
+                style={{
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  border: '1px solid var(--danger)',
+                  color: '#FCA5A5',
+                  borderRadius: '8px',
+                  padding: '0.5rem 1rem',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem'
+                }}
+              >
+                <LogOut size={16} />
+                <span>Withdraw Student</span>
+              </button>
+            </>
+          )}
         </div>
       </header>
 
@@ -200,6 +457,77 @@ function StudentDetailContent() {
           <span>{message}</span>
         </div>
       )}
+
+      {/* Active Academic Placement Card */}
+      <section className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <GraduationCap size={20} color="var(--gold-glow)" />
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Current Academic Placement</h3>
+          </div>
+          {activeEnrollment ? (
+            <span id="active-placement-status-pill" style={{
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              padding: '3px 10px',
+              borderRadius: '9999px',
+              background: 'rgba(16, 185, 129, 0.2)',
+              color: '#6EE7B7',
+              border: '1px solid #10B981',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px'
+            }}>
+              <CheckCircle2 size={12} /> ACTIVE ENROLLMENT
+            </span>
+          ) : (
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, padding: '3px 10px', borderRadius: '9999px', background: 'rgba(255, 255, 255, 0.08)', color: 'var(--text-secondary)' }}>
+              NO ACTIVE PLACEMENT
+            </span>
+          )}
+        </div>
+
+        {activeEnrollment ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', background: 'rgba(15, 39, 68, 0.3)', padding: '1.25rem', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
+            <div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Academic Session</span>
+              <p id="active-session-name" style={{ fontSize: '1rem', fontWeight: 700, marginTop: '0.2rem' }}>{activeEnrollment.academicYear?.name || 'N/A'}</p>
+            </div>
+            <div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Assigned Class</span>
+              <p id="active-class-name" style={{ fontSize: '1rem', fontWeight: 700, marginTop: '0.2rem', color: 'var(--teal-accent)' }}>
+                {activeEnrollment.class?.name || 'N/A'}
+              </p>
+            </div>
+            <div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Class Stream (Arm)</span>
+              <p id="active-arm-name" style={{ fontSize: '1rem', fontWeight: 700, marginTop: '0.2rem' }}>
+                {activeEnrollment.classArm?.name ? `${activeEnrollment.classArm.name}` : 'Unassigned Arm'}
+              </p>
+            </div>
+            <div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Campus Station</span>
+              <p id="active-campus-name" style={{ fontSize: '1rem', fontWeight: 700, marginTop: '0.2rem' }}>
+                {activeEnrollment.campus?.name || student.currentCampus?.name || 'Main Campus'}
+              </p>
+            </div>
+            <div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Placement Date</span>
+              <p style={{ fontSize: '0.9rem', fontWeight: 600, marginTop: '0.2rem', color: 'var(--text-secondary)' }}>
+                {new Date(activeEnrollment.enrollmentDate).toLocaleDateString()}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div style={{ padding: '1.5rem', textAlign: 'center', background: 'rgba(255, 255, 255, 0.02)', borderRadius: '10px', border: '1px dashed var(--border-subtle)' }}>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+              {student.status === 'WITHDRAWN'
+                ? 'This student is currently withdrawn and has no active academic placement.'
+                : 'No active academic placement found for this student. Click "Enroll in Class" to place them in an academic session.'}
+            </p>
+          </div>
+        )}
+      </section>
 
       {/* Grid: Details & Guardians */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
@@ -309,18 +637,414 @@ function StudentDetailContent() {
         </section>
       </div>
 
-      {/* Sub-Phase 5B Academic Placement Notice */}
-      <section className="glass-panel" style={{ padding: '1.25rem 1.5rem', background: 'rgba(15, 39, 68, 0.3)', border: '1px dashed var(--border-subtle)', borderRadius: '10px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <GraduationCap size={20} color="var(--gold-glow)" />
-          <div>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 700 }}>Academic Placement & Class Enrollment</h4>
+      {/* Enrollment History & Lifecycle Timeline */}
+      <section className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <Layers size={20} color="var(--teal-accent)" />
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Enrollment History & Lifecycle Log</h3>
+          </div>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            {enrollments.length} {enrollments.length === 1 ? 'record' : 'records'}
+          </span>
+        </div>
+
+        {enrollments.length === 0 ? (
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', padding: '1.5rem 0', textAlign: 'center' }}>
+            No enrollment lifecycle records found for this student.
+          </p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
+                  <th style={{ padding: '0.75rem 1rem' }}>Session</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Class & Stream</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Campus</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Status</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Effective Date</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Exit Info</th>
+                </tr>
+              </thead>
+              <tbody>
+                {enrollments.map((en: any) => (
+                  <tr key={en.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                    <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{en.academicYear?.name}</td>
+                    <td style={{ padding: '0.85rem 1rem' }}>
+                      <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{en.class?.name}</span>
+                      {en.classArm && (
+                        <span style={{ marginLeft: '0.4rem', color: 'var(--teal-accent)', fontSize: '0.8rem' }}>
+                          ({en.classArm.name})
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>
+                      {en.campus?.name || 'N/A'}
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem' }}>
+                      <span style={{
+                        fontSize: '0.75rem',
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        fontWeight: 700,
+                        background:
+                          en.status === 'ACTIVE'
+                            ? 'rgba(16, 185, 129, 0.15)'
+                            : en.status === 'TRANSFERRED'
+                            ? 'rgba(245, 158, 11, 0.15)'
+                            : 'rgba(239, 68, 68, 0.15)',
+                        color:
+                          en.status === 'ACTIVE'
+                            ? '#6EE7B7'
+                            : en.status === 'TRANSFERRED'
+                            ? '#FDE68A'
+                            : '#FCA5A5',
+                        border: '1px solid currentColor'
+                      }}>
+                        {en.status}
+                      </span>
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>
+                      {new Date(en.enrollmentDate).toLocaleDateString()}
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem', color: 'var(--text-muted)' }}>
+                      {en.exitDate ? (
+                        <div>
+                          <span>{new Date(en.exitDate).toLocaleDateString()}</span>
+                          {en.exitReason && (
+                            <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                              {en.exitReason}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span>&mdash;</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* MODAL 1: Enroll Student */}
+      {isEnrollModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '480px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Enroll Student in Class</h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-              Academic class assignment, stream allocation, and enrollment history tracking will be active in Sub-Phase 5B.
+              Assign academic session, class, stream, and campus station.
             </p>
+
+            {modalError && (
+              <div id="modal-error-alert" className="modal-error-banner">
+                <AlertCircle size={18} />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleEnrollStudent} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Academic Session *</label>
+                <select
+                  id="enroll-session-select"
+                  className="select-field"
+                  required
+                  value={enrollYearId}
+                  onChange={e => setEnrollYearId(e.target.value)}
+                  style={{ width: '100%' }}
+                >
+                  <option value="">-- Choose Session --</option>
+                  {academicYears.map(y => (
+                    <option key={y.id} value={y.id}>{y.name} {y.isCurrent ? '(Current)' : ''}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Class Level *</label>
+                <select
+                  id="enroll-class-select"
+                  className="select-field"
+                  required
+                  value={enrollClassId}
+                  onChange={e => {
+                    setEnrollClassId(e.target.value);
+                    setEnrollArmId('');
+                  }}
+                  style={{ width: '100%' }}
+                >
+                  <option value="">-- Choose Class --</option>
+                  {classes.map(c => (
+                    <option key={c.id} value={c.id}>{c.name} ({c.code})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Stream (Class Arm)</label>
+                <select
+                  id="enroll-arm-select"
+                  className="select-field"
+                  value={enrollArmId}
+                  onChange={e => {
+                    setEnrollArmId(e.target.value);
+                    const arm = availableArmsForEnrollClass.find((a: any) => a.id === e.target.value);
+                    if (arm?.campusId) {
+                      setEnrollCampusId(arm.campusId);
+                    }
+                  }}
+                  style={{ width: '100%' }}
+                  disabled={!enrollClassId}
+                >
+                  <option value="">-- Unassigned Arm --</option>
+                  {availableArmsForEnrollClass.map((a: any) => (
+                    <option key={a.id} value={a.id}>{a.name} ({a.campus ? a.campus.name : 'All Campuses'})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Campus Station</label>
+                <select
+                  id="enroll-campus-select"
+                  className="select-field"
+                  value={enrollCampusId}
+                  onChange={e => setEnrollCampusId(e.target.value)}
+                  style={{ width: '100%' }}
+                >
+                  <option value="">-- Main / Unassigned Campus --</option>
+                  {campuses.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Effective Date *</label>
+                <input
+                  id="enroll-date-input"
+                  type="date"
+                  required
+                  value={enrollDate}
+                  onChange={e => setEnrollDate(e.target.value)}
+                  style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
+                <button type="button" onClick={() => { setIsEnrollModalOpen(false); setModalError(null); }} className="btn-secondary" style={{ padding: '0.6rem 1.25rem' }}>Cancel</button>
+                <button id="submit-enroll-btn" type="submit" disabled={isSubmitting} className="btn-primary" style={{ padding: '0.6rem 1.25rem' }}>
+                  {isSubmitting ? 'Enrolling...' : 'Confirm Enrollment'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
-      </section>
+      )}
+
+      {/* MODAL 2: Transfer Student */}
+      {isTransferModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '500px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Transfer Class or Campus</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Atomically transitions the current enrollment to TRANSFERRED and establishes new active placement.
+            </p>
+
+            {modalError && (
+              <div id="modal-error-alert" className="modal-error-banner">
+                <AlertCircle size={18} />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleTransferStudent} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ padding: '0.75rem', borderRadius: '8px', background: 'rgba(255, 255, 255, 0.04)', border: '1px solid var(--border-subtle)', fontSize: '0.85rem' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Current Placement: </span>
+                <strong style={{ color: '#FDE68A' }}>
+                  {activeEnrollment?.class?.name} {activeEnrollment?.classArm ? `(${activeEnrollment.classArm.name})` : ''} &bull; {activeEnrollment?.campus?.name || 'Main Campus'}
+                </strong>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Destination Class *</label>
+                <select
+                  id="transfer-class-select"
+                  className="select-field"
+                  required
+                  value={transferClassId}
+                  onChange={e => {
+                    setTransferClassId(e.target.value);
+                    setTransferArmId('');
+                  }}
+                  style={{ width: '100%' }}
+                >
+                  <option value="">-- Select Destination Class --</option>
+                  {classes.map(c => (
+                    <option key={c.id} value={c.id}>{c.name} ({c.code})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Destination Stream (Arm)</label>
+                <select
+                  id="transfer-arm-select"
+                  className="select-field"
+                  value={transferArmId}
+                  onChange={e => {
+                    setTransferArmId(e.target.value);
+                    const arm = availableArmsForTransferClass.find((a: any) => a.id === e.target.value);
+                    if (arm?.campusId) {
+                      setTransferCampusId(arm.campusId);
+                    }
+                  }}
+                  style={{ width: '100%' }}
+                  disabled={!transferClassId}
+                >
+                  <option value="">-- Unassigned Arm --</option>
+                  {availableArmsForTransferClass.map((a: any) => (
+                    <option key={a.id} value={a.id}>{a.name} ({a.campus ? a.campus.name : 'All Campuses'})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Destination Campus</label>
+                <select
+                  id="transfer-campus-select"
+                  className="select-field"
+                  value={transferCampusId}
+                  onChange={e => setTransferCampusId(e.target.value)}
+                  style={{ width: '100%' }}
+                >
+                  <option value="">-- Main / Unassigned Campus --</option>
+                  {campuses.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Transfer Date *</label>
+                <input
+                  id="transfer-date-input"
+                  type="date"
+                  required
+                  value={transferDate}
+                  onChange={e => setTransferDate(e.target.value)}
+                  style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Reason for Transfer *</label>
+                <input
+                  id="transfer-reason-input"
+                  type="text"
+                  required
+                  placeholder="e.g. Academic reclassification, stream balancing..."
+                  value={transferReason}
+                  onChange={e => setTransferReason(e.target.value)}
+                  style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
+                <button type="button" onClick={() => { setIsTransferModalOpen(false); setModalError(null); }} className="btn-secondary" style={{ padding: '0.6rem 1.25rem' }}>Cancel</button>
+                <button id="submit-transfer-btn" type="submit" disabled={isSubmitting} className="btn-primary" style={{ padding: '0.6rem 1.25rem' }}>
+                  {isSubmitting ? 'Transferring...' : 'Execute Transfer'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: Withdraw Student */}
+      {isWithdrawModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '480px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FCA5A5' }}>Withdraw Student</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Withdrawing sets student status to WITHDRAWN, closes the active enrollment record, and removes the student from active class rosters. History remains fully auditable.
+            </p>
+
+            {modalError && (
+              <div id="modal-error-alert" className="modal-error-banner">
+                <AlertCircle size={18} />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleWithdrawStudent} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Exit Date *</label>
+                <input
+                  id="withdraw-date-input"
+                  type="date"
+                  required
+                  value={withdrawDate}
+                  onChange={e => setWithdrawDate(e.target.value)}
+                  style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Withdrawal Reason *</label>
+                <select
+                  id="withdraw-reason-select"
+                  className="select-field"
+                  value={withdrawReason}
+                  onChange={e => setWithdrawReason(e.target.value)}
+                  style={{ width: '100%' }}
+                >
+                  <option value="Relocation">Family Relocation</option>
+                  <option value="Financial">Financial Circumstances</option>
+                  <option value="Transfer to Other Institution">Transfer to Other Institution</option>
+                  <option value="Medical">Medical Grounds</option>
+                  <option value="Personal / Disciplinary">Personal / Other</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Administrative Notes</label>
+                <textarea
+                  id="withdraw-notes-input"
+                  rows={3}
+                  placeholder="Additional context or documentation notes..."
+                  value={withdrawNotes}
+                  onChange={e => setWithdrawNotes(e.target.value)}
+                  style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)', resize: 'vertical' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
+                <button type="button" onClick={() => { setIsWithdrawModalOpen(false); setModalError(null); }} className="btn-secondary" style={{ padding: '0.6rem 1.25rem' }}>Cancel</button>
+                <button
+                  id="submit-withdraw-btn"
+                  type="submit"
+                  disabled={isSubmitting}
+                  style={{
+                    background: 'var(--danger)',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.6rem 1.25rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {isSubmitting ? 'Processing...' : 'Confirm Withdrawal'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* MODAL: Link Guardian */}
       {isLinkModalOpen && (
@@ -328,7 +1052,7 @@ function StudentDetailContent() {
           <div className="glass-panel" style={{ width: '100%', maxWidth: '480px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Link Guardian to Student</h2>
 
-            {/* Modal Error Alert (Defect 3) */}
+            {/* Modal Error Alert */}
             {modalError && (
               <div id="modal-error-alert" className="modal-error-banner">
                 <AlertCircle size={18} />
@@ -407,7 +1131,6 @@ function StudentDetailContent() {
     </main>
   );
 }
-
 
 export default function StudentDetailPage() {
   return (

@@ -11,6 +11,9 @@ import {
   UpdateStudentDto,
   CreateGuardianDto,
   LinkGuardianDto,
+  CreateEnrollmentDto,
+  TransferEnrollmentDto,
+  WithdrawEnrollmentDto,
 } from "../dto/students.dto.js";
 
 @Injectable()
@@ -191,14 +194,33 @@ export class StudentsService {
       );
     }
 
+    let student: any;
     try {
-      return await this.studentsRepo.createStudent(auth.tenantId, schoolId, studentNumber, dto);
+      student = await this.studentsRepo.createStudent(auth.tenantId, schoolId, studentNumber, dto);
     } catch (err: any) {
       if (err.code === "P2002" || err.message?.includes("Unique constraint")) {
         throw new BadRequestException(`Student number "${studentNumber}" already exists in this school`);
       }
       throw err;
     }
+
+    // Optional initial enrollment if class and academic year are provided
+    if (dto.enrollmentClassId && dto.enrollmentAcademicYearId) {
+      try {
+        await this.createEnrollment(userId, schoolId, student.id, {
+          academicYearId: dto.enrollmentAcademicYearId,
+          classId: dto.enrollmentClassId,
+          classArmId: dto.enrollmentClassArmId,
+          campusId: student.currentCampusId || auth.authorizedCampusId || (await db.campus.findFirst({ where: { schoolId } }))?.id || "",
+          enrollmentDate: dto.admissionDate,
+          notes: "Initial admission placement",
+        });
+      } catch (e) {
+        console.warn("[createStudent] Initial optional enrollment skipped:", e);
+      }
+    }
+
+    return student;
   }
 
   async updateStudent(userId: string, schoolId: string, studentId: string, dto: UpdateStudentDto) {
@@ -311,5 +333,177 @@ export class StudentsService {
     }
 
     return this.studentsRepo.unlinkGuardian(studentId, guardianId);
+  }
+
+  // -------------------------------------------------------------
+  // ENROLLMENTS & PLACEMENTS (Step 5B)
+  // -------------------------------------------------------------
+
+  async getStudentEnrollments(userId: string, schoolId: string, studentId: string) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+    const student = await this.studentsRepo.findStudentById(studentId, schoolId);
+    if (!student) {
+      throw new NotFoundException("Student record not found in this school");
+    }
+
+    if (auth.isCampusRestricted && student.currentCampusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Cannot view enrollments for student from another campus");
+    }
+
+    return this.studentsRepo.findStudentEnrollments(studentId, schoolId);
+  }
+
+  async createEnrollment(userId: string, schoolId: string, studentId: string, dto: CreateEnrollmentDto) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+    const student = await this.studentsRepo.findStudentById(studentId, schoolId);
+    if (!student) {
+      throw new NotFoundException("Student record not found in this school");
+    }
+
+    if (auth.isCampusRestricted) {
+      if (student.currentCampusId && student.currentCampusId !== auth.authorizedCampusId) {
+        throw new ForbiddenException("Cannot enroll student stationed at another campus");
+      }
+      if (dto.campusId !== auth.authorizedCampusId) {
+        throw new ForbiddenException("Cannot enroll student into unauthorized campus");
+      }
+    }
+
+    // 1. Validate Academic Year
+    const year = await db.academicYear.findFirst({
+      where: { id: dto.academicYearId, schoolId, tenantId: auth.tenantId },
+    });
+    if (!year) {
+      throw new BadRequestException("Specified academic session does not belong to this school");
+    }
+
+    // 2. Validate Class
+    const cls = await db.class.findFirst({
+      where: { id: dto.classId, schoolId, tenantId: auth.tenantId },
+    });
+    if (!cls) {
+      throw new BadRequestException("Specified class grade does not belong to this school");
+    }
+
+    // 3. Validate Campus
+    const campus = await db.campus.findFirst({
+      where: { id: dto.campusId, schoolId, tenantId: auth.tenantId },
+    });
+    if (!campus) {
+      throw new BadRequestException("Specified campus does not belong to this school");
+    }
+
+    // 4. Validate Class Arm if specified
+    if (dto.classArmId) {
+      const arm = await db.classArm.findFirst({
+        where: { id: dto.classArmId, classId: dto.classId, schoolId, tenantId: auth.tenantId },
+      });
+      if (!arm) {
+        throw new BadRequestException("Specified class arm does not belong to this class or school");
+      }
+      if (arm.campusId && arm.campusId !== dto.campusId) {
+        throw new BadRequestException("Specified class arm is assigned to a different campus");
+      }
+    }
+
+    // 5. Enforce single ACTIVE enrollment per student per academic session
+    const existingActive = await this.studentsRepo.findActiveEnrollment(studentId, dto.academicYearId);
+    if (existingActive) {
+      throw new BadRequestException(
+        "Student already has an active enrollment in this academic session. Use transfer to change classes or campuses."
+      );
+    }
+
+    return this.studentsRepo.createEnrollment(auth.tenantId, schoolId, studentId, dto);
+  }
+
+  async transferEnrollment(userId: string, schoolId: string, studentId: string, dto: TransferEnrollmentDto) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+    const student = await this.studentsRepo.findStudentById(studentId, schoolId);
+    if (!student) {
+      throw new NotFoundException("Student record not found in this school");
+    }
+
+    // Check active enrollment
+    const active = await this.studentsRepo.findCurrentActiveEnrollmentForStudent(studentId, schoolId);
+    if (!active) {
+      throw new BadRequestException("Student has no active enrollment to transfer from");
+    }
+
+    if (auth.isCampusRestricted) {
+      if (active.campusId !== auth.authorizedCampusId || dto.destinationCampusId !== auth.authorizedCampusId) {
+        throw new ForbiddenException("Cannot transfer student outside your authorized campus");
+      }
+    }
+
+    // Validate destination class
+    const destClass = await db.class.findFirst({
+      where: { id: dto.destinationClassId, schoolId, tenantId: auth.tenantId },
+    });
+    if (!destClass) {
+      throw new BadRequestException("Destination class does not belong to this school");
+    }
+
+    // Validate destination campus
+    const destCampus = await db.campus.findFirst({
+      where: { id: dto.destinationCampusId, schoolId, tenantId: auth.tenantId },
+    });
+    if (!destCampus) {
+      throw new BadRequestException("Destination campus does not belong to this school");
+    }
+
+    // Validate destination class arm if specified
+    if (dto.destinationClassArmId) {
+      const destArm = await db.classArm.findFirst({
+        where: { id: dto.destinationClassArmId, classId: dto.destinationClassId, schoolId, tenantId: auth.tenantId },
+      });
+      if (!destArm) {
+        throw new BadRequestException("Destination class arm does not belong to the selected class");
+      }
+      if (destArm.campusId && destArm.campusId !== dto.destinationCampusId) {
+        throw new BadRequestException("Destination class arm is assigned to a different campus");
+      }
+    }
+
+    // Reject no-op transfer
+    if (
+      active.classId === dto.destinationClassId &&
+      (active.classArmId || null) === (dto.destinationClassArmId || null) &&
+      active.campusId === dto.destinationCampusId
+    ) {
+      throw new BadRequestException("Cannot transfer student to identical class, arm, and campus");
+    }
+
+    return this.studentsRepo.transferEnrollment(auth.tenantId, schoolId, studentId, active.id, {
+      academicYearId: active.academicYearId,
+      destinationClassId: dto.destinationClassId,
+      destinationClassArmId: dto.destinationClassArmId,
+      destinationCampusId: dto.destinationCampusId,
+      transferDate: dto.transferDate,
+      reason: dto.reason,
+    });
+  }
+
+  async withdrawEnrollment(userId: string, schoolId: string, studentId: string, dto: WithdrawEnrollmentDto) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+    const student = await this.studentsRepo.findStudentById(studentId, schoolId);
+    if (!student) {
+      throw new NotFoundException("Student record not found in this school");
+    }
+
+    const active = await this.studentsRepo.findCurrentActiveEnrollmentForStudent(studentId, schoolId);
+    if (!active) {
+      throw new BadRequestException("Student has no active enrollment to withdraw");
+    }
+
+    if (auth.isCampusRestricted && active.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Cannot withdraw student from another campus");
+    }
+
+    if (!dto.reason || !dto.reason.trim()) {
+      throw new BadRequestException("Withdrawal reason is required");
+    }
+
+    return this.studentsRepo.withdrawEnrollment(studentId, active.id, dto);
   }
 }

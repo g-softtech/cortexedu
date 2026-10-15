@@ -150,4 +150,32 @@ export class AcademicsController {
     const data = await this.academicsService.createCampus(req.user.sub, schoolId, dto);
     return { success: true, data };
   }
+
+  // -------------------------------------------------------------
+  // CLASS ROSTER (Step 5B)
+  // -------------------------------------------------------------
+
+  @Get("classes/:classId/roster")
+  async getClassRoster(
+    @Req() req: any,
+    @Param("classId") classId: string,
+    @Query("schoolId") schoolId: string,
+    @Query("academicYearId") academicYearId?: string,
+    @Query("classArmId") classArmId?: string,
+    @Query("campusId") campusId?: string,
+    @Query("search") search?: string,
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+  ) {
+    const data = await this.academicsService.getClassRoster(req.user.sub, schoolId, classId, {
+      academicYearId,
+      classArmId,
+      campusId,
+      search,
+      page: page ? parseInt(page, 10) : undefined,
+      limit: limit ? parseInt(limit, 10) : undefined,
+    });
+    return { success: true, data };
+  }
 }
+

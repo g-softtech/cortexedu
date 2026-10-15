@@ -44,6 +44,15 @@ enum StudentStatus {
   WITHDRAWN
 }
 
+enum EnrollmentStatus {
+  ACTIVE
+  TRANSFERRED
+  WITHDRAWN
+  COMPLETED
+  PROMOTED
+  REPEATING
+}
+
 enum Gender {
   MALE
   FEMALE
@@ -148,6 +157,7 @@ model Tenant {
   guardians         Guardian[]
   studentGuardians  StudentGuardian[]
   schoolSequences   SchoolSequence[]
+  enrollments       StudentEnrollment[]
 
   @@index([slug])
   @@index([status])
@@ -172,6 +182,7 @@ model School {
   classArms         ClassArm[]
   students          Student[]
   schoolSequences   SchoolSequence[]
+  enrollments       StudentEnrollment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -194,6 +205,7 @@ model Campus {
   userSchoolAccess  UserSchoolAccess[]
   classArms         ClassArm[]
   students          Student[]
+  enrollments       StudentEnrollment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -356,6 +368,7 @@ model AcademicYear {
   tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school    School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   terms     AcademicTerm[]
+  enrollments StudentEnrollment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -405,6 +418,7 @@ model Class {
   tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school       School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   arms         ClassArm[]
+  enrollments  StudentEnrollment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -430,7 +444,9 @@ model ClassArm {
   school    School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   class     Class          @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
   campus    Campus?        @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  enrollments StudentEnrollment[]
 
+  @@unique([tenantId, schoolId, id])
   @@unique([classId, code])
   @@index([tenantId])
   @@index([schoolId])
@@ -466,6 +482,7 @@ model Student {
   school          School        @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   currentCampus   Campus?       @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
   guardians       StudentGuardian[]
+  enrollments     StudentEnrollment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -536,4 +553,46 @@ model SchoolSequence {
   @@index([tenantId])
   @@index([schoolId])
   @@map("school_sequences")
+}
+
+
+// -------------------------------------------------------------
+// STUDENT ENROLLMENTS & CLASS PLACEMENTS (Step 5B)
+// -------------------------------------------------------------
+
+model StudentEnrollment {
+  id              String           @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  studentId       String
+  academicYearId  String
+  classId         String
+  classArmId      String?
+  campusId        String
+  enrollmentDate  DateTime         @default(now())
+  status          EnrollmentStatus @default(ACTIVE)
+  exitDate        DateTime?
+  exitReason      String?
+  notes           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school          School           @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  student         Student          @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  academicYear    AcademicYear     @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  class           Class            @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  classArm        ClassArm?        @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  campus          Campus           @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([studentId])
+  @@index([academicYearId])
+  @@index([classId])
+  @@index([classArmId])
+  @@index([campusId])
+  @@index([status])
+  @@map("student_enrollments")
 }

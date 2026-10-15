@@ -223,4 +223,79 @@ export class AcademicsService {
       throw err;
     }
   }
+
+  // -------------------------------------------------------------
+  // CLASS ROSTER (Step 5B)
+  // -------------------------------------------------------------
+
+  async getClassRoster(
+    userId: string,
+    schoolId: string,
+    classId: string,
+    query: {
+      academicYearId?: string;
+      classArmId?: string;
+      campusId?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    },
+  ) {
+    const { tenantId, user } = await this.authorizeSchoolAccess(userId, schoolId);
+
+    // Verify class belongs to this school
+    const cls = await db.class.findFirst({
+      where: { id: classId, schoolId, tenantId },
+    });
+    if (!cls) {
+      throw new NotFoundException("Class not found in this school");
+    }
+
+    // Resolve academic session
+    let targetYearId = query.academicYearId;
+    if (!targetYearId) {
+      const currentYear = await db.academicYear.findFirst({
+        where: { schoolId, tenantId, isCurrent: true },
+      });
+      if (currentYear) {
+        targetYearId = currentYear.id;
+      } else {
+        const latestYear = await db.academicYear.findFirst({
+          where: { schoolId, tenantId },
+          orderBy: { startDate: "desc" },
+        });
+        if (latestYear) {
+          targetYearId = latestYear.id;
+        } else {
+          throw new BadRequestException("No academic session found for this school");
+        }
+      }
+    }
+
+    // Campus restriction enforcement
+    let targetCampusId = query.campusId;
+    const userAccess = await db.userSchoolAccess.findFirst({
+      where: { userId: user.id, schoolId, status: "ACTIVE" },
+    });
+    if (userAccess && userAccess.campusId) {
+      targetCampusId = userAccess.campusId;
+    }
+
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(100, Math.max(1, query.limit || 50));
+    const skip = (page - 1) * limit;
+
+    return this.academicsRepo.getClassRoster({
+      tenantId,
+      schoolId,
+      classId,
+      academicYearId: targetYearId,
+      classArmId: query.classArmId,
+      campusId: targetCampusId,
+      search: query.search,
+      skip,
+      take: limit,
+    });
+  }
 }
+

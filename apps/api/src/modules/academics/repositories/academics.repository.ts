@@ -233,4 +233,71 @@ export class AcademicsRepository {
       },
     });
   }
+
+  // -------------------------------------------------------------
+  // CLASS ROSTER (Step 5B)
+  // -------------------------------------------------------------
+
+  async getClassRoster(filter: {
+    tenantId: string;
+    schoolId: string;
+    classId: string;
+    academicYearId: string;
+    classArmId?: string;
+    campusId?: string;
+    search?: string;
+    skip: number;
+    take: number;
+  }) {
+    const where: any = {
+      tenantId: filter.tenantId,
+      schoolId: filter.schoolId,
+      classId: filter.classId,
+      academicYearId: filter.academicYearId,
+      status: "ACTIVE",
+    };
+
+    if (filter.classArmId) {
+      where.classArmId = filter.classArmId;
+    }
+
+    if (filter.campusId) {
+      where.campusId = filter.campusId;
+    }
+
+    if (filter.search && filter.search.trim()) {
+      const q = filter.search.trim();
+      where.student = {
+        OR: [
+          { firstName: { contains: q, mode: "insensitive" } },
+          { lastName: { contains: q, mode: "insensitive" } },
+          { studentNumber: { contains: q, mode: "insensitive" } },
+        ],
+      };
+    }
+
+    const [items, total] = await Promise.all([
+      db.studentEnrollment.findMany({
+        where,
+        skip: filter.skip,
+        take: filter.take,
+        include: {
+          student: true,
+          class: true,
+          classArm: true,
+          campus: true,
+          academicYear: true,
+        },
+        orderBy: [
+          { student: { lastName: "asc" } },
+          { student: { firstName: "asc" } },
+          { id: "asc" },
+        ],
+      }),
+      db.studentEnrollment.count({ where }),
+    ]);
+
+    return { items, total };
+  }
 }
+

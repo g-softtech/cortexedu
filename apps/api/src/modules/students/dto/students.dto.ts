@@ -44,6 +44,18 @@ export class CreateStudentDto {
   @IsString()
   @IsOptional()
   customStudentNumber?: string;
+
+  @IsString()
+  @IsOptional()
+  enrollmentAcademicYearId?: string;
+
+  @IsString()
+  @IsOptional()
+  enrollmentClassId?: string;
+
+  @IsString()
+  @IsOptional()
+  enrollmentClassArmId?: string;
 }
 
 export class UpdateStudentDto {
@@ -125,4 +137,66 @@ export class LinkGuardianDto {
   @IsBoolean()
   @IsOptional()
   isEmergencyContact?: boolean;
+}
+
+export class CreateEnrollmentDto {
+  @IsString()
+  @IsNotEmpty({ message: "Academic Year ID is required" })
+  academicYearId!: string;
+
+  @IsString()
+  @IsNotEmpty({ message: "Class ID is required" })
+  classId!: string;
+
+  @IsString()
+  @IsOptional()
+  classArmId?: string;
+
+  @IsString()
+  @IsNotEmpty({ message: "Campus ID is required" })
+  campusId!: string;
+
+  @IsDateString()
+  @IsOptional()
+  enrollmentDate?: string;
+
+  @IsString()
+  @IsOptional()
+  notes?: string;
+}
+
+export class TransferEnrollmentDto {
+  @IsString()
+  @IsNotEmpty({ message: "Destination Class ID is required" })
+  destinationClassId!: string;
+
+  @IsString()
+  @IsOptional()
+  destinationClassArmId?: string;
+
+  @IsString()
+  @IsNotEmpty({ message: "Destination Campus ID is required" })
+  destinationCampusId!: string;
+
+  @IsDateString()
+  @IsOptional()
+  transferDate?: string;
+
+  @IsString()
+  @IsOptional()
+  reason?: string;
+}
+
+export class WithdrawEnrollmentDto {
+  @IsString()
+  @IsNotEmpty({ message: "Withdrawal reason is required" })
+  reason!: string;
+
+  @IsDateString()
+  @IsOptional()
+  exitDate?: string;
+
+  @IsString()
+  @IsOptional()
+  notes?: string;
 }

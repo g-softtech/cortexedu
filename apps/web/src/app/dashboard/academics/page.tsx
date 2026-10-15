@@ -68,6 +68,18 @@ export default function AcademicsPage() {
   const [campusName, setCampusName] = useState('');
   const [campusCode, setCampusCode] = useState('');
 
+  // Class Roster Modal State (Step 5B)
+  const [isRosterModalOpen, setIsRosterModalOpen] = useState(false);
+  const [rosterClassId, setRosterClassId] = useState('');
+  const [rosterClassName, setRosterClassName] = useState('');
+  const [rosterArmId, setRosterArmId] = useState('');
+  const [rosterArmName, setRosterArmName] = useState('');
+  const [rosterYearId, setRosterYearId] = useState('');
+  const [rosterSearch, setRosterSearch] = useState('');
+  const [rosterData, setRosterData] = useState<{ items: any[]; total: number; page: number; pageSize: number }>({ items: [], total: 0, page: 1, pageSize: 10 });
+  const [rosterLoading, setRosterLoading] = useState(false);
+  const [rosterError, setRosterError] = useState<string | null>(null);
+
   // Discover available schools for current user
   const availableSchools = React.useMemo(() => {
     const list: { id: string; name: string; code: string }[] = [];
@@ -123,6 +135,40 @@ export default function AcademicsPage() {
       loadAcademicsData();
     }
   }, [selectedSchoolId, loadAcademicsData]);
+
+  // Load Class & Arm Roster
+  const loadClassRoster = useCallback(async (classId: string, armId?: string, yearId?: string, search?: string, pageNum = 1) => {
+    if (!selectedSchoolId || !classId) return;
+    setRosterLoading(true);
+    setRosterError(null);
+    try {
+      let url = `/api/v1/academics/classes/${classId}/roster?schoolId=${selectedSchoolId}&page=${pageNum}&pageSize=10`;
+      if (armId) url += `&classArmId=${armId}`;
+      if (yearId) url += `&academicYearId=${yearId}`;
+      if (search) url += `&search=${encodeURIComponent(search)}`;
+      const res = await apiFetch<any>(url);
+      if (res.success) {
+        setRosterData(res.data);
+      }
+    } catch (err: any) {
+      setRosterError(err.message || 'Failed to load class roster');
+    } finally {
+      setRosterLoading(false);
+    }
+  }, [selectedSchoolId]);
+
+  const openClassRoster = (c: any, arm?: any) => {
+    setRosterClassId(c.id);
+    setRosterClassName(c.name);
+    setRosterArmId(arm ? arm.id : '');
+    setRosterArmName(arm ? arm.name : '');
+    setRosterSearch('');
+    const curYear = years.find((y: any) => y.isCurrent) || years[0];
+    const yrId = curYear ? curYear.id : '';
+    setRosterYearId(yrId);
+    setIsRosterModalOpen(true);
+    loadClassRoster(c.id, arm ? arm.id : undefined, yrId, '', 1);
+  };
 
   const showToast = (msg: string) => {
     setMessage(msg);
@@ -623,26 +669,48 @@ export default function AcademicsPage() {
                           </div>
                         </div>
 
-                        <button
-                          id={`add-arm-btn-${c.code}`}
-                          onClick={() => { setArmClassId(c.id); setIsArmModalOpen(true); }}
-                          style={{
-                            background: 'rgba(217, 119, 6, 0.15)',
-                            border: '1px solid var(--gold-primary)',
-                            color: '#FDE68A',
-                            borderRadius: '6px',
-                            padding: '0.35rem 0.75rem',
-                            fontSize: '0.75rem',
-                            cursor: 'pointer',
-                            fontWeight: 600,
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.3rem'
-                          }}
-                        >
-                          <Plus size={14} />
-                          <span>Add Stream (Arm)</span>
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <button
+                            id={`view-roster-btn-${c.code}`}
+                            onClick={() => openClassRoster(c)}
+                            style={{
+                              background: 'rgba(20, 184, 166, 0.15)',
+                              border: '1px solid var(--teal-primary)',
+                              color: '#5EEAD4',
+                              borderRadius: '6px',
+                              padding: '0.35rem 0.75rem',
+                              fontSize: '0.75rem',
+                              cursor: 'pointer',
+                              fontWeight: 600,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.3rem'
+                            }}
+                          >
+                            <Users size={14} />
+                            <span>Class Roster</span>
+                          </button>
+                          <button
+                            id={`add-arm-btn-${c.code}`}
+                            onClick={() => { setArmClassId(c.id); setIsArmModalOpen(true); }}
+                            style={{
+                              background: 'rgba(217, 119, 6, 0.15)',
+                              border: '1px solid var(--gold-primary)',
+                              color: '#FDE68A',
+                              borderRadius: '6px',
+                              padding: '0.35rem 0.75rem',
+                              fontSize: '0.75rem',
+                              cursor: 'pointer',
+                              fontWeight: 600,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.3rem'
+                            }}
+                          >
+                            <Plus size={14} />
+                            <span>Add Stream (Arm)</span>
+                          </button>
+                        </div>
                       </div>
 
                       {/* Arms under Class */}
@@ -677,24 +745,45 @@ export default function AcademicsPage() {
                                   </div>
                                 </div>
 
-                                {a.campus ? (
-                                  <span style={{
-                                    fontSize: '0.7rem',
-                                    padding: '2px 6px',
-                                    borderRadius: '4px',
-                                    background: 'rgba(20, 184, 166, 0.15)',
-                                    color: '#5EEAD4',
-                                    border: '1px solid rgba(20, 184, 166, 0.3)',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.2rem'
-                                  }}>
-                                    <MapPin size={10} />
-                                    {a.campus.name}
-                                  </span>
-                                ) : (
-                                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>All Campuses</span>
-                                )}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                  <button
+                                    id={`view-arm-roster-btn-${a.code}`}
+                                    onClick={() => openClassRoster(c, a)}
+                                    style={{
+                                      background: 'rgba(255, 255, 255, 0.05)',
+                                      border: '1px solid var(--border-subtle)',
+                                      color: 'var(--text-secondary)',
+                                      borderRadius: '4px',
+                                      padding: '2px 8px',
+                                      fontSize: '0.7rem',
+                                      cursor: 'pointer',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '0.2rem'
+                                    }}
+                                  >
+                                    <Users size={12} />
+                                    <span>Roster</span>
+                                  </button>
+                                  {a.campus ? (
+                                    <span style={{
+                                      fontSize: '0.7rem',
+                                      padding: '2px 6px',
+                                      borderRadius: '4px',
+                                      background: 'rgba(20, 184, 166, 0.15)',
+                                      color: '#5EEAD4',
+                                      border: '1px solid rgba(20, 184, 166, 0.3)',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '0.2rem'
+                                    }}>
+                                      <MapPin size={10} />
+                                      {a.campus.name}
+                                    </span>
+                                  ) : (
+                                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>All Campuses</span>
+                                  )}
+                                </div>
                               </div>
                             ))}
                           </div>
@@ -1074,6 +1163,159 @@ export default function AcademicsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* MODAL: Class & Arm Roster (Step 5B) */}
+      {isRosterModalOpen && (
+        <div style={{
+          position: 'fixed', inset: 0,
+          background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem'
+        }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '820px', maxHeight: '90vh', overflowY: 'auto', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '1rem' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Users size={22} color="var(--teal-accent)" />
+                  <h3 style={{ fontSize: '1.3rem', fontWeight: 800 }}>
+                    {rosterClassName} {rosterArmName ? `— ${rosterArmName}` : '(All Streams)'} Roster
+                  </h3>
+                </div>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.25rem' }}>
+                  Active enrolled students in this academic cohort.
+                </p>
+              </div>
+
+              <button
+                id="close-roster-modal-btn"
+                onClick={() => setIsRosterModalOpen(false)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.5rem', cursor: 'pointer', padding: '0.25rem', lineHeight: 1 }}
+              >
+                &times;
+              </button>
+            </div>
+
+            {/* Filter controls */}
+            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', gap: '0.75rem', flex: 1, minWidth: '240px' }}>
+                <input
+                  id="roster-search-input"
+                  type="text"
+                  placeholder="Filter by student name or student number..."
+                  value={rosterSearch}
+                  onChange={(e) => {
+                    setRosterSearch(e.target.value);
+                    loadClassRoster(rosterClassId, rosterArmId || undefined, rosterYearId || undefined, e.target.value, 1);
+                  }}
+                  style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Session:</span>
+                <select
+                  id="roster-session-select"
+                  className="select-field"
+                  value={rosterYearId}
+                  onChange={(e) => {
+                    setRosterYearId(e.target.value);
+                    loadClassRoster(rosterClassId, rosterArmId || undefined, e.target.value || undefined, rosterSearch, 1);
+                  }}
+                  style={{ padding: '0.4rem 0.75rem', fontSize: '0.85rem' }}
+                >
+                  {years.map(y => (
+                    <option key={y.id} value={y.id}>{y.name} {y.isCurrent ? '(Current)' : ''}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {rosterError && (
+              <div className="modal-error-banner">
+                <AlertCircle size={18} />
+                <span>{rosterError}</span>
+              </div>
+            )}
+
+            {/* Students Table */}
+            {rosterLoading ? (
+              <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading roster...</div>
+            ) : rosterData.items.length === 0 ? (
+              <div style={{ padding: '2.5rem 1rem', textAlign: 'center', background: 'rgba(255, 255, 255, 0.02)', borderRadius: '10px', border: '1px dashed var(--border-subtle)' }}>
+                <Users size={32} color="var(--text-muted)" style={{ margin: '0 auto 0.75rem' }} />
+                <p style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>No active students currently enrolled in this class roster.</p>
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
+                      <th style={{ padding: '0.6rem 0.85rem' }}>Student Number</th>
+                      <th style={{ padding: '0.6rem 0.85rem' }}>Legal Name</th>
+                      <th style={{ padding: '0.6rem 0.85rem' }}>Gender</th>
+                      <th style={{ padding: '0.6rem 0.85rem' }}>Stream (Arm)</th>
+                      <th style={{ padding: '0.6rem 0.85rem' }}>Campus</th>
+                      <th style={{ padding: '0.6rem 0.85rem' }}>Enrolled On</th>
+                      <th style={{ padding: '0.6rem 0.85rem', textAlign: 'right' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rosterData.items.map((item: any) => (
+                      <tr key={item.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                        <td style={{ padding: '0.7rem 0.85rem', fontFamily: 'monospace', fontWeight: 700, color: '#FDE68A' }}>
+                          {item.student.studentNumber}
+                        </td>
+                        <td style={{ padding: '0.7rem 0.85rem', fontWeight: 600 }}>
+                          {item.student.firstName} {item.student.middleName || ''} {item.student.lastName}
+                        </td>
+                        <td style={{ padding: '0.7rem 0.85rem', color: 'var(--text-secondary)' }}>
+                          {item.student.gender}
+                        </td>
+                        <td style={{ padding: '0.7rem 0.85rem', color: 'var(--teal-accent)' }}>
+                          {item.classArm?.name || '—'}
+                        </td>
+                        <td style={{ padding: '0.7rem 0.85rem', color: 'var(--text-secondary)' }}>
+                          {item.campus?.name || 'Main Campus'}
+                        </td>
+                        <td style={{ padding: '0.7rem 0.85rem', color: 'var(--text-secondary)' }}>
+                          {new Date(item.enrollmentDate).toLocaleDateString()}
+                        </td>
+                        <td style={{ padding: '0.7rem 0.85rem', textAlign: 'right' }}>
+                          <Link
+                            href={`/dashboard/students/${item.student.id}?schoolId=${selectedSchoolId}`}
+                            style={{
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              padding: '0.25rem 0.6rem',
+                              borderRadius: '4px',
+                              background: 'rgba(20, 184, 166, 0.15)',
+                              color: '#5EEAD4',
+                              textDecoration: 'none'
+                            }}
+                          >
+                            Profile
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem', borderTop: '1px solid var(--border-subtle)', paddingTop: '1rem' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Total: {rosterData.total} {rosterData.total === 1 ? 'student' : 'students'}
+              </span>
+              <button
+                id="close-roster-footer-btn"
+                onClick={() => setIsRosterModalOpen(false)}
+                className="btn-secondary"
+                style={{ padding: '0.45rem 1rem', fontSize: '0.85rem' }}
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

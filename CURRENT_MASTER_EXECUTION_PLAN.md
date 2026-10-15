@@ -17,7 +17,7 @@
 - [x] **Step 4 (LOCKED):** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms). Verified via 44 automated tests across 4 test suites, persistence after refresh, access-boundary checks, and User Manual Acceptance (14 October 2026).
 - [ ] **Step 5: Student, Guardian, Enrollment & Staff Profiles Vertical Slice (IN PROGRESS)**
   - [x] **Step 5A (LOCKED):** Student Records & Guardian Links Vertical Slice (Admissions, Concurrency-Safe Student Numbering, Tenant Guardians, Primary Guardian Partial Unique Index). Verified via 77 automated tests across 6 suites, all 6 manual acceptance workflows passed, and User Manual Acceptance (15 October 2026).
-  - [ ] **Step 5B (NEXT):** Student Academic Enrollments & Class Placement Vertical Slice (Optional Initial Placement, Atomic Transfers, Withdrawal, Relational Integrity, Class Rosters).
+  - [ ] **Step 5B (IMPLEMENTED — AWAITING USER MANUAL BROWSER ACCEPTANCE):** Student Academic Enrollments & Class Placement Vertical Slice (Optional Initial Placement, Atomic Transfers, Withdrawal, Relational Integrity, Class Rosters). Verified via 100/100 automated tests across 8 suites (40 DB + 60 API), production web build passed, and frontend integrated.
   - [ ] **Step 5C:** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
 
@@ -535,12 +535,33 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
    - Update `/dashboard/students/[studentId]` with Enrollments timeline.
    - Implement Enroll Student Modal, Class/Campus Transfer Modal, and Withdrawal Modal.
    - Connect optional enrollment selector inside the Create Student registration modal.
-4. **Verification & Acceptance Criteria:**
-   - Database tests: Partial unique index rejecting dual active enrollments, cross-campus arm rejection, atomic rollback verification.
-   - Backend E2E tests: Initial placement, atomic transfer, withdrawal, class roster filtering, 400 cross-class/cross-campus arm rejection.
-   - Regression: All prior tests passing (100%).
-   - Manual Browser Acceptance: Place student in class/arm, transfer student, withdraw student, verify timeline persistence.
-   - Checkpoint: `feat(enrollments): implement student academic enrollments vertical slice`.
+4. **Step 5B Verification Ledger (Completed & Verified):**
+   - **Database Migration:**
+     - Migration file: `20261015060000_add_student_enrollments/migration.sql` applied to local `schoolos_v2_dev`.
+     - Enum `EnrollmentStatus`: `ACTIVE`, `TRANSFERRED`, `WITHDRAWN`, `COMPLETED`, `PROMOTED`, `REPEATING`.
+     - Engine-level partial unique index: `student_enrollments_single_active_idx` on `(studentId, academicYearId)` WHERE `status = 'ACTIVE'` guarantees at most one active placement per student per academic session.
+     - Strict composite FK containment: `(tenantId, schoolId, studentId)`, `(tenantId, schoolId, campusId)`, `(tenantId, schoolId, academicYearId)`, `(tenantId, schoolId, classId)`, `(tenantId, schoolId, classArmId)`.
+   - **Backend API Implementation:**
+     - `GET /api/v1/students/:id/enrollments` — Returns full chronological enrollment history.
+     - `POST /api/v1/students/:id/enrollments` — Creates active enrollment with school and campus containment checks.
+     - `POST /api/v1/students/:id/enrollments/transfer` — Atomic transaction (`db.$transaction`) transitioning active enrollment to `TRANSFERRED` (setting `exitDate` and `exitReason`) and creating new `ACTIVE` placement. Rollback guaranteed on failure.
+     - `POST /api/v1/students/:id/enrollments/withdraw` — Marks active enrollment as `WITHDRAWN`, transitions student profile status to `WITHDRAWN`, removes from active rosters.
+     - `GET /api/v1/academics/classes/:classId/roster` — Class roster with pagination, live search filter, optional arm filtering, and campus-scoped teacher isolation.
+     - `POST /api/v1/students` — Supports optional initial class placement atomically on registration.
+   - **Web Frontend Integration:**
+     - `/dashboard/students/[studentId]`: "Current Academic Placement" card with active status pill, Class, Stream, Campus, and Session display.
+     - `/dashboard/students/[studentId]`: "Enrollment History & Lifecycle Log" table showing all records, status pills, start dates, exit dates, and exit reasons.
+     - `/dashboard/students/[studentId]`: Modals for "Enroll in Class", "Transfer Class / Campus" (atomic), and "Withdraw Student" with in-modal error alerts.
+     - `/dashboard/students`: Optional initial placement (Session, Class, Stream) in student registration modal.
+     - `/dashboard/academics`: "Class Roster" and "Arm Roster" buttons in Classes tab opening a real-time Class Roster modal with live search, session selector, and pagination.
+   - **Automated Test Results (100% Passing):**
+     - Database Tests: 40/40 PASS across 4 suites (`integrity.test.js` 13/13, `academics.test.js` 8/8, `students.test.js` 10/10, `enrollments.test.js` 9/9).
+     - Backend API E2E Tests: 60/60 PASS across 4 suites (`auth.e2e.test.js` 11/11, `academics.e2e.test.js` 12/12, `students.e2e.test.js` 23/23, `enrollments.e2e.test.js` 14/14).
+     - Total Automated Tests: **100 / 100 PASS (100%)**.
+     - Web App Production Build: `pnpm --filter @schoolos/web build` passed with zero errors.
+   - **Roadmap Position & Gating Status:**
+     - Step 5B Implementation Checkpoint created.
+     - Pending User Manual Browser Acceptance before locking Step 5B and before initiating Step 5C.
 
 ---
 

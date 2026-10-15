@@ -44,6 +44,8 @@ function StudentsDirectoryContent() {
   const [students, setStudents] = useState<any[]>([]);
   const [guardians, setGuardians] = useState<any[]>([]);
   const [campuses, setCampuses] = useState<any[]>([]);
+  const [classes, setClasses] = useState<any[]>([]);
+  const [academicYears, setAcademicYears] = useState<any[]>([]);
   const [totalStudents, setTotalStudents] = useState(0);
   const [totalGuardians, setTotalGuardians] = useState(0);
   const [page, setPage] = useState(1);
@@ -68,6 +70,9 @@ function StudentsDirectoryContent() {
   const [admissionDate, setAdmissionDate] = useState('2026-09-01');
   const [nationality, setNationality] = useState('Nigerian');
   const [formCampusId, setFormCampusId] = useState('');
+  const [formYearId, setFormYearId] = useState('');
+  const [formClassId, setFormClassId] = useState('');
+  const [formArmId, setFormArmId] = useState('');
 
   // Guardian Form
   const [guardianFirstName, setGuardianFirstName] = useState('');
@@ -173,6 +178,20 @@ function StudentsDirectoryContent() {
   useEffect(() => {
     if (selectedSchoolId) {
       loadCampuses(selectedSchoolId);
+      // Also load academic structures for placement dropdowns
+      apiFetch<any[]>(`/api/v1/academics/years?schoolId=${selectedSchoolId}`).then(res => {
+        if (res.success) {
+          setAcademicYears(res.data || []);
+          const cur = (res.data || []).find((y: any) => y.isCurrent) || (res.data || [])[0];
+          if (cur) setFormYearId(cur.id);
+        }
+      }).catch(() => {});
+      apiFetch<any[]>(`/api/v1/academics/classes?schoolId=${selectedSchoolId}`).then(res => {
+        if (res.success) {
+          setClasses(res.data || []);
+        }
+      }).catch(() => {});
+
       if (activeTab === 'students') {
         loadStudents(selectedSchoolId, page, debouncedSearch, selectedCampusId, pageSize);
       } else {
@@ -206,6 +225,9 @@ function StudentsDirectoryContent() {
           admissionDate: admissionDate ? new Date(admissionDate).toISOString() : undefined,
           nationality: nationality.trim() || undefined,
           currentCampusId: formCampusId || undefined,
+          enrollmentAcademicYearId: formClassId ? (formYearId || undefined) : undefined,
+          enrollmentClassId: formClassId || undefined,
+          enrollmentClassArmId: formArmId || undefined,
         }),
       });
 
@@ -219,6 +241,8 @@ function StudentsDirectoryContent() {
         setMiddleName('');
         setDateOfBirth('');
         setFormCampusId('');
+        setFormClassId('');
+        setFormArmId('');
         loadStudents(selectedSchoolId, 1, debouncedSearch, selectedCampusId, pageSize);
         setTimeout(() => setMessage(null), 5000);
       }
@@ -717,6 +741,44 @@ function StudentsDirectoryContent() {
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Nationality</label>
                 <input type="text" value={nationality} onChange={e => setNationality(e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }} />
+              </div>
+
+              {/* Step 5B Initial Academic Placement */}
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--teal-accent)', textTransform: 'uppercase' }}>
+                  Initial Academic Placement (Optional)
+                </span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Academic Session</label>
+                    <select id="input-student-academic-year" className="select-field" value={formYearId} onChange={e => setFormYearId(e.target.value)} style={{ width: '100%' }}>
+                      <option value="">-- No placement now --</option>
+                      {academicYears.map(y => (
+                        <option key={y.id} value={y.id}>{y.name} {y.isCurrent ? '(Current)' : ''}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Class</label>
+                    <select id="input-student-class" className="select-field" value={formClassId} onChange={e => { setFormClassId(e.target.value); setFormArmId(''); }} style={{ width: '100%' }}>
+                      <option value="">-- No class --</option>
+                      {classes.map(c => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                {formClassId && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Stream (Class Arm)</label>
+                    <select id="input-student-arm" className="select-field" value={formArmId} onChange={e => setFormArmId(e.target.value)} style={{ width: '100%' }}>
+                      <option value="">-- Unassigned Arm --</option>
+                      {classes.find(c => c.id === formClassId)?.arms?.map((a: any) => (
+                        <option key={a.id} value={a.id}>{a.name} ({a.campus ? a.campus.name : 'All Campuses'})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>

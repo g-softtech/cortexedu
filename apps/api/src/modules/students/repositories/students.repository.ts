@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { db, StudentStatus, Gender, GuardianRelationship } from "@schoolos/database";
+import { db, StudentStatus, Gender, GuardianRelationship, EnrollmentStatus } from "@schoolos/database";
 
 @Injectable()
 export class StudentsRepository {
@@ -273,5 +273,267 @@ export class StudentsRepository {
         },
       },
     });
+  }
+
+  // -------------------------------------------------------------
+  // ENROLLMENTS & PLACEMENTS (Step 5B)
+  // -------------------------------------------------------------
+
+  async findStudentEnrollments(studentId: string, schoolId: string) {
+    return db.studentEnrollment.findMany({
+      where: {
+        studentId,
+        schoolId,
+      },
+      include: {
+        academicYear: true,
+        class: true,
+        classArm: true,
+        campus: true,
+      },
+      orderBy: [{ enrollmentDate: "desc" }, { createdAt: "desc" }],
+    });
+  }
+
+  async findActiveEnrollment(studentId: string, academicYearId: string) {
+    return db.studentEnrollment.findFirst({
+      where: {
+        studentId,
+        academicYearId,
+        status: EnrollmentStatus.ACTIVE,
+      },
+      include: {
+        academicYear: true,
+        class: true,
+        classArm: true,
+        campus: true,
+      },
+    });
+  }
+
+  async findCurrentActiveEnrollmentForStudent(studentId: string, schoolId: string) {
+    return db.studentEnrollment.findFirst({
+      where: {
+        studentId,
+        schoolId,
+        status: EnrollmentStatus.ACTIVE,
+      },
+      include: {
+        academicYear: true,
+        class: true,
+        classArm: true,
+        campus: true,
+      },
+      orderBy: { enrollmentDate: "desc" },
+    });
+  }
+
+  async createEnrollment(
+    tenantId: string,
+    schoolId: string,
+    studentId: string,
+    data: {
+      academicYearId: string;
+      classId: string;
+      classArmId?: string;
+      campusId: string;
+      enrollmentDate?: string;
+      notes?: string;
+    },
+  ) {
+    return db.$transaction(async (tx) => {
+      const enrollment = await tx.studentEnrollment.create({
+        data: {
+          tenantId,
+          schoolId,
+          studentId,
+          academicYearId: data.academicYearId,
+          classId: data.classId,
+          classArmId: data.classArmId || null,
+          campusId: data.campusId,
+          enrollmentDate: data.enrollmentDate ? new Date(data.enrollmentDate) : new Date(),
+          status: EnrollmentStatus.ACTIVE,
+          notes: data.notes || null,
+        },
+        include: {
+          academicYear: true,
+          class: true,
+          classArm: true,
+          campus: true,
+        },
+      });
+
+      await tx.student.update({
+        where: { id: studentId },
+        data: {
+          currentCampusId: data.campusId,
+          status: StudentStatus.ACTIVE,
+        },
+      });
+
+      return enrollment;
+    });
+  }
+
+  async transferEnrollment(
+    tenantId: string,
+    schoolId: string,
+    studentId: string,
+    activeEnrollmentId: string,
+    data: {
+      academicYearId: string;
+      destinationClassId: string;
+      destinationClassArmId?: string;
+      destinationCampusId: string;
+      transferDate?: string;
+      reason?: string;
+    },
+  ) {
+    return db.$transaction(async (tx) => {
+      const transferDate = data.transferDate ? new Date(data.transferDate) : new Date();
+
+      // 1. Mark existing enrollment as TRANSFERRED
+      const previous = await tx.studentEnrollment.update({
+        where: { id: activeEnrollmentId },
+        data: {
+          status: EnrollmentStatus.TRANSFERRED,
+          exitDate: transferDate,
+          exitReason: data.reason || "Transferred to new class/arm/campus",
+        },
+      });
+
+      // 2. Create new ACTIVE enrollment
+      const newEnrollment = await tx.studentEnrollment.create({
+        data: {
+          tenantId,
+          schoolId,
+          studentId,
+          academicYearId: data.academicYearId,
+          classId: data.destinationClassId,
+          classArmId: data.destinationClassArmId || null,
+          campusId: data.destinationCampusId,
+          enrollmentDate: transferDate,
+          status: EnrollmentStatus.ACTIVE,
+          notes: `Transferred from previous enrollment ${activeEnrollmentId}`,
+        },
+        include: {
+          academicYear: true,
+          class: true,
+          classArm: true,
+          campus: true,
+        },
+      });
+
+      // 3. Update student's current campus
+      await tx.student.update({
+        where: { id: studentId },
+        data: {
+          currentCampusId: data.destinationCampusId,
+        },
+      });
+
+      return { previous, newEnrollment };
+    });
+  }
+
+  async withdrawEnrollment(
+    studentId: string,
+    activeEnrollmentId: string,
+    data: {
+      exitDate?: string;
+      reason: string;
+      notes?: string;
+    },
+  ) {
+    return db.$transaction(async (tx) => {
+      const exitDate = data.exitDate ? new Date(data.exitDate) : new Date();
+
+      const enrollment = await tx.studentEnrollment.update({
+        where: { id: activeEnrollmentId },
+        data: {
+          status: EnrollmentStatus.WITHDRAWN,
+          exitDate,
+          exitReason: data.reason,
+          notes: data.notes || null,
+        },
+        include: {
+          academicYear: true,
+          class: true,
+          classArm: true,
+          campus: true,
+        },
+      });
+
+      await tx.student.update({
+        where: { id: studentId },
+        data: {
+          status: StudentStatus.WITHDRAWN,
+        },
+      });
+
+      return enrollment;
+    });
+  }
+
+  async getClassRoster(filter: {
+    tenantId: string;
+    schoolId: string;
+    classId: string;
+    academicYearId: string;
+    classArmId?: string;
+    campusId?: string;
+    search?: string;
+    skip: number;
+    take: number;
+  }) {
+    const where: any = {
+      tenantId: filter.tenantId,
+      schoolId: filter.schoolId,
+      classId: filter.classId,
+      academicYearId: filter.academicYearId,
+      status: EnrollmentStatus.ACTIVE,
+    };
+
+    if (filter.classArmId) {
+      where.classArmId = filter.classArmId;
+    }
+
+    if (filter.campusId) {
+      where.campusId = filter.campusId;
+    }
+
+    if (filter.search && filter.search.trim()) {
+      const q = filter.search.trim();
+      where.student = {
+        OR: [
+          { firstName: { contains: q, mode: "insensitive" } },
+          { lastName: { contains: q, mode: "insensitive" } },
+          { studentNumber: { contains: q, mode: "insensitive" } },
+        ],
+      };
+    }
+
+    const [items, total] = await Promise.all([
+      db.studentEnrollment.findMany({
+        where,
+        skip: filter.skip,
+        take: filter.take,
+        include: {
+          student: true,
+          class: true,
+          classArm: true,
+          campus: true,
+          academicYear: true,
+        },
+        orderBy: [
+          { student: { lastName: "asc" } },
+          { student: { firstName: "asc" } },
+          { id: "asc" },
+        ],
+      }),
+      db.studentEnrollment.count({ where }),
+    ]);
+
+    return { items, total };
   }
 }

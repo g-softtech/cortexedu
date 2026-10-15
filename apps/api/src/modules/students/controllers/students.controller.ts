@@ -17,6 +17,9 @@ import {
   UpdateStudentDto,
   CreateGuardianDto,
   LinkGuardianDto,
+  CreateEnrollmentDto,
+  TransferEnrollmentDto,
+  WithdrawEnrollmentDto,
 } from "../dto/students.dto.js";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 
@@ -129,5 +132,54 @@ export class StudentsController {
   ) {
     await this.studentsService.unlinkGuardian(req.user.sub, schoolId, studentId, guardianId);
     return { success: true, message: "Guardian unlinked successfully" };
+  }
+
+  // -------------------------------------------------------------
+  // ENROLLMENTS & PLACEMENTS (Step 5B)
+  // -------------------------------------------------------------
+
+  @Get(":id/enrollments")
+  async getEnrollments(
+    @Req() req: any,
+    @Param("id") studentId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.studentsService.getStudentEnrollments(req.user.sub, schoolId, studentId);
+    return { success: true, data };
+  }
+
+  @Post(":id/enrollments")
+  async createEnrollment(
+    @Req() req: any,
+    @Param("id") studentId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: CreateEnrollmentDto,
+  ) {
+    const data = await this.studentsService.createEnrollment(req.user.sub, schoolId, studentId, dto);
+    return { success: true, data, message: "Student enrolled successfully" };
+  }
+
+  @Post(":id/enrollments/transfer")
+  @HttpCode(200)
+  async transferEnrollment(
+    @Req() req: any,
+    @Param("id") studentId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: TransferEnrollmentDto,
+  ) {
+    const data = await this.studentsService.transferEnrollment(req.user.sub, schoolId, studentId, dto);
+    return { success: true, data, message: "Student transferred successfully" };
+  }
+
+  @Post(":id/enrollments/withdraw")
+  @HttpCode(200)
+  async withdrawEnrollment(
+    @Req() req: any,
+    @Param("id") studentId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: WithdrawEnrollmentDto,
+  ) {
+    const data = await this.studentsService.withdrawEnrollment(req.user.sub, schoolId, studentId, dto);
+    return { success: true, data, message: "Student withdrawn successfully" };
   }
 }

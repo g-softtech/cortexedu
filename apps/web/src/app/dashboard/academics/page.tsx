@@ -80,6 +80,9 @@ export default function AcademicsPage() {
   const [rosterLoading, setRosterLoading] = useState(false);
   const [rosterError, setRosterError] = useState<string | null>(null);
 
+  // Selected Academic Context for Class & Arm exploration
+  const [selectedContextYearId, setSelectedContextYearId] = useState<string>('');
+
   // Discover available schools for current user
   const availableSchools = React.useMemo(() => {
     const list: { id: string; name: string; code: string }[] = [];
@@ -120,9 +123,15 @@ export default function AcademicsPage() {
         apiFetch<any[]>(`api/v1/academics/campuses?schoolId=${selectedSchoolId}`),
       ]);
 
-      setYears(yearsRes.data || []);
+      const yrs = yearsRes.data || [];
+      setYears(yrs);
       setClasses(classesRes.data || []);
       setCampuses(campusesRes.data || []);
+
+      const cur = yrs.find((y: any) => y.isCurrent) || yrs[0];
+      if (cur) {
+        setSelectedContextYearId(prev => prev || cur.id);
+      }
     } catch (err: any) {
       setError(err.message || 'Failed to load academic data');
     } finally {
@@ -634,167 +643,371 @@ export default function AcademicsPage() {
           )}
 
           {/* TAB 2: CLASSES & CLASS ARMS */}
-          {activeTab === 'classes-arms' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Academic Classes & Streams (Arms)</h3>
-                <button
-                  id="open-create-class-btn"
-                  onClick={() => setIsClassModalOpen(true)}
-                  className="btn-primary"
-                  style={{ padding: '0.45rem 0.95rem', fontSize: '0.85rem' }}
-                >
-                  <Plus size={16} />
-                  <span>New Class</span>
-                </button>
-              </div>
+          {activeTab === 'classes-arms' && (() => {
+            const contextYear = years.find((y: any) => y.id === selectedContextYearId) || years.find((y: any) => y.isCurrent) || years[0];
+            const activeTermInContext = contextYear?.terms?.find((t: any) => t.isCurrent) || contextYear?.terms?.[0];
 
-              {classes.length === 0 ? (
-                <p style={{ color: 'var(--text-muted)' }}>No classes configured for this school.</p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                  {classes.map((c) => (
-                    <div key={c.id} className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                          <Layers size={22} color="var(--teal-accent)" />
-                          <div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <h4 style={{ fontSize: '1.15rem', fontWeight: 700 }}>{c.name}</h4>
-                              <span style={{ fontSize: '0.75rem', background: 'rgba(255,255,255,0.08)', padding: '2px 6px', borderRadius: '4px' }}>
-                                Code: {c.code}
-                              </span>
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                {/* Header with Title and Action */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                  <div>
+                    <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Academic Classes & Streams (Arms)</h3>
+                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.2rem' }}>
+                      Curriculum grade levels and stream cohorts. Reusable across academic years.
+                    </p>
+                  </div>
+                  <button
+                    id="open-create-class-btn"
+                    onClick={() => setIsClassModalOpen(true)}
+                    className="btn-primary"
+                    style={{ padding: '0.45rem 0.95rem', fontSize: '0.85rem' }}
+                  >
+                    <Plus size={16} />
+                    <span>New Class</span>
+                  </button>
+                </div>
+
+                {/* Context Selector & Information Banner */}
+                <div
+                  id="academic-session-context-bar"
+                  className="glass-panel"
+                  style={{
+                    padding: '1.25rem 1.5rem',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '1rem',
+                    borderLeft: '4px solid var(--teal-primary)',
+                    background: 'rgba(15, 39, 68, 0.45)'
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 700, letterSpacing: '0.05em' }}>
+                        Active Academic Context:
+                      </span>
+
+                      {contextYear ? (
+                        <span
+                          id="active-context-session-pill"
+                          style={{
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            padding: '3px 9px',
+                            borderRadius: '6px',
+                            background: contextYear.isCurrent ? 'rgba(217, 119, 6, 0.2)' : 'rgba(255, 255, 255, 0.08)',
+                            color: contextYear.isCurrent ? '#FDE68A' : 'var(--text-primary)',
+                            border: contextYear.isCurrent ? '1px solid var(--gold-primary)' : '1px solid var(--border-subtle)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.35rem'
+                          }}
+                        >
+                          <Calendar size={13} color="var(--gold-glow)" />
+                          <span>{contextYear.name}</span>
+                          {contextYear.isCurrent && (
+                            <span style={{ fontSize: '0.65rem', padding: '1px 5px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.3)', color: '#FEF3C7', fontWeight: 800 }}>
+                              CURRENT SESSION
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No Session Configured</span>
+                      )}
+
+                      {activeTermInContext ? (
+                        <span
+                          id="active-context-term-pill"
+                          style={{
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            padding: '3px 9px',
+                            borderRadius: '6px',
+                            background: activeTermInContext.isCurrent ? 'rgba(20, 184, 166, 0.2)' : 'rgba(255, 255, 255, 0.08)',
+                            color: activeTermInContext.isCurrent ? '#5EEAD4' : 'var(--text-primary)',
+                            border: activeTermInContext.isCurrent ? '1px solid var(--teal-primary)' : '1px solid var(--border-subtle)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.35rem'
+                          }}
+                        >
+                          <Clock size={13} color="var(--teal-accent)" />
+                          <span>{activeTermInContext.name}</span>
+                          {activeTermInContext.isCurrent ? (
+                            <span style={{ fontSize: '0.65rem', padding: '1px 5px', borderRadius: '4px', background: 'rgba(20, 184, 166, 0.3)', color: '#CCFBF1', fontWeight: 800 }}>
+                              ACTIVE TERM
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>
+                              ({new Date(activeTermInContext.startDate).toLocaleDateString()} &ndash; {new Date(activeTermInContext.endDate).toLocaleDateString()})
+                            </span>
+                          )}
+                        </span>
+                      ) : contextYear ? (
+                        <span style={{ fontSize: '0.75rem', color: '#FCA5A5', padding: '2px 8px', borderRadius: '4px', background: 'var(--danger-bg)', border: '1px solid var(--danger)' }}>
+                          No Active Term Set
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      Classes and streams are reusable structural assets. Placements and roster views below reflect the selected session.
+                    </p>
+                  </div>
+
+                  {/* Session Context Switcher */}
+                  {years.length > 1 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Inspect Session:</span>
+                      <select
+                        id="context-session-select"
+                        className="select-field"
+                        value={contextYear?.id || ''}
+                        onChange={(e) => setSelectedContextYearId(e.target.value)}
+                        style={{ padding: '0.35rem 0.65rem', fontSize: '0.8rem', minWidth: '180px' }}
+                      >
+                        {years.map((y: any) => (
+                          <option key={y.id} value={y.id}>
+                            {y.name} {y.isCurrent ? '(Current)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                {classes.length === 0 ? (
+                  <p style={{ color: 'var(--text-muted)' }}>No classes configured for this school.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                    {classes.map((c) => (
+                      <div key={c.id} className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                            <Layers size={22} color="var(--teal-accent)" />
+                            <div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                <h4 style={{ fontSize: '1.15rem', fontWeight: 700 }}>{c.name}</h4>
+                                <span style={{ fontSize: '0.75rem', background: 'rgba(255,255,255,0.08)', padding: '2px 6px', borderRadius: '4px' }}>
+                                  Code: {c.code}
+                                </span>
+                              </div>
+                              <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Display Order: {c.displayOrder}</p>
                             </div>
-                            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Display Order: {c.displayOrder}</p>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                            <button
+                              id={`view-roster-btn-${c.code}`}
+                              onClick={() => openClassRoster(c)}
+                              style={{
+                                background: 'rgba(20, 184, 166, 0.15)',
+                                border: '1px solid var(--teal-primary)',
+                                color: '#5EEAD4',
+                                borderRadius: '6px',
+                                padding: '0.35rem 0.75rem',
+                                fontSize: '0.75rem',
+                                cursor: 'pointer',
+                                fontWeight: 600,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.3rem'
+                              }}
+                            >
+                              <Users size={14} />
+                              <span>Class Roster</span>
+                            </button>
+                            <button
+                              id={`add-arm-btn-${c.code}`}
+                              onClick={() => { setArmClassId(c.id); setIsArmModalOpen(true); }}
+                              style={{
+                                background: 'rgba(217, 119, 6, 0.15)',
+                                border: '1px solid var(--gold-primary)',
+                                color: '#FDE68A',
+                                borderRadius: '6px',
+                                padding: '0.35rem 0.75rem',
+                                fontSize: '0.75rem',
+                                cursor: 'pointer',
+                                fontWeight: 600,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.3rem'
+                              }}
+                            >
+                              <Plus size={14} />
+                              <span>Add Stream (Arm)</span>
+                            </button>
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                          <button
-                            id={`view-roster-btn-${c.code}`}
-                            onClick={() => openClassRoster(c)}
-                            style={{
-                              background: 'rgba(20, 184, 166, 0.15)',
-                              border: '1px solid var(--teal-primary)',
-                              color: '#5EEAD4',
-                              borderRadius: '6px',
-                              padding: '0.35rem 0.75rem',
-                              fontSize: '0.75rem',
-                              cursor: 'pointer',
-                              fontWeight: 600,
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.3rem'
-                            }}
-                          >
-                            <Users size={14} />
-                            <span>Class Roster</span>
-                          </button>
-                          <button
-                            id={`add-arm-btn-${c.code}`}
-                            onClick={() => { setArmClassId(c.id); setIsArmModalOpen(true); }}
-                            style={{
-                              background: 'rgba(217, 119, 6, 0.15)',
-                              border: '1px solid var(--gold-primary)',
-                              color: '#FDE68A',
-                              borderRadius: '6px',
-                              padding: '0.35rem 0.75rem',
-                              fontSize: '0.75rem',
-                              cursor: 'pointer',
-                              fontWeight: 600,
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.3rem'
-                            }}
-                          >
-                            <Plus size={14} />
-                            <span>Add Stream (Arm)</span>
-                          </button>
-                        </div>
-                      </div>
+                        {/* Context Strip on Class Card */}
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: '0.6rem',
+                          padding: '0.5rem 0.85rem',
+                          borderRadius: '8px',
+                          background: 'rgba(255, 255, 255, 0.03)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: '0.8rem'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                            <span style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                              <Calendar size={13} color="var(--gold-glow)" />
+                              <span>Session: <strong style={{ color: 'var(--text-primary)' }}>{contextYear ? contextYear.name : 'Unassigned'}</strong></span>
+                            </span>
 
-                      {/* Arms under Class */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', paddingLeft: '1.25rem', borderLeft: '2px solid var(--border-subtle)' }}>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                          Class Arms (Assigned per Campus):
-                        </span>
-                        {(!c.arms || c.arms.length === 0) ? (
-                          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No arms created for this class yet.</p>
-                        ) : (
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '0.75rem' }}>
-                            {c.arms.map((a: any) => (
-                              <div key={a.id} style={{
-                                background: 'rgba(255, 255, 255, 0.04)',
-                                border: '1px solid var(--border-subtle)',
-                                borderRadius: '8px',
-                                padding: '0.75rem 1rem',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center'
-                              }}>
-                                <div>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                                    <Sparkles size={14} color="var(--gold-glow)" />
-                                    <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>{c.name} - {a.name}</span>
+                            <span style={{ color: 'var(--border-subtle)' }}>&bull;</span>
+
+                            <span style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                              <Clock size={13} color="var(--teal-accent)" />
+                              <span>Term: <strong style={{ color: activeTermInContext ? '#5EEAD4' : 'var(--text-muted)' }}>{activeTermInContext ? activeTermInContext.name : 'No Term Active'}</strong></span>
+                            </span>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', background: 'rgba(255, 255, 255, 0.05)', padding: '2px 8px', borderRadius: '4px' }}>
+                              {c.arms?.length || 0} {c.arms?.length === 1 ? 'Stream' : 'Streams'} Configured
+                            </span>
+                            <span style={{ fontSize: '0.75rem', color: 'var(--teal-accent)', background: 'rgba(20, 184, 166, 0.1)', border: '1px solid rgba(20, 184, 166, 0.2)', padding: '2px 8px', borderRadius: '4px' }}>
+                              Reusable Grade Level
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Arms under Class */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', paddingLeft: '1.25rem', borderLeft: '2px solid var(--border-subtle)' }}>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                            Class Arms (Assigned per Campus):
+                          </span>
+                          {(!c.arms || c.arms.length === 0) ? (
+                            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No arms created for this class yet.</p>
+                          ) : (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '0.75rem' }}>
+                              {c.arms.map((a: any) => (
+                                <div key={a.id} style={{
+                                  background: 'rgba(255, 255, 255, 0.04)',
+                                  border: '1px solid var(--border-subtle)',
+                                  borderRadius: '8px',
+                                  padding: '0.85rem 1rem',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '0.6rem'
+                                }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                    <div>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                        <Sparkles size={14} color="var(--gold-glow)" />
+                                        <span style={{ fontSize: '0.9rem', fontWeight: 700 }}>{c.name} - {a.name}</span>
+                                      </div>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.2rem' }}>
+                                        <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Code: {a.code}</span>
+                                        {a.capacity && (
+                                          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Cap: {a.capacity} seats</span>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                      <button
+                                        id={`view-arm-roster-btn-${a.code}`}
+                                        onClick={() => openClassRoster(c, a)}
+                                        style={{
+                                          background: 'rgba(20, 184, 166, 0.15)',
+                                          border: '1px solid var(--teal-primary)',
+                                          color: '#5EEAD4',
+                                          borderRadius: '4px',
+                                          padding: '3px 8px',
+                                          fontSize: '0.75rem',
+                                          cursor: 'pointer',
+                                          fontWeight: 600,
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          gap: '0.25rem'
+                                        }}
+                                      >
+                                        <Users size={12} />
+                                        <span>Roster</span>
+                                      </button>
+                                    </div>
                                   </div>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.2rem' }}>
-                                    <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Code: {a.code}</span>
-                                    {a.capacity && (
-                                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Cap: {a.capacity}</span>
+
+                                  {/* Context Badges on Arm Card */}
+                                  <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    flexWrap: 'wrap',
+                                    gap: '0.4rem',
+                                    borderTop: '1px solid rgba(255, 255, 255, 0.05)',
+                                    paddingTop: '0.5rem',
+                                    fontSize: '0.7rem'
+                                  }}>
+                                    <span style={{
+                                      padding: '2px 6px',
+                                      borderRadius: '4px',
+                                      background: 'rgba(217, 119, 6, 0.12)',
+                                      color: '#FDE68A',
+                                      border: '1px solid rgba(217, 119, 6, 0.25)',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '0.25rem'
+                                    }}>
+                                      <Calendar size={10} />
+                                      {contextYear ? contextYear.name : 'No Session'}
+                                    </span>
+
+                                    {activeTermInContext && (
+                                      <span style={{
+                                        padding: '2px 6px',
+                                        borderRadius: '4px',
+                                        background: 'rgba(20, 184, 166, 0.12)',
+                                        color: '#5EEAD4',
+                                        border: '1px solid rgba(20, 184, 166, 0.25)',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '0.25rem'
+                                      }}>
+                                        <Clock size={10} />
+                                        {activeTermInContext.name}
+                                      </span>
+                                    )}
+
+                                    {a.campus ? (
+                                      <span style={{
+                                        padding: '2px 6px',
+                                        borderRadius: '4px',
+                                        background: 'rgba(255, 255, 255, 0.06)',
+                                        color: 'var(--text-secondary)',
+                                        border: '1px solid var(--border-subtle)',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '0.25rem'
+                                      }}>
+                                        <MapPin size={10} />
+                                        {a.campus.name}
+                                      </span>
+                                    ) : (
+                                      <span style={{ padding: '2px 6px', borderRadius: '4px', background: 'rgba(255, 255, 255, 0.03)', color: 'var(--text-muted)' }}>
+                                        All Campuses
+                                      </span>
                                     )}
                                   </div>
                                 </div>
-
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                                  <button
-                                    id={`view-arm-roster-btn-${a.code}`}
-                                    onClick={() => openClassRoster(c, a)}
-                                    style={{
-                                      background: 'rgba(255, 255, 255, 0.05)',
-                                      border: '1px solid var(--border-subtle)',
-                                      color: 'var(--text-secondary)',
-                                      borderRadius: '4px',
-                                      padding: '2px 8px',
-                                      fontSize: '0.7rem',
-                                      cursor: 'pointer',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '0.2rem'
-                                    }}
-                                  >
-                                    <Users size={12} />
-                                    <span>Roster</span>
-                                  </button>
-                                  {a.campus ? (
-                                    <span style={{
-                                      fontSize: '0.7rem',
-                                      padding: '2px 6px',
-                                      borderRadius: '4px',
-                                      background: 'rgba(20, 184, 166, 0.15)',
-                                      color: '#5EEAD4',
-                                      border: '1px solid rgba(20, 184, 166, 0.3)',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '0.2rem'
-                                    }}>
-                                      <MapPin size={10} />
-                                      {a.campus.name}
-                                    </span>
-                                  ) : (
-                                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>All Campuses</span>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* TAB 3: CAMPUSES */}
           {activeTab === 'campuses' && (

@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 4 Complete & Locked (Academic Structure & Campuses Vertical Slice Verified)
+## Status: Step 5A Complete & Locked (Student Records & Guardian Links Vertical Slice Verified)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -15,9 +15,9 @@
 - [x] **Step 2:** Core Identity & Tenancy Schema, initial migration, and integrity test suite.
 - [x] **Step 3 (LOCKED):** Business Login & Identity vertical slice with Tenant → School → Campus workspace discovery and selection. Verified via 11 automated E2E tests, browser automation recording, and User Manual Acceptance (14 October 2026).
 - [x] **Step 4 (LOCKED):** Academic Structure & Campuses vertical slice (Academic Years, Terms, Campuses, Classes, Arms). Verified via 44 automated tests across 4 test suites, persistence after refresh, access-boundary checks, and User Manual Acceptance (14 October 2026).
-- [ ] **Step 5: Student, Guardian, Enrollment & Staff Profiles Vertical Slice (APPROVED ARCHITECTURE — PLANNING CHECKPOINT)**
-  - [ ] **Step 5A:** Student Directory & Guardian Linking Vertical Slice (Admissions, Concurrency-Safe Student Numbering, Tenant Guardians, Primary Guardian Partial Unique Index).
-  - [ ] **Step 5B:** Student Academic Enrollments & Class Placement Vertical Slice (Optional Initial Placement, Atomic Transfers, Withdrawal, Relational Integrity, Class Rosters).
+- [ ] **Step 5: Student, Guardian, Enrollment & Staff Profiles Vertical Slice (IN PROGRESS)**
+  - [x] **Step 5A (LOCKED):** Student Records & Guardian Links Vertical Slice (Admissions, Concurrency-Safe Student Numbering, Tenant Guardians, Primary Guardian Partial Unique Index). Verified via 77 automated tests across 6 suites, all 6 manual acceptance workflows passed, and User Manual Acceptance (15 October 2026).
+  - [ ] **Step 5B (NEXT):** Student Academic Enrollments & Class Placement Vertical Slice (Optional Initial Placement, Atomic Transfers, Withdrawal, Relational Integrity, Class Rosters).
   - [ ] **Step 5C:** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
 
@@ -469,12 +469,47 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
    - Navigation: Add "Students & Guardians" link in Dashboard.
    - Implement `/dashboard/students` with Students & Guardians tabs, debounced search, responsive data table, and modal dialogs.
    - Implement `/dashboard/students/[studentId]` profile view.
-4. **Verification & Acceptance Criteria:**
-   - Database tests: Composite FK containment, duplicate student number rejection, concurrent sequence generation, single-primary index enforcement.
-   - Backend E2E tests: Student registration, DOB validation, guardian search, duplicate warnings, primary swap, unlink, 403 unauthorized school rejection, 401 protection.
-   - Regression: All 44 Step 3 & 4 tests must pass (100%).
-   - Manual Browser Acceptance: Register student, link guardian, search guardians, verify persistence after refresh.
-   - Checkpoint: `feat(students): implement student directory and guardian linking vertical slice`.
+4. **Formal Acceptance & Verification Ledger (15 October 2026 — ACCEPTED & LOCKED):**
+   - **User Manual Acceptance:** Explicitly confirmed on 15 October 2026. All six manual browser acceptance checks passed cleanly at `http://localhost:3002`.
+   - **Defect Corrections Verified:**
+     1. *Defect 1 (Dropdown Readability):* Defined explicit `--bg-secondary` and dark/light mode token styles in `globals.css` for `select`, `.select-field`, `select option`, `:focus`, and `:disabled`. Verified accessible high-contrast rendering across themes in the browser.
+     2. *Defect 2 (Guardian Tenant Scope & Campus Authorization):* Guardians remain tenant-scoped allowing cross-campus sibling discovery, while campus-restricted staff are strictly forbidden (HTTP 403) from reading profiles or linking/unlinking guardians for students stationed outside their assigned campus.
+     3. *Defect 3 (In-Modal Validation & Retention):* Validation error banners (`.modal-error-banner`) render inside active modals (student registration, guardian registration, guardian link). Form field values are preserved on failure, modals stay open, duplicate submissions are blocked while pending, and submit buttons re-enable upon failure.
+     4. *Defect 4 (Atomic Sequence Allocation & Student Number Integrity):* Concurrency-safe atomic raw SQL upsert (`INSERT ... ON CONFLICT ("schoolId", "prefix", "year") DO UPDATE SET "currentValue" = "currentValue" + 1 RETURNING "currentValue"`) ensures zero collisions and strictly monotonic sequence numbers under high concurrent load. Database unique constraint `@@unique([schoolId, studentNumber])` enforced by index. Zero duplicate records exist in the database (verified `DEMO-MAIN/2020/0001` vs `DEMO-MAIN/2026/0001` are separate academic admission years).
+     5. *Defect 5 (Server-Backed Pagination & Deterministic Sorting):* Server-side pagination with `page`, `limit`, total item count, and deterministic tie-breaker sorting (`[{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }]`). Tested with disjoint pages and UI controls (10/25/50 per page, prev/next navigation). Search/filter/school switching resets page to 1.
+     6. *Defect 6 (Profile Lookup & Return-to-Directory Context):* Preserved active `schoolId` parameter across directory navigation and return links across Demo Academy Main Campus, Demo Elementary School, and Demo High School. Backend independently authorizes tenant and school access on every request.
+   - **Automated Test Results (77 / 77 Tests Passing):**
+     - Database Schema & Hierarchy Integrity (`packages/database/test/integrity.test.js`): **13 / 13 PASSED**
+     - Academic Structure DB Integrity (`packages/database/test/academics.test.js`): **8 / 8 PASSED**
+     - Student & Guardian DB Integrity (`packages/database/test/students.test.js`): **10 / 10 PASSED**
+     - Business Login & Auth E2E (`apps/api/test/auth.e2e.test.js`): **11 / 11 PASSED**
+     - Academic Structure E2E (`apps/api/test/academics.e2e.test.js`): **12 / 12 PASSED**
+     - Student & Guardian Vertical Slice E2E (`apps/api/test/students.e2e.test.js`): **23 / 23 PASSED**
+   - **Build Verification:**
+     - `@schoolos/database`: Passed (`tsc -b`).
+     - `@schoolos/api`: Passed (`tsc`).
+     - `@schoolos/web`: Passed (`next build`, 0 errors, 7 static/dynamic routes compiled).
+   - **Applied Database Migration:**
+     - Migration: `20261014040000_add_student_guardian_domain`
+     - File: `packages/database/prisma/migrations/20261014040000_add_student_guardian_domain/migration.sql`
+   - **Implementation Files:**
+     - Schema: `packages/database/prisma/schema.prisma`
+     - Database Tests: `packages/database/test/students.test.js`
+     - API Module: `apps/api/src/modules/students/students.module.ts`
+     - API Controller: `apps/api/src/modules/students/controllers/students.controller.ts`
+     - API Service: `apps/api/src/modules/students/services/students.service.ts`
+     - API Repository: `apps/api/src/modules/students/repositories/students.repository.ts`
+     - API DTOs: `apps/api/src/modules/students/dto/students.dto.ts`
+     - API E2E Suite: `apps/api/test/students.e2e.test.js`
+     - UI Directory Page: `apps/web/src/app/dashboard/students/page.tsx`
+     - UI Profile Page: `apps/web/src/app/dashboard/students/[studentId]/page.tsx`
+     - Design System Styles: `apps/web/src/styles/globals.css`
+   - **Git Checkpoint:**
+     - Commit: `324681c` (`feat(students): lock accepted Step 5A student records and guardian links`)
+     - Working Tree: Clean
+     - Push Status: No Git remote configured (`git remote -v` is empty). Local checkpoint preserved.
+   - **Next Roadmap Milestone:**
+     - **Step 5B (NEXT):** Student Academic Enrollments & Class Placement Vertical Slice (Optional Initial Placement, Atomic Transfers, Withdrawal, Relational Integrity, Class Rosters).
 
 ---
 

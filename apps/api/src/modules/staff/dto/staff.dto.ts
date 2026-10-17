@@ -7,6 +7,7 @@ import {
   IsUUID,
   IsEmail,
   IsObject,
+  MinLength,
 } from "class-validator";
 import { Gender, StaffType, StaffStatus } from "@schoolos/database";
 
@@ -125,9 +126,10 @@ export class UpdateStaffStatusDto {
 }
 
 export class ReactivateStaffDto {
-  @IsString()
-  @IsOptional()
-  reason?: string;
+  @IsString({ message: "Reactivation reason must be a string" })
+  @IsNotEmpty({ message: "Reactivation reason is mandatory" })
+  @MinLength(10, { message: "Reactivation reason must be at least 10 characters long" })
+  reason!: string;
 
   @IsDateString({}, { message: "effectiveDate must be a valid ISO date string" })
   @IsOptional()

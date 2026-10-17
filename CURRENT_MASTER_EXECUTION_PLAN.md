@@ -720,7 +720,7 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Evidence Boundary: External database contents were not independently inspected; however, source inspection across all three workspaces conclusively confirms zero code ever wrote those strings.
    - Phase 1 Disposition: Step 5C Phase 1 is **FORMALLY LOCKED**.
 
-#### Phase 2: Staff Profiles & Campus Allocations Backend API, Business Logic, and Authorization Slice (COMPLETED & VERIFIED - 17 October 2026)
+#### Phase 2: Staff Profiles & Campus Allocations Backend API, Business Logic, and Authorization Slice (REMEDIATED & VERIFIED - 17 October 2026)
 
 1. **Architecture & Module Design (`apps/api/src/modules/staff/`):**
    - `StaffModule`: Registered into `AppModule` with `IdentityModule` integration.
@@ -738,17 +738,26 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
    - `PATCH /api/v1/staff/:id/campus`: Atomic primary campus reassignment, updating profile `primaryCampusId`, demoting old primary allocation, promoting target allocation, emitting `STAFF_CAMPUS_REASSIGNED`.
    - `POST /api/v1/staff/:id/campuses`: Secondary campus allocation (`isPrimary = false`), rejecting cross-school and duplicate allocations.
    - `DELETE /api/v1/staff/:id/campuses/:campusId`: Removal of secondary allocation, strictly preventing primary allocation deletion.
-   - `PATCH /api/v1/staff/:id/status`: Employment lifecycle state machine with 10-transition matrix across `ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `RESIGNED`, `TERMINATED`, reason length enforcement (>= 5 characters where required), exit date validation (`exitDate >= joiningDate`), profile `exitDate` updates, and transactional audit logging (`STAFF_STATUS_CHANGED`).
-   - `POST /api/v1/staff/:id/reactivate`: Authorized reactivation of exited staff, cycle counter increment (`currentCycle + 1`), profile `exitDate` clearing, `REINSTATEMENT` history row, emitting `STAFF_REACTIVATED`.
-   - `POST /api/v1/staff/:id/link-user` & `DELETE /api/v1/staff/:id/link-user`: Explicit user account linking and unlinking with audit logging (`STAFF_ACCOUNT_LINKED` and `STAFF_ACCOUNT_UNLINKED`).
+   - `PATCH /api/v1/staff/:id/status`: Employment lifecycle state machine with 10-transition matrix across `ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `RESIGNED`, `TERMINATED`, reason length enforcement (>= 5 characters where required), exit date validation (`exitDate >= joiningDate`), profile `exitDate` updates, optimistic concurrency control (OCC) rejecting concurrent status mutations with 409 Conflict, and transactional audit logging (`STAFF_STATUS_CHANGED`).
+   - `POST /api/v1/staff/:id/reactivate`: Authorized reactivation of exited staff, mandatory reason enforcement (>= 10 characters), authoritative current-cycle exit history validation (`staffStatusHistory` check for exactly 1 exit record with status, EXIT genre, and UTC calendar day agreement), OCC conflict prevention (409 Conflict), cycle counter increment (`currentCycle + 1`), profile `exitDate` clearing, `REINSTATEMENT` history row, emitting `STAFF_REACTIVATED`.
+   - `POST /api/v1/staff/:id/link-user` & `DELETE /api/v1/staff/:id/link-user`: Explicit user account linking and unlinking with comprehensive eligibility validation (`isActive`, `!isSuspended`, no active lockout, active tenant membership, active school access, single profile link), response sanitization (no passwords, hashes, tokens, or lockout internals exposed), and audit logging (`STAFF_ACCOUNT_LINKED` and `STAFF_ACCOUNT_UNLINKED`).
 
-3. **Tenant Isolation and Authorization:**
+3. **Tenant Isolation, Authorization & Concurrency Protection:**
    - Server-side authorization verifying `SUPER_ADMIN` (platform-wide), `TENANT_ADMIN` (tenant-wide), `SCHOOL_ADMIN` (school-wide if `campusId = null`, campus-restricted if `campusId != null`).
    - Strict server-side denial for `TEACHER` and non-administrative callers across all staff mutation and directory endpoints (`403 Forbidden`).
-   - Campus-restricted administrators strictly prevented from accessing other campuses, registering staff outside their campus, reassigning primary campus, or modifying employment status.
+   - Campus-restricted administrators strictly prevented from accessing other campuses, registering staff outside their campus, reassigning primary campus, modifying employment status, or linking/unlinking accounts.
+   - Optimistic Concurrency Control (OCC): Status mutations and reactivations execute conditional updates inside transactions (`updateMany` asserting expected status and cycle), failing fast with HTTP 409 `ConflictException` if a concurrent mutation occurred.
 
-4. **Automated Verification Evidence (100% Pass Rate):**
-   - **Staff E2E Suite (`apps/api/test/staff.e2e.test.js`):** **56 / 56 PASSED (100%)**
+4. **Remediation & Independent Audit Resolution (17 October 2026):**
+   - Independent Audit Baseline Commit: `0d65ca3734766c81a73beee153bd03b6486163f5`
+   - Remediated Defect 1: Account-Linking Security (enforcing active user, suspension check, lockout check, tenant membership, school access, unlinked profile, and sanitized profile).
+   - Remediated Defect 2: Reactivation Contract & Historical Integrity (enforcing mandatory trimmed reason >= 10 characters and authoritative exit history validation).
+   - Remediated Defect 3: Optimistic Concurrency Control (conditional database atomic updates with 409 Conflict responses on racing status updates and simultaneous reactivations).
+   - Database Safety & Isolation: `schoolos_v2_dev` preserved as protected; status remains NOT VERIFIED. All testing strictly isolated to `schoolos_v2_test` on dedicated port 3007 with fail-closed database identity checks.
+   - Step 5C Phase 3 Status: Phase 3 (Frontend Web UI) remains strictly **UNAUTHORIZED** until final review by the project owner.
+
+5. **Automated Verification Evidence (100% Pass Rate):**
+   - **Staff E2E Suite (`apps/api/test/staff.e2e.test.js`):** **71 / 71 PASSED (100%)** on port 3007 against `schoolos_v2_test`:
      - Authentication & Discovery: 4/4
      - Negative Authorization Boundaries: 9/9
      - Statutory Calendar Age & Date Validation: 4/4
@@ -757,11 +766,11 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Profile Retrieval & Allowlisted Updates: 3/3
      - Campus Allocation & Atomic Reassignment: 5/5
      - Employment Lifecycle State Machine: 10/10
-     - Reactivation & Employment Cycle Management: 3/3
-     - User Account Linking & Unlinking: 5/5
+     - Reactivation & Employment Cycle Management: 8/8 (mandatory reason validation, missing history rejection, date mismatch rejection, cycle increment, exitDate clearing)
+     - User Account Linking & Unlinking: 13/13 (eligibility checks for inactive, suspended, locked-out, cross-tenant, missing school access, already linked, response sanitization)
+     - Concurrency Controls & OCC Conflict Prevention: 2/2 (simultaneous status updates 409 Conflict, simultaneous reactivations 409 Conflict)
      - Lifecycle History & Audit Log Database Verification: 2/2 (confirmed all 7 approved staff audit actions recorded in PostgreSQL).
-   - **Database Integrity Regression:** **55 / 55 PASSED (100%)** (`integrity.test.js` 13/13, `academics.test.js` 8/8, `students.test.js` 10/10, `enrollments.test.js` 9/9, `staff.test.js` 15/15).
-   - **API E2E Regression:** **64 / 64 PASSED (100%)** (`auth.e2e.test.js` 11/11, `academics.e2e.test.js` 12/12, `students.e2e.test.js` 23/23, `enrollments.e2e.test.js` 18/18).
+   - **Database Integrity Regression:** **55 / 55 PASSED (100%)** on `schoolos_v2_test` (`integrity.test.js` 13/13, `academics.test.js` 8/8, `students.test.js` 10/10, `enrollments.test.js` 9/9, `staff.test.js` 15/15).
    - **Production Builds:**
      - `@schoolos/api`: `tsc` compilation with 0 errors.
      - `@schoolos/web`: `next build` (7/7 routes optimized) with 0 errors.

@@ -262,7 +262,9 @@ async function runTests() {
     });
 
     await test('Teacher calling POST /api/v1/staff/:id/reactivate is denied (403 Forbidden)', async () => {
-      const res = await makeRequest('POST', `/api/v1/staff/00000000-0000-0000-0000-000000000000/reactivate?schoolId=${highSchoolId}`, {}, campusTeacherToken);
+      const res = await makeRequest('POST', `/api/v1/staff/00000000-0000-0000-0000-000000000000/reactivate?schoolId=${highSchoolId}`, {
+        reason: 'Valid reactivation reason for auth test',
+      }, campusTeacherToken);
       assert.strictEqual(res.status, 403);
     });
 
@@ -747,9 +749,102 @@ async function runTests() {
       }, schoolAdminToken);
       assert.strictEqual(activeStaffRes.status, 201);
 
-      const res = await makeRequest('POST', `/api/v1/staff/${activeStaffRes.data.data.id}/reactivate?schoolId=${highSchoolId}`, {}, schoolAdminToken);
+      const res = await makeRequest('POST', `/api/v1/staff/${activeStaffRes.data.data.id}/reactivate?schoolId=${highSchoolId}`, {
+        reason: 'Attempting to reactivate active staff',
+      }, schoolAdminToken);
       assert.strictEqual(res.status, 400);
       assertErrorContains(res, 'not in an exited status');
+    });
+
+    await test('Reactivation without reason is rejected by DTO (400 Bad Request)', async () => {
+      const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/reactivate?schoolId=${highSchoolId}`, {}, schoolAdminToken);
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'mandatory');
+    });
+
+    await test('Reactivation with reason < 10 characters is rejected (400 Bad Request)', async () => {
+      const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/reactivate?schoolId=${highSchoolId}`, {
+        reason: 'Too short',
+      }, schoolAdminToken);
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'at least 10 characters');
+    });
+
+    await test('Reactivation with whitespace-only reason is rejected (400 Bad Request)', async () => {
+      const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/reactivate?schoolId=${highSchoolId}`, {
+        reason: '          ',
+      }, schoolAdminToken);
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'at least 10 characters');
+    });
+
+    await test('Reactivation fails safely if exit history record is missing (400 Bad Request)', async () => {
+      // Create a dedicated staff profile and set to TERMINATED
+      const missingHistStaff = await makeRequest('POST', `/api/v1/staff?schoolId=${highSchoolId}`, {
+        firstName: 'NoHistory',
+        lastName: 'Staff',
+        gender: 'FEMALE',
+        dateOfBirth: '1989-03-03',
+        joiningDate: '2026-01-01',
+        primaryCampusId: northCampusId,
+      }, schoolAdminToken);
+      assert.strictEqual(missingHistStaff.status, 201);
+      const testId = missingHistStaff.data.data.id;
+
+      const termRes = await makeRequest('PATCH', `/api/v1/staff/${testId}/status?schoolId=${highSchoolId}`, {
+        status: 'TERMINATED',
+        reason: 'Termination for missing history test',
+        exitDate: '2026-10-16',
+      }, schoolAdminToken);
+      assert.strictEqual(termRes.status, 200);
+
+      // Artificially delete the exit history record in the disposable test database
+      await prisma.staffStatusHistory.deleteMany({
+        where: {
+          staffProfileId: testId,
+          cycle: 1,
+          newStatus: 'TERMINATED',
+        },
+      });
+
+      const res = await makeRequest('POST', `/api/v1/staff/${testId}/reactivate?schoolId=${highSchoolId}`, {
+        reason: 'Valid reactivation reason >= 10 chars',
+      }, schoolAdminToken);
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'authoritative exit history');
+    });
+
+    await test('Reactivation fails safely if exit date calendar day does not match history (400 Bad Request)', async () => {
+      // Create another dedicated staff and terminate
+      const dateMismatchStaff = await makeRequest('POST', `/api/v1/staff?schoolId=${highSchoolId}`, {
+        firstName: 'DateMismatch',
+        lastName: 'Staff',
+        gender: 'MALE',
+        dateOfBirth: '1987-04-04',
+        joiningDate: '2026-01-01',
+        primaryCampusId: northCampusId,
+      }, schoolAdminToken);
+      assert.strictEqual(dateMismatchStaff.status, 201);
+      const testId = dateMismatchStaff.data.data.id;
+
+      const termRes = await makeRequest('PATCH', `/api/v1/staff/${testId}/status?schoolId=${highSchoolId}`, {
+        status: 'TERMINATED',
+        reason: 'Termination for date mismatch test',
+        exitDate: '2026-10-16',
+      }, schoolAdminToken);
+      assert.strictEqual(termRes.status, 200);
+
+      // Mutate the profile exitDate to a different day in the test database
+      await prisma.staffProfile.update({
+        where: { id: testId },
+        data: { exitDate: new Date('2026-10-10T00:00:00.000Z') },
+      });
+
+      const res = await makeRequest('POST', `/api/v1/staff/${testId}/reactivate?schoolId=${highSchoolId}`, {
+        reason: 'Valid reactivation reason >= 10 chars',
+      }, schoolAdminToken);
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'mismatch');
     });
 
     await test('POST /api/v1/staff/:id/reactivate reactivates TERMINATED staff member', async () => {
@@ -782,6 +877,13 @@ async function runTests() {
 
     let testUserToLink = '';
 
+    await test('POST /api/v1/staff/:id/link-user by Campus Teacher is denied (403 Forbidden)', async () => {
+      const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, {
+        userId: '00000000-0000-0000-0000-000000000000',
+      }, campusTeacherToken);
+      assert.strictEqual(res.status, 403);
+    });
+
     await test('POST /api/v1/staff/:id/link-user with non-existent user returns 404 Not Found', async () => {
       const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, {
         userId: '00000000-0000-0000-0000-000000000000',
@@ -790,15 +892,133 @@ async function runTests() {
       assert.strictEqual(res.status, 404);
     });
 
-    await test('POST /api/v1/staff/:id/link-user links valid user account', async () => {
-      // Find an unlinked user in database
-      const user = await prisma.user.findFirst({
-        where: {
-          email: 'teacher.greenfield@schoolos.test',
+    await test('POST /api/v1/staff/:id/link-user with inactive user returns 400 Bad Request', async () => {
+      const inactiveUser = await prisma.user.create({
+        data: {
+          email: `inactive.${runId}@schoolos.test`,
+          passwordHash: 'dummy_hash',
+          firstName: 'Inactive',
+          lastName: 'User',
+          isActive: false,
+          tenantMemberships: {
+            create: { tenantId, status: 'ACTIVE' },
+          },
+          schoolAccess: {
+            create: { tenantId, schoolId: highSchoolId, status: 'ACTIVE' },
+          },
         },
       });
-      assert.ok(user);
-      testUserToLink = user.id;
+
+      const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, {
+        userId: inactiveUser.id,
+      }, schoolAdminToken);
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'inactive');
+    });
+
+    await test('POST /api/v1/staff/:id/link-user with suspended user returns 400 Bad Request', async () => {
+      const suspendedUser = await prisma.user.create({
+        data: {
+          email: `suspended.${runId}@schoolos.test`,
+          passwordHash: 'dummy_hash',
+          firstName: 'Suspended',
+          lastName: 'User',
+          isSuspended: true,
+          tenantMemberships: {
+            create: { tenantId, status: 'ACTIVE' },
+          },
+          schoolAccess: {
+            create: { tenantId, schoolId: highSchoolId, status: 'ACTIVE' },
+          },
+        },
+      });
+
+      const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, {
+        userId: suspendedUser.id,
+      }, schoolAdminToken);
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'suspended');
+    });
+
+    await test('POST /api/v1/staff/:id/link-user with locked-out user returns 400 Bad Request', async () => {
+      const lockedUser = await prisma.user.create({
+        data: {
+          email: `locked.${runId}@schoolos.test`,
+          passwordHash: 'dummy_hash',
+          firstName: 'Locked',
+          lastName: 'User',
+          lockoutUntil: new Date(Date.now() + 3600000),
+          tenantMemberships: {
+            create: { tenantId, status: 'ACTIVE' },
+          },
+          schoolAccess: {
+            create: { tenantId, schoolId: highSchoolId, status: 'ACTIVE' },
+          },
+        },
+      });
+
+      const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, {
+        userId: lockedUser.id,
+      }, schoolAdminToken);
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'lockout');
+    });
+
+    await test('POST /api/v1/staff/:id/link-user without tenant membership returns 400 Bad Request', async () => {
+      const noTenantUser = await prisma.user.create({
+        data: {
+          email: `notenant.${runId}@schoolos.test`,
+          passwordHash: 'dummy_hash',
+          firstName: 'NoTenant',
+          lastName: 'User',
+        },
+      });
+
+      const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, {
+        userId: noTenantUser.id,
+      }, schoolAdminToken);
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'membership');
+    });
+
+    await test('POST /api/v1/staff/:id/link-user without school access returns 400 Bad Request', async () => {
+      const noSchoolUser = await prisma.user.create({
+        data: {
+          email: `noschool.${runId}@schoolos.test`,
+          passwordHash: 'dummy_hash',
+          firstName: 'NoSchool',
+          lastName: 'User',
+          tenantMemberships: {
+            create: { tenantId, status: 'ACTIVE' },
+          },
+        },
+      });
+
+      const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, {
+        userId: noSchoolUser.id,
+      }, schoolAdminToken);
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'school');
+    });
+
+    await test('POST /api/v1/staff/:id/link-user links valid eligible user account and returns sanitized profile', async () => {
+      const eligibleUser = await prisma.user.create({
+        data: {
+          email: `eligible.${runId}@schoolos.test`,
+          passwordHash: 'secret_dummy_hash_should_not_leak',
+          firstName: 'Eligible',
+          lastName: 'Teacher',
+          isActive: true,
+          isSuspended: false,
+          tenantMemberships: {
+            create: { tenantId, status: 'ACTIVE' },
+          },
+          schoolAccess: {
+            create: { tenantId, schoolId: highSchoolId, status: 'ACTIVE' },
+          },
+        },
+      });
+      testUserToLink = eligibleUser.id;
 
       const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, {
         userId: testUserToLink,
@@ -808,6 +1028,36 @@ async function runTests() {
       assert.strictEqual(res.data.data.userId, testUserToLink);
       assert.ok(res.data.data.user);
       assert.strictEqual(res.data.data.user.id, testUserToLink);
+      assert.strictEqual(res.data.data.user.email, eligibleUser.email);
+      // Verify response sanitization: passwordHash and sensitive fields must NOT be present
+      assert.strictEqual(res.data.data.user.passwordHash, undefined, 'passwordHash must never be exposed');
+      assert.strictEqual(res.data.data.user.failedLoginAttempts, undefined);
+      assert.strictEqual(res.data.data.user.lockoutUntil, undefined);
+    });
+
+    await test('POST /api/v1/staff/:id/link-user on already-linked staff profile is rejected (400 Bad Request)', async () => {
+      const anotherEligibleUser = await prisma.user.create({
+        data: {
+          email: `another.${runId}@schoolos.test`,
+          passwordHash: 'dummy_hash',
+          firstName: 'Another',
+          lastName: 'Eligible',
+          isActive: true,
+          tenantMemberships: {
+            create: { tenantId, status: 'ACTIVE' },
+          },
+          schoolAccess: {
+            create: { tenantId, schoolId: highSchoolId, status: 'ACTIVE' },
+          },
+        },
+      });
+
+      const res = await makeRequest('POST', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, {
+        userId: anotherEligibleUser.id,
+      }, schoolAdminToken);
+
+      assert.strictEqual(res.status, 400);
+      assertErrorContains(res, 'already linked');
     });
 
     await test('Linking already-linked user to another staff is rejected (400 Bad Request)', async () => {
@@ -830,6 +1080,11 @@ async function runTests() {
       assertErrorContains(res, 'already linked');
     });
 
+    await test('DELETE /api/v1/staff/:id/link-user by Campus Teacher is denied (403 Forbidden)', async () => {
+      const res = await makeRequest('DELETE', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, null, campusTeacherToken);
+      assert.strictEqual(res.status, 403);
+    });
+
     await test('DELETE /api/v1/staff/:id/link-user unlinks user account', async () => {
       const res = await makeRequest('DELETE', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, null, schoolAdminToken);
       assert.strictEqual(res.status, 200);
@@ -840,6 +1095,90 @@ async function runTests() {
       const res = await makeRequest('DELETE', `/api/v1/staff/${staff1Id}/link-user?schoolId=${highSchoolId}`, null, schoolAdminToken);
       assert.strictEqual(res.status, 400);
       assertErrorContains(res, 'not linked');
+    });
+
+    // =========================================================================
+    // 10B. CONCURRENCY CONTROLS & OCC CONFLICT PREVENTION
+    // =========================================================================
+
+    await test('Simultaneous competing status transitions detect concurrency conflict (409 Conflict)', async () => {
+      const staffRes = await makeRequest('POST', `/api/v1/staff?schoolId=${highSchoolId}`, {
+        firstName: 'Concurrent',
+        lastName: 'StatusTest',
+        gender: 'MALE',
+        dateOfBirth: '1988-01-01',
+        joiningDate: '2026-01-01',
+        primaryCampusId: northCampusId,
+      }, schoolAdminToken);
+      assert.strictEqual(staffRes.status, 201);
+      const testStaffId = staffRes.data.data.id;
+
+      // Competing parallel mutations from ACTIVE:
+      // Request A: ACTIVE -> ON_LEAVE
+      // Request B: ACTIVE -> SUSPENDED
+      const [resA, resB] = await Promise.all([
+        makeRequest('PATCH', `/api/v1/staff/${testStaffId}/status?schoolId=${highSchoolId}`, {
+          status: 'ON_LEAVE',
+        }, schoolAdminToken),
+        makeRequest('PATCH', `/api/v1/staff/${testStaffId}/status?schoolId=${highSchoolId}`, {
+          status: 'SUSPENDED',
+          reason: 'Simultaneous suspension trigger',
+        }, schoolAdminToken),
+      ]);
+
+      const statuses = [resA.status, resB.status];
+      assert.ok(statuses.includes(200), `One request must succeed with 200, got: ${statuses.join(', ')}`);
+      assert.ok(
+        statuses.includes(409) || statuses.includes(400),
+        `Competing request must be rejected with 409 Conflict or 400, got: ${statuses.join(', ')}`
+      );
+
+      // Verify the database state has a valid single status
+      const dbStaff = await prisma.staffProfile.findUnique({ where: { id: testStaffId } });
+      assert.ok(dbStaff.status === 'ON_LEAVE' || dbStaff.status === 'SUSPENDED');
+    });
+
+    await test('Simultaneous competing reactivation requests cannot both succeed (409 Conflict)', async () => {
+      const staffRes = await makeRequest('POST', `/api/v1/staff?schoolId=${highSchoolId}`, {
+        firstName: 'Concurrent',
+        lastName: 'ReactivateTest',
+        gender: 'FEMALE',
+        dateOfBirth: '1987-05-05',
+        joiningDate: '2026-01-01',
+        primaryCampusId: northCampusId,
+      }, schoolAdminToken);
+      assert.strictEqual(staffRes.status, 201);
+      const testStaffId = staffRes.data.data.id;
+
+      const termRes = await makeRequest('PATCH', `/api/v1/staff/${testStaffId}/status?schoolId=${highSchoolId}`, {
+        status: 'TERMINATED',
+        reason: 'Contract termination for concurrent test',
+        exitDate: '2026-10-16',
+      }, schoolAdminToken);
+      assert.strictEqual(termRes.status, 200);
+
+      // Competing parallel reactivations
+      const [resA, resB] = await Promise.all([
+        makeRequest('POST', `/api/v1/staff/${testStaffId}/reactivate?schoolId=${highSchoolId}`, {
+          reason: 'Simultaneous reactivation candidate A',
+        }, schoolAdminToken),
+        makeRequest('POST', `/api/v1/staff/${testStaffId}/reactivate?schoolId=${highSchoolId}`, {
+          reason: 'Simultaneous reactivation candidate B',
+        }, schoolAdminToken),
+      ]);
+
+      const statuses = [resA.status, resB.status];
+      assert.ok(statuses.includes(201), `Exactly one reactivation must succeed with 201, got: ${statuses.join(', ')}`);
+      assert.ok(
+        statuses.includes(409) || statuses.includes(400),
+        `Competing reactivation must be rejected with 409 Conflict or 400, got: ${statuses.join(', ')}`
+      );
+
+      // Verify final database state: cycle must be exactly 2, not 3
+      const dbStaff = await prisma.staffProfile.findUnique({ where: { id: testStaffId } });
+      assert.strictEqual(dbStaff.status, 'ACTIVE');
+      assert.strictEqual(dbStaff.currentCycle, 2, 'Current cycle counter must increment exactly once to 2');
+      assert.strictEqual(dbStaff.exitDate, null);
     });
 
     // =========================================================================

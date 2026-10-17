@@ -3,12 +3,14 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
 } from "@nestjs/common";
 import {
   db,
   PlatformRole,
   StaffStatus,
   StaffType,
+  MembershipStatus,
   AuditAction,
 } from "@schoolos/database";
 import { StaffRepository } from "../repositories/staff.repository.js";
@@ -756,12 +758,23 @@ export class StaffService {
     const genre = isExit ? "EXIT" : "TRANSITION";
 
     return this.staffRepo.transaction(async (tx) => {
-      const updated = await tx.staffProfile.update({
-        where: { id: staff.id },
+      const updateResult = await tx.staffProfile.updateMany({
+        where: {
+          id: staff.id,
+          status: current,
+        },
         data: {
           status: next,
           exitDate: isExit ? exitDateTime : null,
         },
+      });
+
+      if (updateResult.count === 0) {
+        throw new ConflictException("Concurrent status mutation detected; profile status has changed");
+      }
+
+      const updated = await tx.staffProfile.findUniqueOrThrow({
+        where: { id: staff.id },
         include: {
           primaryCampus: true,
           campusAllocations: {
@@ -837,6 +850,11 @@ export class StaffService {
       throw new BadRequestException("Staff member is not in an exited status (TERMINATED or RESIGNED)");
     }
 
+    if (!dto.reason || dto.reason.trim().length < 10) {
+      throw new BadRequestException("Reactivation reason must be at least 10 characters long");
+    }
+    const trimmedReason = dto.reason.trim();
+
     const newCycle = staff.currentCycle + 1;
     const effectiveDate = dto.effectiveDate ? new Date(dto.effectiveDate) : new Date();
     if (isNaN(effectiveDate.getTime())) {
@@ -844,13 +862,68 @@ export class StaffService {
     }
 
     return this.staffRepo.transaction(async (tx) => {
-      const updated = await tx.staffProfile.update({
-        where: { id: staff.id },
+      // Authoritative exit history validation for the current employment cycle
+      const exitRecords = await tx.staffStatusHistory.findMany({
+        where: {
+          staffProfileId: staff.id,
+          cycle: staff.currentCycle,
+          newStatus: { in: [StaffStatus.TERMINATED, StaffStatus.RESIGNED] },
+        },
+        orderBy: { effectiveDate: "desc" },
+      });
+
+      if (exitRecords.length !== 1) {
+        throw new BadRequestException(
+          `Reactivation requires exactly one authoritative exit history record for cycle ${staff.currentCycle}; found ${exitRecords.length}`,
+        );
+      }
+
+      const exitRecord = exitRecords[0];
+
+      if (exitRecord.newStatus !== staff.status) {
+        throw new BadRequestException(
+          `Exit history status (${exitRecord.newStatus}) does not match current profile status (${staff.status})`,
+        );
+      }
+
+      const meta = exitRecord.metadata as Record<string, any> | null;
+      if (!meta || meta.genre !== "EXIT") {
+        throw new BadRequestException("Exit history record metadata is malformed or missing EXIT genre");
+      }
+
+      if (!staff.exitDate || !exitRecord.exitDate) {
+        throw new BadRequestException("Staff profile or exit history record is missing exitDate");
+      }
+
+      const staffExitUtc = new Date(staff.exitDate).toISOString().slice(0, 10);
+      const historyExitUtc = new Date(exitRecord.exitDate).toISOString().slice(0, 10);
+      if (staffExitUtc !== historyExitUtc) {
+        throw new BadRequestException(
+          `Exit date calendar day mismatch: profile=${staffExitUtc}, history=${historyExitUtc}`,
+        );
+      }
+
+      const updateResult = await tx.staffProfile.updateMany({
+        where: {
+          id: staff.id,
+          status: staff.status,
+          currentCycle: staff.currentCycle,
+        },
         data: {
           status: StaffStatus.ACTIVE,
           exitDate: null,
           currentCycle: newCycle,
         },
+      });
+
+      if (updateResult.count === 0) {
+        throw new ConflictException(
+          "Concurrent reactivation mutation detected; employment cycle or status has changed",
+        );
+      }
+
+      const updated = await tx.staffProfile.findUniqueOrThrow({
+        where: { id: staff.id },
         include: {
           primaryCampus: true,
           campusAllocations: {
@@ -870,10 +943,10 @@ export class StaffService {
           newStatus: StaffStatus.ACTIVE,
           cycle: newCycle,
           exitDate: null,
-          reason: dto.reason ? dto.reason.trim() : "Staff reinstated",
+          reason: trimmedReason,
           metadata: {
             genre: "REINSTATEMENT",
-            note: dto.reason || "Reactivated staff profile",
+            note: trimmedReason,
             previousCycle: staff.currentCycle,
             newCycle,
             ...(dto.metadata || {}),
@@ -894,6 +967,7 @@ export class StaffService {
             newStatus: StaffStatus.ACTIVE,
             previousCycle: staff.currentCycle,
             newCycle,
+            reason: trimmedReason,
           },
         },
       });
@@ -923,11 +997,43 @@ export class StaffService {
       throw new NotFoundException("Staff profile not found");
     }
 
+    if (staff.userId) {
+      throw new BadRequestException("Staff profile is already linked to a user account");
+    }
+
     const targetUser = await db.user.findUnique({
       where: { id: dto.userId },
+      include: {
+        tenantMemberships: {
+          where: { tenantId: auth.tenantId, status: MembershipStatus.ACTIVE },
+        },
+        schoolAccess: {
+          where: { tenantId: auth.tenantId, schoolId, status: MembershipStatus.ACTIVE },
+        },
+      },
     });
     if (!targetUser) {
       throw new NotFoundException("Target user account not found");
+    }
+
+    if (!targetUser.isActive) {
+      throw new BadRequestException("Cannot link an inactive user account");
+    }
+
+    if (targetUser.isSuspended) {
+      throw new BadRequestException("Cannot link a suspended user account");
+    }
+
+    if (targetUser.lockoutUntil && new Date(targetUser.lockoutUntil) > new Date()) {
+      throw new BadRequestException("Cannot link a user account with an active security lockout");
+    }
+
+    if (!targetUser.tenantMemberships || targetUser.tenantMemberships.length === 0) {
+      throw new BadRequestException("Target user does not have an active membership in this tenant");
+    }
+
+    if (!targetUser.schoolAccess || targetUser.schoolAccess.length === 0) {
+      throw new BadRequestException("Target user does not have active access to this school");
     }
 
     const existingLink = await db.staffProfile.findFirst({
@@ -940,11 +1046,27 @@ export class StaffService {
     }
 
     return this.staffRepo.transaction(async (tx) => {
-      const updated = await tx.staffProfile.update({
-        where: { id: staff.id },
+      // Re-verify uniqueness inside transaction to prevent concurrent race conditions
+      const conflict = await tx.staffProfile.findFirst({
+        where: { userId: dto.userId },
+      });
+      if (conflict) {
+        throw new ConflictException("User account was linked concurrently to another staff profile");
+      }
+
+      const updateResult = await tx.staffProfile.updateMany({
+        where: { id: staff.id, userId: null },
         data: {
           userId: dto.userId,
         },
+      });
+
+      if (updateResult.count === 0) {
+        throw new ConflictException("Staff profile was concurrently linked to an account");
+      }
+
+      const updated = await tx.staffProfile.findUniqueOrThrow({
+        where: { id: staff.id },
         include: {
           primaryCampus: true,
           campusAllocations: {
@@ -1002,11 +1124,19 @@ export class StaffService {
     const unlinkedUserId = staff.userId;
 
     return this.staffRepo.transaction(async (tx) => {
-      const updated = await tx.staffProfile.update({
-        where: { id: staff.id },
+      const updateResult = await tx.staffProfile.updateMany({
+        where: { id: staff.id, userId: unlinkedUserId },
         data: {
           userId: null,
         },
+      });
+
+      if (updateResult.count === 0) {
+        throw new ConflictException("Staff profile account link was concurrently modified");
+      }
+
+      const updated = await tx.staffProfile.findUniqueOrThrow({
+        where: { id: staff.id },
         include: {
           primaryCampus: true,
           campusAllocations: {

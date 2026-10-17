@@ -644,24 +644,27 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Remote status: Local repository; no Git remote configured.
    - **Roadmap Position:**
      - Step 5B Student Academic Enrollments, Class Placement & Rosters Vertical Slice verified and checkpointed (`d1e6a3895105ce6982712f5c6566afad8686147f`).
-     - **Step 5C Phase 1 (COMPLETED):** Staff Profiles, Campus Allocations & Employment Cycles Database Schema, Migration & 53-Test Database Regression Suite.
+     - **Step 5C Phase 1 (COMPLETED & SPEC-CONFORMANT):** Staff Profiles, Campus Allocations & Employment Cycles Database Schema, Corrective Migration & 55-Test Database Regression Suite.
      - **Step 5C Phase 2 (NEXT):** Staff Profiles & Campus Allocations Backend API & Authorization Slice (Awaiting separate phase authorization).
 
 ---
 
 ### Sub-Phase 5C: Staff Profiles & Campus Allocations Vertical Slice
 
-#### Phase 1: Database Schema, Migration & Regression Verification (COMPLETED - 17 October 2026)
+#### Phase 1: Database Schema, Migration & Regression Verification (COMPLETED & SPEC-CONFORMANT - 17 October 2026)
 
 1. **Schema & Models Implemented (`packages/database/prisma/schema.prisma`):**
    - **`StaffProfile`:**
      - Fields: `id`, `tenantId`, `schoolId`, `primaryCampusId`, `userId` (nullable), `staffNumber` (immutable sequential code), `firstName`, `lastName`, `middleName`, `gender`, `dateOfBirth` (mandatory, statutory age >= 18 on joining), `joiningDate` (immutable statutory date), `phone`, `email`, `staffType`, `status`, `currentCycle` (default 1), `exitDate`, timestamps.
-     - Enums: `StaffStatus` (`ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `RESIGNED`, `TERMINATED`), `StaffType` (`TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `SUPPORT`).
+     - Enums:
+       - `StaffStatus`: `ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `RESIGNED`, `TERMINATED`.
+       - `StaffType`: Conforms strictly to approved contract: `TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT` (`SUPPORT` eliminated).
+       - `AuditAction`: Conforms strictly to approved 7-action Staff contract: `STAFF_REGISTERED`, `STAFF_PROFILE_UPDATED`, `STAFF_CAMPUS_REASSIGNED`, `STAFF_STATUS_CHANGED`, `STAFF_REACTIVATED`, `STAFF_ACCOUNT_LINKED`, `STAFF_ACCOUNT_UNLINKED` (all 13 pre-existing non-staff actions preserved).
      - Composite containment: `@@unique([tenantId, schoolId, id])`, `@@unique([schoolId, staffNumber])`, `@@unique([tenantId, email])`.
-     - Explicit Retention Constraints:
+     - Explicit Retention Barriers:
+       - `tenant Tenant @relation(..., onDelete: Restrict)` — statutory retention barrier preventing hard deletion of tenants when staff profiles exist.
        - `school School @relation(..., onDelete: Restrict)` — explicit retention barrier protecting schools with active staff profiles from hard deletion.
        - `primaryCampus Campus @relation(..., onDelete: Restrict)` — statutory retention barrier preventing orphaning staff members from their primary campus.
-       - `tenant Tenant @relation(..., onDelete: Cascade)`.
        - `user User? @relation(..., onDelete: SetNull)`.
    - **`StaffCampusAllocation`:**
      - Multi-campus secondary allocations with composite FKs: `(tenantId, schoolId, staffProfileId)` and `(tenantId, schoolId, campusId)`.
@@ -672,19 +675,21 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
        `staff_status_histories_exit_cycle_idx` on `(staffProfileId, cycle)` WHERE `newStatus IN ('TERMINATED', 'RESIGNED')` — guarantees at most one authoritative exit record per staff member per employment cycle while permitting exits in subsequent cycles after reinstatement.
 
 2. **Migration Discipline & Isolation:**
-   - Migration Identifier: `20261017122307_add_staff_profiles_and_allocations`.
+   - Migration Chain:
+     - `20261017122307_add_staff_profiles_and_allocations`: Initial staff domain tables, enums, indexes, and composite FKs.
+     - `20261017133000_correct_staff_enums_and_tenant_retention`: Corrective patch renaming `SUPPORT` -> `MANAGEMENT`, normalizing `AuditAction` to the approved 7-action Staff contract, and upgrading `Tenant -> StaffProfile` foreign key to `ON DELETE RESTRICT`.
    - Applied **strictly and exclusively** to dedicated disposable test database: `schoolos_v2_test`.
    - Fail-Closed Interlock: Implemented `packages/database/test/test-helper.js` (`createIsolatedTestClient` and `verifyLiveTargetConnection`), requiring non-empty `DATABASE_URL`, validating target name is strictly `schoolos_v2_test`, verifying live PostgreSQL connection via `SELECT current_database()`, and masking credentials. Unsafe fallback to `schoolos_v2_dev` permanently eliminated from all test files.
-   - Development Database Integrity: `schoolos_v2_dev` remained completely untouched (verified 21 base tables intact, student Ibukun Awodiya `19424a63-82c7-47aa-aa05-45dedca83018` intact).
+   - Development Database Integrity: `schoolos_v2_dev` confirmed completely untouched (verified 21 base tables, 0 staff tables, 5 baseline migrations, and student Ibukun Awodiya `19424a63-82c7-47aa-aa05-45dedca83018` intact).
 
-3. **Database Test Suite Execution & Actual Results (53 / 53 PASS):**
+3. **Database Test Suite Execution & Actual Results (55 / 55 PASS):**
    - Test orchestration command: `node test/integrity.test.js && node test/academics.test.js && node test/students.test.js && node test/enrollments.test.js && node test/staff.test.js`.
    - Sequential execution verified with fail-stop semantics.
    - **Suite 1: `integrity.test.js`** — **13 / 13 PASSED** (hierarchy, tenant/school uniqueness, pre-existing seed access records).
    - **Suite 2: `academics.test.js`** — **8 / 8 PASSED** (sessions, terms, classes, class arms, composite foreign keys).
    - **Suite 3: `students.test.js`** — **10 / 10 PASSED** (students, guardians, SchoolSequence concurrency, composite containment).
    - **Suite 4: `enrollments.test.js`** — **9 / 9 PASSED** (enrollments, class placements, atomic transfers, withdrawal lifecycle).
-   - **Suite 5: `staff.test.js`** — **13 / 13 PASSED**:
+   - **Suite 5: `staff.test.js`** — **15 / 15 PASSED**:
      1. StaffProfile & primary campus creation with composite FK and default cycle (`currentCycle = 1`).
      2. Cross-tenant StaffProfile rejection via composite FK (PostgreSQL 23503 / Prisma P2003).
      3. Cross-school primary campus allocation rejection via composite FK.
@@ -694,10 +699,12 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      7. Partial unique exit index rejects second exit in same employment cycle (PostgreSQL 23505).
      8. Partial unique exit index permits new exit in cycle 2 after reinstatement.
      9. Partial unique exit index allows multiple non-exit status history records in same cycle.
-     10. Atomic lifecycle transaction rolls back profile update, history row, and audit log together on error.
+     10. Atomic lifecycle transaction rolls back profile update, history row, and audit log together on error (`AuditAction.STAFF_STATUS_CHANGED`).
      11. Direct Campus deletion REJECTED when StaffProfile references it as primaryCampus (SQLSTATE 23503, `ON DELETE RESTRICT`).
      12. School deletion REJECTED by explicit `School -> StaffProfile ON DELETE RESTRICT` constraint (SQLSTATE 23503).
      13. Root-level Tenant deletion cascades cleanly on disposable fixture without staff, preserving other tenants and baseline data 100%.
+     14. Tenant hard-deletion is REJECTED when StaffProfile exists under statutory retention (`Tenant -> StaffProfile RESTRICT`, SQLSTATE 23503).
+     15. Approved `StaffType` contract (4 values: `TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT`; `SUPPORT` rejected) and 7 approved Staff `AuditAction` values verified.
 
 4. **Phase 2 Implementation Scope (Pending Explicit Authorization):**
    - **Backend API (`apps/api`):**

@@ -461,7 +461,7 @@ async function runStaffTests() {
           await tx.securityAuditLog.create({
             data: {
               tenantId: tenantA.id,
-              action: AuditAction.STAFF_STATUS_UPDATED,
+              action: AuditAction.STAFF_STATUS_CHANGED,
               resource: `staff_profiles/${rollbackStaff.id}`,
               metadata: { test: 'rollback' }
             }
@@ -599,6 +599,158 @@ async function runStaffTests() {
       const demoTenantCheck = await prisma.tenant.findFirst({ where: { slug: 'demo-academy' } });
       assert.ok(tenantACheck, 'Tenant A must remain untouched');
       assert.ok(demoTenantCheck, 'Demo Academy seed tenant must remain untouched');
+    });
+
+    // -------------------------------------------------------------------------
+    // TEST 14: Tenant Hard-Delete Rejection Under Statutory Retention (Tenant -> StaffProfile RESTRICT)
+    // -------------------------------------------------------------------------
+    await test('Tenant hard-deletion is REJECTED when StaffProfile exists under statutory retention (Tenant -> StaffProfile RESTRICT)', async () => {
+      // 1. Create dedicated disposable tenant, school, campus, and staff profile
+      const retentionTenant = await prisma.tenant.create({
+        data: {
+          name: 'Staff Retention Guarded Tenant',
+          slug: 'staff-retention-test-org',
+          status: TenantStatus.ACTIVE,
+        }
+      });
+
+      const retentionSchool = await prisma.school.create({
+        data: {
+          tenantId: retentionTenant.id,
+          name: 'Guarded School',
+          code: 'GRD-SCH',
+          status: SchoolStatus.ACTIVE,
+        }
+      });
+
+      const retentionCampus = await prisma.campus.create({
+        data: {
+          tenantId: retentionTenant.id,
+          schoolId: retentionSchool.id,
+          name: 'Guarded Campus',
+          code: 'GRD-CMP',
+          status: SchoolStatus.ACTIVE,
+        }
+      });
+
+      const retentionStaff = await prisma.staffProfile.create({
+        data: {
+          tenantId: retentionTenant.id,
+          schoolId: retentionSchool.id,
+          primaryCampusId: retentionCampus.id,
+          staffNumber: 'GRD-SCH/2026/0001',
+          firstName: 'Retention',
+          lastName: 'GuardedStaff',
+          gender: Gender.FEMALE,
+          dateOfBirth: new Date('1991-04-12T00:00:00.000Z'),
+          joiningDate: new Date('2026-09-01T00:00:00.000Z'),
+          staffType: StaffType.MANAGEMENT,
+          status: StaffStatus.ACTIVE,
+        }
+      });
+
+      // 2. Attempt to hard-delete the tenant (must fail on Tenant -> StaffProfile ON DELETE RESTRICT)
+      let threw = false;
+      try {
+        await prisma.tenant.delete({
+          where: { id: retentionTenant.id }
+        });
+      } catch (err) {
+        threw = true;
+        assert.ok(
+          err.message.includes('Foreign key constraint failed') ||
+          err.message.includes('staff_profiles_tenantId_fkey') ||
+          err.code === 'P2003',
+          'Must fail on Tenant -> StaffProfile RESTRICT constraint'
+        );
+      }
+      assert.ok(threw, 'Tenant deletion with active staff profiles MUST be rejected by database RESTRICT constraint');
+
+      // 3. Verify tenant, school, campus, and staff profile remain 100% intact
+      const tenantCheck = await prisma.tenant.findUnique({ where: { id: retentionTenant.id } });
+      const schoolCheck = await prisma.school.findUnique({ where: { id: retentionSchool.id } });
+      const campusCheck = await prisma.campus.findUnique({ where: { id: retentionCampus.id } });
+      const staffCheck = await prisma.staffProfile.findUnique({ where: { id: retentionStaff.id } });
+      assert.ok(tenantCheck, 'Tenant must remain intact in database');
+      assert.ok(schoolCheck, 'School must remain intact in database');
+      assert.ok(campusCheck, 'Campus must remain intact in database');
+      assert.ok(staffCheck, 'StaffProfile must remain intact in database');
+
+      // 4. Safe test-fixture leaf-to-root teardown
+      await prisma.staffProfile.delete({ where: { id: retentionStaff.id } });
+      await prisma.campus.delete({ where: { id: retentionCampus.id } });
+      await prisma.school.delete({ where: { id: retentionSchool.id } });
+      await prisma.tenant.delete({ where: { id: retentionTenant.id } });
+
+      const finalCheck = await prisma.tenant.findUnique({ where: { id: retentionTenant.id } });
+      assert.strictEqual(finalCheck, null, 'Tenant must be deleted after staff profile teardown');
+    });
+
+    // -------------------------------------------------------------------------
+    // TEST 15: Approved StaffType Contract & Approved 7-Action AuditAction Verification
+    // -------------------------------------------------------------------------
+    await test('Approved StaffType contract (4 values, no SUPPORT) and 7 approved Staff AuditActions verified', async () => {
+      // 1. Verify StaffType Enum: Exactly TEACHING, NON_TEACHING, ADMINISTRATIVE, MANAGEMENT
+      assert.strictEqual(StaffType.TEACHING, 'TEACHING');
+      assert.strictEqual(StaffType.NON_TEACHING, 'NON_TEACHING');
+      assert.strictEqual(StaffType.ADMINISTRATIVE, 'ADMINISTRATIVE');
+      assert.strictEqual(StaffType.MANAGEMENT, 'MANAGEMENT');
+      assert.strictEqual(StaffType.SUPPORT, undefined, 'StaffType.SUPPORT must NOT exist in the contract');
+
+      // Verify DB accepts StaffType.MANAGEMENT
+      const managementStaff = await prisma.staffProfile.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          primaryCampusId: campusA1.id,
+          staffNumber: 'STF-SCH-A/2026/0077',
+          firstName: 'Principal',
+          lastName: 'Okonkwo',
+          gender: Gender.MALE,
+          dateOfBirth: new Date('1975-08-20T00:00:00.000Z'),
+          staffType: StaffType.MANAGEMENT,
+          status: StaffStatus.ACTIVE,
+        }
+      });
+      tracked.staffProfileIds.push(managementStaff.id);
+      assert.strictEqual(managementStaff.staffType, 'MANAGEMENT', 'StaffType.MANAGEMENT must persist in PostgreSQL');
+
+      // 2. Verify AuditAction Enum: Exactly exposes approved 7 staff actions
+      const approvedStaffAuditActions = [
+        'STAFF_REGISTERED',
+        'STAFF_PROFILE_UPDATED',
+        'STAFF_CAMPUS_REASSIGNED',
+        'STAFF_STATUS_CHANGED',
+        'STAFF_REACTIVATED',
+        'STAFF_ACCOUNT_LINKED',
+        'STAFF_ACCOUNT_UNLINKED',
+      ];
+
+      for (const actionName of approvedStaffAuditActions) {
+        assert.ok(AuditAction[actionName], `AuditAction.${actionName} must be exposed in client`);
+        assert.strictEqual(AuditAction[actionName], actionName);
+
+        // Verify live database insertion of each approved staff audit action
+        const auditLog = await prisma.securityAuditLog.create({
+          data: {
+            tenantId: tenantA.id,
+            action: AuditAction[actionName],
+            resource: `staff_profiles/${managementStaff.id}`,
+            metadata: { verifiedAction: actionName },
+          }
+        });
+        assert.strictEqual(auditLog.action, actionName, `${actionName} must persist to security_audit_logs`);
+        // Clean up test audit log
+        await prisma.securityAuditLog.delete({ where: { id: auditLog.id } });
+      }
+
+      // 3. Verify divergent names are NOT in the enum contract
+      assert.strictEqual(AuditAction.STAFF_PROFILE_CREATED, undefined, 'STAFF_PROFILE_CREATED must not exist');
+      assert.strictEqual(AuditAction.STAFF_STATUS_UPDATED, undefined, 'STAFF_STATUS_UPDATED must not exist');
+      assert.strictEqual(AuditAction.STAFF_CAMPUS_ALLOCATED, undefined, 'STAFF_CAMPUS_ALLOCATED must not exist');
+      assert.strictEqual(AuditAction.STAFF_CAMPUS_REMOVED, undefined, 'STAFF_CAMPUS_REMOVED must not exist');
+      assert.strictEqual(AuditAction.STAFF_USER_LINKED, undefined, 'STAFF_USER_LINKED must not exist');
+      assert.strictEqual(AuditAction.STAFF_USER_UNLINKED, undefined, 'STAFF_USER_UNLINKED must not exist');
     });
 
     console.log(`\n===============================================================`);

@@ -96,7 +96,7 @@ enum StaffType {
   TEACHING
   NON_TEACHING
   ADMINISTRATIVE
-  SUPPORT
+  MANAGEMENT
 }
 
 enum AuditAction {
@@ -113,12 +113,13 @@ enum AuditAction {
   ROLE_ASSIGNED
   ROLE_REVOKED
   WORKSPACE_SWITCHED
-  STAFF_PROFILE_CREATED
-  STAFF_STATUS_UPDATED
-  STAFF_CAMPUS_ALLOCATED
-  STAFF_CAMPUS_REMOVED
-  STAFF_USER_LINKED
-  STAFF_USER_UNLINKED
+  STAFF_REGISTERED
+  STAFF_PROFILE_UPDATED
+  STAFF_CAMPUS_REASSIGNED
+  STAFF_STATUS_CHANGED
+  STAFF_REACTIVATED
+  STAFF_ACCOUNT_LINKED
+  STAFF_ACCOUNT_UNLINKED
 }
 
 // -------------------------------------------------------------
@@ -654,7 +655,7 @@ model StaffProfile {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
-  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   school          School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Restrict)
   primaryCampus   Campus       @relation(fields: [tenantId, schoolId, primaryCampusId], references: [tenantId, schoolId, id], onDelete: Restrict)
   user            User?        @relation(fields: [userId], references: [id], onDelete: SetNull)

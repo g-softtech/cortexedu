@@ -784,8 +784,76 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
    - **Production Builds:**
      - `@schoolos/api`: `tsc` compilation with 0 errors.
      - `@schoolos/web`: `next build` (7/7 routes optimized) with 0 errors.
-   - **Phase 2 Status:** All backend API, lifecycle state machine, authorization, OCC concurrency controls, and database integrity requirements verified. Phase 2 acceptance evidence is complete and submitted for final owner lock disposition.
-   - **Phase 3 Status:** PENDING OWNER AUTHORIZATION (strictly unauthorized).
+   - **Phase 2 Status:** ACCEPTED & LOCKED by project owner (17 October 2026).
+   - **Phase 3 Status:** COMPLETED & VERIFIED (18 October 2026).
+
+#### Phase 3: Staff Profiles & Campus Allocations Frontend Web UI Vertical Slice (COMPLETED & VERIFIED - 18 October 2026)
+
+1. **Architecture & Pages Implemented (`apps/web` on Port 3002):**
+   - **Framework:** Next.js v16 (App Router, Turbopack, React 19).
+   - **Staff Directory (`apps/web/src/app/dashboard/staff/page.tsx`):**
+     - Paginated directory table with page size selection (10, 25, 50).
+     - Server-side search (`q`) across name, email, phone, and staff number with debounced input.
+     - Multi-dimensional filters: Employment Status (`ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `RESIGNED`, `TERMINATED`), Staff Type (`TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT`, `OPERATIONAL`), and Campus scoping.
+     - Dynamic KPI summary tiles (Total Personnel, Teaching Faculty, Administrative Staff, On Leave).
+     - Full state management: skeleton loading states, graceful empty search states, error alerts with retry mechanism, and school context synchronization.
+     - Modal-based Staff Registration with real-time statutory calendar age validation (>= 18 on joining date), authoritative staff type enum selection, primary campus assignment, and auto-generated staff number display.
+   - **Staff Profile Detail & Management (`apps/web/src/app/dashboard/staff/[staffId]/page.tsx`):**
+     - Comprehensive profile header with status badge, employment cycle counter, primary campus indicator, and linked user status.
+     - Contact information, personal attributes, and employment metadata cards.
+     - Profile Editing Modal supporting allowlisted updates (`email`, `phone`, `middleName`, `roleTitle`).
+     - Campus Allocations Management Card: primary campus indicator, atomic primary campus reassignment modal (promoting new campus and demoting old primary), secondary campus allocation modal, and secondary campus removal with strict primary campus deletion prevention.
+     - Employment Lifecycle Status Modal: dynamic 10-state transition options based on current status, transition reason enforcement (>= 5 characters where required), exit date validation (`exitDate >= joiningDate`), and Optimistic Concurrency Control (`expectedStatus` precondition payload).
+     - Consequential Reactivation Modal: available only for exited staff (`RESIGNED` or `TERMINATED`), mandatory statutory justification (>= 10 characters), effective date selector, cycle advancement preview (`currentCycle -> currentCycle + 1`), and Optimistic Concurrency Control (`expectedCycle` precondition payload).
+     - OCC 409 Conflict Handling: traps HTTP 409 Conflict responses, presents a non-destructive conflict alert notifying the user of external changes, automatically refreshes profile and history state from PostgreSQL, and aborts blind retries.
+     - User Account Linking & Unlinking Modals: explicit linking by user UUID, eligibility validation messaging, unlinking confirmation dialog, and sanitized display of linked user summary (excluding passwords, hashes, and security internals).
+     - Chronological Lifecycle History Timeline: interactive timeline rendering history events with genre badges (`GENESIS`, `TRANSITION`, `EXIT`, `REINSTATEMENT`), cycle indicators, user attributions, and transition notes.
+   - **Dashboard Integration (`apps/web/src/app/dashboard/page.tsx`):**
+     - Added Step 5C Staff Profiles & Allocations quick-access banner with theme-compliant emerald/amber gradients, active stats preview, and direct route navigation.
+
+2. **Reused Phase 2 API Endpoints & Contracts:**
+   - `GET /api/v1/staff`: Paginated directory query with server-side filters.
+   - `POST /api/v1/staff`: Atomic staff registration with statutory age verification.
+   - `GET /api/v1/staff/:id`: Complete staff profile details with campus allocations and user link summary.
+   - `PATCH /api/v1/staff/:id`: Allowlisted profile updates.
+   - `GET /api/v1/staff/:id/history`: Chronological lifecycle history events.
+   - `PATCH /api/v1/staff/:id/campus`: Atomic primary campus reassignment.
+   - `POST /api/v1/staff/:id/campuses`: Secondary campus allocation.
+   - `DELETE /api/v1/staff/:id/campuses/:campusId`: Secondary campus removal (primary deletion protected).
+   - `PATCH /api/v1/staff/:id/status`: Employment lifecycle state machine mutation with `expectedStatus` OCC precondition.
+   - `POST /api/v1/staff/:id/reactivate`: Exited staff reactivation with `expectedCycle` OCC precondition and authoritative exit history validation.
+   - `POST /api/v1/staff/:id/link-user`: User account linking with eligibility validation.
+   - `DELETE /api/v1/staff/:id/link-user`: User account unlinking.
+
+3. **Explicitly Deferred Scope:**
+   - Unrelated modules (attendance tracking, payroll processing, performance appraisals, mobile-app client, background export batching) remain explicitly deferred to their respective roadmap phases.
+
+4. **Design System & Theme Compliance:**
+   - Preserved SchoolOS brand palette: Deep navy (`#0A192E`), Warm gold (`#D2AD36` / `#F59E0B`), Restrained teal/emerald (`#039771` / `#10B981`), Cool off-white/light text (`#F8FAFC`).
+   - Theme support: full dark and light mode compatibility through CSS custom properties in `globals.css`.
+   - Responsive layout: mobile-first flex/grid layouts with horizontal scroll containment, card wrapping, and touch-accessible controls.
+
+5. **Automated Verification Evidence (100% Pass Rate):**
+   - **Frontend Unit & Integration Suite (`apps/web/test/staff.frontend.test.mjs`):** **11 / 11 PASSED (100%)**:
+     - Statutory calendar age calculation & minimum age validation (>= 18 on joining date).
+     - Registration mandatory fields and approved staff type enums.
+     - Employment lifecycle state machine (10-state forward transition matrix).
+     - Transition reasons and exit date constraints (`exitDate >= joiningDate`).
+     - Optimistic Concurrency Control (OCC) payload preconditions (`expectedStatus`, `expectedCycle`).
+     - HTTP 409 Conflict handling and non-destructive state refresh.
+     - Reactivation justification length (>= 10 chars) and employment cycle increment prediction.
+     - Primary campus allocation protection against direct deletion.
+     - User account linking UUID validation and sanitized user summary.
+     - Directory query parameter serialization.
+     - Design system theme tokens and brand palette fidelity.
+   - **Production Builds:**
+     - `@schoolos/web`: `next build` compiled cleanly with 0 errors (8/8 routes optimized).
+     - `@schoolos/api`: `tsc` compiled cleanly with 0 errors.
+   - **Live Port Availability:** `http://localhost:3002/dashboard/staff` returned HTTP 200 OK.
+
+6. **Next Roadmap Position:**
+   - **Step 5C (Staff Profiles & Campus Allocations):** All 3 phases (Phase 1: DB Schema, Phase 2: Backend API & Authorization, Phase 3: Frontend Web UI) are **COMPLETED & VERIFIED**.
+   - **Next:** Proceed to the next module in Step 5 (e.g. Step 5D: Academic Calendar / Timetable / Subject Management) upon explicit owner authorization.
 
 ---
 

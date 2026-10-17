@@ -6,7 +6,8 @@
     "build": "tsc",
     "start": "node dist/main.js",
     "seed": "node dist/seed.js",
-    "test": "node test/auth.e2e.test.js"
+    "test": "node test/auth.e2e.test.js",
+    "test:staff": "node test/staff.e2e.test.js"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",

@@ -173,7 +173,7 @@ async function runTests() {
     // TEST 3: Retrieve Seeded Students Directory
     // -------------------------------------------------------------------------
     await test('GET /api/v1/students retrieves seeded students with pagination', async () => {
-      const res = await makeRequest('GET', `/api/v1/students?schoolId=${highSchoolId}`, null, tenantAdminToken);
+      const res = await makeRequest('GET', `/api/v1/students?schoolId=${highSchoolId}&limit=200`, null, tenantAdminToken);
       assert.strictEqual(res.status, 200);
       assert.strictEqual(res.data.success, true);
       const result = res.data.data;

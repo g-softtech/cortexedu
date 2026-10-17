@@ -645,7 +645,8 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
    - **Roadmap Position:**
      - Step 5B Student Academic Enrollments, Class Placement & Rosters Vertical Slice verified and checkpointed (`d1e6a3895105ce6982712f5c6566afad8686147f`).
      - **Step 5C Phase 1 (LOCKED & VERIFIED):** Staff Profiles, Campus Allocations & Employment Cycles Database Schema, Migrations & 55-Test Database Regression Suite (`4af854d5c92c961549e21796b18c14614406c591`).
-     - **Step 5C Phase 2 (NEXT):** Staff Profiles & Campus Allocations Backend API & Authorization Slice (Awaiting separate, explicit project-owner authorization).
+     - **Step 5C Phase 2 (COMPLETED & VERIFIED - 17 October 2026):** Staff Profiles & Campus Allocations Backend API, Business Logic, and Authorization Slice (100% PASS across 56/56 E2E tests, 55/55 DB integrity tests, and production builds).
+     - **Step 5C Phase 3 (NEXT):** Staff Profiles & Campus Allocations Frontend Web UI Vertical Slice.
 
 ---
 
@@ -717,18 +718,53 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Confirmed from source: None of the seven staff audit action names (`STAFF_CAMPUS_ALLOCATED`, `STAFF_CAMPUS_REMOVED`, `STAFF_CAMPUS_REASSIGNED`, `STAFF_PROFILE_CREATED`, `STAFF_STATUS_UPDATED`, `STAFF_USER_LINKED`, `STAFF_USER_UNLINKED`) ever appeared in any legacy migration or source file.
      - Historical Action Decision: The two legacy action values (`STAFF_CAMPUS_ALLOCATED` and `STAFF_CAMPUS_REMOVED`) originated exclusively in the v2 draft migration. The Project Owner confirmed that no other databases were ever used or migrated with these Staff migrations.
      - Evidence Boundary: External database contents were not independently inspected; however, source inspection across all three workspaces conclusively confirms zero code ever wrote those strings.
-     - Phase 1 Disposition: Step 5C Phase 1 is **FORMALLY LOCKED**.
+   - Phase 1 Disposition: Step 5C Phase 1 is **FORMALLY LOCKED**.
 
-5. **Phase 2 Implementation Scope (Awaiting Explicit Owner Authorization):**
-   - **Backend API (`apps/api`):**
-     - NestJS Staff module (`StaffModule`, `StaffController`, `StaffService`, `StaffRepository`).
-     - Staff directory endpoints (`GET /api/v1/staff`, `GET /api/v1/staff/:id`).
-     - Staff registration endpoint (`POST /api/v1/staff`) with statutory age check (>= 18 years on joining date).
-     - Campus allocation endpoints (`POST /api/v1/staff/:id/campuses`, `DELETE /api/v1/staff/:id/campuses/:campusId`).
-     - Employment status transition endpoint (`PATCH /api/v1/staff/:id/status`) with cycle-aware reinstatement and atomic audit logging.
-     - User account linking contract (`POST /api/v1/staff/:id/link-user` and `DELETE /api/v1/staff/:id/link-user`).
-     - Staff authorization guard enforcing `TENANT_ADMIN`, `SCHOOL_ADMIN`, and `SUPER_ADMIN` with default `403 Forbidden` for teachers.
-   - *Phase 2 implementation remains UNAUTHORIZED until explicit owner instruction is received.*
+#### Phase 2: Staff Profiles & Campus Allocations Backend API, Business Logic, and Authorization Slice (COMPLETED & VERIFIED - 17 October 2026)
+
+1. **Architecture & Module Design (`apps/api/src/modules/staff/`):**
+   - `StaffModule`: Registered into `AppModule` with `IdentityModule` integration.
+   - `StaffController`: Exposing 11 versioned REST endpoints under `/api/v1/staff`.
+   - `StaffService`: Enforcing domain invariants, statutory age checks, lifecycle state machine, campus allocation boundaries, and multi-tenant authorization.
+   - `StaffRepository`: Concurrency-safe atomic sequence generation via `school_sequences`, pagination envelopes, distinct campus joins, and transactional database mutations.
+   - `StaffDto`: Strict class-validator allowlists rejecting mass-assignment of system-managed fields (`staffNumber`, `currentCycle`, `exitDate`).
+
+2. **Endpoints Implemented & Verified:**
+   - `GET /api/v1/staff`: Paginated directory, searchable (`q`), filterable (`staffType`, `status`, `campusId`), preventing join duplicates.
+   - `POST /api/v1/staff`: Atomic registration with statutory calendar age verification (>= 18 on joining date), primary campus validation, atomic sequence number generation (`${school.code}/STF/${year}/${val}`), initial cycle (`currentCycle = 1`), `GENESIS` history row, and transactional audit logging (`STAFF_REGISTERED`).
+   - `GET /api/v1/staff/:id`: Complete profile retrieval including primary campus, campus allocations, and linked user summary.
+   - `PATCH /api/v1/staff/:id`: Permitted profile updates, mass-assignment rejection, transactional audit logging (`STAFF_PROFILE_UPDATED`).
+   - `GET /api/v1/staff/:id/history`: Chronological lifecycle event history with user attribution and safe metadata handling.
+   - `PATCH /api/v1/staff/:id/campus`: Atomic primary campus reassignment, updating profile `primaryCampusId`, demoting old primary allocation, promoting target allocation, emitting `STAFF_CAMPUS_REASSIGNED`.
+   - `POST /api/v1/staff/:id/campuses`: Secondary campus allocation (`isPrimary = false`), rejecting cross-school and duplicate allocations.
+   - `DELETE /api/v1/staff/:id/campuses/:campusId`: Removal of secondary allocation, strictly preventing primary allocation deletion.
+   - `PATCH /api/v1/staff/:id/status`: Employment lifecycle state machine with 10-transition matrix across `ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `RESIGNED`, `TERMINATED`, reason length enforcement (>= 5 characters where required), exit date validation (`exitDate >= joiningDate`), profile `exitDate` updates, and transactional audit logging (`STAFF_STATUS_CHANGED`).
+   - `POST /api/v1/staff/:id/reactivate`: Authorized reactivation of exited staff, cycle counter increment (`currentCycle + 1`), profile `exitDate` clearing, `REINSTATEMENT` history row, emitting `STAFF_REACTIVATED`.
+   - `POST /api/v1/staff/:id/link-user` & `DELETE /api/v1/staff/:id/link-user`: Explicit user account linking and unlinking with audit logging (`STAFF_ACCOUNT_LINKED` and `STAFF_ACCOUNT_UNLINKED`).
+
+3. **Tenant Isolation and Authorization:**
+   - Server-side authorization verifying `SUPER_ADMIN` (platform-wide), `TENANT_ADMIN` (tenant-wide), `SCHOOL_ADMIN` (school-wide if `campusId = null`, campus-restricted if `campusId != null`).
+   - Strict server-side denial for `TEACHER` and non-administrative callers across all staff mutation and directory endpoints (`403 Forbidden`).
+   - Campus-restricted administrators strictly prevented from accessing other campuses, registering staff outside their campus, reassigning primary campus, or modifying employment status.
+
+4. **Automated Verification Evidence (100% Pass Rate):**
+   - **Staff E2E Suite (`apps/api/test/staff.e2e.test.js`):** **56 / 56 PASSED (100%)**
+     - Authentication & Discovery: 4/4
+     - Negative Authorization Boundaries: 9/9
+     - Statutory Calendar Age & Date Validation: 4/4
+     - Registration & Sequence Concurrency: 5/5
+     - Directory, Search, Filtering & Pagination: 6/6
+     - Profile Retrieval & Allowlisted Updates: 3/3
+     - Campus Allocation & Atomic Reassignment: 5/5
+     - Employment Lifecycle State Machine: 10/10
+     - Reactivation & Employment Cycle Management: 3/3
+     - User Account Linking & Unlinking: 5/5
+     - Lifecycle History & Audit Log Database Verification: 2/2 (confirmed all 7 approved staff audit actions recorded in PostgreSQL).
+   - **Database Integrity Regression:** **55 / 55 PASSED (100%)** (`integrity.test.js` 13/13, `academics.test.js` 8/8, `students.test.js` 10/10, `enrollments.test.js` 9/9, `staff.test.js` 15/15).
+   - **API E2E Regression:** **64 / 64 PASSED (100%)** (`auth.e2e.test.js` 11/11, `academics.e2e.test.js` 12/12, `students.e2e.test.js` 23/23, `enrollments.e2e.test.js` 18/18).
+   - **Production Builds:**
+     - `@schoolos/api`: `tsc` compilation with 0 errors.
+     - `@schoolos/web`: `next build` (7/7 routes optimized) with 0 errors.
 
 ---
 

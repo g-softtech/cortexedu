@@ -1239,6 +1239,62 @@ async function runTests() {
       assert.strictEqual(dbStaff.exitDate, null);
     });
 
+    await test('Reactivation request submitted with stale expectedCycle after another request has completed returns exact 409 Conflict', async () => {
+      const staffRes = await makeRequest('POST', `/api/v1/staff?schoolId=${highSchoolId}`, {
+        firstName: 'Sequential',
+        lastName: 'StaleCycleTest',
+        gender: 'MALE',
+        dateOfBirth: '1989-09-09',
+        joiningDate: '2026-01-01',
+        primaryCampusId: northCampusId,
+      }, schoolAdminToken);
+      assert.strictEqual(staffRes.status, 201);
+      const testStaffId = staffRes.data.data.id;
+
+      const termRes = await makeRequest('PATCH', `/api/v1/staff/${testStaffId}/status?schoolId=${highSchoolId}`, {
+        status: 'TERMINATED',
+        reason: 'Termination for sequential stale cycle test',
+        exitDate: '2026-10-16',
+      }, schoolAdminToken);
+      assert.strictEqual(termRes.status, 200);
+
+      // Step 1: First request reactivates staff member to cycle 2
+      const firstRes = await makeRequest('POST', `/api/v1/staff/${testStaffId}/reactivate?schoolId=${highSchoolId}`, {
+        reason: 'First valid reactivation to cycle 2',
+        expectedCycle: 1,
+      }, schoolAdminToken);
+      assert.strictEqual(firstRes.status, 201);
+      assert.strictEqual(firstRes.data.data.status, 'ACTIVE');
+      assert.strictEqual(firstRes.data.data.currentCycle, 2);
+
+      // Step 2: Subsequent request with stale expectedCycle (1) submitted after first completed
+      const staleRes = await makeRequest('POST', `/api/v1/staff/${testStaffId}/reactivate?schoolId=${highSchoolId}`, {
+        reason: 'Subsequent stale reactivation attempt expecting cycle 1',
+        expectedCycle: 1,
+      }, schoolAdminToken);
+      assert.strictEqual(staleRes.status, 409, `Stale cycle reactivation must return exact 409 Conflict; got ${staleRes.status}`);
+      assertErrorContains(staleRes, 'concurrent');
+
+      // Step 3: Backward compatibility verification: Request on active member WITHOUT expectedCycle returns 400
+      const noPreconditionRes = await makeRequest('POST', `/api/v1/staff/${testStaffId}/reactivate?schoolId=${highSchoolId}`, {
+        reason: 'Invalid reactivation attempt without precondition',
+      }, schoolAdminToken);
+      assert.strictEqual(noPreconditionRes.status, 400, `Reactivation without precondition on active staff must return 400; got ${noPreconditionRes.status}`);
+      assertErrorContains(noPreconditionRes, 'not in an exited status');
+
+      // Step 4: Verify persisted database state: cycle must remain exactly 2, no duplicate reactivation
+      const dbStaff = await prisma.staffProfile.findUnique({ where: { id: testStaffId } });
+      assert.strictEqual(dbStaff.status, 'ACTIVE');
+      assert.strictEqual(dbStaff.currentCycle, 2, 'Current cycle counter must remain 2');
+      assert.strictEqual(dbStaff.exitDate, null);
+
+      // Verify history records: exactly 1 genesis + 1 exit + 1 reinstatement = 3 entries
+      const history = await prisma.staffStatusHistory.findMany({
+        where: { staffProfileId: testStaffId },
+      });
+      assert.strictEqual(history.length, 3, 'Must have exactly 3 history records (genesis, exit, single reinstatement)');
+    });
+
     // =========================================================================
     // 11. LIFECYCLE HISTORY RETRIEVAL & AUDIT LOGS VERIFICATION
     // =========================================================================

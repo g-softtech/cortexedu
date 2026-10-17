@@ -670,6 +670,13 @@ export class StaffService {
   /**
    * 5. Employment Lifecycle State Machine
    * PATCH /api/v1/staff/:id/status
+   *
+   * Supports optional Optimistic Concurrency Control (OCC) via `dto.expectedStatus`.
+   * - When `expectedStatus` is provided: If the profile status differs from `expectedStatus`,
+   *   returns HTTP 409 Conflict.
+   * - When `expectedStatus` is omitted: In-flight transactional race conditions are atomically protected
+   *   via database updateMany predicates (HTTP 409 Conflict), while sequential requests with invalid
+   *   state transitions return HTTP 400 Bad Request per the lifecycle state machine.
    */
   async updateStaffStatus(
     userId: string,
@@ -834,6 +841,13 @@ export class StaffService {
   /**
    * 6. Staff Reactivation
    * POST /api/v1/staff/:id/reactivate
+   *
+   * Supports optional Optimistic Concurrency Control (OCC) via `dto.expectedCycle`.
+   * - When `expectedCycle` is provided: Evaluates stale-cycle and concurrency conflicts before
+   *   generic status validation. If the cycle is stale or the staff member is already active,
+   *   returns HTTP 409 Conflict.
+   * - When `expectedCycle` is omitted: Stale or invalid reactivation requests return HTTP 400 Bad Request.
+   *   In-flight transactional race conditions are atomically protected via updateMany row-versioning (409 Conflict).
    */
   async reactivateStaff(
     userId: string,
@@ -852,14 +866,21 @@ export class StaffService {
       throw new NotFoundException("Staff profile not found");
     }
 
-    if (staff.status !== StaffStatus.TERMINATED && staff.status !== StaffStatus.RESIGNED) {
-      throw new BadRequestException("Staff member is not in an exited status (TERMINATED or RESIGNED)");
+    if (dto.expectedCycle !== undefined) {
+      if (staff.currentCycle !== dto.expectedCycle) {
+        throw new ConflictException(
+          `Concurrent reactivation mutation detected; employment cycle is ${staff.currentCycle}, expected ${dto.expectedCycle}`,
+        );
+      }
+      if (staff.status !== StaffStatus.TERMINATED && staff.status !== StaffStatus.RESIGNED) {
+        throw new ConflictException(
+          `Concurrent reactivation mutation detected; staff member is already in status ${staff.status}`,
+        );
+      }
     }
 
-    if (dto.expectedCycle && staff.currentCycle !== dto.expectedCycle) {
-      throw new ConflictException(
-        `Concurrent reactivation mutation detected; employment cycle is ${staff.currentCycle}, expected ${dto.expectedCycle}`,
-      );
+    if (staff.status !== StaffStatus.TERMINATED && staff.status !== StaffStatus.RESIGNED) {
+      throw new BadRequestException("Staff member is not in an exited status (TERMINATED or RESIGNED)");
     }
 
     if (!dto.reason || dto.reason.trim().length < 10) {

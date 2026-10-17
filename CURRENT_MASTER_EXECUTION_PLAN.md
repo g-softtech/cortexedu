@@ -644,14 +644,14 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Remote status: Local repository; no Git remote configured.
    - **Roadmap Position:**
      - Step 5B Student Academic Enrollments, Class Placement & Rosters Vertical Slice verified and checkpointed (`d1e6a3895105ce6982712f5c6566afad8686147f`).
-     - **Step 5C Phase 1 (COMPLETED & SPEC-CONFORMANT):** Staff Profiles, Campus Allocations & Employment Cycles Database Schema, Corrective Migration & 55-Test Database Regression Suite.
-     - **Step 5C Phase 2 (NEXT):** Staff Profiles & Campus Allocations Backend API & Authorization Slice (Awaiting separate phase authorization).
+     - **Step 5C Phase 1 (LOCKED & VERIFIED):** Staff Profiles, Campus Allocations & Employment Cycles Database Schema, Migrations & 55-Test Database Regression Suite (`4af854d5c92c961549e21796b18c14614406c591`).
+     - **Step 5C Phase 2 (NEXT):** Staff Profiles & Campus Allocations Backend API & Authorization Slice (Awaiting separate, explicit project-owner authorization).
 
 ---
 
 ### Sub-Phase 5C: Staff Profiles & Campus Allocations Vertical Slice
 
-#### Phase 1: Database Schema, Migration & Regression Verification (COMPLETED & SPEC-CONFORMANT - 17 October 2026)
+#### Phase 1: Database Schema, Migration & Regression Verification (LOCKED & VERIFIED - 17 October 2026)
 
 1. **Schema & Models Implemented (`packages/database/prisma/schema.prisma`):**
    - **`StaffProfile`:**
@@ -678,6 +678,7 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
    - Migration Chain:
      - `20261017122307_add_staff_profiles_and_allocations`: Initial staff domain tables, enums, indexes, and composite FKs.
      - `20261017133000_correct_staff_enums_and_tenant_retention`: Corrective patch renaming `SUPPORT` -> `MANAGEMENT`, normalizing `AuditAction` to the approved 7-action Staff contract, and upgrading `Tenant -> StaffProfile` foreign key to `ON DELETE RESTRICT`.
+   - Preserved Migrations: Both migrations and their checksums are permanently preserved unchanged.
    - Applied **strictly and exclusively** to dedicated disposable test database: `schoolos_v2_test`.
    - Fail-Closed Interlock: Implemented `packages/database/test/test-helper.js` (`createIsolatedTestClient` and `verifyLiveTargetConnection`), requiring non-empty `DATABASE_URL`, validating target name is strictly `schoolos_v2_test`, verifying live PostgreSQL connection via `SELECT current_database()`, and masking credentials. Unsafe fallback to `schoolos_v2_dev` permanently eliminated from all test files.
    - Development Database Integrity: `schoolos_v2_dev` confirmed completely untouched (verified 21 base tables, 0 staff tables, 5 baseline migrations, and student Ibukun Awodiya `19424a63-82c7-47aa-aa05-45dedca83018` intact).
@@ -706,7 +707,19 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      14. Tenant hard-deletion is REJECTED when StaffProfile exists under statutory retention (`Tenant -> StaffProfile RESTRICT`, SQLSTATE 23503).
      15. Approved `StaffType` contract (4 values: `TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT`; `SUPPORT` rejected) and 7 approved Staff `AuditAction` values verified.
 
-4. **Phase 2 Implementation Scope (Pending Explicit Authorization):**
+4. **Multi-Workspace Inventory & Migration-Safety Audit Findings (17 October 2026):**
+   - Three-Workspace Inspection:
+     - `schoolOS-v2`: Greenfield repository; clean working tree; HEAD `4af854d5c92c961549e21796b18c14614406c591`.
+     - `schoolOS`: Legacy repository (`51b9bc23c2dbebb261b1ac98f5a4cd847ec9e85c`, branch `main`).
+     - `schoolOS-recovery-c`: Reference recovery workspace (`768f57fd1790d0dd41ebfcc50690085a9a29c8d2`, branch `feat/backend-replacement-foundation`).
+   - Audit Findings:
+     - Confirmed from source: Both legacy and recovery workspaces used table `"idm_audit_logs"` with column `action String` (plain text string, not an enum). No `AuditAction` enum ever existed in legacy or recovery schemas.
+     - Confirmed from source: None of the seven staff audit action names (`STAFF_CAMPUS_ALLOCATED`, `STAFF_CAMPUS_REMOVED`, `STAFF_CAMPUS_REASSIGNED`, `STAFF_PROFILE_CREATED`, `STAFF_STATUS_UPDATED`, `STAFF_USER_LINKED`, `STAFF_USER_UNLINKED`) ever appeared in any legacy migration or source file.
+     - Historical Action Decision: The two legacy action values (`STAFF_CAMPUS_ALLOCATED` and `STAFF_CAMPUS_REMOVED`) originated exclusively in the v2 draft migration. The Project Owner confirmed that no other databases were ever used or migrated with these Staff migrations.
+     - Evidence Boundary: External database contents were not independently inspected; however, source inspection across all three workspaces conclusively confirms zero code ever wrote those strings.
+     - Phase 1 Disposition: Step 5C Phase 1 is **FORMALLY LOCKED**.
+
+5. **Phase 2 Implementation Scope (Awaiting Explicit Owner Authorization):**
    - **Backend API (`apps/api`):**
      - NestJS Staff module (`StaffModule`, `StaffController`, `StaffService`, `StaffRepository`).
      - Staff directory endpoints (`GET /api/v1/staff`, `GET /api/v1/staff/:id`).
@@ -715,6 +728,7 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Employment status transition endpoint (`PATCH /api/v1/staff/:id/status`) with cycle-aware reinstatement and atomic audit logging.
      - User account linking contract (`POST /api/v1/staff/:id/link-user` and `DELETE /api/v1/staff/:id/link-user`).
      - Staff authorization guard enforcing `TENANT_ADMIN`, `SCHOOL_ADMIN`, and `SUPER_ADMIN` with default `403 Forbidden` for teachers.
+   - *Phase 2 implementation remains UNAUTHORIZED until explicit owner instruction is received.*
 
 ---
 

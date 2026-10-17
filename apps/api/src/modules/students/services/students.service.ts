@@ -4,7 +4,7 @@ import {
   ForbiddenException,
   BadRequestException,
 } from "@nestjs/common";
-import { db, PlatformRole } from "@schoolos/database";
+import { db, PlatformRole, EnrollmentStatus } from "@schoolos/database";
 import { StudentsRepository } from "../repositories/students.repository.js";
 import {
   CreateStudentDto,
@@ -436,6 +436,25 @@ export class StudentsService {
       }
     }
 
+    // Validate destination academic year session if specified (or default to current active session)
+    const targetYearId = dto.destinationAcademicYearId || active.academicYearId;
+    const destYear = await db.academicYear.findFirst({
+      where: { id: targetYearId, schoolId, tenantId: auth.tenantId },
+    });
+    if (!destYear) {
+      throw new BadRequestException("Destination academic session does not belong to this school");
+    }
+
+    // If transferring to a different academic year, ensure no active enrollment exists there already
+    if (targetYearId !== active.academicYearId) {
+      const existingInTargetYear = await db.studentEnrollment.findFirst({
+        where: { studentId, academicYearId: targetYearId, status: EnrollmentStatus.ACTIVE },
+      });
+      if (existingInTargetYear) {
+        throw new BadRequestException("Student already has an active enrollment in the destination academic session");
+      }
+    }
+
     // Validate destination class
     const destClass = await db.class.findFirst({
       where: { id: dto.destinationClassId, schoolId, tenantId: auth.tenantId },
@@ -467,6 +486,7 @@ export class StudentsService {
 
     // Reject no-op transfer
     if (
+      targetYearId === active.academicYearId &&
       active.classId === dto.destinationClassId &&
       (active.classArmId || null) === (dto.destinationClassArmId || null) &&
       active.campusId === dto.destinationCampusId
@@ -475,7 +495,7 @@ export class StudentsService {
     }
 
     return this.studentsRepo.transferEnrollment(auth.tenantId, schoolId, studentId, active.id, {
-      academicYearId: active.academicYearId,
+      academicYearId: targetYearId,
       destinationClassId: dto.destinationClassId,
       destinationClassArmId: dto.destinationClassArmId,
       destinationCampusId: dto.destinationCampusId,

@@ -610,18 +610,41 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Added `role="alert" aria-live="assertive"` to all 4 dialog error banners (Enroll, Transfer, Withdraw, Link Guardian).
 
 4. **Verification Evidence:**
-   - **TypeScript & Web Production Build:** `pnpm --filter @schoolos/web build` passed with zero errors.
-   - **API Regression Suites:** 100% PASS (60/60 tests):
+   - **TypeScript & Web Production Build:** `pnpm --filter @schoolos/web build` passed with zero errors (7/7 routes compiled).
+   - **API Regression Suites:** 100% PASS (64/64 tests):
      - `node apps/api/test/academics.e2e.test.js` (12/12 PASS)
-     - `node apps/api/test/enrollments.e2e.test.js` (14/14 PASS)
+     - `node apps/api/test/enrollments.e2e.test.js` (18/18 PASS)
      - `node apps/api/test/auth.e2e.test.js` (11/11 PASS)
      - `node apps/api/test/students.e2e.test.js` (23/23 PASS)
+   - **Database Integrity Suites:** 100% PASS (40/40 tests across 4 suites).
    - **Automated Browser Testing:**
      - Verified invalid Session date (End Date < Start Date): modal stayed open, `#modal-error-alert` showed "End Date must be strictly after Start Date", inputs preserved (`academics_session_error_1792099108221.png`).
      - Verified duplicate Class code (SS1): modal stayed open, `#modal-error-alert` displayed server conflict error "Class with code 'SS1' already exists for this school", inputs preserved (`academics_class_error_1792099444888.png`).
      - Verified student registration date validation (DOB > Admission Date): modal stayed open, in-modal error alert displayed, inputs preserved (`student_registration_modal_error_1792099631760.png`).
      - Verified Link Guardian validation and stale error reset on modal reopen.
      - Verified high-contrast error rendering in both Dark Mode and Light Mode.
+
+5. **Step 5B Transfer Defect Resolution & Acceptance Ledger (17 October 2026):**
+   - **Transfer Contract Alignment:**
+     - Fixed NestJS `ValidationPipe` whitelist rejection (`property destinationAcademicYearId should not exist`) by adding `@IsUUID() @IsOptional() destinationAcademicYearId?: string;` to `TransferEnrollmentDto`.
+     - In `StudentsService.transferEnrollment`: resolved `targetYearId`, validated that destination session belongs to the school, enforced cross-session single active enrollment pre-check, updated no-op transfer guard to consider session equality, and forwarded `targetYearId` to repository.
+     - Added client-side destination campus selection validation in `/dashboard/students/[studentId]/page.tsx`.
+   - **User Manual Browser Acceptance Evidence:**
+     - Confirmed on 17 October 2026: User manually completed a successful transfer in the SchoolOS v2 UI on student Ibukun Awodiya (`19424a63-82c7-47aa-aa05-45dedca83018`, `DEMO-MAIN/2026/0050`) in Demo Academy Main Campus.
+     - Persisted state verified via direct read-only DB query: previous enrollment transitioned to `TRANSFERRED` (exitDate: `2026-10-17`, exitReason: `"request by parent"`), new enrollment created as `ACTIVE` (Class: `junior secondary 1`, Arm: `Treasure`, Campus: `East Campus`, Session: `2030/2031`), and student `currentCampusId` synchronized. Student has exactly 3 chronological lifecycle records preserved.
+   - **Cross-Academic-Year HTTP E2E Test (Test 8E):**
+     - Added automated HTTP E2E test to `apps/api/test/enrollments.e2e.test.js` (Test 8E) executing a live cross-session transfer/promotion into a distinct academic session (`2027/2028`).
+     - Verified HTTP 200, previous record status `TRANSFERRED` in source session, new record status `ACTIVE` in destination session, exactly 1 active enrollment in destination session, and student campus synchronization.
+   - **Automated Regression Suite (104 / 104 Tests Passing):**
+     - Database Integrity Tests: 40/40 PASS (`integrity.test.js` 13/13, `academics.test.js` 8/8, `students.test.js` 10/10, `enrollments.test.js` 9/9).
+     - Backend API E2E Tests: 64/64 PASS (`auth.e2e.test.js` 11/11, `academics.e2e.test.js` 12/12, `students.e2e.test.js` 23/23, `enrollments.e2e.test.js` 18/18).
+     - Production Builds: `@schoolos/api` (`tsc`) and `@schoolos/web` (`next build`, 7/7 routes) passed with 0 errors.
+   - **Git State & Checkpoint:**
+     - Pre-checkpoint HEAD: `97b7231`
+     - Remote status: Local repository; no Git remote configured.
+   - **Roadmap Position:**
+     - Step 5B Student Academic Enrollments, Class Placement & Rosters Vertical Slice verified and checkpointed.
+     - **Step 5C (NEXT):** Staff Profiles & Campus Allocations Vertical Slice (Not yet started).
 
 ---
 

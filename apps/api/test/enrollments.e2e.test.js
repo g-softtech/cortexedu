@@ -117,6 +117,7 @@ async function runTests() {
     let northCampusId = '';
     let mainCampusId = '';
     let academicYearId = '';
+    let futureAcademicYearId = '';
     let classSS1Id = '';
     let armGoldId = '';
     let armSilverId = '';
@@ -166,6 +167,18 @@ async function runTests() {
       assert.ok(years.length > 0);
       const currentYear = years.find(y => y.isCurrent) || years[0];
       academicYearId = currentYear.id;
+
+      let futureYear = years.find(y => y.id !== academicYearId);
+      if (!futureYear) {
+        const createYearRes = await makeRequest('POST', `/api/v1/academics/years?schoolId=${highSchoolId}`, {
+          name: '2027/2028 Academic Session',
+          code: `YR-${runSuffix}`,
+          startDate: '2027-09-01T00:00:00.000Z',
+          endDate: '2028-07-20T00:00:00.000Z',
+        }, tenantAdminToken);
+        futureYear = createYearRes.data.data;
+      }
+      futureAcademicYearId = futureYear.id;
 
       const classesRes = await makeRequest('GET', `/api/v1/academics/classes?schoolId=${highSchoolId}`, null, tenantAdminToken);
       assert.strictEqual(classesRes.status, 200);
@@ -278,10 +291,70 @@ async function runTests() {
     });
 
     // -------------------------------------------------------------------------
-    // TEST 8: Atomic Class/Campus Transfer
+    // TEST 8A: No-Op Transfer Rejection (400 Bad Request)
     // -------------------------------------------------------------------------
-    await test('POST /api/v1/students/:id/enrollments/transfer atomically updates placement', async () => {
+    await test('POST /api/v1/students/:id/enrollments/transfer rejects no-op transfer to identical placement (400)', async () => {
       const res = await makeRequest('POST', `/api/v1/students/${createdStudentId}/enrollments/transfer?schoolId=${highSchoolId}`, {
+        destinationClassId: classSS1Id,
+        destinationClassArmId: armGoldId,
+        destinationCampusId: mainCampusId,
+        reason: 'Identical placement attempt',
+      }, tenantAdminToken);
+
+      assert.strictEqual(res.status, 400);
+      assert.ok(res.data.message.includes('identical class, arm, and campus'));
+
+      // Verify active enrollment remains completely intact
+      const historyRes = await makeRequest('GET', `/api/v1/students/${createdStudentId}/enrollments?schoolId=${highSchoolId}`, null, tenantAdminToken);
+      assert.strictEqual(historyRes.data.data.length, 1);
+      assert.strictEqual(historyRes.data.data[0].status, 'ACTIVE');
+    });
+
+    // -------------------------------------------------------------------------
+    // TEST 8B: Invalid Destination Academic Year Rejection (400 Bad Request)
+    // -------------------------------------------------------------------------
+    await test('POST /api/v1/students/:id/enrollments/transfer rejects invalid destination academic year (400)', async () => {
+      const res = await makeRequest('POST', `/api/v1/students/${createdStudentId}/enrollments/transfer?schoolId=${highSchoolId}`, {
+        destinationAcademicYearId: '00000000-0000-0000-0000-000000000000',
+        destinationClassId: classSS1Id,
+        destinationCampusId: northCampusId,
+        reason: 'Invalid year transfer',
+      }, tenantAdminToken);
+
+      assert.strictEqual(res.status, 400);
+      assert.ok(res.data.message.includes('Destination academic session does not belong to this school'));
+
+      // Verify active enrollment unchanged
+      const historyRes = await makeRequest('GET', `/api/v1/students/${createdStudentId}/enrollments?schoolId=${highSchoolId}`, null, tenantAdminToken);
+      assert.strictEqual(historyRes.data.data.length, 1);
+      assert.strictEqual(historyRes.data.data[0].status, 'ACTIVE');
+    });
+
+    // -------------------------------------------------------------------------
+    // TEST 8C: Invalid Destination Class Rejection (400 Bad Request)
+    // -------------------------------------------------------------------------
+    await test('POST /api/v1/students/:id/enrollments/transfer rejects invalid destination class (400)', async () => {
+      const res = await makeRequest('POST', `/api/v1/students/${createdStudentId}/enrollments/transfer?schoolId=${highSchoolId}`, {
+        destinationClassId: '00000000-0000-0000-0000-000000000000',
+        destinationCampusId: northCampusId,
+        reason: 'Invalid class transfer',
+      }, tenantAdminToken);
+
+      assert.strictEqual(res.status, 400);
+      assert.ok(res.data.message.includes('Destination class does not belong to this school'));
+
+      // Verify active enrollment unchanged
+      const historyRes = await makeRequest('GET', `/api/v1/students/${createdStudentId}/enrollments?schoolId=${highSchoolId}`, null, tenantAdminToken);
+      assert.strictEqual(historyRes.data.data.length, 1);
+      assert.strictEqual(historyRes.data.data[0].status, 'ACTIVE');
+    });
+
+    // -------------------------------------------------------------------------
+    // TEST 8D: Atomic Class/Campus Transfer with destinationAcademicYearId
+    // -------------------------------------------------------------------------
+    await test('POST /api/v1/students/:id/enrollments/transfer with destinationAcademicYearId atomically updates placement', async () => {
+      const res = await makeRequest('POST', `/api/v1/students/${createdStudentId}/enrollments/transfer?schoolId=${highSchoolId}`, {
+        destinationAcademicYearId: academicYearId,
         destinationClassId: classSS1Id,
         destinationClassArmId: armSilverId,
         destinationCampusId: northCampusId,
@@ -293,6 +366,7 @@ async function runTests() {
       assert.strictEqual(res.data.success, true);
       assert.strictEqual(res.data.data.previous.status, 'TRANSFERRED');
       assert.strictEqual(res.data.data.newEnrollment.status, 'ACTIVE');
+      assert.strictEqual(res.data.data.newEnrollment.academicYearId, academicYearId);
       assert.strictEqual(res.data.data.newEnrollment.campusId, northCampusId);
 
       // Verify student's currentCampusId is synchronized to North Campus
@@ -303,6 +377,82 @@ async function runTests() {
       // Verify timeline has 2 enrollments (1 TRANSFERRED, 1 ACTIVE)
       const historyRes = await makeRequest('GET', `/api/v1/students/${createdStudentId}/enrollments?schoolId=${highSchoolId}`, null, tenantAdminToken);
       assert.strictEqual(historyRes.data.data.length, 2);
+    });
+
+    // -------------------------------------------------------------------------
+    // TEST 8E: Successful Cross-Academic-Year Transfer (HTTP 200 OK)
+    // -------------------------------------------------------------------------
+    await test('POST /api/v1/students/:id/enrollments/transfer across distinct academic years atomically promotes placement', async () => {
+      // 1. Create a dedicated test-owned student
+      const studentRes = await makeRequest('POST', `/api/v1/students?schoolId=${highSchoolId}`, {
+        firstName: 'Tariq',
+        lastName: `CrossYear${runSuffix}`,
+        gender: 'MALE',
+        dateOfBirth: '2010-06-15T00:00:00.000Z',
+        admissionDate: '2026-09-01T00:00:00.000Z',
+        currentCampusId: mainCampusId,
+      }, tenantAdminToken);
+      assert.strictEqual(studentRes.status, 201);
+      const crossStudentId = studentRes.data.data.id;
+      assert.ok(crossStudentId);
+
+      // 2. Establish active enrollment in source academic session
+      const enrollRes = await makeRequest('POST', `/api/v1/students/${crossStudentId}/enrollments?schoolId=${highSchoolId}`, {
+        academicYearId,
+        classId: classSS1Id,
+        classArmId: armGoldId,
+        campusId: mainCampusId,
+        enrollmentDate: '2026-09-01T00:00:00.000Z',
+        notes: 'Source session initial enrollment',
+      }, tenantAdminToken);
+      assert.strictEqual(enrollRes.status, 201);
+      assert.strictEqual(enrollRes.data.data.status, 'ACTIVE');
+
+      // 3. Execute cross-academic-year transfer to destination session
+      const transferRes = await makeRequest('POST', `/api/v1/students/${crossStudentId}/enrollments/transfer?schoolId=${highSchoolId}`, {
+        destinationAcademicYearId: futureAcademicYearId,
+        destinationClassId: classSS1Id,
+        destinationClassArmId: armSilverId,
+        destinationCampusId: northCampusId,
+        transferDate: '2027-09-01T00:00:00.000Z',
+        reason: 'Promoted to subsequent academic year session',
+      }, tenantAdminToken);
+
+      assert.strictEqual(transferRes.status, 200);
+      assert.strictEqual(transferRes.data.success, true);
+      assert.strictEqual(transferRes.data.data.previous.status, 'TRANSFERRED');
+      assert.strictEqual(transferRes.data.data.previous.academicYearId, academicYearId);
+      assert.strictEqual(transferRes.data.data.newEnrollment.status, 'ACTIVE');
+      assert.strictEqual(transferRes.data.data.newEnrollment.academicYearId, futureAcademicYearId);
+      assert.strictEqual(transferRes.data.data.newEnrollment.classId, classSS1Id);
+      assert.strictEqual(transferRes.data.data.newEnrollment.classArmId, armSilverId);
+      assert.strictEqual(transferRes.data.data.newEnrollment.campusId, northCampusId);
+
+      // 4. Verify enrollment history has 2 records: 1 TRANSFERRED in source year, 1 ACTIVE in destination year
+      const historyRes = await makeRequest('GET', `/api/v1/students/${crossStudentId}/enrollments?schoolId=${highSchoolId}`, null, tenantAdminToken);
+      assert.strictEqual(historyRes.status, 200);
+      assert.strictEqual(historyRes.data.data.length, 2);
+
+      const activeRecord = historyRes.data.data.find(e => e.status === 'ACTIVE');
+      assert.ok(activeRecord);
+      assert.strictEqual(activeRecord.academicYearId, futureAcademicYearId);
+      assert.strictEqual(activeRecord.classId, classSS1Id);
+      assert.strictEqual(activeRecord.classArmId, armSilverId);
+      assert.strictEqual(activeRecord.campusId, northCampusId);
+
+      const transferredRecord = historyRes.data.data.find(e => e.status === 'TRANSFERRED');
+      assert.ok(transferredRecord);
+      assert.strictEqual(transferredRecord.academicYearId, academicYearId);
+      assert.strictEqual(transferredRecord.exitReason, 'Promoted to subsequent academic year session');
+
+      // 5. Verify exactly one active enrollment in destination academic session
+      const activeInTargetYear = historyRes.data.data.filter(e => e.academicYearId === futureAcademicYearId && e.status === 'ACTIVE');
+      assert.strictEqual(activeInTargetYear.length, 1);
+
+      // 6. Verify student's top-level currentCampusId synchronized
+      const profileRes = await makeRequest('GET', `/api/v1/students/${crossStudentId}?schoolId=${highSchoolId}`, null, tenantAdminToken);
+      assert.strictEqual(profileRes.status, 200);
+      assert.strictEqual(profileRes.data.data.currentCampusId, northCampusId);
     });
 
     // -------------------------------------------------------------------------

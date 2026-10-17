@@ -244,6 +244,10 @@ function StudentDetailContent() {
       setModalError('Please select a destination class');
       return;
     }
+    if (!transferCampusId) {
+      setModalError('Please select a destination campus');
+      return;
+    }
     if (!transferReason.trim()) {
       setModalError('Please state a reason for this transfer');
       return;

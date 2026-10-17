@@ -5,6 +5,7 @@ import {
   IsEnum,
   IsDateString,
   IsBoolean,
+  IsUUID,
 } from "class-validator";
 import { StudentStatus, Gender, GuardianRelationship } from "@schoolos/database";
 
@@ -166,6 +167,10 @@ export class CreateEnrollmentDto {
 }
 
 export class TransferEnrollmentDto {
+  @IsUUID(undefined, { message: "Destination Academic Year ID must be a valid UUID" })
+  @IsOptional()
+  destinationAcademicYearId?: string;
+
   @IsString()
   @IsNotEmpty({ message: "Destination Class ID is required" })
   destinationClassId!: string;

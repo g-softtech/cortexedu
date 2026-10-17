@@ -785,9 +785,9 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - `@schoolos/api`: `tsc` compilation with 0 errors.
      - `@schoolos/web`: `next build` (7/7 routes optimized) with 0 errors.
    - **Phase 2 Status:** ACCEPTED & LOCKED by project owner (17 October 2026).
-   - **Phase 3 Status:** COMPLETED & VERIFIED (18 October 2026).
+   - **Phase 3 Status:** ACCEPTED & LOCKED by project owner (18 October 2026).
 
-#### Phase 3: Staff Profiles & Campus Allocations Frontend Web UI Vertical Slice (COMPLETED & VERIFIED - 18 October 2026)
+#### Phase 3: Staff Profiles & Campus Allocations Frontend Web UI Vertical Slice (ACCEPTED & LOCKED - 18 October 2026)
 
 1. **Architecture & Pages Implemented (`apps/web` on Port 3002):**
    - **Framework:** Next.js v16 (App Router, Turbopack, React 19).
@@ -850,15 +850,25 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - `@schoolos/web`: `next build` compiled cleanly with 0 errors (8/8 routes optimized).
      - `@schoolos/api`: `tsc` compiled cleanly with 0 errors.
    - **Live Port Availability:** `http://localhost:3002/dashboard/staff` returned HTTP 200 OK.
+   - **Verification Scope & Limitations:** Automated browser session recording was not executed due to an environment-level browser subagent tool choice limitation. Verification was established via automated Node.js unit/integration tests (11/11), Next.js Turbopack production compilation, and live HTTP endpoint status confirmation.
 
 6. **Staff Type Contract Audit & Targeted Correction (18 October 2026):**
-   - **Audit Findings:** The database schema (`packages/database/prisma/schema.prisma`) and backend DTOs (`apps/api/src/modules/staff/dto/staff.dto.ts`) authoritatively define `enum StaffType { TEACHING, NON_TEACHING, ADMINISTRATIVE, MANAGEMENT }`. The frontend previously referenced `OPERATIONAL`, which would have sent an unapproved value to the backend resulting in HTTP 400 Bad Request on registration and PostgreSQL enum cast failures on filtering.
+   - **Audit Findings:** The database schema (`packages/database/prisma/schema.prisma`) and backend DTOs (`apps/api/src/modules/staff/dto/staff.dto.ts`) authoritatively define `enum StaffType { TEACHING, NON_TEACHING, ADMINISTRATIVE, MANAGEMENT }`. The initial frontend slice referenced `OPERATIONAL`, which would have sent an unapproved value to the backend resulting in HTTP 400 Bad Request on registration and PostgreSQL enum cast failures on filtering.
    - **Correction Scope:** Remediated all occurrences in `apps/web/src/app/dashboard/staff/page.tsx` (interface, state, badge renderer, filter select, registration modal select), `apps/web/src/app/dashboard/staff/[staffId]/page.tsx` (interface definition), and `apps/web/test/staff.frontend.test.mjs`. Mapped the human-readable label "Non-Teaching / Facility Staff" directly to `NON_TEACHING`. Added unit tests explicitly asserting rejection of `OPERATIONAL` and acceptance of `NON_TEACHING`.
    - **Zero Schema/Backend Impact:** Preserved backend source, database schema, migrations, and existing Phase 2 contracts 100%.
 
-7. **Next Roadmap Position:**
-   - **Step 5C (Staff Profiles & Campus Allocations):** All 3 phases (Phase 1: DB Schema, Phase 2: Backend API & Authorization, Phase 3: Frontend Web UI) are **COMPLETED, AUDITED & VERIFIED**.
-   - **Next:** Proceed to the next module in Step 5 (e.g. Step 5D: Academic Calendar / Timetable / Subject Management) upon explicit owner authorization.
+7. **Git Checkpoints & Lineage:**
+   - **Implementation Checkpoint Commit:** `e7e5a791a72d905f78a92ee70aac1f028c693954`
+     - Parent: `d3a626f2054bcb792717065a73eee54a1bb303db`
+   - **Contract Correction Checkpoint Commit:** `b9e861486543cfab8e5dcd8b3cdeedf8db6c844e`
+     - Parent: `e7e5a791a72d905f78a92ee70aac1f028c693954`
+     - Ancestry confirmed via `git merge-base --is-ancestor`.
+   - **Working Tree & Remote Status:** Clean working tree. No Git remote configured; all commits are local only (no push).
+
+8. **Formal Acceptance & Next Roadmap Position:**
+   - **Step 5C Phase 3 Status:** **FORMALLY ACCEPTED & LOCKED** by project owner (18 October 2026).
+   - **Step 5C Overall Status:** Step 5C is fully complete and locked across all 3 phases (Phase 1: DB Schema, Phase 2: Backend API & Authorization, Phase 3: Frontend Web UI).
+   - **Next Roadmap Position:** **Step 5D (Academic Calendar, Timetable & Subject Management)** remains strictly **PENDING EXPLICIT OWNER AUTHORIZATION**. Do not begin implementation or file edits for Step 5D without explicit prior approval.
 
 ---
 

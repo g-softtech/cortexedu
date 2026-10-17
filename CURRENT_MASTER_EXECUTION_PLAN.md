@@ -794,10 +794,10 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
    - **Staff Directory (`apps/web/src/app/dashboard/staff/page.tsx`):**
      - Paginated directory table with page size selection (10, 25, 50).
      - Server-side search (`q`) across name, email, phone, and staff number with debounced input.
-     - Multi-dimensional filters: Employment Status (`ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `RESIGNED`, `TERMINATED`), Staff Type (`TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT`, `OPERATIONAL`), and Campus scoping.
+     - Multi-dimensional filters: Employment Status (`ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `RESIGNED`, `TERMINATED`), Staff Type (`TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT`), and Campus scoping.
      - Dynamic KPI summary tiles (Total Personnel, Teaching Faculty, Administrative Staff, On Leave).
      - Full state management: skeleton loading states, graceful empty search states, error alerts with retry mechanism, and school context synchronization.
-     - Modal-based Staff Registration with real-time statutory calendar age validation (>= 18 on joining date), authoritative staff type enum selection, primary campus assignment, and auto-generated staff number display.
+     - Modal-based Staff Registration with real-time statutory calendar age validation (>= 18 on joining date), authoritative staff type enum selection (`TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT`), primary campus assignment, and auto-generated staff number display.
    - **Staff Profile Detail & Management (`apps/web/src/app/dashboard/staff/[staffId]/page.tsx`):**
      - Comprehensive profile header with status badge, employment cycle counter, primary campus indicator, and linked user status.
      - Contact information, personal attributes, and employment metadata cards.
@@ -836,7 +836,7 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
 5. **Automated Verification Evidence (100% Pass Rate):**
    - **Frontend Unit & Integration Suite (`apps/web/test/staff.frontend.test.mjs`):** **11 / 11 PASSED (100%)**:
      - Statutory calendar age calculation & minimum age validation (>= 18 on joining date).
-     - Registration mandatory fields and approved staff type enums.
+     - Registration mandatory fields and approved staff type enums (`TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT`; explicit rejection of unapproved `OPERATIONAL`).
      - Employment lifecycle state machine (10-state forward transition matrix).
      - Transition reasons and exit date constraints (`exitDate >= joiningDate`).
      - Optimistic Concurrency Control (OCC) payload preconditions (`expectedStatus`, `expectedCycle`).
@@ -844,15 +844,20 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Reactivation justification length (>= 10 chars) and employment cycle increment prediction.
      - Primary campus allocation protection against direct deletion.
      - User account linking UUID validation and sanitized user summary.
-     - Directory query parameter serialization.
+     - Directory query parameter serialization (including authoritative `staffType=NON_TEACHING`).
      - Design system theme tokens and brand palette fidelity.
    - **Production Builds:**
      - `@schoolos/web`: `next build` compiled cleanly with 0 errors (8/8 routes optimized).
      - `@schoolos/api`: `tsc` compiled cleanly with 0 errors.
    - **Live Port Availability:** `http://localhost:3002/dashboard/staff` returned HTTP 200 OK.
 
-6. **Next Roadmap Position:**
-   - **Step 5C (Staff Profiles & Campus Allocations):** All 3 phases (Phase 1: DB Schema, Phase 2: Backend API & Authorization, Phase 3: Frontend Web UI) are **COMPLETED & VERIFIED**.
+6. **Staff Type Contract Audit & Targeted Correction (18 October 2026):**
+   - **Audit Findings:** The database schema (`packages/database/prisma/schema.prisma`) and backend DTOs (`apps/api/src/modules/staff/dto/staff.dto.ts`) authoritatively define `enum StaffType { TEACHING, NON_TEACHING, ADMINISTRATIVE, MANAGEMENT }`. The frontend previously referenced `OPERATIONAL`, which would have sent an unapproved value to the backend resulting in HTTP 400 Bad Request on registration and PostgreSQL enum cast failures on filtering.
+   - **Correction Scope:** Remediated all occurrences in `apps/web/src/app/dashboard/staff/page.tsx` (interface, state, badge renderer, filter select, registration modal select), `apps/web/src/app/dashboard/staff/[staffId]/page.tsx` (interface definition), and `apps/web/test/staff.frontend.test.mjs`. Mapped the human-readable label "Non-Teaching / Facility Staff" directly to `NON_TEACHING`. Added unit tests explicitly asserting rejection of `OPERATIONAL` and acceptance of `NON_TEACHING`.
+   - **Zero Schema/Backend Impact:** Preserved backend source, database schema, migrations, and existing Phase 2 contracts 100%.
+
+7. **Next Roadmap Position:**
+   - **Step 5C (Staff Profiles & Campus Allocations):** All 3 phases (Phase 1: DB Schema, Phase 2: Backend API & Authorization, Phase 3: Frontend Web UI) are **COMPLETED, AUDITED & VERIFIED**.
    - **Next:** Proceed to the next module in Step 5 (e.g. Step 5D: Academic Calendar / Timetable / Subject Management) upon explicit owner authorization.
 
 ---

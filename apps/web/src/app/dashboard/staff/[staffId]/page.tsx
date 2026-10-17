@@ -60,7 +60,7 @@ interface StaffDetail {
   joiningDate: string;
   phone?: string | null;
   email?: string | null;
-  staffType: 'TEACHING' | 'ADMINISTRATIVE' | 'MANAGEMENT' | 'OPERATIONAL';
+  staffType: 'TEACHING' | 'NON_TEACHING' | 'ADMINISTRATIVE' | 'MANAGEMENT';
   status: 'ACTIVE' | 'ON_LEAVE' | 'SUSPENDED' | 'RESIGNED' | 'TERMINATED';
   currentCycle: number;
   exitDate?: string | null;

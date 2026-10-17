@@ -48,7 +48,7 @@ test('Frontend Validation: Staff registration rejects age < 18 on joining date',
 });
 
 test('Frontend Validation: Staff registration validates mandatory fields and approved types', () => {
-  const APPROVED_STAFF_TYPES = ['TEACHING', 'ADMINISTRATIVE', 'MANAGEMENT', 'OPERATIONAL'];
+  const APPROVED_STAFF_TYPES = ['TEACHING', 'NON_TEACHING', 'ADMINISTRATIVE', 'MANAGEMENT'];
 
   function validateRegistrationPayload(payload) {
     const errors = [];
@@ -67,15 +67,35 @@ test('Frontend Validation: Staff registration validates mandatory fields and app
   assert.ok(incomplete.includes('Primary campus is required'));
   assert.ok(incomplete.includes('Invalid staff type'));
 
-  // Valid payload
-  const complete = validateRegistrationPayload({
+  // Disallowed type: OPERATIONAL must be rejected as an unapproved staffType
+  const invalidOperational = validateRegistrationPayload({
+    firstName: 'Tunde',
+    lastName: 'Bakare',
+    gender: 'MALE',
+    primaryCampusId: 'campus-123',
+    staffType: 'OPERATIONAL'
+  });
+  assert.ok(invalidOperational.includes('Invalid staff type'), 'OPERATIONAL must be rejected as an unapproved staffType');
+
+  // Valid TEACHING payload
+  const validTeaching = validateRegistrationPayload({
     firstName: 'Adebayo',
     lastName: 'Ogunlesi',
     gender: 'MALE',
     primaryCampusId: 'campus-123',
     staffType: 'TEACHING',
   });
-  assert.strictEqual(complete.length, 0);
+  assert.strictEqual(validTeaching.length, 0);
+
+  // Valid NON_TEACHING payload
+  const validNonTeaching = validateRegistrationPayload({
+    firstName: 'Grace',
+    lastName: 'Okafor',
+    gender: 'FEMALE',
+    primaryCampusId: 'campus-123',
+    staffType: 'NON_TEACHING',
+  });
+  assert.strictEqual(validNonTeaching.length, 0, 'NON_TEACHING must be accepted as an approved staffType');
 });
 
 // =========================================================================
@@ -323,6 +343,12 @@ test('Frontend Directory: Serializes query parameters correctly for API requests
   assert.ok(query.includes('q=Ogunlesi'));
   assert.ok(query.includes('staffType=TEACHING'));
   assert.ok(query.includes('status=ACTIVE'));
+
+  // Test NON_TEACHING serialization
+  const nonTeachingQuery = buildStaffDirectoryQuery('school-123', {
+    staffType: 'NON_TEACHING',
+  });
+  assert.ok(nonTeachingQuery.includes('staffType=NON_TEACHING'), 'Must serialize authoritative staffType=NON_TEACHING');
 });
 
 // =========================================================================

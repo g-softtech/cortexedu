@@ -46,7 +46,7 @@ interface StaffProfileItem {
   joiningDate: string;
   phone?: string | null;
   email?: string | null;
-  staffType: 'TEACHING' | 'ADMINISTRATIVE' | 'MANAGEMENT' | 'OPERATIONAL';
+  staffType: 'TEACHING' | 'NON_TEACHING' | 'ADMINISTRATIVE' | 'MANAGEMENT';
   status: 'ACTIVE' | 'ON_LEAVE' | 'SUSPENDED' | 'RESIGNED' | 'TERMINATED';
   currentCycle: number;
   exitDate?: string | null;
@@ -106,7 +106,7 @@ function StaffDirectoryContent() {
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [joiningDate, setJoiningDate] = useState(new Date().toISOString().split('T')[0]);
   const [primaryCampusId, setPrimaryCampusId] = useState('');
-  const [staffType, setStaffType] = useState<'TEACHING' | 'ADMINISTRATIVE' | 'MANAGEMENT' | 'OPERATIONAL'>('TEACHING');
+  const [staffType, setStaffType] = useState<'TEACHING' | 'NON_TEACHING' | 'ADMINISTRATIVE' | 'MANAGEMENT'>('TEACHING');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
 
@@ -305,8 +305,8 @@ function StaffDirectoryContent() {
         return <span style={{ padding: '2px 7px', borderRadius: '5px', fontSize: '0.72rem', background: 'rgba(59, 130, 246, 0.15)', color: '#93C5FD', border: '1px solid rgba(59, 130, 246, 0.3)' }}>ADMIN</span>;
       case 'MANAGEMENT':
         return <span style={{ padding: '2px 7px', borderRadius: '5px', fontSize: '0.72rem', background: 'rgba(168, 85, 247, 0.15)', color: '#D8B4FE', border: '1px solid rgba(168, 85, 247, 0.3)' }}>MANAGEMENT</span>;
-      case 'OPERATIONAL':
-        return <span style={{ padding: '2px 7px', borderRadius: '5px', fontSize: '0.72rem', background: 'rgba(107, 114, 128, 0.15)', color: '#D1D5DB', border: '1px solid rgba(107, 114, 128, 0.3)' }}>OPERATIONAL</span>;
+      case 'NON_TEACHING':
+        return <span style={{ padding: '2px 7px', borderRadius: '5px', fontSize: '0.72rem', background: 'rgba(107, 114, 128, 0.15)', color: '#D1D5DB', border: '1px solid rgba(107, 114, 128, 0.3)' }}>NON-TEACHING</span>;
       default:
         return <span>{type}</span>;
     }
@@ -513,7 +513,7 @@ function StaffDirectoryContent() {
               <option value="TEACHING">Teaching</option>
               <option value="ADMINISTRATIVE">Administrative</option>
               <option value="MANAGEMENT">Management</option>
-              <option value="OPERATIONAL">Operational</option>
+              <option value="NON_TEACHING">Non-Teaching</option>
             </select>
           </div>
 
@@ -945,7 +945,7 @@ function StaffDirectoryContent() {
                     <option value="TEACHING">Teaching Staff</option>
                     <option value="ADMINISTRATIVE">Administrative Staff</option>
                     <option value="MANAGEMENT">School Management</option>
-                    <option value="OPERATIONAL">Operational / Facility Staff</option>
+                    <option value="NON_TEACHING">Non-Teaching / Facility Staff</option>
                   </select>
                 </div>
               </div>

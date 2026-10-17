@@ -691,6 +691,12 @@ export class StaffService {
     const current = staff.status;
     const next = dto.status;
 
+    if (dto.expectedStatus && current !== dto.expectedStatus) {
+      throw new ConflictException(
+        `Concurrent status mutation detected; profile status is ${current}, expected ${dto.expectedStatus}`,
+      );
+    }
+
     if (current === next) {
       throw new BadRequestException("Status transition requires a different status");
     }
@@ -761,7 +767,7 @@ export class StaffService {
       const updateResult = await tx.staffProfile.updateMany({
         where: {
           id: staff.id,
-          status: current,
+          status: dto.expectedStatus || current,
         },
         data: {
           status: next,
@@ -850,6 +856,12 @@ export class StaffService {
       throw new BadRequestException("Staff member is not in an exited status (TERMINATED or RESIGNED)");
     }
 
+    if (dto.expectedCycle && staff.currentCycle !== dto.expectedCycle) {
+      throw new ConflictException(
+        `Concurrent reactivation mutation detected; employment cycle is ${staff.currentCycle}, expected ${dto.expectedCycle}`,
+      );
+    }
+
     if (!dto.reason || dto.reason.trim().length < 10) {
       throw new BadRequestException("Reactivation reason must be at least 10 characters long");
     }
@@ -907,7 +919,7 @@ export class StaffService {
         where: {
           id: staff.id,
           status: staff.status,
-          currentCycle: staff.currentCycle,
+          currentCycle: dto.expectedCycle || staff.currentCycle,
         },
         data: {
           status: StaffStatus.ACTIVE,

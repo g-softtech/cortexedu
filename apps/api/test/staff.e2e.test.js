@@ -81,16 +81,43 @@ async function runTests() {
   console.log(`[SAFETY CHECK] Verified live test database: ${activeDb}\n`);
 
   let serverProcess = null;
-  const isRunning = await new Promise((resolve) => {
-    const req = http.get(`http://localhost:${TEST_PORT}/api/v1/auth/me`, () => resolve(true));
-    req.on('error', () => resolve(false));
-    req.setTimeout(1000, () => { req.destroy(); resolve(false); });
-  });
 
-  if (isRunning) {
-    console.log(`[SETUP] Reusing existing API Server on http://localhost:${TEST_PORT}...\n`);
+  async function queryApiDatabaseIdentity() {
+    return new Promise((resolve) => {
+      const req = http.get(`http://localhost:${TEST_PORT}/api/v1/health`, (res) => {
+        let body = '';
+        res.on('data', (chunk) => (body += chunk));
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(body);
+            resolve({ ok: res.statusCode === 200, database: parsed.database, error: null });
+          } catch (e) {
+            resolve({ ok: false, database: null, error: e.message });
+          }
+        });
+      });
+      req.on('error', (err) => resolve({ ok: false, database: null, error: err.message }));
+      req.setTimeout(1500, () => {
+        req.destroy();
+        resolve({ ok: false, database: null, error: 'Timeout connecting to API health endpoint' });
+      });
+    });
+  }
+
+  // 1. Check if a process is already listening on TEST_PORT
+  const initialCheck = await queryApiDatabaseIdentity();
+
+  if (initialCheck.ok) {
+    // Process is running: MUST verify that its database is strictly schoolos_v2_test
+    if (initialCheck.database !== 'schoolos_v2_test') {
+      throw new Error(
+        `CRITICAL GUARDRAIL: Running API process on port ${TEST_PORT} is connected to database '${initialCheck.database}'. Expected strictly 'schoolos_v2_test'. Failing closed to prevent mutations against non-test database.`
+      );
+    }
+    console.log(`[SETUP] Verified running API Server on port ${TEST_PORT} is actively connected to: ${initialCheck.database} (reusing verified process)...\n`);
   } else {
-    console.log(`[SETUP] Launching NestJS API on http://localhost:${TEST_PORT} against ${activeDb}...`);
+    // 2. Launch dedicated test NestJS API on TEST_PORT explicitly configured for schoolos_v2_test
+    console.log(`[SETUP] Launching dedicated NestJS API on http://localhost:${TEST_PORT} against ${activeDb}...`);
 
     serverProcess = spawn('node', ['dist/main.js'], {
       cwd: path.resolve(__dirname, '..'),
@@ -108,22 +135,48 @@ async function runTests() {
     serverProcess.stderr.on('data', (d) => {
       const errStr = d.toString();
       if (!errStr.includes('ExperimentalWarning')) {
-        // console.error('[API STDERR]', errStr);
+        console.error('[API STDERR]', errStr);
       }
     });
 
     await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Server start timed out after 30s')), 30000);
-      serverProcess.stdout.on('data', (d) => {
-        const msg = d.toString();
-        if (msg.includes(`Listening on http://localhost:${TEST_PORT}`) || msg.includes('Nest application successfully started')) {
-          clearTimeout(timeout);
-          console.log(`[SETUP] API Server is ready on port ${TEST_PORT}!\n`);
+      const startTime = Date.now();
+      const timeoutMs = 60000;
+      const interval = setInterval(async () => {
+        if (Date.now() - startTime > timeoutMs) {
+          clearInterval(interval);
+          reject(new Error(`Server start timed out after ${timeoutMs / 1000}s`));
+          return;
+        }
+        const check = await queryApiDatabaseIdentity();
+        if (check.ok) {
+          clearInterval(interval);
+          console.log(`[SETUP] Dedicated API Server process started and responding on port ${TEST_PORT}!\n`);
           resolve();
         }
+      }, 500);
+
+      serverProcess.on('error', (err) => {
+        clearInterval(interval);
+        reject(err);
       });
-      serverProcess.on('error', reject);
+      serverProcess.on('exit', (code) => {
+        clearInterval(interval);
+        reject(new Error(`Server process exited prematurely with code ${code}`));
+      });
     });
+
+    // 3. Post-spawn live HTTP verification of spawned API database identity
+    const postSpawnCheck = await queryApiDatabaseIdentity();
+    if (!postSpawnCheck.ok || postSpawnCheck.database !== 'schoolos_v2_test') {
+      if (serverProcess) {
+        serverProcess.kill('SIGINT');
+      }
+      throw new Error(
+        `CRITICAL GUARDRAIL: Spawned API process failed live database identity verification. Found: '${postSpawnCheck.database}', expected 'schoolos_v2_test'. Failing closed.`
+      );
+    }
+    console.log(`[SAFETY CHECK] Live API process on port ${TEST_PORT} verified connected to database: ${postSpawnCheck.database}\n`);
   }
 
   let passed = 0;
@@ -1101,7 +1154,7 @@ async function runTests() {
     // 10B. CONCURRENCY CONTROLS & OCC CONFLICT PREVENTION
     // =========================================================================
 
-    await test('Simultaneous competing status transitions detect concurrency conflict (409 Conflict)', async () => {
+    await test('Simultaneous competing status transitions detect concurrency conflict (exact 409 Conflict)', async () => {
       const staffRes = await makeRequest('POST', `/api/v1/staff?schoolId=${highSchoolId}`, {
         firstName: 'Concurrent',
         lastName: 'StatusTest',
@@ -1113,32 +1166,34 @@ async function runTests() {
       assert.strictEqual(staffRes.status, 201);
       const testStaffId = staffRes.data.data.id;
 
-      // Competing parallel mutations from ACTIVE:
-      // Request A: ACTIVE -> ON_LEAVE
-      // Request B: ACTIVE -> SUSPENDED
+      // Competing parallel mutations from ACTIVE expecting status ACTIVE:
       const [resA, resB] = await Promise.all([
         makeRequest('PATCH', `/api/v1/staff/${testStaffId}/status?schoolId=${highSchoolId}`, {
           status: 'ON_LEAVE',
+          expectedStatus: 'ACTIVE',
         }, schoolAdminToken),
         makeRequest('PATCH', `/api/v1/staff/${testStaffId}/status?schoolId=${highSchoolId}`, {
           status: 'SUSPENDED',
+          expectedStatus: 'ACTIVE',
           reason: 'Simultaneous suspension trigger',
         }, schoolAdminToken),
       ]);
 
-      const statuses = [resA.status, resB.status];
-      assert.ok(statuses.includes(200), `One request must succeed with 200, got: ${statuses.join(', ')}`);
-      assert.ok(
-        statuses.includes(409) || statuses.includes(400),
-        `Competing request must be rejected with 409 Conflict or 400, got: ${statuses.join(', ')}`
-      );
+      const responses = [resA, resB];
+      const successRes = responses.find((r) => r.status === 200);
+      const conflictRes = responses.find((r) => r.status === 409);
 
-      // Verify the database state has a valid single status
+      assert.ok(successRes, `Exactly one request must succeed with 200 OK; got statuses: ${resA.status}, ${resB.status}`);
+      assert.ok(conflictRes, `The competing request must fail with exact 409 Conflict; got statuses: ${resA.status}, ${resB.status}`);
+      assertErrorContains(conflictRes, 'concurrent');
+
+      // Verify final database state: exactly one status won and is persisted consistently
       const dbStaff = await prisma.staffProfile.findUnique({ where: { id: testStaffId } });
       assert.ok(dbStaff.status === 'ON_LEAVE' || dbStaff.status === 'SUSPENDED');
+      assert.strictEqual(dbStaff.status, successRes.data.data.status);
     });
 
-    await test('Simultaneous competing reactivation requests cannot both succeed (409 Conflict)', async () => {
+    await test('Simultaneous competing reactivation requests cannot both succeed (exact 409 Conflict)', async () => {
       const staffRes = await makeRequest('POST', `/api/v1/staff?schoolId=${highSchoolId}`, {
         firstName: 'Concurrent',
         lastName: 'ReactivateTest',
@@ -1157,24 +1212,27 @@ async function runTests() {
       }, schoolAdminToken);
       assert.strictEqual(termRes.status, 200);
 
-      // Competing parallel reactivations
+      // Competing parallel reactivations expecting cycle 1:
       const [resA, resB] = await Promise.all([
         makeRequest('POST', `/api/v1/staff/${testStaffId}/reactivate?schoolId=${highSchoolId}`, {
           reason: 'Simultaneous reactivation candidate A',
+          expectedCycle: 1,
         }, schoolAdminToken),
         makeRequest('POST', `/api/v1/staff/${testStaffId}/reactivate?schoolId=${highSchoolId}`, {
           reason: 'Simultaneous reactivation candidate B',
+          expectedCycle: 1,
         }, schoolAdminToken),
       ]);
 
-      const statuses = [resA.status, resB.status];
-      assert.ok(statuses.includes(201), `Exactly one reactivation must succeed with 201, got: ${statuses.join(', ')}`);
-      assert.ok(
-        statuses.includes(409) || statuses.includes(400),
-        `Competing reactivation must be rejected with 409 Conflict or 400, got: ${statuses.join(', ')}`
-      );
+      const responses = [resA, resB];
+      const successRes = responses.find((r) => r.status === 201);
+      const conflictRes = responses.find((r) => r.status === 409);
 
-      // Verify final database state: cycle must be exactly 2, not 3
+      assert.ok(successRes, `Exactly one reactivation must succeed with 201 Created; got statuses: ${resA.status}, ${resB.status}`);
+      assert.ok(conflictRes, `The competing reactivation must fail with exact 409 Conflict; got statuses: ${resA.status}, ${resB.status}`);
+      assertErrorContains(conflictRes, 'concurrent');
+
+      // Verify final database state: cycle must be exactly 2 (not 3), exitDate must be null, status must be ACTIVE
       const dbStaff = await prisma.staffProfile.findUnique({ where: { id: testStaffId } });
       assert.strictEqual(dbStaff.status, 'ACTIVE');
       assert.strictEqual(dbStaff.currentCycle, 2, 'Current cycle counter must increment exactly once to 2');

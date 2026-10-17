@@ -8,6 +8,7 @@ import {
   IsEmail,
   IsObject,
   MinLength,
+  IsInt,
 } from "class-validator";
 import { Gender, StaffType, StaffStatus } from "@schoolos/database";
 
@@ -108,6 +109,10 @@ export class UpdateStaffStatusDto {
   @IsNotEmpty({ message: "status is required" })
   status!: StaffStatus;
 
+  @IsEnum(StaffStatus, { message: "Invalid expectedStatus value" })
+  @IsOptional()
+  expectedStatus?: StaffStatus;
+
   @IsString()
   @IsOptional()
   reason?: string;
@@ -130,6 +135,10 @@ export class ReactivateStaffDto {
   @IsNotEmpty({ message: "Reactivation reason is mandatory" })
   @MinLength(10, { message: "Reactivation reason must be at least 10 characters long" })
   reason!: string;
+
+  @IsInt({ message: "expectedCycle must be an integer" })
+  @IsOptional()
+  expectedCycle?: number;
 
   @IsDateString({}, { message: "effectiveDate must be a valid ISO date string" })
   @IsOptional()

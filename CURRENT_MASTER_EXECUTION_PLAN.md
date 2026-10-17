@@ -645,8 +645,8 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
    - **Roadmap Position:**
      - Step 5B Student Academic Enrollments, Class Placement & Rosters Vertical Slice verified and checkpointed (`d1e6a3895105ce6982712f5c6566afad8686147f`).
      - **Step 5C Phase 1 (LOCKED & VERIFIED):** Staff Profiles, Campus Allocations & Employment Cycles Database Schema, Migrations & 55-Test Database Regression Suite (`4af854d5c92c961549e21796b18c14614406c591`).
-     - **Step 5C Phase 2 (COMPLETED & VERIFIED - 17 October 2026):** Staff Profiles & Campus Allocations Backend API, Business Logic, and Authorization Slice (100% PASS across 56/56 E2E tests, 55/55 DB integrity tests, and production builds).
-     - **Step 5C Phase 3 (NEXT):** Staff Profiles & Campus Allocations Frontend Web UI Vertical Slice.
+     - **Step 5C Phase 2 (REMEDIATED & VERIFIED - 17 October 2026):** Staff Profiles & Campus Allocations Backend API, Business Logic, and Authorization Slice (100% PASS across 71/71 Staff E2E tests, 55/55 DB integrity tests, and production builds; fail-closed live API process database identity verification on port 3007 and exact HTTP 409 Conflict concurrency controls).
+     - **Step 5C Phase 3 (PENDING OWNER AUTHORIZATION):** Staff Profiles & Campus Allocations Frontend Web UI Vertical Slice.
 
 ---
 

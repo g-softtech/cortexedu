@@ -643,40 +643,74 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Pre-checkpoint HEAD: `97b7231`
      - Remote status: Local repository; no Git remote configured.
    - **Roadmap Position:**
-     - Step 5B Student Academic Enrollments, Class Placement & Rosters Vertical Slice verified and checkpointed.
-     - **Step 5C (NEXT):** Staff Profiles & Campus Allocations Vertical Slice (Not yet started).
+     - Step 5B Student Academic Enrollments, Class Placement & Rosters Vertical Slice verified and checkpointed (`d1e6a3895105ce6982712f5c6566afad8686147f`).
+     - **Step 5C Phase 1 (COMPLETED):** Staff Profiles, Campus Allocations & Employment Cycles Database Schema, Migration & 53-Test Database Regression Suite.
+     - **Step 5C Phase 2 (NEXT):** Staff Profiles & Campus Allocations Backend API & Authorization Slice (Awaiting separate phase authorization).
 
 ---
 
 ### Sub-Phase 5C: Staff Profiles & Campus Allocations Vertical Slice
 
-1. **Database Schema (`packages/database`):**
-   - Model: `StaffProfile`.
-   - Enums: `StaffType` (`TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT`), `StaffStatus` (`ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `TERMINATED`, `RESIGNED`).
-   - Unique constraints: `@@unique([schoolId, staffNumber])`, `@@unique([schoolId, userId])`.
-   - Composite FKs:
-     - `(tenantId, schoolId) -> schools(tenantId, id)`
-     - `(tenantId, schoolId, primaryCampusId) -> campuses(tenantId, schoolId, id)` (nullable)
-     - `userId -> users(id)` (nullable)
-2. **Backend API (`apps/api`):**
-   - `GET /api/v1/staff`: Paginated staff directory with search, type filter, and campus filtering.
-   - `POST /api/v1/staff`: Register staff member with minimum age validation (>= 18 years on joining date).
-   - `GET /api/v1/staff/:id`: Staff profile with employment details and user link status.
-   - `PATCH /api/v1/staff/:id`: Update staff designation and employment information.
-   - `PATCH /api/v1/staff/:id/status`: Transition employment status with audit logging.
-   - `POST /api/v1/staff/:id/link-user`: Securely bind an existing tenant `User` to the staff profile.
-3. **Frontend Integration (`apps/web`):**
-   - Navigation: Add "Staff Directory" link in Dashboard.
-   - Implement `/dashboard/staff` table with filters, search, and Create Staff modal.
-   - Implement `/dashboard/staff/[staffId]` profile page with status management.
-4. **Verification & Acceptance Criteria:**
-   - Database tests: Composite FK containment, duplicate staff number rejection, unique user link constraint.
-   - Backend E2E tests: Staff CRUD, age validation (< 18 rejected), status transitions, campus filtering, user linking, 403 authorization.
-   - Regression: All prior tests passing (100%).
-   - Manual Browser Acceptance: Create staff, update status, link user, verify persistence after refresh.
-   - Checkpoint: `feat(staff): implement staff profiles and campus allocations vertical slice`.
+#### Phase 1: Database Schema, Migration & Regression Verification (COMPLETED - 17 October 2026)
+
+1. **Schema & Models Implemented (`packages/database/prisma/schema.prisma`):**
+   - **`StaffProfile`:**
+     - Fields: `id`, `tenantId`, `schoolId`, `primaryCampusId`, `userId` (nullable), `staffNumber` (immutable sequential code), `firstName`, `lastName`, `middleName`, `gender`, `dateOfBirth` (mandatory, statutory age >= 18 on joining), `joiningDate` (immutable statutory date), `phone`, `email`, `staffType`, `status`, `currentCycle` (default 1), `exitDate`, timestamps.
+     - Enums: `StaffStatus` (`ACTIVE`, `ON_LEAVE`, `SUSPENDED`, `RESIGNED`, `TERMINATED`), `StaffType` (`TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `SUPPORT`).
+     - Composite containment: `@@unique([tenantId, schoolId, id])`, `@@unique([schoolId, staffNumber])`, `@@unique([tenantId, email])`.
+     - Explicit Retention Constraints:
+       - `school School @relation(..., onDelete: Restrict)` — explicit retention barrier protecting schools with active staff profiles from hard deletion.
+       - `primaryCampus Campus @relation(..., onDelete: Restrict)` — statutory retention barrier preventing orphaning staff members from their primary campus.
+       - `tenant Tenant @relation(..., onDelete: Cascade)`.
+       - `user User? @relation(..., onDelete: SetNull)`.
+   - **`StaffCampusAllocation`:**
+     - Multi-campus secondary allocations with composite FKs: `(tenantId, schoolId, staffProfileId)` and `(tenantId, schoolId, campusId)`.
+     - Constraint: `@@unique([staffProfileId, campusId])`.
+   - **`StaffStatusHistory`:**
+     - Lifecycle event history with cycle tracking (`cycle Int @default(1)`), `previousStatus`, `newStatus`, `exitDate`, `reason`, `metadata` (JSONB), `effectiveDate`, `changedByUserId`.
+     - Engine-Enforced Partial Unique Index:
+       `staff_status_histories_exit_cycle_idx` on `(staffProfileId, cycle)` WHERE `newStatus IN ('TERMINATED', 'RESIGNED')` — guarantees at most one authoritative exit record per staff member per employment cycle while permitting exits in subsequent cycles after reinstatement.
+
+2. **Migration Discipline & Isolation:**
+   - Migration Identifier: `20261017122307_add_staff_profiles_and_allocations`.
+   - Applied **strictly and exclusively** to dedicated disposable test database: `schoolos_v2_test`.
+   - Fail-Closed Interlock: Implemented `packages/database/test/test-helper.js` (`createIsolatedTestClient` and `verifyLiveTargetConnection`), requiring non-empty `DATABASE_URL`, validating target name is strictly `schoolos_v2_test`, verifying live PostgreSQL connection via `SELECT current_database()`, and masking credentials. Unsafe fallback to `schoolos_v2_dev` permanently eliminated from all test files.
+   - Development Database Integrity: `schoolos_v2_dev` remained completely untouched (verified 21 base tables intact, student Ibukun Awodiya `19424a63-82c7-47aa-aa05-45dedca83018` intact).
+
+3. **Database Test Suite Execution & Actual Results (53 / 53 PASS):**
+   - Test orchestration command: `node test/integrity.test.js && node test/academics.test.js && node test/students.test.js && node test/enrollments.test.js && node test/staff.test.js`.
+   - Sequential execution verified with fail-stop semantics.
+   - **Suite 1: `integrity.test.js`** — **13 / 13 PASSED** (hierarchy, tenant/school uniqueness, pre-existing seed access records).
+   - **Suite 2: `academics.test.js`** — **8 / 8 PASSED** (sessions, terms, classes, class arms, composite foreign keys).
+   - **Suite 3: `students.test.js`** — **10 / 10 PASSED** (students, guardians, SchoolSequence concurrency, composite containment).
+   - **Suite 4: `enrollments.test.js`** — **9 / 9 PASSED** (enrollments, class placements, atomic transfers, withdrawal lifecycle).
+   - **Suite 5: `staff.test.js`** — **13 / 13 PASSED**:
+     1. StaffProfile & primary campus creation with composite FK and default cycle (`currentCycle = 1`).
+     2. Cross-tenant StaffProfile rejection via composite FK (PostgreSQL 23503 / Prisma P2003).
+     3. Cross-school primary campus allocation rejection via composite FK.
+     4. Cross-school multi-campus secondary allocation rejection via composite FK.
+     5. Cross-tenant/school status history composite FK rejection.
+     6. SchoolSequence atomic upsert allocates 5 distinct monotonic staff numbers concurrently (`STF-SCH-A/2026/0001` .. `0005`).
+     7. Partial unique exit index rejects second exit in same employment cycle (PostgreSQL 23505).
+     8. Partial unique exit index permits new exit in cycle 2 after reinstatement.
+     9. Partial unique exit index allows multiple non-exit status history records in same cycle.
+     10. Atomic lifecycle transaction rolls back profile update, history row, and audit log together on error.
+     11. Direct Campus deletion REJECTED when StaffProfile references it as primaryCampus (SQLSTATE 23503, `ON DELETE RESTRICT`).
+     12. School deletion REJECTED by explicit `School -> StaffProfile ON DELETE RESTRICT` constraint (SQLSTATE 23503).
+     13. Root-level Tenant deletion cascades cleanly on disposable fixture without staff, preserving other tenants and baseline data 100%.
+
+4. **Phase 2 Implementation Scope (Pending Explicit Authorization):**
+   - **Backend API (`apps/api`):**
+     - NestJS Staff module (`StaffModule`, `StaffController`, `StaffService`, `StaffRepository`).
+     - Staff directory endpoints (`GET /api/v1/staff`, `GET /api/v1/staff/:id`).
+     - Staff registration endpoint (`POST /api/v1/staff`) with statutory age check (>= 18 years on joining date).
+     - Campus allocation endpoints (`POST /api/v1/staff/:id/campuses`, `DELETE /api/v1/staff/:id/campuses/:campusId`).
+     - Employment status transition endpoint (`PATCH /api/v1/staff/:id/status`) with cycle-aware reinstatement and atomic audit logging.
+     - User account linking contract (`POST /api/v1/staff/:id/link-user` and `DELETE /api/v1/staff/:id/link-user`).
+     - Staff authorization guard enforcing `TENANT_ADMIN`, `SCHOOL_ADMIN`, and `SUPER_ADMIN` with default `403 Forbidden` for teachers.
 
 ---
+
 
 ### 3. Sub-Phase Gating & Completion Protocol
 No sub-phase will be marked complete or locked until:

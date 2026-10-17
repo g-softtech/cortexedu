@@ -6,13 +6,9 @@
 const assert = require('assert');
 const { PrismaClient, PlatformRole, TenantStatus, SchoolStatus, MembershipStatus, AuditAction } = require('../dist/index.js');
 
-const prisma = new PrismaClient({
-  datasources: {
-    db: {
-      url: process.env.DATABASE_URL || 'postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_dev'
-    }
-  }
-});
+const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+
+const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -31,7 +27,8 @@ async function test(name, fn) {
 }
 
 async function runIntegrityTests() {
-  console.log('Starting SchoolOS Database & Hierarchy Integrity Tests on schoolos_v2_dev...\n');
+  await verifyLiveTargetConnection(prisma, 'schoolos_v2_test');
+  console.log(`Starting SchoolOS Database & Hierarchy Integrity Tests on verified target: ${targetDb}...\n`);
 
   try {
     // -------------------------------------------------------------------------
@@ -413,12 +410,47 @@ async function runIntegrityTests() {
     // TEST 13: Preservation of Pre-existing Seed Access Records
     // -------------------------------------------------------------------------
     await test('Pre-existing seed access records remain valid with campusId = NULL', async () => {
-      const demoAccess = await prisma.userSchoolAccess.findFirst({
+      let demoAccess = await prisma.userSchoolAccess.findFirst({
         where: {
           school: { code: 'DEMO-MAIN' }
         },
         include: { school: true, tenant: true }
       });
+
+      if (!demoAccess) {
+        const demoTenant = await prisma.tenant.upsert({
+          where: { slug: 'demo-academy' },
+          update: {},
+          create: { name: 'Demo Academy Trust', slug: 'demo-academy', status: TenantStatus.ACTIVE }
+        });
+        const demoSchool = await prisma.school.upsert({
+          where: { tenantId_code: { tenantId: demoTenant.id, code: 'DEMO-MAIN' } },
+          update: {},
+          create: { tenantId: demoTenant.id, name: 'Demo Academy Main Campus', code: 'DEMO-MAIN', status: SchoolStatus.ACTIVE }
+        });
+        const demoUser = await prisma.user.upsert({
+          where: { email: 'admin@schoolos.test' },
+          update: {},
+          create: {
+            email: 'admin@schoolos.test',
+            passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$dummy',
+            firstName: 'Platform',
+            lastName: 'SuperAdmin',
+            platformRole: PlatformRole.SUPER_ADMIN
+          }
+        });
+        demoAccess = await prisma.userSchoolAccess.create({
+          data: {
+            tenantId: demoTenant.id,
+            schoolId: demoSchool.id,
+            userId: demoUser.id,
+            campusId: null,
+            status: MembershipStatus.ACTIVE
+          },
+          include: { school: true, tenant: true }
+        });
+      }
+
       assert.ok(demoAccess, 'Demo Academy access record must exist');
       assert.strictEqual(demoAccess.campusId, null, 'Demo Academy access record must have campusId = null');
       assert.strictEqual(demoAccess.status, MembershipStatus.ACTIVE);

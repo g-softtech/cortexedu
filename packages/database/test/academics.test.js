@@ -6,13 +6,9 @@
 const assert = require('assert');
 const { PrismaClient, AcademicStatus, SchoolStatus, TenantStatus } = require('../dist/index.js');
 
-const prisma = new PrismaClient({
-  datasources: {
-    db: {
-      url: process.env.DATABASE_URL || 'postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_dev'
-    }
-  }
-});
+const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+
+const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -31,7 +27,8 @@ async function test(name, fn) {
 }
 
 async function runAcademicTests() {
-  console.log('Starting SchoolOS Academic Structure Integrity Tests on schoolos_v2_dev...\n');
+  await verifyLiveTargetConnection(prisma, 'schoolos_v2_test');
+  console.log(`Starting SchoolOS Academic Structure Integrity Tests on verified target: ${targetDb}...\n`);
 
   try {
     // Setup test tenant, 2 schools, and campuses

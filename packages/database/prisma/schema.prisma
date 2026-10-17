@@ -84,6 +84,21 @@ enum MembershipStatus {
   REVOKED
 }
 
+enum StaffStatus {
+  ACTIVE
+  ON_LEAVE
+  SUSPENDED
+  RESIGNED
+  TERMINATED
+}
+
+enum StaffType {
+  TEACHING
+  NON_TEACHING
+  ADMINISTRATIVE
+  SUPPORT
+}
+
 enum AuditAction {
   AUTH_LOGIN_SUCCESS
   AUTH_LOGIN_FAILED
@@ -98,6 +113,12 @@ enum AuditAction {
   ROLE_ASSIGNED
   ROLE_REVOKED
   WORKSPACE_SWITCHED
+  STAFF_PROFILE_CREATED
+  STAFF_STATUS_UPDATED
+  STAFF_CAMPUS_ALLOCATED
+  STAFF_CAMPUS_REMOVED
+  STAFF_USER_LINKED
+  STAFF_USER_UNLINKED
 }
 
 // -------------------------------------------------------------
@@ -124,6 +145,8 @@ model User {
   tenantMemberships   TenantMembership[]
   schoolAccess        UserSchoolAccess[]
   auditLogs           SecurityAuditLog[]
+  staffProfiles       StaffProfile[]
+  staffStatusChanges  StaffStatusHistory[]
 
   @@index([email])
   @@index([platformRole])
@@ -156,8 +179,11 @@ model Tenant {
   students          Student[]
   guardians         Guardian[]
   studentGuardians  StudentGuardian[]
-  schoolSequences   SchoolSequence[]
-  enrollments       StudentEnrollment[]
+  schoolSequences         SchoolSequence[]
+  enrollments             StudentEnrollment[]
+  staffProfiles           StaffProfile[]
+  staffCampusAllocations  StaffCampusAllocation[]
+  staffStatusHistories    StaffStatusHistory[]
 
   @@index([slug])
   @@index([status])
@@ -181,8 +207,11 @@ model School {
   classes           Class[]
   classArms         ClassArm[]
   students          Student[]
-  schoolSequences   SchoolSequence[]
-  enrollments       StudentEnrollment[]
+  schoolSequences         SchoolSequence[]
+  enrollments             StudentEnrollment[]
+  staffProfiles           StaffProfile[]
+  staffCampusAllocations  StaffCampusAllocation[]
+  staffStatusHistories    StaffStatusHistory[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -204,8 +233,10 @@ model Campus {
   school            School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   userSchoolAccess  UserSchoolAccess[]
   classArms         ClassArm[]
-  students          Student[]
-  enrollments       StudentEnrollment[]
+  students                Student[]
+  enrollments             StudentEnrollment[]
+  primaryStaffProfiles    StaffProfile[]
+  staffCampusAllocations  StaffCampusAllocation[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -595,4 +626,102 @@ model StudentEnrollment {
   @@index([campusId])
   @@index([status])
   @@map("student_enrollments")
+}
+
+// -------------------------------------------------------------
+// STAFF PROFILES & CAMPUS ALLOCATIONS (Step 5C)
+// -------------------------------------------------------------
+
+model StaffProfile {
+  id              String       @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  primaryCampusId String
+  userId          String?
+  staffNumber     String       // Immutable sequential code, e.g. "DHS/STF/2026/0001"
+  firstName       String
+  lastName        String
+  middleName      String?
+  gender          Gender
+  dateOfBirth     DateTime     // Enforced statutory age >= 18 on joining
+  joiningDate     DateTime     @default(now()) // Immutable statutory joining date
+  phone           String?
+  email           String?
+  staffType       StaffType    @default(TEACHING)
+  status          StaffStatus  @default(ACTIVE)
+  currentCycle    Int          @default(1)
+  exitDate        DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school          School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Restrict)
+  primaryCampus   Campus       @relation(fields: [tenantId, schoolId, primaryCampusId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  user            User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  campusAllocations StaffCampusAllocation[]
+  statusHistories   StaffStatusHistory[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, staffNumber])
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([primaryCampusId])
+  @@index([userId])
+  @@index([status])
+  @@map("staff_profiles")
+}
+
+model StaffCampusAllocation {
+  id             String       @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  staffProfileId String
+  campusId       String
+  roleTitle      String?
+  isPrimary      Boolean      @default(false)
+  allocatedAt    DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  staffProfile   StaffProfile @relation(fields: [tenantId, schoolId, staffProfileId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  campus         Campus       @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([staffProfileId, campusId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([campusId])
+  @@index([staffProfileId])
+  @@map("staff_campus_allocations")
+}
+
+model StaffStatusHistory {
+  id              String       @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  staffProfileId  String
+  previousStatus  StaffStatus?
+  newStatus       StaffStatus
+  cycle           Int          @default(1)
+  exitDate        DateTime?
+  reason          String?
+  metadata        Json?
+  changedByUserId String?
+  effectiveDate   DateTime     @default(now())
+  createdAt       DateTime     @default(now())
+
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school          School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  staffProfile    StaffProfile @relation(fields: [tenantId, schoolId, staffProfileId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  changedByUser   User?        @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([staffProfileId])
+  @@index([newStatus])
+  @@index([cycle])
+  @@map("staff_status_histories")
 }

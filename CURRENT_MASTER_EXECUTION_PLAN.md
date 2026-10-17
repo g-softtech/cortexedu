@@ -750,14 +750,18 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
 
 4. **Remediation & Independent Audit Resolution (17 October 2026):**
    - Independent Audit Baseline Commit: `0d65ca3734766c81a73beee153bd03b6486163f5`
+   - Remediated Checkpoint: `88269338f575dec0ec5c0c664dd31b46a4330d75`
+   - Process Database Identity & Exact OCC Checkpoint: `7367460c8d5903bf8322710f667d4f6160a4723c`
+   - Stale-Cycle OCC Semantics Alignment Checkpoint: `2bab5a71b5b7200361bd74614c0cd203d4a7c6ae`
    - Remediated Defect 1: Account-Linking Security (enforcing active user, suspension check, lockout check, tenant membership, school access, unlinked profile, and sanitized profile).
    - Remediated Defect 2: Reactivation Contract & Historical Integrity (enforcing mandatory trimmed reason >= 10 characters and authoritative exit history validation).
-   - Remediated Defect 3: Optimistic Concurrency Control (conditional database atomic updates with 409 Conflict responses on racing status updates and simultaneous reactivations).
-   - Database Safety & Isolation: `schoolos_v2_dev` preserved as protected; status remains NOT VERIFIED. All testing strictly isolated to `schoolos_v2_test` on dedicated port 3007 with fail-closed database identity checks.
-   - Step 5C Phase 3 Status: Phase 3 (Frontend Web UI) remains strictly **UNAUTHORIZED** until final review by the project owner.
+   - Remediated Defect 3: Optimistic Concurrency Control (conditional database atomic updates with exact 409 Conflict responses on racing status updates, simultaneous reactivations, and sequential stale-cycle reactivation attempts).
+   - Database Safety & Isolation: `schoolos_v2_dev` preserved as protected; status remains NOT VERIFIED. All testing strictly isolated to `schoolos_v2_test` on dedicated port 3007 with fail-closed live HTTP database identity checks.
+   - Working Tree & Remote Status: Clean working tree; local-only commits (no Git remote configured; no push).
+   - Step 5C Phase 3 Status: Phase 3 (Frontend Web UI) remains strictly **PENDING OWNER AUTHORIZATION** until final review by the project owner.
 
 5. **Automated Verification Evidence (100% Pass Rate):**
-   - **Staff E2E Suite (`apps/api/test/staff.e2e.test.js`):** **71 / 71 PASSED (100%)** on port 3007 against `schoolos_v2_test`:
+   - **Staff E2E Suite (`apps/api/test/staff.e2e.test.js`):** **72 / 72 PASSED (100%)** on port 3007 against `schoolos_v2_test`:
      - Authentication & Discovery: 4/4
      - Negative Authorization Boundaries: 9/9
      - Statutory Calendar Age & Date Validation: 4/4
@@ -768,12 +772,20 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Employment Lifecycle State Machine: 10/10
      - Reactivation & Employment Cycle Management: 8/8 (mandatory reason validation, missing history rejection, date mismatch rejection, cycle increment, exitDate clearing)
      - User Account Linking & Unlinking: 13/13 (eligibility checks for inactive, suspended, locked-out, cross-tenant, missing school access, already linked, response sanitization)
-     - Concurrency Controls & OCC Conflict Prevention: 2/2 (simultaneous status updates 409 Conflict, simultaneous reactivations 409 Conflict)
+     - Concurrency Controls & OCC Conflict Prevention: 3/3 (simultaneous status updates exact 409 Conflict, simultaneous reactivations exact 409 Conflict, sequential stale-cycle reactivation exact 409 Conflict with 400 Bad Request preserved when precondition omitted)
      - Lifecycle History & Audit Log Database Verification: 2/2 (confirmed all 7 approved staff audit actions recorded in PostgreSQL).
-   - **Database Integrity Regression:** **55 / 55 PASSED (100%)** on `schoolos_v2_test` (`integrity.test.js` 13/13, `academics.test.js` 8/8, `students.test.js` 10/10, `enrollments.test.js` 9/9, `staff.test.js` 15/15).
+   - **Database Integrity Regression:** **55 / 55 PASSED (100%)** on `schoolos_v2_test` across 5 constituent test suites:
+     - `integrity.test.js`: 13/13 (Tenant & hierarchy access)
+     - `academics.test.js`: 8/8 (Academic structure & terms)
+     - `students.test.js`: 10/10 (Student & guardian integrity)
+     - `enrollments.test.js`: 9/9 (Student enrollments & class placements)
+     - `staff.test.js`: 15/15 (Staff profiles, allocations & employment cycles DB integrity suite)
+     *(Cumulative regression suite total: 55/55; Staff-only database suite: 15/15)*.
    - **Production Builds:**
      - `@schoolos/api`: `tsc` compilation with 0 errors.
      - `@schoolos/web`: `next build` (7/7 routes optimized) with 0 errors.
+   - **Phase 2 Status:** All backend API, lifecycle state machine, authorization, OCC concurrency controls, and database integrity requirements verified. Phase 2 acceptance evidence is complete and submitted for final owner lock disposition.
+   - **Phase 3 Status:** PENDING OWNER AUTHORIZATION (strictly unauthorized).
 
 ---
 

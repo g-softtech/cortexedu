@@ -18,7 +18,7 @@
 - [ ] **Step 5: Student, Guardian, Enrollment & Staff Profiles Vertical Slice (IN PROGRESS)**
   - [x] **Step 5A (LOCKED):** Student Records & Guardian Links Vertical Slice (Admissions, Concurrency-Safe Student Numbering, Tenant Guardians, Primary Guardian Partial Unique Index). Verified via 77 automated tests across 6 suites, all 6 manual acceptance workflows passed, and User Manual Acceptance (15 October 2026).
   - [ ] **Step 5B (IMPLEMENTED — AWAITING USER MANUAL BROWSER ACCEPTANCE):** Student Academic Enrollments & Class Placement Vertical Slice (Optional Initial Placement, Atomic Transfers, Withdrawal, Relational Integrity, Class Rosters). Verified via 100/100 automated tests across 8 suites (40 DB + 60 API), production web build passed, and frontend integrated.
-  - [ ] **Step 5C:** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
+  - [x] **Step 5C (LOCKED):** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
 
 ---
@@ -646,7 +646,7 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - Step 5B Student Academic Enrollments, Class Placement & Rosters Vertical Slice verified and checkpointed (`d1e6a3895105ce6982712f5c6566afad8686147f`).
      - **Step 5C Phase 1 (LOCKED & VERIFIED):** Staff Profiles, Campus Allocations & Employment Cycles Database Schema, Migrations & 55-Test Database Regression Suite (`4af854d5c92c961549e21796b18c14614406c591`).
      - **Step 5C Phase 2 (REMEDIATED & VERIFIED - 17 October 2026):** Staff Profiles & Campus Allocations Backend API, Business Logic, and Authorization Slice (100% PASS across 72/72 Staff E2E tests, 55/55 DB integrity tests, and production builds; fail-closed live API process database identity verification on port 3007 and consistent HTTP 409 Conflict OCC semantics for in-flight and stale sequential requests).
-     - **Step 5C Phase 3 (PENDING OWNER AUTHORIZATION):** Staff Profiles & Campus Allocations Frontend Web UI Vertical Slice.
+     - **Step 5C Phase 3 (LOCKED & VERIFIED - 18 October 2026):** Staff Profiles & Campus Allocations Frontend Web UI Vertical Slice.
 
 ---
 
@@ -863,9 +863,55 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
    - **Contract Correction Checkpoint Commit:** `b9e861486543cfab8e5dcd8b3cdeedf8db6c844e`
      - Parent: `e7e5a791a72d905f78a92ee70aac1f028c693954`
      - Ancestry confirmed via `git merge-base --is-ancestor`.
+   - **Formal Acceptance Documentation Checkpoint Commit:** `7f4124af0eb9dbaa81cd810ff31b64c406999fa8`
+     - Parent: `b9e861486543cfab8e5dcd8b3cdeedf8db6c844e`
+     - Ancestry confirmed via `git merge-base --is-ancestor`.
    - **Working Tree & Remote Status:** Clean working tree. No Git remote configured; all commits are local only (no push).
 
-8. **Formal Acceptance & Next Roadmap Position:**
+8. **Owner Manual Browser Acceptance & Verification Evidence (18 October 2026):**
+   - **Owner-Confirmed Manual Browser Session Observations:**
+     The project owner conducted a manual browser testing session on `http://localhost:3002/dashboard/staff` against the isolated test API (`http://localhost:3007` backed by `schoolos_v2_test`), confirming:
+     1. Staff directory loads cleanly without internal server errors (HTTP 500 eliminated).
+     2. Staff text search functions as expected.
+     3. Staff-type filtering works accurately (`TEACHING`, `NON_TEACHING`, `ADMINISTRATIVE`, `MANAGEMENT`).
+     4. Campus filter dropdown correctly isolates campus-assigned staff.
+     5. Pagination controls navigate staff directory pages without defect.
+     6. Existing staff profile detail view opens and displays all profile attributes.
+     7. Durable lifecycle history timeline renders accurately.
+     8. Browser Network and Console inspections revealed zero reported failed requests, zero HTTP 500 responses, and zero JavaScript runtime errors across tested flows.
+     9. A new campus named `Cluster 5` (`code: CLUSTER 5`, ID: `6a74a7dd-15d4-4bce-8a88-04f3fa13ef34`) was successfully created and appeared in campus selectors.
+     10. Two staff profiles were registered successfully:
+         - Staff Profile 1: `GBEMISOLA JAYEOBA` (`DHS/STF/2025/0001`, `TEACHING`, `ACTIVE`, primary campus `Cluster 5`).
+         - Staff Profile 2: `Taiwo Adeojo` (`DHS/STF/2024/0010`, `ADMINISTRATIVE`, primary campus `Cluster 5`).
+     11. Staff Profile 2 was transitioned from `ACTIVE` to `ON_LEAVE` with reason recorded as `maternity`.
+     *(Note: Recorded as owner-confirmed manual testing observations for this session, distinct from complete acceptance of all possible Staff features.)*
+
+   - **Subsequent Read-Only API & Database Verification Evidence:**
+     A strictly read-only inspection was conducted against the running API on port 3007 and `schoolos_v2_test`, establishing:
+     - **API Database Identity:** `GET /api/v1/health` on port 3007 returned HTTP 200 with database identity verified strictly as `schoolos_v2_test`.
+     - **Campus Integrity:** `GET /api/v1/academics/campuses?schoolId=...` returned HTTP 200 including `Cluster 5` (`6a74a7dd-15d4-4bce-8a88-04f3fa13ef34`) properly scoped to tenant `Demo Academy Trust` (`cbf6b797-bd36-4fdf-9fb4-2407dd14b920`) and school `Demo High School` (`f299de99-0ca4-47d7-90c0-c870f7f1e76c`).
+     - **Directory & Profile Endpoints:** Staff directory query, individual profile retrieval (`GET /api/v1/staff/:id`), and status history (`GET /api/v1/staff/:id/history`) all returned HTTP 200 matching database state.
+     - **Tenant & School Scope Boundaries:** Both registered staff profiles and campus allocations strictly match tenant `cbf6b797-bd36-4fdf-9fb4-2407dd14b920` and school `f299de99-0ca4-47d7-90c0-c870f7f1e76c`; zero cross-tenant or orphaned references exist.
+     - **Staff Number Uniqueness:** Staff numbers `DHS/STF/2025/0001` and `DHS/STF/2024/0010` are strictly unique across all 83 staff profiles in the school (0 duplicates).
+     - **Enums & State Machine:** Staff types (`TEACHING`, `ADMINISTRATIVE`), lifecycle statuses (`ACTIVE`, `ON_LEAVE`), and current cycle (`currentCycle: 1`) strictly conform to Prisma schema enums and registration workflow contracts.
+     - **Allocations & History:** Both profiles possess primary campus allocations to `Cluster 5` with role title `${staffType} STAFF`. Both contain valid `GENESIS` status history records authorized by Tenant Admin `Sarah Connor` (`caf07416-c366-4675-968d-dab216319c0b`), and Profile 2 contains the subsequent `ON_LEAVE` transition record.
+     - **Security Audit Logs:** Audit events `STAFF_REGISTERED` (for both profiles) and `STAFF_STATUS_CHANGED` (for Profile 2) are durably logged in `security_audit_logs`.
+     - **Read-Only Verification Guarantee:** Zero database writes occurred during the verification inspection. Working tree remained clean at baseline commit `7f4124af0eb9dbaa81cd810ff31b64c406999fa8`.
+     *(Note: Reported verification evidence; not independently reproduced during this documentation task.)*
+
+   - **Remaining Staff Workflows (Pending Separate Manual Verification):**
+     The following workflows remain for separate manual acceptance checks (already fully covered by automated Phase 2 E2E suites):
+     - Primary campus reassignment (`PATCH /api/v1/staff/:id/primary-campus`).
+     - Secondary campus allocation and deallocation (`POST` / `DELETE /api/v1/staff/:id/campuses`).
+     - Staff profile editing (`PATCH /api/v1/staff/:id`).
+     - Suspension and reinstatement (`ACTIVE` ↔ `SUSPENDED`, `ON_LEAVE` → `ACTIVE`).
+     - Termination/resignation and exit-date validation (`TERMINATED`, `RESIGNED`, `RETIRED`).
+     - Reactivation/rehire and employment cycle behavior (`POST /api/v1/staff/:id/reactivate`, incrementing `currentCycle`).
+     - User account linking and unlinking (`POST` / `DELETE /api/v1/staff/:id/link-user`).
+     - Negative validation and authorization boundary cases (e.g. statutory age < 18 rejection, duplicate tenant email rejection, campus-restricted admin isolation).
+     *(Note: The recorded evidence expands demonstrated workflows without reopening the accepted Phase 3 implementation or claiming full manual sign-off for all Staff capabilities.)*
+
+9. **Formal Acceptance & Next Roadmap Position:**
    - **Step 5C Phase 3 Status:** **FORMALLY ACCEPTED & LOCKED** by project owner (18 October 2026).
    - **Step 5C Overall Status:** Step 5C is fully complete and locked across all 3 phases (Phase 1: DB Schema, Phase 2: Backend API & Authorization, Phase 3: Frontend Web UI).
    - **Next Roadmap Position:** **Step 5D (Academic Calendar, Timetable & Subject Management)** remains strictly **PENDING EXPLICIT OWNER AUTHORIZATION**. Do not begin implementation or file edits for Step 5D without explicit prior approval.

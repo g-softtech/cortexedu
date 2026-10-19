@@ -29,7 +29,9 @@ import {
   Sparkles,
   AlertTriangle,
   History,
-  Info
+  Info,
+  Building2,
+  FolderTree
 } from 'lucide-react';
 
 interface CampusAllocation {
@@ -64,6 +66,14 @@ interface StaffDetail {
   status: 'ACTIVE' | 'ON_LEAVE' | 'SUSPENDED' | 'RESIGNED' | 'TERMINATED';
   currentCycle: number;
   exitDate?: string | null;
+  designation?: string | null;
+  departmentId?: string | null;
+  department?: {
+    id: string;
+    name: string;
+    code?: string | null;
+    status: 'ACTIVE' | 'ARCHIVED';
+  } | null;
   createdAt: string;
   updatedAt: string;
   primaryCampus?: {
@@ -137,11 +147,15 @@ function StaffDetailContent() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Departments list for school
+  const [departments, setDepartments] = useState<any[]>([]);
+
   // Edit Profile Form
   const [editEmail, setEditEmail] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editMiddleName, setEditMiddleName] = useState('');
-  const [editRoleTitle, setEditRoleTitle] = useState('');
+  const [editDesignation, setEditDesignation] = useState('');
+  const [editDepartmentId, setEditDepartmentId] = useState('');
 
   // Status Change Form
   const [nextStatus, setNextStatus] = useState<string>('ON_LEAVE');
@@ -184,6 +198,18 @@ function StaffDetailContent() {
     }
   }, []);
 
+  // Load departments
+  const loadDepartments = useCallback(async (schId: string) => {
+    try {
+      const res = await apiFetch<{ items: any[] }>(`api/v1/departments?schoolId=${schId}&limit=100`);
+      if (res.data?.items) {
+        setDepartments(res.data.items);
+      }
+    } catch (err: any) {
+      console.warn("Could not load departments:", err.message);
+    }
+  }, []);
+
   // Fetch staff profile & history
   const fetchStaffDetails = useCallback(async () => {
     if (!staffId || !schoolId) return;
@@ -202,6 +228,8 @@ function StaffDetailContent() {
         setEditEmail(profileRes.data.email || '');
         setEditPhone(profileRes.data.phone || '');
         setEditMiddleName(profileRes.data.middleName || '');
+        setEditDesignation(profileRes.data.designation || '');
+        setEditDepartmentId(profileRes.data.departmentId || '');
       }
 
       if (historyRes.data) {
@@ -217,9 +245,10 @@ function StaffDetailContent() {
   useEffect(() => {
     if (schoolId) {
       loadCampuses(schoolId);
+      loadDepartments(schoolId);
       fetchStaffDetails();
     }
-  }, [schoolId, loadCampuses, fetchStaffDetails]);
+  }, [schoolId, loadCampuses, loadDepartments, fetchStaffDetails]);
 
   // Allowed next status transitions based on 10-state matrix
   const allowedTransitions = React.useMemo(() => {
@@ -260,7 +289,8 @@ function StaffDetailContent() {
       if (editEmail.trim()) payload.email = editEmail.trim();
       if (editPhone.trim()) payload.phone = editPhone.trim();
       if (editMiddleName.trim()) payload.middleName = editMiddleName.trim();
-      if (editRoleTitle.trim()) payload.roleTitle = editRoleTitle.trim();
+      payload.designation = editDesignation.trim() ? editDesignation.trim() : null;
+      payload.departmentId = editDepartmentId.trim() ? editDepartmentId.trim() : null;
 
       const res = await apiFetch<StaffDetail>(`api/v1/staff/${staffId}?schoolId=${schoolId}`, {
         method: 'PATCH',
@@ -607,8 +637,23 @@ function StaffDetailContent() {
               </h1>
               {getStatusBadge(staff.status)}
             </div>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.2rem' }}>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.2rem', flexWrap: 'wrap' }}>
               <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--gold-glow)' }}>{staff.staffNumber}</span>
+              {staff.designation && (
+                <>
+                  <span>•</span>
+                  <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{staff.designation}</span>
+                </>
+              )}
+              {staff.department && (
+                <>
+                  <span>•</span>
+                  <span style={{ color: 'var(--teal-accent)', fontWeight: 600 }}>
+                    {staff.department.name}
+                    {staff.department.status === 'ARCHIVED' && ' (Archived)'}
+                  </span>
+                </>
+              )}
               <span>•</span>
               <span>{staff.staffType}</span>
               <span>•</span>
@@ -625,6 +670,11 @@ function StaffDetailContent() {
             id="edit-profile-btn"
             onClick={() => {
               setModalError(null);
+              setEditEmail(staff.email || '');
+              setEditPhone(staff.phone || '');
+              setEditMiddleName(staff.middleName || '');
+              setEditDesignation(staff.designation || '');
+              setEditDepartmentId(staff.departmentId || '');
               setIsEditModalOpen(true);
             }}
             className="btn-secondary"
@@ -733,6 +783,35 @@ function StaffDetailContent() {
             <div>
               <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>Employment Cycle</span>
               <strong style={{ color: 'var(--text-primary)' }}>Cycle {staff.currentCycle}</strong>
+            </div>
+
+            <div>
+              <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>Job Designation</span>
+              <strong style={{ color: 'var(--text-primary)' }}>{staff.designation || 'Not Assigned'}</strong>
+            </div>
+
+            <div>
+              <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.75rem' }}>Department</span>
+              {staff.department ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '2px' }}>
+                  <strong style={{ color: 'var(--text-primary)' }}>{staff.department.name}</strong>
+                  {staff.department.code && <span style={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'var(--gold-glow)' }}>({staff.department.code})</span>}
+                  {staff.department.status === 'ARCHIVED' && (
+                    <span style={{
+                      fontSize: '0.68rem',
+                      padding: '1px 5px',
+                      borderRadius: '4px',
+                      background: 'rgba(245, 158, 11, 0.15)',
+                      color: 'var(--gold-glow)',
+                      border: '1px solid rgba(245, 158, 11, 0.3)'
+                    }}>
+                      Archived
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <span style={{ color: 'var(--text-muted)' }}>Not Assigned</span>
+              )}
             </div>
 
             <div>
@@ -1026,9 +1105,50 @@ function StaffDetailContent() {
                 />
               </div>
 
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Job Designation</label>
+                <input
+                  id="edit-designation-input"
+                  type="text"
+                  value={editDesignation}
+                  onChange={(e) => setEditDesignation(e.target.value)}
+                  placeholder="e.g. Head of Science, Senior Teacher..."
+                  style={{ width: '100%', padding: '0.6rem', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '8px', color: 'var(--text-primary)', marginTop: '0.25rem' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Organizational Department</label>
+                <select
+                  id="edit-department-select"
+                  value={editDepartmentId}
+                  onChange={(e) => setEditDepartmentId(e.target.value)}
+                  style={{ width: '100%', padding: '0.6rem', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '8px', color: 'var(--text-primary)', marginTop: '0.25rem' }}
+                >
+                  <option value="">(No Department / Clear Assignment)</option>
+                  {staff.department && staff.department.status === 'ARCHIVED' && (
+                    <option value={staff.department.id}>
+                      [Current] {staff.department.name} (Archived)
+                    </option>
+                  )}
+                  {departments
+                    .filter((d) => d.status === 'ACTIVE' && (!staff.department || d.id !== staff.department.id))
+                    .map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} {d.code ? `(${d.code})` : ''}
+                      </option>
+                    ))}
+                  {staff.department && staff.department.status === 'ACTIVE' && (
+                    <option value={staff.department.id}>
+                      {staff.department.name} {staff.department.code ? `(${staff.department.code})` : ''} (Current)
+                    </option>
+                  )}
+                </select>
+              </div>
+
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
                 <button type="button" onClick={() => setIsEditModalOpen(false)} className="btn-secondary" style={{ width: 'auto' }}>Cancel</button>
-                <button type="submit" disabled={isSubmitting} className="btn-primary" style={{ width: 'auto' }}>
+                <button id="save-edit-profile-btn" type="submit" disabled={isSubmitting} className="btn-primary" style={{ width: 'auto' }}>
                   {isSubmitting ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>

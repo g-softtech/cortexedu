@@ -988,14 +988,54 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - `apps/web`: `next build` compiled cleanly (Turbopack, 8/8 routes optimized).
      - `apps/api`: `tsc` compiled cleanly.
 
-6. **Git Status & Lineage:**
-   - **Stage 3 Implementation Checkpoint Commit:** `7b815641da7b274b9466d688e54ca2a458166514`
-     - Parent: `95fabfe578d34dd4fd41a73856e83d6a07b9ccbd`
+6. **Stage 4: Frontend UI Integration (Admin Portal):**
+   - **Department Management Interface (`apps/web/src/app/dashboard/departments/page.tsx`):**
+     - Full-featured organizational department management table scoped to authenticated user's active school.
+     - Search with debounced query (`q`), status filter (`ALL`, `ACTIVE`, `ARCHIVED`), and pagination controls.
+     - Displays Department Name, Code tag, Description, Status badge (`ACTIVE` emerald vs `ARCHIVED` muted amber), assigned staff headcount (`_count.staffProfiles` with direct filter link), creation date, and action controls.
+     - Department Creation Modal: required trimmed name, optional uppercase code, optional description, and inline HTTP 409 conflict detection.
+     - Department Edit Modal: allowlisted update of name, code, and description.
+     - Archive Confirmation Modal: non-destructive confirmation explaining historical staff link retention and new assignment restrictions.
+     - Reactivate (Unarchive) Modal: restores archived department to active duty.
+     - Clean responsive layout adhering to SchoolOS design tokens (navy `#0A192E`, gold `#D2AD36`, teal `#039771`, cool text `#F8FAFC`).
+   - **Staff Directory Integration (`apps/web/src/app/dashboard/staff/page.tsx`):**
+     - Top navigation segmented tab control linking between "Personnel Directory" and "Departments".
+     - Department filter dropdown in the search & filter bar.
+     - Added "Designation" and "Department" columns to Staff Directory table with archived status indicators.
+     - Staff Registration Modal extended with "Job Designation" input and "Organizational Department" dropdown (populated strictly with active departments).
+   - **Staff Profile Detail & Edit Integration (`apps/web/src/app/dashboard/staff/[staffId]/page.tsx`):**
+     - Profile Header Banner renders `designation` and `department` tags alongside staff number and lifecycle cycle.
+     - Employment Information Card displays Job Designation and Department (with archived indicator badge).
+     - Edit Profile Modal extended with Job Designation text input and Department select dropdown.
+     - Supports assigning active departments, intentionally clearing department (`null`), and preserving existing archived department for historical profiles.
+   - **Dashboard Navigation (`apps/web/src/app/dashboard/page.tsx`):**
+     - Added "Organizational Departments" quick-access card to the admin dashboard.
+
+7. **Automated Verification Evidence (100% Pass Rate):**
+   - **Frontend Department Test Suite (`apps/web/test/department.frontend.test.mjs`):** **8 / 8 PASSED (100%)**:
+     - Department creation validation (required trimmed name, uppercase code, trimmed description).
+     - Department edit payload formatting and whitespace preservation.
+     - Query parameter serialization (`schoolId`, `page`, `limit`, `q`, `status`).
+     - Archive / unarchive state transitions and permitted actions matrix.
+     - HTTP 409 Conflict error formatting with user-friendly duplicate name message.
+     - Staff registration payload formatting with optional designation and departmentId.
+     - Staff profile edit payload formatting: updating, intentionally clearing (`null`), and preserving.
+     - Selection guards: offering only ACTIVE departments for new registrations while preserving historical archived department display.
+   - **Existing Frontend Staff Test Suite (`apps/web/test/staff.frontend.test.mjs`):** **11 / 11 PASSED (100%)**.
+   - **Backend E2E Department & Staff Suite (`apps/api/test/department-staff.e2e.test.js`):** **34 / 34 PASSED (100%)** on verified database `schoolos_v2_test`.
+   - **Monorepo Production Builds:**
+     - `@schoolos/web`: `next build` compiled cleanly with 0 errors (9/9 routes optimized: `/`, `/_not-found`, `/dashboard`, `/dashboard/academics`, `/dashboard/departments`, `/dashboard/staff`, `/dashboard/staff/[staffId]`, `/dashboard/students`, `/dashboard/students/[studentId]`, `/login`).
+     - `@schoolos/database`: `tsc -b` compiled cleanly.
+     - `@schoolos/api`: `tsc` compiled cleanly.
+
+8. **Git Status & Lineage:**
+   - **Stage 3 Checkpoint Commit:** `7b815641da7b274b9466d688e54ca2a458166514`
+   - **Stage 3 Documentation Checkpoint Commit:** `260f092af2ba2ce24489f054e6a3968ba11648d4`
+   - **Stage 4 Implementation Checkpoint Commit:** `[PENDING REVIEW]`
    - **Working Tree:** Clean working tree.
    - **Push Status:** Local only (no Git remote configured; push forbidden).
-   - **Remaining Phase 5C.1 Scope:**
-     - **Stage 4:** Frontend UI Integration in Admin Portal (Department management table/modals under Settings/School, Department & Designation selectors on Staff Registration, Profile Edit modal, and Profile detail cards).
-   - **Next Roadmap Position:** Stage 4 Frontend UI Implementation remains pending explicit owner authorization.
+   - **Phase 5C.1 Overall Status:** **COMPLETE & VERIFIED** across all 4 stages (Schema, Migration, Backend API, Frontend UI).
+   - **Next Roadmap Position:** **Step 5D (Academic Calendar, Timetable & Subject Management)** remains strictly **PENDING EXPLICIT OWNER AUTHORIZATION**.
 
 ---
 

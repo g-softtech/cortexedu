@@ -28,7 +28,9 @@ import {
   Clock,
   Sparkles,
   ExternalLink,
-  Check
+  Check,
+  FolderTree,
+  Building2
 } from 'lucide-react';
 
 interface StaffProfileItem {
@@ -50,6 +52,14 @@ interface StaffProfileItem {
   status: 'ACTIVE' | 'ON_LEAVE' | 'SUSPENDED' | 'RESIGNED' | 'TERMINATED';
   currentCycle: number;
   exitDate?: string | null;
+  designation?: string | null;
+  departmentId?: string | null;
+  department?: {
+    id: string;
+    name: string;
+    code?: string | null;
+    status: 'ACTIVE' | 'ARCHIVED';
+  } | null;
   createdAt: string;
   updatedAt: string;
   primaryCampus?: {
@@ -75,10 +85,12 @@ function StaffDirectoryContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const querySchoolId = searchParams.get('schoolId');
+  const queryDeptId = searchParams.get('departmentId');
 
   // School & Filter states
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>('');
   const [selectedCampusId, setSelectedCampusId] = useState<string>('');
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('');
   const [selectedStaffType, setSelectedStaffType] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -87,6 +99,7 @@ function StaffDirectoryContent() {
   // Data states
   const [staffList, setStaffList] = useState<StaffProfileItem[]>([]);
   const [campuses, setCampuses] = useState<any[]>([]);
+  const [departments, setDepartments] = useState<any[]>([]);
   const [totalStaff, setTotalStaff] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
@@ -107,6 +120,8 @@ function StaffDirectoryContent() {
   const [joiningDate, setJoiningDate] = useState(new Date().toISOString().split('T')[0]);
   const [primaryCampusId, setPrimaryCampusId] = useState('');
   const [staffType, setStaffType] = useState<'TEACHING' | 'NON_TEACHING' | 'ADMINISTRATIVE' | 'MANAGEMENT'>('TEACHING');
+  const [designation, setDesignation] = useState('');
+  const [departmentId, setDepartmentId] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
 
@@ -131,6 +146,13 @@ function StaffDirectoryContent() {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 400);
     return () => clearTimeout(timer);
   }, [searchQuery]);
+
+  // Sync departmentId query parameter if present
+  useEffect(() => {
+    if (queryDeptId) {
+      setSelectedDepartmentId(queryDeptId);
+    }
+  }, [queryDeptId]);
 
   // Derive active school
   useEffect(() => {
@@ -162,6 +184,19 @@ function StaffDirectoryContent() {
     }
   }, [primaryCampusId]);
 
+  // Load active departments for the selected school
+  const loadDepartments = useCallback(async (schoolId: string) => {
+    if (!schoolId) return;
+    try {
+      const res = await apiFetch<{ items: any[] }>(`api/v1/departments?schoolId=${schoolId}&limit=100&status=ACTIVE`);
+      if (res.data?.items) {
+        setDepartments(res.data.items);
+      }
+    } catch (err: any) {
+      console.warn("Could not load departments:", err.message);
+    }
+  }, []);
+
   // Fetch staff directory
   const fetchStaff = useCallback(async () => {
     if (!selectedSchoolId) return;
@@ -176,6 +211,7 @@ function StaffDirectoryContent() {
 
       if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim());
       if (selectedCampusId) params.set('campusId', selectedCampusId);
+      if (selectedDepartmentId) params.set('departmentId', selectedDepartmentId);
       if (selectedStaffType) params.set('staffType', selectedStaffType);
       if (selectedStatus) params.set('status', selectedStatus);
 
@@ -198,14 +234,15 @@ function StaffDirectoryContent() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSchoolId, debouncedSearch, selectedCampusId, selectedStaffType, selectedStatus, page, pageSize]);
+  }, [selectedSchoolId, debouncedSearch, selectedCampusId, selectedDepartmentId, selectedStaffType, selectedStatus, page, pageSize]);
 
   useEffect(() => {
     if (selectedSchoolId) {
       loadCampuses(selectedSchoolId);
+      loadDepartments(selectedSchoolId);
       fetchStaff();
     }
-  }, [selectedSchoolId, loadCampuses, fetchStaff]);
+  }, [selectedSchoolId, loadCampuses, loadDepartments, fetchStaff]);
 
   // Reset page when filters change
   const handleFilterChange = (setter: React.Dispatch<React.SetStateAction<string>>) => (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -253,6 +290,8 @@ function StaffDirectoryContent() {
       };
 
       if (middleName.trim()) payload.middleName = middleName.trim();
+      if (designation.trim()) payload.designation = designation.trim();
+      if (departmentId.trim()) payload.departmentId = departmentId.trim();
       if (email.trim()) payload.email = email.trim();
       if (phone.trim()) payload.phone = phone.trim();
 
@@ -268,6 +307,8 @@ function StaffDirectoryContent() {
         setFirstName('');
         setLastName('');
         setMiddleName('');
+        setDesignation('');
+        setDepartmentId('');
         setEmail('');
         setPhone('');
         setDateOfBirth('');
@@ -362,6 +403,49 @@ function StaffDirectoryContent() {
           </button>
         </div>
       </header>
+
+      {/* Segmented Navigation Tab Switcher */}
+      <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem' }}>
+        <button
+          style={{
+            padding: '0.6rem 1.25rem',
+            borderRadius: '8px',
+            fontSize: '0.9rem',
+            fontWeight: 700,
+            background: 'rgba(245, 158, 11, 0.15)',
+            color: 'var(--gold-glow)',
+            border: '1px solid rgba(245, 158, 11, 0.3)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            cursor: 'default',
+          }}
+        >
+          <Users size={16} />
+          <span>Personnel Directory ({totalStaff})</span>
+        </button>
+
+        <Link
+          href={`/dashboard/departments${selectedSchoolId ? `?schoolId=${selectedSchoolId}` : ''}`}
+          style={{
+            padding: '0.6rem 1.25rem',
+            borderRadius: '8px',
+            fontSize: '0.9rem',
+            fontWeight: 600,
+            color: 'var(--text-secondary)',
+            textDecoration: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            transition: 'all 0.2s ease',
+          }}
+          onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
+          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
+        >
+          <FolderTree size={16} />
+          <span>Departments ({departments.length})</span>
+        </Link>
+      </div>
 
       {/* Notifications */}
       {message && (
@@ -492,6 +576,32 @@ function StaffDirectoryContent() {
             </select>
           </div>
 
+          {/* Department Filter */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <FolderTree size={16} color="var(--text-muted)" />
+            <select
+              id="filter-department-select"
+              value={selectedDepartmentId}
+              onChange={handleFilterChange(setSelectedDepartmentId)}
+              style={{
+                width: '100%',
+                background: 'var(--bg-input)',
+                color: 'var(--text-primary)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: '8px',
+                padding: '0.55rem 0.75rem',
+                fontSize: '0.85rem'
+              }}
+            >
+              <option value="">All Departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} {d.code ? `(${d.code})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Staff Type Filter */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Briefcase size={16} color="var(--text-muted)" />
@@ -574,11 +684,12 @@ function StaffDirectoryContent() {
                   : "No staff profiles have been registered in this school yet. Click 'Register New Staff' above to create the first record."}
               </p>
             </div>
-            {(debouncedSearch || selectedCampusId || selectedStaffType || selectedStatus) && (
+            {(debouncedSearch || selectedCampusId || selectedDepartmentId || selectedStaffType || selectedStatus) && (
               <button
                 onClick={() => {
                   setSearchQuery('');
                   setSelectedCampusId('');
+                  setSelectedDepartmentId('');
                   setSelectedStaffType('');
                   setSelectedStatus('');
                   setPage(1);
@@ -592,11 +703,13 @@ function StaffDirectoryContent() {
           </div>
         ) : (
           <>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '900px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '950px' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                   <th style={{ padding: '0.75rem 1rem' }}>Staff Member</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Staff ID</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Designation</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Department</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Type</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Status</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Primary Campus</th>
@@ -655,6 +768,38 @@ function StaffDirectoryContent() {
                       }}>
                         {st.staffNumber}
                       </span>
+                    </td>
+
+                    {/* Designation */}
+                    <td style={{ padding: '1rem', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                      {st.designation ? (
+                        <span style={{ fontWeight: 600 }}>{st.designation}</span>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>—</span>
+                      )}
+                    </td>
+
+                    {/* Department */}
+                    <td style={{ padding: '1rem', fontSize: '0.85rem' }}>
+                      {st.department ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{st.department.name}</span>
+                          {st.department.status === 'ARCHIVED' && (
+                            <span style={{
+                              fontSize: '0.68rem',
+                              padding: '1px 5px',
+                              borderRadius: '4px',
+                              background: 'rgba(245, 158, 11, 0.15)',
+                              color: 'var(--gold-glow)',
+                              border: '1px solid rgba(245, 158, 11, 0.3)'
+                            }}>
+                              Archived
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>—</span>
+                      )}
                     </td>
 
                     {/* Type Badge */}
@@ -947,6 +1092,38 @@ function StaffDirectoryContent() {
                     <option value="MANAGEMENT">School Management</option>
                     <option value="NON_TEACHING">Non-Teaching / Facility Staff</option>
                   </select>
+                </div>
+              </div>
+
+              {/* Department & Designation Row */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
+                <div>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Organizational Department</label>
+                  <select
+                    id="reg-department"
+                    value={departmentId}
+                    onChange={(e) => setDepartmentId(e.target.value)}
+                    style={{ width: '100%', padding: '0.6rem 0.75rem', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '8px', color: 'var(--text-primary)', marginTop: '0.25rem' }}
+                  >
+                    <option value="">No Department / General</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} {d.code ? `(${d.code})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Job Designation</label>
+                  <input
+                    id="reg-designation"
+                    type="text"
+                    value={designation}
+                    onChange={(e) => setDesignation(e.target.value)}
+                    placeholder="e.g. Head of Department, Senior Teacher..."
+                    style={{ width: '100%', padding: '0.6rem 0.75rem', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '8px', color: 'var(--text-primary)', marginTop: '0.25rem' }}
+                  />
                 </div>
               </div>
 

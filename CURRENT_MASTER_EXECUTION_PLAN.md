@@ -988,10 +988,11 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
      - `apps/web`: `next build` compiled cleanly (Turbopack, 8/8 routes optimized).
      - `apps/api`: `tsc` compiled cleanly.
 
-6. **Git Status & Roadmap State:**
-   - **Stage 3 Status:** **COMPLETE & VERIFIED**.
-   - **Working Tree:** Verified clean and ready for Stage 3 checkpoint.
-   - **Push Status:** Local only (no Git remote configured).
+6. **Git Status & Lineage:**
+   - **Stage 3 Implementation Checkpoint Commit:** `7b815641da7b274b9466d688e54ca2a458166514`
+     - Parent: `95fabfe578d34dd4fd41a73856e83d6a07b9ccbd`
+   - **Working Tree:** Clean working tree.
+   - **Push Status:** Local only (no Git remote configured; push forbidden).
    - **Remaining Phase 5C.1 Scope:**
      - **Stage 4:** Frontend UI Integration in Admin Portal (Department management table/modals under Settings/School, Department & Designation selectors on Staff Registration, Profile Edit modal, and Profile detail cards).
    - **Next Roadmap Position:** Stage 4 Frontend UI Implementation remains pending explicit owner authorization.

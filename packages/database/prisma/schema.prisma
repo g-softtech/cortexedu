@@ -77,6 +77,11 @@ enum SchoolStatus {
   ARCHIVED
 }
 
+enum DepartmentStatus {
+  ACTIVE
+  ARCHIVED
+}
+
 enum MembershipStatus {
   ACTIVE
   INVITED
@@ -185,6 +190,7 @@ model Tenant {
   staffProfiles           StaffProfile[]
   staffCampusAllocations  StaffCampusAllocation[]
   staffStatusHistories    StaffStatusHistory[]
+  departments             Department[]
 
   @@index([slug])
   @@index([status])
@@ -213,6 +219,7 @@ model School {
   staffProfiles           StaffProfile[]
   staffCampusAllocations  StaffCampusAllocation[]
   staffStatusHistories    StaffStatusHistory[]
+  departments             Department[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -244,6 +251,33 @@ model Campus {
   @@index([tenantId])
   @@index([schoolId])
   @@map("campuses")
+}
+
+// -------------------------------------------------------------
+// ORGANIZATIONAL DEPARTMENTS (Phase 5C.1)
+// -------------------------------------------------------------
+
+model Department {
+  id          String           @id @default(uuid())
+  tenantId    String
+  schoolId    String
+  name        String
+  code        String?
+  description String?
+  status      DepartmentStatus @default(ACTIVE)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school        School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  staffProfiles StaffProfile[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, name])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([status])
+  @@map("departments")
 }
 
 // -------------------------------------------------------------
@@ -652,6 +686,8 @@ model StaffProfile {
   status          StaffStatus  @default(ACTIVE)
   currentCycle    Int          @default(1)
   exitDate        DateTime?
+  designation     String?
+  departmentId    String?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
@@ -659,6 +695,7 @@ model StaffProfile {
   school          School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Restrict)
   primaryCampus   Campus       @relation(fields: [tenantId, schoolId, primaryCampusId], references: [tenantId, schoolId, id], onDelete: Restrict)
   user            User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  department      Department?  @relation(fields: [tenantId, schoolId, departmentId], references: [tenantId, schoolId, id], onDelete: Restrict)
 
   campusAllocations StaffCampusAllocation[]
   statusHistories   StaffStatusHistory[]
@@ -671,6 +708,8 @@ model StaffProfile {
   @@index([primaryCampusId])
   @@index([userId])
   @@index([status])
+  @@index([departmentId])
+  @@index([tenantId, schoolId, departmentId])
   @@map("staff_profiles")
 }
 

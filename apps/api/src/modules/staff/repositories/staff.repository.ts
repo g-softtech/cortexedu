@@ -33,6 +33,7 @@ export class StaffRepository {
     tenantId: string;
     schoolId: string;
     campusId?: string;
+    departmentId?: string;
     staffType?: StaffType;
     status?: StaffStatus;
     search?: string;
@@ -43,6 +44,10 @@ export class StaffRepository {
       tenantId: filter.tenantId,
       schoolId: filter.schoolId,
     };
+
+    if (filter.departmentId) {
+      where.departmentId = filter.departmentId;
+    }
 
     if (filter.staffType) {
       where.staffType = filter.staffType;
@@ -73,6 +78,7 @@ export class StaffRepository {
           { staffNumber: { contains: q, mode: "insensitive" } },
           { email: { contains: q, mode: "insensitive" } },
           { phone: { contains: q, mode: "insensitive" } },
+          { designation: { contains: q, mode: "insensitive" } },
         ],
       };
     }
@@ -94,6 +100,7 @@ export class StaffRepository {
         orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
         include: {
           primaryCampus: true,
+          department: true,
           campusAllocations: {
             include: {
               campus: true,
@@ -122,6 +129,7 @@ export class StaffRepository {
       },
       include: {
         primaryCampus: true,
+        department: true,
         campusAllocations: {
           include: {
             campus: true,

@@ -37,6 +37,7 @@ export class StaffController {
     @Req() req: any,
     @Query("schoolId") schoolId: string,
     @Query("campusId") campusId?: string,
+    @Query("departmentId") departmentId?: string,
     @Query("staffType") staffType?: StaffType,
     @Query("status") status?: StaffStatus,
     @Query("q") q?: string,
@@ -46,6 +47,7 @@ export class StaffController {
   ) {
     const data = await this.staffService.getStaffDirectory(req.user.sub, schoolId, {
       campusId,
+      departmentId,
       staffType,
       status,
       search: q || search,

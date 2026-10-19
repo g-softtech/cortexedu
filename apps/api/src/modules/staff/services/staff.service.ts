@@ -10,6 +10,7 @@ import {
   PlatformRole,
   StaffStatus,
   StaffType,
+  DepartmentStatus,
   MembershipStatus,
   AuditAction,
 } from "@schoolos/database";
@@ -129,6 +130,7 @@ export class StaffService {
     schoolId: string,
     query: {
       campusId?: string;
+      departmentId?: string;
       staffType?: StaffType;
       status?: StaffStatus;
       search?: string;
@@ -154,6 +156,7 @@ export class StaffService {
       tenantId: auth.tenantId,
       schoolId,
       campusId: effectiveCampusId,
+      departmentId: query.departmentId,
       staffType: query.staffType,
       status: query.status,
       search: query.search,
@@ -249,6 +252,23 @@ export class StaffService {
       }
     }
 
+    // Verify department belongs to authorized school and is active
+    if (dto.departmentId) {
+      const department = await db.department.findFirst({
+        where: {
+          id: dto.departmentId,
+          tenantId: auth.tenantId,
+          schoolId,
+        },
+      });
+      if (!department) {
+        throw new BadRequestException("Selected department does not exist or does not belong to this school");
+      }
+      if (department.status === DepartmentStatus.ARCHIVED) {
+        throw new BadRequestException("Cannot assign staff to an archived department");
+      }
+    }
+
     // Atomic Transaction: Sequence + Profile + Allocation + Genesis History + Audit Log
     return this.staffRepo.transaction(async (tx) => {
       const year = joining.getFullYear();
@@ -277,6 +297,8 @@ export class StaffService {
           phone: dto.phone ? dto.phone.trim() : null,
           email: dto.email ? dto.email.trim().toLowerCase() : null,
           staffType,
+          designation: dto.designation ? dto.designation.trim() : null,
+          departmentId: dto.departmentId || null,
           status: StaffStatus.ACTIVE,
           currentCycle: 1,
         },
@@ -331,6 +353,7 @@ export class StaffService {
         where: { id: profile.id },
         include: {
           primaryCampus: true,
+          department: true,
           campusAllocations: {
             include: {
               campus: true,
@@ -376,6 +399,26 @@ export class StaffService {
       }
     }
 
+    // Verify department belongs to authorized school and is active if updating department
+    if (dto.departmentId !== undefined && dto.departmentId !== null) {
+      const trimmedDeptId = dto.departmentId.trim();
+      if (trimmedDeptId !== "") {
+        const department = await db.department.findFirst({
+          where: {
+            id: trimmedDeptId,
+            tenantId: auth.tenantId,
+            schoolId,
+          },
+        });
+        if (!department) {
+          throw new BadRequestException("Selected department does not exist or does not belong to this school");
+        }
+        if (department.status === DepartmentStatus.ARCHIVED) {
+          throw new BadRequestException("Cannot assign staff to an archived department");
+        }
+      }
+    }
+
     return this.staffRepo.transaction(async (tx) => {
       const updated = await tx.staffProfile.update({
         where: { id: staff.id },
@@ -387,9 +430,14 @@ export class StaffService {
           ...(dto.phone !== undefined && { phone: dto.phone ? dto.phone.trim() : null }),
           ...(dto.email !== undefined && { email: dto.email ? dto.email.trim().toLowerCase() : null }),
           ...(dto.staffType !== undefined && { staffType: dto.staffType }),
+          ...(dto.designation !== undefined && { designation: dto.designation ? dto.designation.trim() : null }),
+          ...(dto.departmentId !== undefined && {
+            departmentId: (dto.departmentId && dto.departmentId.trim() !== "") ? dto.departmentId.trim() : null,
+          }),
         },
         include: {
           primaryCampus: true,
+          department: true,
           campusAllocations: {
             include: {
               campus: true,

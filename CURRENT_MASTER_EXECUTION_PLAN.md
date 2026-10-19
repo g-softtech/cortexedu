@@ -918,6 +918,86 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
 
 ---
 
+### Phase 5C.1: Staff Profile Metadata & Department Entity (Gap Closure & Enterprise Foundation)
+
+1. **Context & Motivation:**
+   - In accordance with the Staff Management Gap Analysis, SchoolOS v2 restores the legacy `Department` organizational entity and optional staff `designation` while preserving all multi-tenant isolation, composite keys, audit trails, and concurrency controls established in v2.
+   - Executed across staged gates:
+     - **Stage 1:** Prisma schema update, isolated schema validation, additive migration SQL authoring.
+     - **Stage 2:** Controlled application and verification strictly against `schoolos_v2_test`.
+     - **Stage 3:** Department API module, Staff integration, and automated E2E verification.
+
+2. **Database Schema & Migration (Stages 1 & 2):**
+   - **Prisma Schema (`packages/database/prisma/schema.prisma`):**
+     - Added `enum DepartmentStatus { ACTIVE, ARCHIVED }`.
+     - Added model `Department` with fields `[id, tenantId, schoolId, name, code, description, status, createdAt, updatedAt]`.
+     - Added composite unique constraints: `@@unique([tenantId, schoolId, id])`, `@@unique([tenantId, schoolId, name])`.
+     - Extended `StaffProfile` with optional scalar fields `designation String?` and `departmentId String?`.
+     - Enforced composite foreign key relation:
+       ```prisma
+       department Department? @relation(fields: [tenantId, schoolId, departmentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+       ```
+       Preventing physical deletion of referenced departments and guaranteeing strict tenant and school co-location at the PostgreSQL level.
+   - **Migration SQL:**
+     - Authoritatively captured in `packages/database/prisma/migrations/20261019090000_add_departments_and_staff_metadata/migration.sql`.
+     - Fully applied and recorded in `_prisma_migrations` on verified `schoolos_v2_test`.
+
+3. **Backend API Implementation (Stage 3):**
+   - **Department API Module (`apps/api/src/modules/departments/`):**
+     - `POST /api/v1/departments?schoolId=...`: Create department with required name, optional code, and optional description. Enforces server-side case-insensitive duplicate prevention within the school (HTTP 409 Conflict) and catches PostgreSQL P2002 conflicts under concurrent race conditions.
+     - `GET /api/v1/departments?schoolId=...`: Searchable, paginated listing with optional status filtering (`ACTIVE`, `ARCHIVED`) and staff count (`_count: { staffProfiles: true }`).
+     - `GET /api/v1/departments/:id?schoolId=...`: Scoped single-department retrieval with staff profile counts.
+     - `PATCH /api/v1/departments/:id?schoolId=...`: Permitted updates (`name`, `code`, `description`) with duplicate name validation.
+     - `POST /api/v1/departments/:id/archive?schoolId=...`: Transition department status from `ACTIVE` to `ARCHIVED` (returns HTTP 200). Reject archiving if already archived (HTTP 400).
+     - `POST /api/v1/departments/:id/unarchive?schoolId=...`: Reactivate archived department to `ACTIVE` (returns HTTP 200).
+     - `DELETE /api/v1/departments/:id?schoolId=...`: Normal physical deletion is strictly rejected (HTTP 400) to preserve historical data integrity.
+   - **Staff API Integration (`apps/api/src/modules/staff/`):**
+     - Extended `CreateStaffDto` and `UpdateStaffProfileDto` with optional `designation` and `departmentId`.
+     - Preserved backward compatibility when either field is omitted.
+     - Validated that referenced departments exist within the exact same `tenantId` and `schoolId`, and that the department is `ACTIVE` (archived department assignment rejected with HTTP 400).
+     - Atomic assignment during registration and profile update.
+     - Preserved existing department assignment when updating unrelated staff profile fields.
+     - Supported explicitly clearing department assignment by providing `departmentId: null`.
+     - Added `departmentId` query parameter to `GET /api/v1/staff` to filter the staff directory by department.
+     - Included `department: true` relation in staff profile queries and responses without leaking cross-tenant data.
+
+4. **Zero-Trust Authorization & Scoping:**
+   - Evaluated via `JwtAuthGuard` and real `Membership` roles (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`).
+   - Campus Teachers and unauthenticated requests are strictly denied (HTTP 401 / 403).
+   - Cross-school and cross-tenant access attempts are rejected fail-closed (HTTP 403 Forbidden).
+
+5. **Automated Verification Evidence (100% Pass Rate):**
+   - **Dedicated Department & Staff Integration E2E Suite (`apps/api/test/department-staff.e2e.test.js`):** **34 / 34 PASSED (100%)** on verified database `schoolos_v2_test`:
+     - [1-4] Authentication & discovery across Super Admin, Tenant Admin, School Admin, and Campus Teacher.
+     - [5-8] Zero-trust rejection of unauthenticated (401), unauthorized role (403), missing school context (400), and cross-school access (403).
+     - [9] Validation of required trimmed department name.
+     - [10-12] Department creation, case-insensitive duplicate rejection in same school (409), and identical name permission across separate schools of the same tenant.
+     - [13-16] Pagination, text search, single retrieval with staff count, and 404 handling.
+     - [17-18] Permitted field update and duplicate name conflict handling.
+     - [19-21] Valid state transitions: archive (HTTP 200), duplicate archive rejection (HTTP 400), and unarchive (HTTP 200).
+     - [22] Hard deletion rejection (HTTP 400) protecting historical data.
+     - [23-27] Staff registration: backward compatibility without department, valid designation & active department assignment, rejection of nonexistent, cross-school, and archived departments.
+     - [28-32] Staff profile editing: updating designation & department, preserving department assignment on unrelated updates, clearing department (`departmentId: null`), rejecting archived and cross-school departments.
+     - [33] Directory filtering by `departmentId`.
+     - [34] Historical integrity: archiving a department retains existing staff links without cascade failure.
+   - **Existing Step 5C Staff Regression Suite (`apps/api/test/staff.e2e.test.js`):** **72 / 72 PASSED (100%)** on verified database `schoolos_v2_test`.
+     - Verified zero regression across all 72 staff lifecycle, OCC, campus allocation, rehire cycle, and audit actions.
+   - **Frontend Test Suite (`apps/web/test/staff.frontend.test.mjs`):** **11 / 11 PASSED (100%)**.
+   - **Monorepo Production Builds:**
+     - `packages/database`: `tsc -b` compiled cleanly.
+     - `apps/web`: `next build` compiled cleanly (Turbopack, 8/8 routes optimized).
+     - `apps/api`: `tsc` compiled cleanly.
+
+6. **Git Status & Roadmap State:**
+   - **Stage 3 Status:** **COMPLETE & VERIFIED**.
+   - **Working Tree:** Verified clean and ready for Stage 3 checkpoint.
+   - **Push Status:** Local only (no Git remote configured).
+   - **Remaining Phase 5C.1 Scope:**
+     - **Stage 4:** Frontend UI Integration in Admin Portal (Department management table/modals under Settings/School, Department & Designation selectors on Staff Registration, Profile Edit modal, and Profile detail cards).
+   - **Next Roadmap Position:** Stage 4 Frontend UI Implementation remains pending explicit owner authorization.
+
+---
+
 
 ### 3. Sub-Phase Gating & Completion Protocol
 No sub-phase will be marked complete or locked until:

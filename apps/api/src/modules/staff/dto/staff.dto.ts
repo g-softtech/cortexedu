@@ -52,6 +52,14 @@ export class CreateStaffDto {
   @IsUUID(undefined, { message: "primaryCampusId must be a valid UUID" })
   @IsNotEmpty({ message: "primaryCampusId is required" })
   primaryCampusId!: string;
+
+  @IsString()
+  @IsOptional()
+  designation?: string;
+
+  @IsUUID(undefined, { message: "departmentId must be a valid UUID" })
+  @IsOptional()
+  departmentId?: string;
 }
 
 export class UpdateStaffProfileDto {
@@ -82,6 +90,13 @@ export class UpdateStaffProfileDto {
   @IsEnum(StaffType, { message: "Invalid staffType value" })
   @IsOptional()
   staffType?: StaffType;
+
+  @IsString()
+  @IsOptional()
+  designation?: string | null;
+
+  @IsOptional()
+  departmentId?: string | null;
 }
 
 export class ReassignPrimaryCampusDto {

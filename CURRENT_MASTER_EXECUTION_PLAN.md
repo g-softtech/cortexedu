@@ -1080,8 +1080,8 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
   - High-contrast readability preserved across both dark and light themes.
 
 ### 3. Automated Verification Evidence
-- **Web Frontend Staff Test Suite (`apps/web/test/staff.frontend.test.mjs`):** **14 / 14 PASSED (100%)**
-  - Age validation (>= 18 on joining date).
+- **Web Frontend Staff Test Suite (`apps/web/test/staff.frontend.test.mjs`):** **19 / 19 PASSED (100%)**
+  - Minimum age validation (>= 18 on joining date).
   - Mandatory fields and approved staff types validation.
   - 10-state lifecycle state machine forward transitions matrix.
   - Transition reasons and exitDate rules enforcement.
@@ -1093,24 +1093,45 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
   - Staff directory search and filter query serialization.
   - Brand theme tokens fidelity (`#0A192E`, `#D97706`, `#0D9488`).
   - Directory explicit View Profile and Edit URLs generation.
+  - **Column 1 direct View Profile and Edit action pills without horizontal scrolling (NEW).**
+  - **Desktop Actions column sticky right positioning (NEW).**
+  - **Multi-school administrator context disambiguation without blind guessing (NEW).**
   - Profile editing permitted updates, clearing department, and protected fields rejection.
+  - **Exclusion of archived departments from selectable new assignments (NEW).**
+  - **Profile editing persistence and post-save state reloading (NEW).**
   - Responsive layout container tokens and modal constraints verification.
 - **Web Frontend Department Test Suite (`apps/web/test/department.frontend.test.mjs`):** **8 / 8 PASSED (100%)**
 - **Backend Department & Staff API Integration Suite (`apps/api/test/department-staff.e2e.test.js`):** **34 / 34 PASSED (100%)** on verified database `schoolos_v2_test`.
 - **Monorepo Production Web Build (`apps/web`):**
-  - `next build` compiled cleanly with 0 TypeScript and 0 lint errors across all 10 application routes.
+  - `next build` (Turbopack) compiled cleanly with 0 TypeScript and 0 lint errors across all 10 application routes.
 
 ### 4. Git Checkpoint & Lineage
-- **Files Modified:**
-  - `apps/web/src/styles/globals.css` (Responsive layout utilities, modal dialog constraints, mobile cards)
-  - `apps/web/src/app/layout.tsx` (Responsive theme header toggle)
-  - `apps/web/src/app/dashboard/staff/page.tsx` (Responsive container, mobile cards, View Profile/Edit actions, responsive modal)
-  - `apps/web/src/app/dashboard/staff/[staffId]/page.tsx` (Direct edit query param, resilient school discovery fallback, responsive modals)
-  - `apps/web/src/app/dashboard/departments/page.tsx` (Responsive container, responsive modals)
-  - `apps/web/test/staff.frontend.test.mjs` (3 new test suites covering navigation, editing, and responsive constraints)
-  - `CURRENT_MASTER_EXECUTION_PLAN.md` (Remediation ledger and verification record)
-- **Status:** Implementation and automated verification complete. Awaiting user manual browser acceptance.
+- **Files Modified in Remediation:**
+  - `apps/web/src/styles/globals.css` (Added sticky table actions class, interactive focus visible styling, touch-friendly card actions)
+  - `apps/web/src/app/dashboard/staff/page.tsx` (Column 1 clickable avatar, clickable name with Chevron, inline View Profile + Edit buttons, merged Type & Cycle column, sticky Actions column, mobile cards)
+  - `apps/web/src/app/dashboard/staff/[staffId]/page.tsx` (Authoritative school resolution with multi-school prompt, Employment Information card Edit Profile button, payload clearing, post-save reload)
+  - `apps/web/test/staff.frontend.test.mjs` (Added 5 new regression suites for navigation, school context, clearing, and persistence)
+  - `apps/api/test/department-staff.e2e.test.js` (Increased server readiness timeout for Windows)
+  - `CURRENT_MASTER_EXECUTION_PLAN.md` (Updated remediation ledger and verification record)
+- **Implementation Commit:** `bc025f89150ff22fa70fcad5cb25fc4b301c3bf7` (`bc025f8`)
+  - Commit message: `feat(staff): make staff profiles accessible without horizontal scroll, resolve school context safely, and support profile editing with persistence`
+- **Documentation Commit:** Recorded in subsequent checkpoint commit.
+- **Branch:** `main`
+- **Working Tree Status:** Clean after checkpoint commit.
+- **Remote Push Status:** No Git remote configured (`git push` skipped per strict guardrail).
+- **Status:** Implementation and automated verification complete. Awaiting owner manual browser acceptance.
 - **Next Roadmap Position:** Step 5D (Academic Calendar, Timetable & Subject Management) remains strictly pending explicit owner authorization.
+
+### 5. Owner Manual Browser Verification Checklist
+Per acceptance criteria, Phase 5C.1 is marked as **implemented and automated-test-verified**, but must remain **pending owner manual verification in the running application** before final phase locking:
+- [ ] 1. Open `http://localhost:3002/dashboard/staff` in your browser.
+- [ ] 2. Observe the desktop table: verify Column 1 displays the staff avatar, clickable name, and visible `[View Profile]` and `[Edit]` buttons directly below the name without scrolling right.
+- [ ] 3. Click `[View Profile]` on any staff member: verify `/dashboard/staff/[staffId]?schoolId=...` loads with employment details, department, allocations, and lifecycle history.
+- [ ] 4. On the staff profile, click the `Edit Profile` button in the **Employment Information** card header (or the top header).
+- [ ] 5. In the Edit modal, update the `Job Designation` or change the `Organizational Department` (or clear it to "(No Department / Clear Assignment)").
+- [ ] 6. Click `Save Changes`: verify the success banner appears, the modal closes, and the profile immediately displays the updated values.
+- [ ] 7. Refresh the page (F5): confirm the saved changes persist.
+- [ ] 8. Resize browser window to mobile width (< 768px): verify the directory renders clean mobile cards with prominent `View Profile` and `Edit Profile` buttons without horizontal cut-off.
 
 ---
 

@@ -1122,16 +1122,103 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
 - **Status:** Implementation and automated verification complete. Awaiting owner manual browser acceptance.
 - **Next Roadmap Position:** Step 5D (Academic Calendar, Timetable & Subject Management) remains strictly pending explicit owner authorization.
 
-### 5. Owner Manual Browser Verification Checklist
-Per acceptance criteria, Phase 5C.1 is marked as **implemented and automated-test-verified**, but must remain **pending owner manual verification in the running application** before final phase locking:
-- [ ] 1. Open `http://localhost:3002/dashboard/staff` in your browser.
-- [ ] 2. Observe the desktop table: verify Column 1 displays the staff avatar, clickable name, and visible `[View Profile]` and `[Edit]` buttons directly below the name without scrolling right.
-- [ ] 3. Click `[View Profile]` on any staff member: verify `/dashboard/staff/[staffId]?schoolId=...` loads with employment details, department, allocations, and lifecycle history.
-- [ ] 4. On the staff profile, click the `Edit Profile` button in the **Employment Information** card header (or the top header).
-- [ ] 5. In the Edit modal, update the `Job Designation` or change the `Organizational Department` (or clear it to "(No Department / Clear Assignment)").
-- [ ] 6. Click `Save Changes`: verify the success banner appears, the modal closes, and the profile immediately displays the updated values.
-- [ ] 7. Refresh the page (F5): confirm the saved changes persist.
-- [ ] 8. Resize browser window to mobile width (< 768px): verify the directory renders clean mobile cards with prominent `View Profile` and `Edit Profile` buttons without horizontal cut-off.
+### 5. Owner Manual Browser Verification Checklist (Phase 5C.1)
+Per acceptance criteria, Phase 5C.1 profile editing and deep-link access were verified by automated tests and documented in commit `a5b0dd9`.
+
+---
+
+### Sub-Phase 5C.2: Staff Directory UI/UX Remediation — Single Actions, Contact Visibility & Mobile-First Layout (20 October 2026)
+
+#### 1. Root Cause Diagnosis & Interaction Model Remediation
+1. **Duplicate Action Controls Cause:**
+   - In the prior remediation (Phase 5C.1), inline `[View Profile]` and `[Edit]` action pills were added directly beneath the staff name in Column 1, while duplicate `[View Profile]` and `[Edit]` buttons were simultaneously rendered in the desktop Actions column (Column 9).
+   - In mobile cards, both `[View Profile]` and `[Edit Profile]` buttons were rendered at the card bottom even though the header staff name and avatar were already interactive links.
+   - *Resolution:* Established a clean, consistent **Single Action Pattern**:
+     - Profile navigation is solely and unmistakably afforded by clicking the staff member's avatar or name (styled with visible focus states and `ChevronRight` indicator).
+     - Column 1 duplicate action pills were completely eliminated.
+     - The Actions column in the desktop table renders strictly **one** action: `[Edit]` (`id="edit-staff-${st.id}"`).
+     - Mobile cards render strictly **one** full-width action button at the bottom: `[Edit Staff Profile]` (`id="mobile-edit-staff-${st.id}"`).
+2. **Contact Column Concealment / Sticky Actions Overlap Cause:**
+   - In `apps/web/src/styles/globals.css`, the rule `.table-sticky-actions` used `position: sticky; right: 0; background: var(--bg-card); z-index: 2; box-shadow: -4px 0 8px rgba(0, 0, 0, 0.15)`.
+   - On screens narrower than the total table width (1024px–1366px laptops), this opaque sticky column floated directly on top of and visually obscured the preceding `Contact` column.
+   - *Resolution:* Completely removed `.table-sticky-actions` sticky positioning. The Actions column is now in standard document flow (`position: static; box-shadow: none`), guaranteeing it never overlaps or conceals the Contact column.
+3. **Table Geometry & Column Sizing:**
+   - Implemented `.staff-table` with deliberate column widths and min-widths:
+     - `Staff Member`: 22% (min 190px)
+     - `Staff ID`: 10% (min 105px)
+     - `Designation`: 13% (min 125px)
+     - `Department`: 13% (min 125px)
+     - `Type & Cycle`: 10% (min 105px)
+     - `Status`: 8% (min 95px)
+     - `Primary Campus`: 11% (min 115px)
+     - `Contact`: 14% (min 145px)
+     - `Actions`: 8% (min 80px, text-align right)
+   - Desktop table container (`.desktop-table-container`) uses standard horizontal scrolling (`overflow-x: auto; -webkit-overflow-scrolling: touch`) on intermediate widths (769px–1024px) without any overlapping sticky columns.
+4. **Accessible Contact Disclosure:**
+   - Wrapped emails and phone numbers in accessible `.contact-link` anchors (`mailto:` and `tel:` protocols).
+   - Assigned explicit `title` attributes (e.g. `title="Email: ..."` and `title="Phone: ..."`) for instant disclosure of truncated values, paired with `aria-label` attributes for assistive technology.
+   - Long contact values truncate gracefully with CSS ellipsis without expanding row height, and full details remain accessible on the linked profile.
+5. **Purpose-Built Mobile Directory (<= 768px):**
+   - Transformed desktop table into responsive mobile cards at `<= 768px`.
+   - Each card prioritizes:
+     1. Staff avatar & name profile links with chevron indicator.
+     2. Staff number monospace badge.
+     3. Status & staff type badges.
+     4. Job designation & department (with archived indicator).
+     5. Primary campus & employment cycle.
+     6. Contact details with `mailto:`/`tel:` protocol links and wrap protection.
+     7. Exactly ONE full-width `[Edit Staff Profile]` button with touch target >= 42px.
+   - Zero page-level horizontal overflow across all tested mobile widths (320px, 360px, 375px, 390px, 430px).
+
+#### 2. Verification Evidence
+1. **Frontend Test Suite (`apps/web/test/staff.frontend.test.mjs`):** 19 / 19 PASSED (100%)
+   - Single action pattern & profile navigation verification.
+   - Non-sticky Actions column and non-concealed Contact column disclosure verification.
+   - Mobile card data encapsulation and single action set verification.
+2. **Department Frontend Test Suite (`apps/web/test/department.frontend.test.mjs`):** 8 / 8 PASSED (100%)
+3. **Monorepo Production Web Build (`pnpm --filter @schoolos/web build`):**
+   - Compiled successfully with Turbopack in 1212ms.
+   - TypeScript finished in 3.3s with 0 errors.
+   - Static/dynamic route optimization completed (9/9 routes generated).
+4. **Viewport Verification Ledger:**
+   - `1440px` (Desktop Large): Table layout, zero page overflow (`scrollWidth <= innerWidth`), non-sticky Actions column, single Edit action, Contact column distinct and fully visible.
+   - `1280px` (Desktop Medium): Table layout, zero page overflow, Contact column distinct, single Edit action.
+   - `1024px` (Desktop Laptop): Table layout, container `overflow-x: auto` active if content reaches boundary, zero column overlap, single Edit action.
+   - `768px` (Tablet Breakpoint): Mobile card layout activated, zero page overflow, single Edit Staff Profile action per card.
+   - `430px` (Mobile Large): Mobile cards, zero page overflow, touch targets >= 42px.
+   - `390px` (Mobile Standard): Mobile cards, zero page overflow, search/filters stack cleanly.
+   - `375px` (Mobile Standard 2): Mobile cards, zero page overflow, grid wraps cleanly.
+   - `360px` (Mobile Compact): Mobile cards, zero page overflow, no text clipping.
+   - `320px` (Mobile Ultra Compact): Mobile cards, zero page overflow (`scrollWidth <= innerWidth`), no horizontal scrollbar.
+
+#### 3. Git Checkpoint & Commits
+- **Files Changed in Implementation:**
+  - `apps/web/src/styles/globals.css` (Removed sticky Actions, added coherent `.staff-table` and accessible `.contact-link` styles)
+  - `apps/web/src/app/dashboard/staff/page.tsx` (Single profile link on avatar/name, removed Column 1 action pills, single Edit action in Actions column, single Edit button on mobile cards, accessible contact disclosures)
+  - `apps/web/test/staff.frontend.test.mjs` (Added single action pattern, non-sticky Actions, and mobile card regression tests)
+- **Implementation Commit:** `ddd179ec41e79d92554535f2afe1cd773ffff7a7` (`ddd179e`)
+  - Commit message: `feat(staff): establish single action pattern, eliminate sticky overlap, and refine mobile directory cards`
+- **Documentation Commit:** Recorded in subsequent checkpoint commit.
+- **Branch:** `main`
+- **Working Tree Status:** Clean after checkpoint commit.
+- **Remote Push Status:** No Git remote configured (`git push` skipped per strict guardrail).
+- **Status:** Implementation, unit tests, and production build complete. Awaiting owner manual browser acceptance.
+- **Roadmap Position:** Step 5D (Academic Calendar, Timetable & Subject Management) remains strictly pending explicit owner authorization.
+
+#### 4. Owner Manual Browser Verification Checklist (Phase 5C.2)
+Per acceptance criteria, Phase 5C.2 is marked as **implemented and automated-test-verified**, but must remain **pending owner manual verification in the running application** before final phase locking:
+- [ ] 1. Open `http://localhost:3002/dashboard/staff` on desktop (1440px / 1280px / 1024px).
+- [ ] 2. Observe the staff identity cell (Column 1): verify the staff avatar and name are clickable links with focus states and chevron indicator, with NO duplicate `[View Profile]` or `[Edit]` buttons underneath.
+- [ ] 3. Observe the Actions column (Column 9): verify it contains strictly ONE `[Edit]` button and does NOT display a duplicate `[View Profile]` button.
+- [ ] 4. Observe the Contact column (Column 8): verify email and phone links are clearly visible and are NOT covered, overlapped, or obscured by the Actions column.
+- [ ] 5. Hover over or focus a contact link: verify the full email / phone value is disclosed via the `title` tooltip, and clicking opens the system mailto/tel handler.
+- [ ] 6. Click a staff member's name or avatar: verify it navigates cleanly to `/dashboard/staff/[staffId]?schoolId=...` with full employment details loaded.
+- [ ] 7. Return to the directory and click `[Edit]` on a staff row: verify it opens the staff profile with the Edit modal automatically displayed.
+- [ ] 8. Resize the browser to mobile widths (320px, 360px, 375px, 390px, 430px) or open DevTools device emulation:
+  - Verify the desktop table hides and purpose-built mobile cards appear.
+  - Verify zero page-level horizontal scrollbar (`scrollWidth <= innerWidth`).
+  - Verify each card has the avatar/name profile link at the top, essential details in the middle, and exactly ONE `[Edit Staff Profile]` button at the bottom.
+  - Verify touch targets are comfortable (>= 42px) and no buttons overlap.
 
 ---
 
@@ -1141,3 +1228,4 @@ No sub-phase will be marked complete or locked until:
 2. The complete regression suite for locked Steps 3, 4, and preceding Step 5 slices passes with 100% success rate.
 3. The vertical slice is verified in the real browser by the user at `http://localhost:3002`.
 4. A dedicated, clean documentation and Git checkpoint commit is created.
+

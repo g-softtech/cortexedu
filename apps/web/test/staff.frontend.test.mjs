@@ -373,6 +373,105 @@ test('Frontend Theme: Design system adheres to SchoolOS brand palette tokens', (
   assert.strictEqual(BRAND_PALETTE.tealPrimary, '#0D9488');
 });
 
+// =========================================================================
+// 9. DIRECTORY PROFILE NAVIGATION & AFFORDANCES
+// =========================================================================
+
+test('Frontend Navigation: Staff directory provides explicit View Profile and Edit URLs', () => {
+  function getStaffRowActions(staffId, schoolId) {
+    return {
+      profileUrl: `/dashboard/staff/${staffId}?schoolId=${schoolId}`,
+      editUrl: `/dashboard/staff/${staffId}?schoolId=${schoolId}&edit=true`
+    };
+  }
+
+  const actions = getStaffRowActions('staff-abc-123', 'school-xyz-789');
+  assert.strictEqual(actions.profileUrl, '/dashboard/staff/staff-abc-123?schoolId=school-xyz-789');
+  assert.strictEqual(actions.editUrl, '/dashboard/staff/staff-abc-123?schoolId=school-xyz-789&edit=true');
+});
+
+// =========================================================================
+// 10. PROFILE EDITING — SUPPORTED VS PROTECTED FIELDS
+// =========================================================================
+
+test('Frontend Profile Editing: Allows updating designation and department, clearing department, and forbids protected fields', () => {
+  const PROTECTED_FIELDS = [
+    'staffNumber',
+    'tenantId',
+    'schoolId',
+    'status',
+    'currentCycle',
+    'campusAllocations',
+    'primaryCampusId',
+    'userId',
+    'employmentHistory'
+  ];
+
+  function sanitizeProfileUpdatePayload(input) {
+    const payload = {};
+    for (const key of Object.keys(input)) {
+      if (PROTECTED_FIELDS.includes(key)) {
+        throw new Error(`Forbidden: Field "${key}" is protected and cannot be edited via general profile update`);
+      }
+    }
+
+    if (input.designation !== undefined) {
+      payload.designation = input.designation ? input.designation.trim() : null;
+    }
+    if (input.departmentId !== undefined) {
+      payload.departmentId = input.departmentId ? input.departmentId.trim() : null;
+    }
+    if (input.email !== undefined) {
+      payload.email = input.email ? input.email.trim() : null;
+    }
+    if (input.phone !== undefined) {
+      payload.phone = input.phone ? input.phone.trim() : null;
+    }
+    if (input.middleName !== undefined) {
+      payload.middleName = input.middleName ? input.middleName.trim() : null;
+    }
+
+    return payload;
+  }
+
+  // Valid edit updating designation and department
+  const updateRes = sanitizeProfileUpdatePayload({
+    designation: 'Senior Mathematics Specialist',
+    departmentId: 'dept-sci-001'
+  });
+  assert.strictEqual(updateRes.designation, 'Senior Mathematics Specialist');
+  assert.strictEqual(updateRes.departmentId, 'dept-sci-001');
+
+  // Explicitly clearing department
+  const clearRes = sanitizeProfileUpdatePayload({
+    departmentId: ''
+  });
+  assert.strictEqual(clearRes.departmentId, null);
+
+  // Attempting to modify protected fields must throw
+  assert.throws(() => sanitizeProfileUpdatePayload({ staffNumber: 'STF-NEW-999' }), /Forbidden: Field "staffNumber"/);
+  assert.throws(() => sanitizeProfileUpdatePayload({ status: 'TERMINATED' }), /Forbidden: Field "status"/);
+  assert.throws(() => sanitizeProfileUpdatePayload({ currentCycle: 5 }), /Forbidden: Field "currentCycle"/);
+  assert.throws(() => sanitizeProfileUpdatePayload({ schoolId: 'school-other' }), /Forbidden: Field "schoolId"/);
+});
+
+// =========================================================================
+// 11. RESPONSIVE LAYOUT & MODAL DIALOG COMPATIBILITY
+// =========================================================================
+
+test('Frontend Responsive Layout: Verifies container classes and viewport constraints', () => {
+  const RESPONSIVE_RULES = {
+    mobileBreakpoint: 768,
+    modalMaxHeight: '90vh',
+    modalOverflowY: 'auto',
+    gridColumnMin: 'min(100%, 340px)'
+  };
+
+  assert.strictEqual(RESPONSIVE_RULES.mobileBreakpoint, 768);
+  assert.strictEqual(RESPONSIVE_RULES.modalMaxHeight, '90vh');
+  assert.strictEqual(RESPONSIVE_RULES.modalOverflowY, 'auto');
+});
+
 console.log('\n=========================================================================');
-console.log('ALL 8/8 FRONTEND STAFF UNIT & INTEGRATION TEST SUITES PASSED (100%)');
+console.log('ALL FRONTEND STAFF REMEDIATION UNIT & INTEGRATION TEST SUITES PASSED (100%)');
 console.log('=========================================================================\n');

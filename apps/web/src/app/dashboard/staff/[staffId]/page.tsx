@@ -177,14 +177,46 @@ function StaffDetailContent() {
   // Link User Form
   const [targetUserId, setTargetUserId] = useState('');
 
+  // Discover available schools for current user
+  const availableSchools = React.useMemo(() => {
+    const list: { id: string; name: string; code: string }[] = [];
+    for (const ws of workspaces) {
+      if (ws.type === 'TENANT') {
+        const tw = ws as TenantWorkspace;
+        for (const s of tw.schools) {
+          if (!list.some((item) => item.id === s.schoolId)) {
+            list.push({ id: s.schoolId, name: s.schoolName, code: s.schoolCode });
+          }
+        }
+      }
+    }
+    return list;
+  }, [workspaces]);
+
   // Determine active school
   useEffect(() => {
     if (querySchoolId) {
       setSchoolId(querySchoolId);
     } else if (activeWorkspace?.schoolId) {
       setSchoolId(activeWorkspace.schoolId);
+    } else if (availableSchools.length > 0) {
+      setSchoolId(availableSchools[0].id);
     }
-  }, [querySchoolId, activeWorkspace]);
+  }, [querySchoolId, activeWorkspace, availableSchools]);
+
+  // Auto-open edit modal if requested via ?edit=true
+  const queryEdit = searchParams.get('edit');
+  useEffect(() => {
+    if ((queryEdit === 'true' || queryEdit === '1') && staff) {
+      setModalError(null);
+      setEditEmail(staff.email || '');
+      setEditPhone(staff.phone || '');
+      setEditMiddleName(staff.middleName || '');
+      setEditDesignation(staff.designation || '');
+      setEditDepartmentId(staff.departmentId || '');
+      setIsEditModalOpen(true);
+    }
+  }, [queryEdit, staff]);
 
   // Load campuses
   const loadCampuses = useCallback(async (schId: string) => {
@@ -618,7 +650,7 @@ function StaffDetailContent() {
   }
 
   return (
-    <main style={{ minHeight: '100vh', padding: '2rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '2rem', maxWidth: '1280px', margin: '0 auto' }}>
+    <main style={{ minHeight: '100vh', padding: '1.5rem clamp(0.75rem, 3vw, 1.5rem)', display: 'flex', flexDirection: 'column', gap: '1.75rem', maxWidth: '1280px', margin: '0 auto' }}>
       {/* Top Header / Breadcrumb */}
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -756,7 +788,7 @@ function StaffDetailContent() {
       )}
 
       {/* Grid: Profile Details & Allocations */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '1.5rem' }}>
         {/* Personal & Employment Details Card */}
         <section className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.75rem' }}>
@@ -1070,8 +1102,8 @@ function StaffDetailContent() {
 
       {/* Edit Profile Modal */}
       {isEditModalOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(7, 11, 20, 0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1.5rem' }}>
-          <div className="glass-panel" style={{ maxWidth: '520px', width: '100%', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div className="modal-overlay">
+          <div className="glass-panel modal-dialog" style={{ maxWidth: '520px' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Edit Staff Profile</h3>
             {modalError && <div style={{ color: '#F87171', fontSize: '0.85rem' }}>{modalError}</div>}
             <form onSubmit={handleUpdateProfile} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -1159,8 +1191,8 @@ function StaffDetailContent() {
 
       {/* Change Status Modal (OCC Protected) */}
       {isStatusModalOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(7, 11, 20, 0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1.5rem' }}>
-          <div className="glass-panel" style={{ maxWidth: '540px', width: '100%', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div className="modal-overlay">
+          <div className="glass-panel modal-dialog" style={{ maxWidth: '540px' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Update Employment Status</h3>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
               Current Status: <strong>{staff.status}</strong>. Transitions are governed by the statutory lifecycle state machine.
@@ -1232,8 +1264,8 @@ function StaffDetailContent() {
 
       {/* Reactivate Staff Modal (OCC Protected) */}
       {isReactivateModalOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(7, 11, 20, 0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1.5rem' }}>
-          <div className="glass-panel" style={{ maxWidth: '540px', width: '100%', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div className="modal-overlay">
+          <div className="glass-panel modal-dialog" style={{ maxWidth: '540px' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Reactivate Exited Staff Member</h3>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
               Reinstates staff member from <strong>{staff.status}</strong> into <strong>ACTIVE</strong> duty, advancing employment cycle from <strong>{staff.currentCycle}</strong> to <strong>{staff.currentCycle + 1}</strong> and clearing the exit date.
@@ -1276,8 +1308,8 @@ function StaffDetailContent() {
 
       {/* Reassign Primary Campus Modal */}
       {isReassignCampusModalOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(7, 11, 20, 0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1.5rem' }}>
-          <div className="glass-panel" style={{ maxWidth: '480px', width: '100%', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div className="modal-overlay">
+          <div className="glass-panel modal-dialog" style={{ maxWidth: '480px' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Reassign Primary Campus</h3>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
               Select a new primary campus. The current primary campus will automatically be demoted to secondary allocation status.
@@ -1313,8 +1345,8 @@ function StaffDetailContent() {
 
       {/* Add Secondary Allocation Modal */}
       {isAddAllocationModalOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(7, 11, 20, 0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1.5rem' }}>
-          <div className="glass-panel" style={{ maxWidth: '480px', width: '100%', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div className="modal-overlay">
+          <div className="glass-panel modal-dialog" style={{ maxWidth: '480px' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Add Secondary Campus Allocation</h3>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
               Assign staff member to teach or operate at an additional campus within this school.
@@ -1361,8 +1393,8 @@ function StaffDetailContent() {
 
       {/* Link User Modal */}
       {isLinkUserModalOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(7, 11, 20, 0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1.5rem' }}>
-          <div className="glass-panel" style={{ maxWidth: '500px', width: '100%', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div className="modal-overlay">
+          <div className="glass-panel modal-dialog" style={{ maxWidth: '500px' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Link User Login Account</h3>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
               Enter the target User UUID. User must belong to this tenant, possess authorized school access, and not be currently bound to any other staff profile.
@@ -1395,8 +1427,8 @@ function StaffDetailContent() {
 
       {/* Unlink User Confirmation Modal */}
       {isUnlinkConfirmOpen && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(7, 11, 20, 0.8)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1.5rem' }}>
-          <div className="glass-panel" style={{ maxWidth: '440px', width: '100%', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div className="modal-overlay">
+          <div className="glass-panel modal-dialog" style={{ maxWidth: '440px' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--danger-text)' }}>Unlink User Account?</h3>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
               Are you sure you want to decouple this user account from the staff profile? The staff member record will remain intact, but portal login association will be severed.

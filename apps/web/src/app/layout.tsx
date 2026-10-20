@@ -22,15 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" data-theme={theme}>
       <body>
         <AuthProvider>
-          <header style={{
-            position: 'absolute',
-            top: '1rem',
-            right: '1.5rem',
-            zIndex: 50,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '1rem'
-          }}>
+          <header className="theme-header">
             <button
               onClick={toggleTheme}
               className="theme-toggle-btn"

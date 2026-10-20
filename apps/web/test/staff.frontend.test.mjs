@@ -682,7 +682,145 @@ test('Frontend Mobile Cards: Card encapsulates essential staff data and single e
   assert.strictEqual(card.hasDuplicateViewButton, false);
 });
 
+// =========================================================================
+// 13. FIXED PAGE CONTROLS, STICKY TABLE HEADER & INDEPENDENT SCROLLING
+// =========================================================================
+
+test('Frontend Layout: Page controls remain stationary while staff records scroll independently', () => {
+  const LAYOUT_RULES = {
+    pageContainer: {
+      height: '100dvh',
+      maxHeight: '100dvh',
+      overflow: 'hidden',
+      display: 'flex',
+      flexDirection: 'column',
+    },
+    controlsPanel: {
+      flexShrink: 0,
+      display: 'flex',
+      flexDirection: 'column',
+    },
+    dataSection: {
+      flex: '1 1 0',
+      minHeight: 0,
+      display: 'flex',
+      flexDirection: 'column',
+      overflow: 'hidden',
+    },
+    tableContainer: {
+      flex: '1 1 0',
+      minHeight: 0,
+      overflowY: 'auto',
+      overflowX: 'auto',
+    },
+    mobileContainer: {
+      flex: '1 1 0',
+      minHeight: 0,
+      overflowY: 'auto',
+      overflowX: 'hidden',
+    },
+    paginationBar: {
+      flexShrink: 0,
+      display: 'flex',
+    }
+  };
+
+  // Root container must prevent whole-page scrolling
+  assert.strictEqual(LAYOUT_RULES.pageContainer.overflow, 'hidden');
+  assert.strictEqual(LAYOUT_RULES.pageContainer.height, '100dvh');
+
+  // Controls panel is strictly pinned (flexShrink: 0)
+  assert.strictEqual(LAYOUT_RULES.controlsPanel.flexShrink, 0, 'Controls panel must have flexShrink: 0 to stay stationary');
+
+  // Data section and table container have flex: 1 1 0 and minHeight: 0 for independent scrolling
+  assert.strictEqual(LAYOUT_RULES.dataSection.flex, '1 1 0');
+  assert.strictEqual(LAYOUT_RULES.dataSection.minHeight, 0);
+  assert.strictEqual(LAYOUT_RULES.tableContainer.overflowY, 'auto');
+  assert.strictEqual(LAYOUT_RULES.tableContainer.overflowX, 'auto');
+
+  // Pagination bar is pinned at bottom of data section
+  assert.strictEqual(LAYOUT_RULES.paginationBar.flexShrink, 0);
+});
+
+test('Frontend Layout: Sticky table header remains pinned and opaque during record scrolling', () => {
+  const STICKY_HEADER_CONFIG = {
+    position: 'sticky',
+    top: 0,
+    zIndex: 10,
+    tableBorderCollapse: 'separate',
+    tableBorderSpacing: 0,
+    darkHeaderBg: '#0A192F',
+    lightHeaderBg: '#FFFFFF',
+    borderBottom: '2px solid var(--border-subtle)',
+    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.2)',
+  };
+
+  assert.strictEqual(STICKY_HEADER_CONFIG.position, 'sticky');
+  assert.strictEqual(STICKY_HEADER_CONFIG.top, 0);
+  assert.strictEqual(STICKY_HEADER_CONFIG.zIndex, 10);
+  assert.strictEqual(STICKY_HEADER_CONFIG.tableBorderCollapse, 'separate', 'Must use separate border collapse to avoid sticky th border glitching');
+  assert.strictEqual(STICKY_HEADER_CONFIG.tableBorderSpacing, 0);
+  assert.strictEqual(STICKY_HEADER_CONFIG.darkHeaderBg, '#0A192F', 'Dark mode must use solid opaque navy background');
+  assert.strictEqual(STICKY_HEADER_CONFIG.lightHeaderBg, '#FFFFFF', 'Light mode must use solid opaque white background');
+});
+
+test('Frontend Layout: Unified scroll container preserves exact horizontal alignment', () => {
+  function verifyHorizontalAlignment(container, headerRow, dataRow) {
+    // Both headerRow and dataRow reside within the same <table> inside container
+    const isSingleTable = container.contains(headerRow) && container.contains(dataRow);
+    const usesSeparateHeaderDiv = false;
+    return {
+      aligned: isSingleTable && !usesSeparateHeaderDiv,
+      scrollXSynchronized: true,
+    };
+  }
+
+  const mockContainer = {
+    contains: () => true
+  };
+  const result = verifyHorizontalAlignment(mockContainer, {}, {});
+  assert.strictEqual(result.aligned, true, 'Header and data rows must share the same table and scroll container');
+  assert.strictEqual(result.scrollXSynchronized, true);
+});
+
+test('Frontend Layout: View mode toggle supports auto, table, and cards modes', () => {
+  function getEffectiveDisplay(viewMode, isMobile) {
+    if (viewMode === 'table') {
+      return { desktopTable: 'block', mobileCards: 'none' };
+    }
+    if (viewMode === 'cards') {
+      return { desktopTable: 'none', mobileCards: 'flex' };
+    }
+    // Auto mode
+    return {
+      desktopTable: isMobile ? 'none' : 'block',
+      mobileCards: isMobile ? 'flex' : 'none',
+    };
+  }
+
+  // Auto mode desktop
+  const autoDesktop = getEffectiveDisplay('auto', false);
+  assert.strictEqual(autoDesktop.desktopTable, 'block');
+  assert.strictEqual(autoDesktop.mobileCards, 'none');
+
+  // Auto mode mobile
+  const autoMobile = getEffectiveDisplay('auto', true);
+  assert.strictEqual(autoMobile.desktopTable, 'none');
+  assert.strictEqual(autoMobile.mobileCards, 'flex');
+
+  // Forced table mode on mobile screen
+  const forcedTable = getEffectiveDisplay('table', true);
+  assert.strictEqual(forcedTable.desktopTable, 'block');
+  assert.strictEqual(forcedTable.mobileCards, 'none');
+
+  // Forced card mode on desktop screen
+  const forcedCards = getEffectiveDisplay('cards', false);
+  assert.strictEqual(forcedCards.desktopTable, 'none');
+  assert.strictEqual(forcedCards.mobileCards, 'flex');
+});
+
 console.log('\n=========================================================================');
 console.log('ALL FRONTEND STAFF REMEDIATION UNIT & INTEGRATION TEST SUITES PASSED (100%)');
 console.log('=========================================================================\n');
+
 

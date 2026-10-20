@@ -108,6 +108,7 @@ function StaffDirectoryContent() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [viewMode, setViewMode] = useState<'auto' | 'table' | 'cards'>('auto');
 
   // Registration Modal State
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
@@ -354,9 +355,11 @@ function StaffDirectoryContent() {
   };
 
   return (
-    <main style={{ minHeight: '100vh', padding: '1.5rem clamp(0.75rem, 3vw, 1.5rem)', display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '1280px', margin: '0 auto' }}>
-      {/* Top Header */}
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+    <main className="staff-directory-page">
+      {/* Stationary Page Controls */}
+      <div className="staff-directory-controls">
+        {/* Top Header */}
+        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.75rem', flexWrap: 'wrap', gap: '0.75rem', paddingRight: '6.5rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
           <button
             onClick={() => router.push('/dashboard')}
@@ -656,9 +659,10 @@ function StaffDirectoryContent() {
           </div>
         </div>
       </section>
+      </div>
 
-      {/* Staff Directory Table */}
-      <section className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem', overflowX: 'auto' }}>
+      {/* Staff Directory Data Section (Independent Scroll Container) */}
+      <section className="glass-panel staff-directory-data-section" data-view-mode={viewMode}>
         {loading ? (
           <div style={{ textAlign: 'center', padding: '3rem 0', color: 'var(--text-secondary)' }}>
             <RefreshCw size={28} className="animate-spin" style={{ margin: '0 auto 1rem', display: 'block', color: 'var(--gold-glow)' }} />
@@ -705,9 +709,78 @@ function StaffDirectoryContent() {
           </div>
         ) : (
           <>
+            {/* Data View Toolbar */}
+            <div className="staff-data-toolbar">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-secondary)' }}>
+                <span>Staff Records:</span>
+                <strong style={{ color: 'var(--text-primary)' }}>{totalStaff} total</strong>
+                <span>• Page {page} of {totalPages}</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'var(--bg-input)', padding: '2px', borderRadius: '6px', border: '1px solid var(--border-subtle)' }}>
+                <button
+                  id="view-toggle-table"
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  style={{
+                    padding: '0.2rem 0.55rem',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    borderRadius: '4px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    background: viewMode === 'table' ? 'var(--teal-primary)' : 'transparent',
+                    color: viewMode === 'table' ? '#FFFFFF' : 'var(--text-secondary)',
+                    transition: 'all 0.15s ease'
+                  }}
+                  title="Table View (with sticky column headers & horizontal scrolling)"
+                >
+                  Table
+                </button>
+                <button
+                  id="view-toggle-cards"
+                  type="button"
+                  onClick={() => setViewMode('cards')}
+                  style={{
+                    padding: '0.2rem 0.55rem',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    borderRadius: '4px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    background: viewMode === 'cards' ? 'var(--gold-primary)' : 'transparent',
+                    color: viewMode === 'cards' ? '#070B14' : 'var(--text-secondary)',
+                    transition: 'all 0.15s ease'
+                  }}
+                  title="Card View (purpose-built mobile cards with explicit field labels)"
+                >
+                  Cards
+                </button>
+                {viewMode !== 'auto' && (
+                  <button
+                    id="view-toggle-auto"
+                    type="button"
+                    onClick={() => setViewMode('auto')}
+                    style={{
+                      padding: '0.2rem 0.45rem',
+                      fontSize: '0.68rem',
+                      fontWeight: 600,
+                      borderRadius: '4px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      background: 'transparent',
+                      color: 'var(--text-muted)'
+                    }}
+                    title="Reset to Automatic Responsive View"
+                  >
+                    Auto
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Desktop Table View */}
             <div className="desktop-table-container">
-              <table className="staff-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '980px' }}>
+              <table className="staff-table">
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                     <th style={{ width: '22%', minWidth: '190px', padding: '0.75rem 0.85rem' }}>Staff Member</th>
@@ -1126,7 +1199,7 @@ function StaffDirectoryContent() {
             </div>
 
             {/* Pagination Controls */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '1rem', borderTop: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: '1rem' }}>
+            <div className="staff-pagination-bar">
               <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                 Showing {(page - 1) * pageSize + 1} to {Math.min(page * pageSize, totalStaff)} of {totalStaff} entries
               </div>

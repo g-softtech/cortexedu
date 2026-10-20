@@ -1424,12 +1424,23 @@ All seven manual browser acceptance checks for Step 5D.1 were verified and confi
 
 ---
 
-### 3. Sub-Phase Gating & Completion Protocol
+### 3. Sub-Phase Gating & Reusable Execution Protocol (Part V Standard)
+To ensure absolute reliability, safety, and architectural consistency across every SchoolOS v2 phase, the following 7-stage protocol (governed in detail in [`docs/STEP_5D_2_FINAL_DESIGN_CONTRACT.md:Section 11`](file:///C:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5D_2_FINAL_DESIGN_CONTRACT.md#11-reusable-execution-protocol-for-every-future-schoolos-phase-part-v)) is binding on all current and future phase executions:
+
+1. **Stage 1 — Consolidated Phase-Readiness Review:** Baseline verification, read-only inspection of active schema/code/tests, legacy parity scoping, multi-tenant isolation analysis, and consolidated owner decision grouping (no piecemeal questions).
+2. **Stage 2 — Decision Classification:** Classify all findings as Verified v2 Behavior, Owner Approved Decision, Technical Convention Choice, Proposed Recommendation, Genuine Blocker, or Out of Scope.
+3. **Stage 3 — Phase Contract & Authorization Gate:** Author a single, authoritative phase contract with boundaries, data models, error semantics, test matrices, manual checklists, and explicit authorization status. *Hard stop: Never start implementation on design-only tasks.*
+4. **Stage 4 — Implementation Only After Explicit Authorization:** Execute only upon separate, explicit owner authorization. Strict test database isolation (`schoolos_v2_test`), zero resets of dev database, and preservation of legacy workspaces/processes.
+5. **Stage 5 — Verification & Acceptance:** Separate automated test reporting from manual browser acceptance. Complete consolidated manual checklist provided to owner.
+6. **Stage 6 — Documentation & Git Checkpoint:** Clean, focused documentation commit per milestone. Explicit commit hash, branch, working-tree status, and push status recorded (no push without configured remote).
+7. **Stage 7 — Final Report & Next Step:** Comprehensive final report detailing what changed, what was untouched, evidence, remaining risks, and next canonical roadmap position.
+
 No sub-phase will be marked complete or locked until:
-1. All automated database integrity and API E2E tests for the sub-phase pass with 100% success rate.
+1. All automated database integrity and API E2E tests for the sub-phase pass with 100% success rate on `schoolos_v2_test`.
 2. The complete regression suite for locked Steps 3, 4, and preceding Step 5 slices passes with 100% success rate.
 3. The vertical slice is verified in the real browser by the user at `http://localhost:3002`.
 4. A dedicated, clean documentation and Git checkpoint commit is created.
+5. Implementation authorization is explicitly closed and locked before advancing to dependent roadmap milestones.
 
 
 

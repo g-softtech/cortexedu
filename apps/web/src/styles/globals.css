@@ -431,7 +431,8 @@ select option:checked {
 /* -------------------------------------------------------------
  * Staff Directory Independent Scrolling & Fixed Controls
  * ------------------------------------------------------------- */
-.staff-directory-page {
+.staff-directory-page,
+.subject-catalog-page {
   height: 100vh;
   height: 100dvh;
   max-height: 100vh;
@@ -448,21 +449,24 @@ select option:checked {
 }
 
 @media (max-height: 520px) {
-  .staff-directory-page {
+  .staff-directory-page,
+  .subject-catalog-page {
     height: auto;
     min-height: 100vh;
     overflow-y: auto;
   }
 }
 
-.staff-directory-controls {
+.staff-directory-controls,
+.subject-catalog-controls {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
 }
 
-.staff-directory-data-section {
+.staff-directory-data-section,
+.subject-catalog-data-section {
   flex: 1 1 0;
   min-height: 0; /* Essential for flex children to permit independent vertical scrolling */
   display: flex;
@@ -537,7 +541,8 @@ select option:checked {
 }
 
 /* Stationary Pagination Bar at bottom of data section */
-.staff-pagination-bar {
+.staff-pagination-bar,
+.subject-pagination-bar {
   flex-shrink: 0;
   display: flex;
   justify-content: space-between;
@@ -599,16 +604,18 @@ select option:checked {
   }
 }
 
-/* Staff Table & Sticky Column Header Layout */
-.staff-table {
+/* Staff & Subject Table Sticky Column Header Layout */
+.staff-table,
+.subject-table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   text-align: left;
-  min-width: 980px;
+  min-width: 860px;
 }
 
-.staff-table th {
+.staff-table th,
+.subject-table th {
   position: sticky;
   top: 0;
   z-index: 10;
@@ -624,17 +631,20 @@ select option:checked {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
 }
 
-.staff-table td {
+.staff-table td,
+.subject-table td {
   padding: 0.85rem;
   border-bottom: 1px solid var(--border-subtle);
   vertical-align: middle;
 }
 
-.staff-table-row {
+.staff-table-row,
+.subject-table-row {
   transition: background 0.15s ease;
 }
 
-.staff-table-row:hover {
+.staff-table-row:hover,
+.subject-table-row:hover {
   background: rgba(255, 255, 255, 0.02);
 }
 

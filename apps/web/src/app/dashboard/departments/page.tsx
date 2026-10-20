@@ -25,7 +25,8 @@ import {
   RefreshCw,
   FolderTree,
   AlertTriangle,
-  School
+  School,
+  BookOpen
 } from 'lucide-react';
 
 interface DepartmentItem {
@@ -408,6 +409,27 @@ function DepartmentsContent() {
           <FolderTree size={16} />
           <span>Departments ({totalDepartments})</span>
         </button>
+
+        <Link
+          href={`/dashboard/subjects?schoolId=${selectedSchoolId}`}
+          style={{
+            padding: '0.6rem 1.25rem',
+            borderRadius: '8px',
+            fontSize: '0.9rem',
+            fontWeight: 600,
+            color: 'var(--text-secondary)',
+            textDecoration: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            transition: 'all 0.2s ease',
+          }}
+          onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
+          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
+        >
+          <BookOpen size={16} />
+          <span>Subject Catalog</span>
+        </Link>
       </div>
 
       {/* Alerts */}

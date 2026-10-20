@@ -82,6 +82,11 @@ enum DepartmentStatus {
   ARCHIVED
 }
 
+enum SubjectStatus {
+  ACTIVE
+  ARCHIVED
+}
+
 enum MembershipStatus {
   ACTIVE
   INVITED
@@ -191,6 +196,7 @@ model Tenant {
   staffCampusAllocations  StaffCampusAllocation[]
   staffStatusHistories    StaffStatusHistory[]
   departments             Department[]
+  subjects                Subject[]
 
   @@index([slug])
   @@index([status])
@@ -220,6 +226,7 @@ model School {
   staffCampusAllocations  StaffCampusAllocation[]
   staffStatusHistories    StaffStatusHistory[]
   departments             Department[]
+  subjects                Subject[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -271,6 +278,7 @@ model Department {
   tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school        School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   staffProfiles StaffProfile[]
+  subjects      Subject[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, name])
@@ -764,4 +772,37 @@ model StaffStatusHistory {
   @@index([newStatus])
   @@index([cycle])
   @@map("staff_status_histories")
+}
+
+// -------------------------------------------------------------
+// SUBJECT CURRICULUM & DEPARTMENT GROUPING (Step 5D.1)
+// -------------------------------------------------------------
+
+model Subject {
+  id             String        @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  name           String
+  normalizedName String
+  code           String
+  normalizedCode String
+  description    String?
+  departmentId   String?
+  status         SubjectStatus @default(ACTIVE)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School        @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  department     Department?   @relation(fields: [tenantId, schoolId, departmentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, normalizedName])
+  @@unique([tenantId, schoolId, normalizedCode])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([departmentId])
+  @@index([tenantId, schoolId, departmentId])
+  @@index([status])
+  @@map("subjects")
 }

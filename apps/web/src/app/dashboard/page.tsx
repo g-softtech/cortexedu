@@ -16,7 +16,8 @@ import {
   Check,
   AlertCircle,
   Briefcase,
-  FolderTree
+  FolderTree,
+  BookOpen
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -429,6 +430,55 @@ export default function DashboardPage() {
           style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
         >
           <span>Manage Departments</span>
+          <ArrowRight size={16} />
+        </button>
+      </section>
+
+      {/* Step 5D.1: Subject Curriculum & Catalog Quick Access Banner */}
+      <section className="glass-panel" style={{
+        padding: '1.25rem 1.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        background: 'linear-gradient(135deg, rgba(13, 148, 136, 0.15) 0%, rgba(217, 119, 6, 0.15) 100%)',
+        border: '1px solid rgba(13, 148, 136, 0.35)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '10px',
+            background: 'rgba(13, 148, 136, 0.2)',
+            border: '1px solid var(--teal-primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#5EEAD4'
+          }}>
+            <BookOpen size={22} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              Subject Curriculum & Catalog
+              <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.2)', color: '#FDE68A', border: '1px solid rgba(245, 158, 11, 0.4)' }}>
+                Step 5D.1 Slice
+              </span>
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Course Offerings, Normalized Codes, Department Groupings & Lifecycle Archival
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="nav-subjects-btn"
+          onClick={() => router.push('/dashboard/subjects')}
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
+        >
+          <span>Manage Subjects</span>
           <ArrowRight size={16} />
         </button>
       </section>

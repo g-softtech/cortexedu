@@ -19,6 +19,12 @@
   - [x] **Step 5A (LOCKED):** Student Records & Guardian Links Vertical Slice (Admissions, Concurrency-Safe Student Numbering, Tenant Guardians, Primary Guardian Partial Unique Index). Verified via 77 automated tests across 6 suites, all 6 manual acceptance workflows passed, and User Manual Acceptance (15 October 2026).
   - [ ] **Step 5B (IMPLEMENTED — AWAITING USER MANUAL BROWSER ACCEPTANCE):** Student Academic Enrollments & Class Placement Vertical Slice (Optional Initial Placement, Atomic Transfers, Withdrawal, Relational Integrity, Class Rosters). Verified via 100/100 automated tests across 8 suites (40 DB + 60 API), production web build passed, and frontend integrated.
   - [x] **Step 5C (LOCKED):** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
+  - [ ] **Step 5D: Subject Curriculum & Department Grouping, Timetable Scheduling & Teacher Allocations (IN PROGRESS)**
+    - [ ] **Step 5D.1 (IMPLEMENTED — AWAITING USER MANUAL BROWSER ACCEPTANCE):** Subject Curriculum & Department Grouping Vertical Slice (Normalized Unique Names & Codes, Active/Archived Lifecycle, Optional Department Link with Archival Retention, Dedicated `/dashboard/subjects` Catalog, Physical Deletion Prohibited). Verified via 63 DB tests (8/8 Subject integrity), 24 API E2E tests, 36 Frontend tests, and production web build.
+    - [ ] **Step 5D.2 (PENDING AUTHORIZATION):** Teacher Subject Assignments & Teaching Workloads.
+    - [ ] **Step 5D.3 (PENDING AUTHORIZATION):** Class Curriculum & Subject Offerings (Future Parity: SubjectGroup / Curriculum Tracks).
+    - [ ] **Step 5D.4 (PENDING AUTHORIZATION):** Timetable Scheduling & Allocation Grid.
+    - [ ] **Mandatory Future Roadmap Requirements (Post-5D.2):** Lesson Notes & Scheme of Work awaiting evidence-based legacy-to-v2 workflow analysis and formal phase placement.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
 
 ---
@@ -1298,11 +1304,107 @@ All manual browser acceptance checks for Staff Directory fixed controls, indepen
 
 ---
 
+## Step 5D.1 Verification Ledger (Subject Curriculum & Department Grouping)
+
+### 1. Architectural & Data Model Baseline
+- **Model:** `Subject` mapped to `@@map("subjects")` (lowercase snake_case plural, strictly adhering to v2 conventions).
+- **Status Enum:** `SubjectStatus { ACTIVE, ARCHIVED }` (non-destructive operational lifecycle).
+- **Relational Integrity & Multi-Tenancy:**
+  - Foreign keys: `tenants(id) ON DELETE CASCADE`, `schools(tenantId, id) ON DELETE CASCADE`, and `departments(tenantId, schoolId, id) ON DELETE RESTRICT`.
+  - Reverse relations: Added `subjects Subject[]` on `Tenant`, `School`, and `Department`.
+  - Composite multi-tenant uniqueness:
+    - `@@unique([tenantId, schoolId, id])`
+    - `@@unique([tenantId, schoolId, normalizedName])`
+    - `@@unique([tenantId, schoolId, normalizedCode])`
+- **Deterministic Normalization:**
+  - `name`: leading/trailing whitespace trimmed, internal whitespace collapsed to single space, uppercase normalized token stored in `normalizedName`.
+  - `code`: leading/trailing whitespace trimmed, all internal whitespace stripped, uppercase canonical token stored in `normalizedCode`.
+- **Migration:**
+  - `20261020130000_add_subjects_and_curriculum_catalog/migration.sql` created and deployed strictly to verified disposable target `schoolos_v2_test`.
+  - Zero destructive operations, zero changes to earlier migrations, zero edits to `AcademicTerm` or `ClassArm`.
+
+### 2. Backend Architecture (`apps/api`)
+- **Module:** `SubjectModule` registered in `AppModule`.
+- **Endpoints Implemented:**
+  - `POST /api/v1/subjects?schoolId=:schoolId` — Create subject with normalized name/code, active department validation, and HTTP 409 conflict mapping.
+  - `GET /api/v1/subjects?schoolId=:schoolId` — List subjects with pagination, status filtering (defaults to `ACTIVE`), department filtering, and search.
+  - `GET /api/v1/subjects/:id?schoolId=:schoolId` — Retrieve subject by ID with department metadata.
+  - `PATCH /api/v1/subjects/:id?schoolId=:schoolId` — Update permitted fields, validate active department for new assignments, supports explicit `departmentId: null` to clear association.
+  - `POST /api/v1/subjects/:id/archive?schoolId=:schoolId` — Transition subject to `ARCHIVED`.
+  - `POST /api/v1/subjects/:id/unarchive?schoolId=:schoolId` — Transition subject to `ACTIVE`.
+  - `DELETE /api/v1/subjects/:id?schoolId=:schoolId` — Strictly rejects physical deletion (`HTTP 400 Bad Request` with descriptive audit message).
+- **Authoritative Authorization:**
+  - `authorizeSubjectAccess(userId, schoolId)` verifies caller JWT identity against database.
+  - Grants access to `SUPER_ADMIN`, `TENANT_ADMIN`, and `SCHOOL_ADMIN` for authorized school scope.
+  - Strictly denies teachers and non-admin identities (`403 Forbidden`).
+  - Cross-tenant / cross-school requests fail closed.
+- **Concurrency & Duplicate Handling:**
+  - Prisma `P2002` violations translated to deterministic `HTTP 409 Conflict` under parallel race conditions.
+
+### 3. Frontend Architecture (`apps/web`)
+- **Route:** Dedicated page `/dashboard/subjects` (`apps/web/src/app/dashboard/subjects/page.tsx`).
+- **Stationary Page Controls & Independent Data Scrolling:**
+  - Page container `.subject-catalog-page` locks vertical page scroll (`overflow: hidden; height: 100dvh`).
+  - Controls header `.subject-catalog-controls` remains permanently pinned at top (`flex-shrink: 0`).
+  - Data container `.subject-catalog-data-section` scrolls independently (`flex: 1 1 0; min-height: 0`).
+  - Table headers `.subject-table th` are sticky (`position: sticky; top: 0; z-index: 10`) with opaque `--bg-table-header` background.
+  - Pagination bar `.subject-pagination-bar` remains pinned at bottom (`flex-shrink: 0`).
+- **Department Archival Retention Display:**
+  - Subjects linked to an archived department display the department name accompanied by an amber `[Archived]` warning badge.
+- **Responsive Layout & View Mode Switcher:**
+  - Unified table view on desktop laptops (`min-width: 860px`).
+  - Automatic mobile card view on viewports $\le 768\text{px}$ (verified at 320px–430px with touch targets $\ge 42\text{px}$).
+  - Interactive view mode toggle buttons: `Auto`, `Table`, `Cards`.
+- **Cross-Module Navigation:**
+  - Quick-access banner on `/dashboard`.
+  - Contextual navigation button from `/dashboard/academics`.
+  - Navigation tab link from `/dashboard/departments`.
+
+### 4. Verification Evidence & Test Ledger
+1. **Database Integrity Tests (`packages/database/test/subjects.integrity.test.js`):** **8 / 8 PASSED (100%)**
+   - Valid composite keys, normalized name/code uniqueness, school isolation, cross-school department rejection, restrict behavior on department deletion, explicit clearing, active/archived lifecycle.
+2. **Total Database Test Suite (`pnpm --filter @schoolos/database test`):** **63 / 63 PASSED (100%)**
+   - Zero regression across Steps 2, 4, 5A, 5B, 5C, and 5D.1.
+3. **Subject API E2E Integration Suite (`apps/api/test/subjects.e2e.test.js`):** **24 / 24 PASSED (100%)**
+   - RBAC authentication & authorization, teacher rejection (403), normalization, duplicate name/code conflicts (409), concurrency race condition (10 simultaneous requests $\rightarrow$ 1 success, 9 conflicts), archived department rejection (400), department archival retention, explicit clearing, default active filtering vs archived/all, archive/unarchive transitions, physical deletion prohibition (400), pagination and search.
+4. **Total API E2E Suite (`apps/api`):** **69 / 69 PASSED (100%)**
+   - `auth.e2e.test.js`: 11/11, `department-staff.e2e.test.js`: 34/34, `subjects.e2e.test.js`: 24/24.
+5. **Subject Frontend Unit Suite (`apps/web/test/subjects.frontend.test.mjs`):** **5 / 5 PASSED (100%)**
+   - Create payload validation, edit payload & department clearing, archived department selection guards, stationary controls & sticky header CSS rules, responsive view mode overrides.
+6. **Total Frontend Test Suite (`apps/web`):** **36 / 36 PASSED (100%)**
+   - `staff.frontend.test.mjs`: 23/23, `department.frontend.test.mjs`: 8/8, `subjects.frontend.test.mjs`: 5/5.
+7. **Monorepo Production Web Build (`pnpm --filter @schoolos/web build`):**
+   - Compiled with Turbopack in 7.2s.
+   - Finished TypeScript in 4.2s with 0 errors.
+   - 10 / 10 routes generated cleanly (`/dashboard/subjects` statically optimized).
+
+### 5. Git Checkpoint & Commits
+- **Branch:** `main`
+- **Implementation Status:** Step 5D.1 implemented and verified.
+- **Status:** **IMPLEMENTED — AWAITING OWNER MANUAL BROWSER ACCEPTANCE**.
+- **Roadmap Position:** Step 5D.1 complete and awaiting manual review; Step 5D.2 pending authorization; SubjectGroup/Curriculum Tracks, Lesson Notes, and Scheme of Work tracked as explicit pending roadmap requirements.
+
+### 6. Owner Manual Browser Verification Checklist (Pending Owner Review)
+The following checklist is prepared for owner verification at `http://localhost:3002/dashboard/subjects`:
+- [ ] 1. **Page Controls Stationary:** Header, breadcrumbs, school selector, status tabs, department filter, search bar, and "+ Add New Subject" button remain fixed at top.
+- [ ] 2. **Independent Table Scrolling & Sticky Header:** Table data scrolls vertically while column headings (`SUBJECT NAME`, `CODE`, `DEPARTMENT`, `STATUS`, `ACTIONS`) remain pinned and opaque at top.
+- [ ] 3. **Subject Creation & Normalization:** Create a subject with messy whitespace and lowercase code; verify display name is clean and code is canonical uppercase.
+- [ ] 4. **Duplicate Rejection (409):** Attempt to create a subject with duplicate code or name; verify clear error feedback is shown in modal.
+- [ ] 5. **Department Association & Archival Warning:** Assign an active department; verify department displays cleanly. If department is archived, verify `[Archived]` badge is rendered.
+- [ ] 6. **Department Clearing:** Edit subject and select `-- No Department --`; verify association is cleared.
+- [ ] 7. **Archive & Reactivate Lifecycle:** Archive a subject; verify it disappears from active view and appears in Archived view. Reactivate subject; verify it returns to active curriculum.
+- [ ] 8. **View Mode Toggle:** Switch between `Auto`, `Table`, and `Cards`; verify seamless layout switching.
+- [ ] 9. **Mobile Viewport (320px–430px):** Verify stationary controls, independent card scrolling, zero page-level horizontal overflow, touch targets $\ge 42\text{px}$.
+- [ ] 10. **Theme Compatibility:** Verify seamless dark and light mode rendering.
+
+---
+
 ### 3. Sub-Phase Gating & Completion Protocol
 No sub-phase will be marked complete or locked until:
 1. All automated database integrity and API E2E tests for the sub-phase pass with 100% success rate.
 2. The complete regression suite for locked Steps 3, 4, and preceding Step 5 slices passes with 100% success rate.
 3. The vertical slice is verified in the real browser by the user at `http://localhost:3002`.
 4. A dedicated, clean documentation and Git checkpoint commit is created.
+
 
 

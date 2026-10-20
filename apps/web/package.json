@@ -7,9 +7,10 @@
     "build": "next build",
     "start": "next start -p 3002",
     "lint": "next lint",
-    "test": "node test/staff.frontend.test.mjs && node test/department.frontend.test.mjs",
+    "test": "node test/staff.frontend.test.mjs && node test/department.frontend.test.mjs && node test/subjects.frontend.test.mjs",
     "test:staff": "node test/staff.frontend.test.mjs",
-    "test:department": "node test/department.frontend.test.mjs"
+    "test:department": "node test/department.frontend.test.mjs",
+    "test:subjects": "node test/subjects.frontend.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.48.0",

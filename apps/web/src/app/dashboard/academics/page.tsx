@@ -18,7 +18,8 @@ import {
   Star,
   Users,
   Clock,
-  Sparkles
+  Sparkles,
+  BookOpen
 } from 'lucide-react';
 
 type TabType = 'years-terms' | 'classes-arms' | 'campuses';
@@ -578,6 +579,26 @@ export default function AcademicsPage() {
         >
           <Building2 size={16} />
           <span>Campuses</span>
+        </button>
+
+        <button
+          id="nav-subjects-tab-btn"
+          onClick={() => router.push(`/dashboard/subjects?schoolId=${selectedSchoolId}`)}
+          className="btn-secondary"
+          style={{
+            padding: '0.5rem 1.25rem',
+            borderRadius: '8px',
+            fontSize: '0.9rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            marginLeft: 'auto',
+          }}
+        >
+          <BookOpen size={16} color="var(--gold-primary)" />
+          <span>Subject Catalog &rarr;</span>
         </button>
       </div>
 

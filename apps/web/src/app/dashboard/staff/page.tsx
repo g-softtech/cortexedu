@@ -707,112 +707,78 @@ function StaffDirectoryContent() {
           <>
             {/* Desktop Table View */}
             <div className="desktop-table-container">
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '850px' }}>
+              <table className="staff-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '980px' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    <th style={{ padding: '0.75rem 0.85rem' }}>Staff Member</th>
-                    <th style={{ padding: '0.75rem 0.85rem' }}>Staff ID</th>
-                    <th style={{ padding: '0.75rem 0.85rem' }}>Designation</th>
-                    <th style={{ padding: '0.75rem 0.85rem' }}>Department</th>
-                    <th style={{ padding: '0.75rem 0.85rem' }}>Type & Cycle</th>
-                    <th style={{ padding: '0.75rem 0.85rem' }}>Status</th>
-                    <th style={{ padding: '0.75rem 0.85rem' }}>Primary Campus</th>
-                    <th style={{ padding: '0.75rem 0.85rem' }}>Contact</th>
-                    <th className="table-sticky-actions" style={{ padding: '0.75rem 0.85rem', textAlign: 'right' }}>Actions</th>
+                    <th style={{ width: '22%', minWidth: '190px', padding: '0.75rem 0.85rem' }}>Staff Member</th>
+                    <th style={{ width: '10%', minWidth: '105px', padding: '0.75rem 0.85rem' }}>Staff ID</th>
+                    <th style={{ width: '13%', minWidth: '125px', padding: '0.75rem 0.85rem' }}>Designation</th>
+                    <th style={{ width: '13%', minWidth: '125px', padding: '0.75rem 0.85rem' }}>Department</th>
+                    <th style={{ width: '10%', minWidth: '105px', padding: '0.75rem 0.85rem' }}>Type & Cycle</th>
+                    <th style={{ width: '8%', minWidth: '95px', padding: '0.75rem 0.85rem' }}>Status</th>
+                    <th style={{ width: '11%', minWidth: '115px', padding: '0.75rem 0.85rem' }}>Primary Campus</th>
+                    <th style={{ width: '14%', minWidth: '145px', padding: '0.75rem 0.85rem' }}>Contact</th>
+                    <th style={{ width: '8%', minWidth: '80px', padding: '0.75rem 0.85rem', textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {staffList.map((st) => (
                     <tr
                       key={st.id}
-                      style={{ borderBottom: '1px solid var(--border-subtle)', transition: 'background 0.2s ease' }}
                       className="staff-table-row"
                     >
-                      {/* Name, Avatar, & Obvious Column 1 Profile Actions */}
-                      <td style={{ padding: '0.85rem', display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-                        <Link
-                          href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
-                          style={{
-                            width: '40px',
-                            height: '40px',
-                            borderRadius: '10px',
-                            background: 'linear-gradient(135deg, rgba(13, 148, 136, 0.3) 0%, rgba(217, 119, 6, 0.25) 100%)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'var(--gold-glow)',
-                            fontWeight: 700,
-                            fontSize: '0.88rem',
-                            textDecoration: 'none',
-                            border: '1px solid rgba(245, 158, 11, 0.3)',
-                            flexShrink: 0
-                          }}
-                          title="Open Staff Profile"
-                        >
-                          {st.firstName[0]}{st.lastName[0]}
-                        </Link>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                      {/* Name, Avatar, & Primary Profile Navigation (No duplicate sub-buttons) */}
+                      <td style={{ padding: '0.85rem', verticalAlign: 'middle' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                           <Link
                             href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
-                            className="staff-name-link"
                             style={{
-                              fontWeight: 700,
-                              fontSize: '0.94rem',
-                              display: 'inline-flex',
+                              width: '40px',
+                              height: '40px',
+                              borderRadius: '10px',
+                              background: 'linear-gradient(135deg, rgba(13, 148, 136, 0.3) 0%, rgba(217, 119, 6, 0.25) 100%)',
+                              display: 'flex',
                               alignItems: 'center',
-                              gap: '0.25rem'
+                              justifyContent: 'center',
+                              color: 'var(--gold-glow)',
+                              fontWeight: 700,
+                              fontSize: '0.88rem',
+                              textDecoration: 'none',
+                              border: '1px solid rgba(245, 158, 11, 0.3)',
+                              flexShrink: 0
                             }}
+                            title={`View ${st.firstName} ${st.lastName}'s profile`}
+                            aria-label={`View ${st.firstName} ${st.lastName}'s profile`}
                           >
-                            <span>{st.firstName} {st.middleName ? `${st.middleName} ` : ''}{st.lastName}</span>
-                            <ChevronRight size={14} color="var(--teal-accent)" />
+                            {st.firstName[0]}{st.lastName[0]}
                           </Link>
-                          <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
-                            {st.gender} • Joined {new Date(st.joiningDate).toLocaleDateString()}
-                          </p>
-
-                          {/* Direct Column 1 Actions (Unmistakable & Never Scrolled Off-screen) */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.3rem' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', minWidth: 0 }}>
                             <Link
-                              id={`col1-view-staff-${st.id}`}
                               href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
-                              className="btn-secondary"
+                              className="staff-name-link"
                               style={{
+                                fontWeight: 700,
+                                fontSize: '0.94rem',
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '0.25rem',
-                                fontSize: '0.72rem',
-                                padding: '0.25rem 0.55rem',
-                                borderRadius: '5px',
-                                textDecoration: 'none'
+                                wordBreak: 'break-word'
                               }}
+                              title={`View ${st.firstName} ${st.lastName}'s profile`}
+                              aria-label={`View ${st.firstName} ${st.lastName}'s profile`}
                             >
-                              <span>View Profile</span>
-                              <ChevronRight size={11} />
+                              <span>{st.firstName} {st.middleName ? `${st.middleName} ` : ''}{st.lastName}</span>
+                              <ChevronRight size={14} color="var(--teal-accent)" style={{ flexShrink: 0 }} />
                             </Link>
-                            <Link
-                              id={`col1-edit-staff-${st.id}`}
-                              href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&edit=true`}
-                              className="btn-primary"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.25rem',
-                                fontSize: '0.72rem',
-                                padding: '0.25rem 0.55rem',
-                                borderRadius: '5px',
-                                textDecoration: 'none',
-                                width: 'auto'
-                              }}
-                            >
-                              <Briefcase size={11} />
-                              <span>Edit</span>
-                            </Link>
+                            <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+                              {st.gender} • Joined {new Date(st.joiningDate).toLocaleDateString()}
+                            </p>
                           </div>
                         </div>
                       </td>
 
                       {/* Staff Number Badge */}
-                      <td style={{ padding: '0.85rem' }}>
+                      <td style={{ padding: '0.85rem', verticalAlign: 'middle' }}>
                         <span style={{
                           fontFamily: 'monospace',
                           fontWeight: 700,
@@ -821,25 +787,26 @@ function StaffDirectoryContent() {
                           background: 'rgba(217, 119, 6, 0.1)',
                           padding: '3px 8px',
                           borderRadius: '6px',
-                          border: '1px solid rgba(217, 119, 6, 0.25)'
+                          border: '1px solid rgba(217, 119, 6, 0.25)',
+                          whiteSpace: 'nowrap'
                         }}>
                           {st.staffNumber}
                         </span>
                       </td>
 
                       {/* Designation */}
-                      <td style={{ padding: '0.85rem', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                      <td style={{ padding: '0.85rem', fontSize: '0.85rem', color: 'var(--text-primary)', verticalAlign: 'middle' }}>
                         {st.designation ? (
-                          <span style={{ fontWeight: 600 }}>{st.designation}</span>
+                          <span style={{ fontWeight: 600, wordBreak: 'break-word' }}>{st.designation}</span>
                         ) : (
                           <span style={{ color: 'var(--text-muted)' }}>—</span>
                         )}
                       </td>
 
                       {/* Department */}
-                      <td style={{ padding: '0.85rem', fontSize: '0.85rem' }}>
+                      <td style={{ padding: '0.85rem', fontSize: '0.85rem', verticalAlign: 'middle' }}>
                         {st.department ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
                             <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{st.department.name}</span>
                             {st.department.status === 'ARCHIVED' && (
                               <span style={{
@@ -848,7 +815,8 @@ function StaffDirectoryContent() {
                                 borderRadius: '4px',
                                 background: 'rgba(245, 158, 11, 0.15)',
                                 color: 'var(--gold-glow)',
-                                border: '1px solid rgba(245, 158, 11, 0.3)'
+                                border: '1px solid rgba(245, 158, 11, 0.3)',
+                                whiteSpace: 'nowrap'
                               }}>
                                 Archived
                               </span>
@@ -860,10 +828,10 @@ function StaffDirectoryContent() {
                       </td>
 
                       {/* Type & Cycle Combined */}
-                      <td style={{ padding: '0.85rem' }}>
+                      <td style={{ padding: '0.85rem', verticalAlign: 'middle' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                           <div>{getTypeBadge(st.staffType)}</div>
-                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', whiteSpace: 'nowrap' }}>
                             <Clock size={11} color="var(--gold-glow)" />
                             Cycle {st.currentCycle}
                           </span>
@@ -871,74 +839,92 @@ function StaffDirectoryContent() {
                       </td>
 
                       {/* Status Badge */}
-                      <td style={{ padding: '0.85rem' }}>
+                      <td style={{ padding: '0.85rem', verticalAlign: 'middle' }}>
                         {getStatusBadge(st.status)}
                       </td>
 
                       {/* Primary Campus */}
-                      <td style={{ padding: '0.85rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--text-primary)', fontSize: '0.85rem' }}>
-                          <MapPin size={14} color="var(--teal-accent)" />
+                      <td style={{ padding: '0.85rem', verticalAlign: 'middle' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--text-primary)', fontSize: '0.85rem', flexWrap: 'wrap' }}>
+                          <MapPin size={14} color="var(--teal-accent)" style={{ flexShrink: 0 }} />
                           <span>{st.primaryCampus?.name || 'Assigned Campus'}</span>
                           {st.campusAllocations && st.campusAllocations.length > 1 && (
-                            <span style={{ fontSize: '0.7rem', padding: '1px 5px', borderRadius: '4px', background: 'rgba(255,255,255,0.08)', color: 'var(--text-secondary)' }}>
+                            <span style={{ fontSize: '0.7rem', padding: '1px 5px', borderRadius: '4px', background: 'rgba(255,255,255,0.08)', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
                               +{st.campusAllocations.length - 1} more
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {/* Contact */}
-                      <td style={{ padding: '0.85rem' }}>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                      {/* Contact — Accessible Disclosures with mailto/tel protocols */}
+                      <td style={{ padding: '0.85rem', verticalAlign: 'middle' }}>
+                        <div style={{ fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                           {st.email ? (
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                              <Mail size={12} /> {st.email}
-                            </span>
+                            <a
+                              href={`mailto:${st.email}`}
+                              className="contact-link"
+                              title={`Email: ${st.email}`}
+                              aria-label={`Email ${st.email}`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                maxWidth: '160px',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              <Mail size={12} style={{ flexShrink: 0 }} />
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{st.email}</span>
+                            </a>
                           ) : null}
                           {st.phone ? (
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                              <Phone size={12} /> {st.phone}
-                            </span>
+                            <a
+                              href={`tel:${st.phone}`}
+                              className="contact-link"
+                              title={`Phone: ${st.phone}`}
+                              aria-label={`Phone ${st.phone}`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                maxWidth: '160px',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              <Phone size={12} style={{ flexShrink: 0 }} />
+                              <span>{st.phone}</span>
+                            </a>
                           ) : null}
-                          {!st.email && !st.phone && <span>—</span>}
+                          {!st.email && !st.phone && <span style={{ color: 'var(--text-muted)' }}>—</span>}
                         </div>
                       </td>
 
-                      {/* Sticky Actions Column */}
-                      <td className="table-sticky-actions" style={{ padding: '0.85rem', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'flex-end' }}>
-                          <Link
-                            id={`view-staff-${st.id}`}
-                            href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
-                            className="btn-secondary"
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.35rem',
-                              fontSize: '0.78rem',
-                              padding: '0.38rem 0.65rem'
-                            }}
-                          >
-                            <span>View Profile</span>
-                            <ChevronRight size={13} />
-                          </Link>
-                          <Link
-                            id={`edit-staff-${st.id}`}
-                            href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&edit=true`}
-                            className="btn-primary"
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.35rem',
-                              fontSize: '0.78rem',
-                              padding: '0.38rem 0.65rem',
-                              width: 'auto'
-                            }}
-                          >
-                            <span>Edit</span>
-                          </Link>
-                        </div>
+                      {/* Actions Column — Exactly ONE Edit Action (Non-Sticky, No Overlap) */}
+                      <td style={{ padding: '0.85rem', textAlign: 'right', verticalAlign: 'middle' }}>
+                        <Link
+                          id={`edit-staff-${st.id}`}
+                          href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&edit=true`}
+                          className="btn-primary"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            fontSize: '0.78rem',
+                            padding: '0.38rem 0.65rem',
+                            width: 'auto',
+                            borderRadius: '6px',
+                            textDecoration: 'none'
+                          }}
+                          title={`Edit ${st.firstName} ${st.lastName}'s Profile`}
+                          aria-label={`Edit ${st.firstName} ${st.lastName}'s profile`}
+                        >
+                          <Briefcase size={12} />
+                          <span>Edit</span>
+                        </Link>
                       </td>
                     </tr>
                   ))}
@@ -950,8 +936,9 @@ function StaffDirectoryContent() {
             <div className="mobile-cards-container">
               {staffList.map((st) => (
                 <div key={st.id} className="mobile-record-card">
+                  {/* Card Header: Name, Avatar, and Status */}
                   <div className="mobile-card-header">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
                       <Link
                         href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
                         style={{
@@ -969,18 +956,21 @@ function StaffDirectoryContent() {
                           border: '1px solid rgba(245, 158, 11, 0.3)',
                           flexShrink: 0
                         }}
-                        title="Open Staff Profile"
+                        title={`View ${st.firstName} ${st.lastName}'s profile`}
+                        aria-label={`View ${st.firstName} ${st.lastName}'s profile`}
                       >
                         {st.firstName[0]}{st.lastName[0]}
                       </Link>
-                      <div>
+                      <div style={{ minWidth: 0 }}>
                         <Link
                           href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
                           className="staff-name-link"
-                          style={{ fontWeight: 700, fontSize: '0.96rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                          style={{ fontWeight: 700, fontSize: '0.96rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', wordBreak: 'break-word' }}
+                          title={`View ${st.firstName} ${st.lastName}'s profile`}
+                          aria-label={`View ${st.firstName} ${st.lastName}'s profile`}
                         >
                           <span>{st.firstName} {st.middleName ? `${st.middleName} ` : ''}{st.lastName}</span>
-                          <ChevronRight size={14} color="var(--teal-accent)" />
+                          <ChevronRight size={14} color="var(--teal-accent)" style={{ flexShrink: 0 }} />
                         </Link>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.2rem', flexWrap: 'wrap' }}>
                           <span style={{
@@ -991,26 +981,28 @@ function StaffDirectoryContent() {
                             background: 'rgba(217, 119, 6, 0.1)',
                             padding: '1px 6px',
                             borderRadius: '4px',
-                            border: '1px solid rgba(217, 119, 6, 0.25)'
+                            border: '1px solid rgba(217, 119, 6, 0.25)',
+                            whiteSpace: 'nowrap'
                           }}>
                             {st.staffNumber}
                           </span>
                           {st.designation && (
-                            <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                            <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', wordBreak: 'break-word' }}>
                               {st.designation}
                             </span>
                           )}
                         </div>
                       </div>
                     </div>
-                    <div>{getStatusBadge(st.status)}</div>
+                    <div style={{ flexShrink: 0 }}>{getStatusBadge(st.status)}</div>
                   </div>
 
+                  {/* Card Body Grid */}
                   <div className="mobile-card-grid">
                     <div>
                       <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.72rem' }}>Department</span>
                       {st.department ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
                           <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{st.department.name}</span>
                           {st.department.status === 'ARCHIVED' && (
                             <span style={{
@@ -1019,7 +1011,8 @@ function StaffDirectoryContent() {
                               borderRadius: '4px',
                               background: 'rgba(245, 158, 11, 0.15)',
                               color: 'var(--gold-glow)',
-                              border: '1px solid rgba(245, 158, 11, 0.3)'
+                              border: '1px solid rgba(245, 158, 11, 0.3)',
+                              whiteSpace: 'nowrap'
                             }}>
                               Archived
                             </span>
@@ -1037,11 +1030,11 @@ function StaffDirectoryContent() {
 
                     <div>
                       <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.72rem' }}>Primary Campus</span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-primary)' }}>
-                        <MapPin size={13} color="var(--teal-accent)" />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-primary)', flexWrap: 'wrap' }}>
+                        <MapPin size={13} color="var(--teal-accent)" style={{ flexShrink: 0 }} />
                         <span>{st.primaryCampus?.name || 'Assigned Campus'}</span>
                         {st.campusAllocations && st.campusAllocations.length > 1 && (
-                          <span style={{ fontSize: '0.68rem', padding: '1px 4px', borderRadius: '4px', background: 'rgba(255,255,255,0.08)', color: 'var(--text-secondary)' }}>
+                          <span style={{ fontSize: '0.68rem', padding: '1px 4px', borderRadius: '4px', background: 'rgba(255,255,255,0.08)', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
                             +{st.campusAllocations.length - 1}
                           </span>
                         )}
@@ -1058,43 +1051,52 @@ function StaffDirectoryContent() {
                     {(st.email || st.phone) && (
                       <div style={{ gridColumn: 'span 2' }}>
                         <span style={{ color: 'var(--text-secondary)', display: 'block', fontSize: '0.72rem' }}>Contact</span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginTop: '0.2rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
                           {st.email && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
-                              <Mail size={12} /> {st.email}
-                            </span>
+                            <a
+                              href={`mailto:${st.email}`}
+                              className="contact-link"
+                              title={`Email: ${st.email}`}
+                              aria-label={`Email ${st.email}`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                color: 'var(--text-secondary)',
+                                fontSize: '0.78rem',
+                                wordBreak: 'break-all'
+                              }}
+                            >
+                              <Mail size={12} style={{ flexShrink: 0 }} />
+                              <span>{st.email}</span>
+                            </a>
                           )}
                           {st.phone && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
-                              <Phone size={12} /> {st.phone}
-                            </span>
+                            <a
+                              href={`tel:${st.phone}`}
+                              className="contact-link"
+                              title={`Phone: ${st.phone}`}
+                              aria-label={`Phone ${st.phone}`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                color: 'var(--text-secondary)',
+                                fontSize: '0.78rem',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              <Phone size={12} style={{ flexShrink: 0 }} />
+                              <span>{st.phone}</span>
+                            </a>
                           )}
                         </div>
                       </div>
                     )}
                   </div>
 
-                  {/* Prominent Mobile Card Actions with touch targets >= 42px */}
-                  <div className="mobile-card-actions" style={{ display: 'flex', gap: '0.5rem', width: '100%' }}>
-                    <Link
-                      id={`mobile-view-staff-${st.id}`}
-                      href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
-                      className="btn-secondary"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.35rem',
-                        fontSize: '0.85rem',
-                        padding: '0.6rem 1rem',
-                        minHeight: '42px',
-                        flex: 1,
-                        textDecoration: 'none'
-                      }}
-                    >
-                      <span>View Profile</span>
-                      <ChevronRight size={15} />
-                    </Link>
+                  {/* Prominent Single Mobile Card Action with touch target >= 42px */}
+                  <div className="mobile-card-actions">
                     <Link
                       id={`mobile-edit-staff-${st.id}`}
                       href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&edit=true`}
@@ -1103,17 +1105,20 @@ function StaffDirectoryContent() {
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: '0.35rem',
+                        gap: '0.4rem',
                         fontSize: '0.85rem',
-                        padding: '0.6rem 1rem',
+                        fontWeight: 600,
+                        padding: '0.65rem 1rem',
                         minHeight: '42px',
-                        flex: 1,
-                        width: 'auto',
+                        width: '100%',
+                        borderRadius: '8px',
                         textDecoration: 'none'
                       }}
+                      title={`Edit ${st.firstName} ${st.lastName}'s Profile`}
+                      aria-label={`Edit ${st.firstName} ${st.lastName}'s profile`}
                     >
-                      <Briefcase size={14} />
-                      <span>Edit Profile</span>
+                      <Briefcase size={15} />
+                      <span>Edit Staff Profile</span>
                     </Link>
                   </div>
                 </div>

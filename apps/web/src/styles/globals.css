@@ -485,9 +485,7 @@ select option:checked {
 .mobile-card-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  width: 100%;
 }
 
 /* Touch Targets & Button Adjustments */
@@ -496,17 +494,67 @@ select option:checked {
     grid-template-columns: 1fr;
   }
   .btn-primary, .btn-secondary {
-    min-height: 40px;
+    min-height: 42px;
   }
 }
 
-/* Sticky Table Actions & Interactive Link States */
-.table-sticky-actions {
-  position: sticky;
-  right: 0;
-  background: var(--bg-card);
-  z-index: 2;
-  box-shadow: -4px 0 8px rgba(0, 0, 0, 0.15);
+/* Staff Table & Column Layouts (Coherent, Non-Overlapping) */
+.staff-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.staff-table th {
+  padding: 0.75rem 0.85rem;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.staff-table td {
+  padding: 0.85rem;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+
+.staff-table-row {
+  transition: background 0.15s ease;
+}
+
+.staff-table-row:hover {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+[data-theme="light"] .staff-table-row:hover {
+  background: rgba(0, 0, 0, 0.02);
+}
+
+/* Accessible Contact Links */
+.contact-link {
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 0.8rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: color 0.15s ease;
+  max-width: 100%;
+}
+
+.contact-link:hover {
+  color: var(--teal-accent);
+  text-decoration: underline;
+}
+
+.contact-link:focus-visible {
+  outline: 2px solid var(--teal-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .staff-name-link {

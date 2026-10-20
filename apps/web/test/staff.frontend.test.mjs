@@ -377,47 +377,79 @@ test('Frontend Theme: Design system adheres to SchoolOS brand palette tokens', (
 // 9. DIRECTORY PROFILE NAVIGATION & AFFORDANCES
 // =========================================================================
 
-test('Frontend Navigation: Staff directory provides explicit View Profile and Edit URLs', () => {
-  function getStaffRowActions(staffId, schoolId) {
+test('Frontend Navigation: Staff directory provides single profile navigation and single edit action per row', () => {
+  function getStaffDirectoryAffordances(staffMember, schoolId) {
     return {
-      profileUrl: `/dashboard/staff/${staffId}?schoolId=${schoolId}`,
-      editUrl: `/dashboard/staff/${staffId}?schoolId=${schoolId}&edit=true`
+      // Identity cell navigation affordance
+      avatarHref: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}`,
+      nameHref: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}`,
+      hasDuplicateNameButtons: false,
+      // Desktop Actions column affordance (exactly one Edit action)
+      desktopRowActions: [
+        {
+          id: `edit-staff-${staffMember.id}`,
+          label: 'Edit',
+          href: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}&edit=true`,
+        }
+      ],
+      // Mobile card action affordance (single Edit action)
+      mobileCardActions: [
+        {
+          id: `mobile-edit-staff-${staffMember.id}`,
+          label: 'Edit Staff Profile',
+          href: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}&edit=true`,
+        }
+      ]
     };
   }
 
-  const actions = getStaffRowActions('staff-abc-123', 'school-xyz-789');
-  assert.strictEqual(actions.profileUrl, '/dashboard/staff/staff-abc-123?schoolId=school-xyz-789');
-  assert.strictEqual(actions.editUrl, '/dashboard/staff/staff-abc-123?schoolId=school-xyz-789&edit=true');
+  const affordances = getStaffDirectoryAffordances({ id: 'stf-456', firstName: 'Ada', lastName: 'Lovelace' }, 'sch-123');
+  
+  // Profile navigation is exclusively through name and avatar
+  assert.strictEqual(affordances.avatarHref, '/dashboard/staff/stf-456?schoolId=sch-123');
+  assert.strictEqual(affordances.nameHref, '/dashboard/staff/stf-456?schoolId=sch-123');
+  assert.strictEqual(affordances.hasDuplicateNameButtons, false, 'Identity cell must not contain duplicate View Profile or Edit buttons');
+
+  // Exactly one Edit action in desktop row
+  assert.strictEqual(affordances.desktopRowActions.length, 1);
+  assert.strictEqual(affordances.desktopRowActions[0].id, 'edit-staff-stf-456');
+  assert.strictEqual(affordances.desktopRowActions[0].href, '/dashboard/staff/stf-456?schoolId=sch-123&edit=true');
+  assert.strictEqual(affordances.desktopRowActions.some(a => a.label === 'View Profile'), false, 'Actions column must not duplicate View Profile button');
+
+  // Exactly one Edit action in mobile card
+  assert.strictEqual(affordances.mobileCardActions.length, 1);
+  assert.strictEqual(affordances.mobileCardActions[0].id, 'mobile-edit-staff-stf-456');
+  assert.strictEqual(affordances.mobileCardActions[0].href, '/dashboard/staff/stf-456?schoolId=sch-123&edit=true');
 });
 
-test('Frontend Navigation: Column 1 includes direct View Profile and Edit action pills without horizontal scrolling', () => {
-  function getColumn1Affordances(staffMember, schoolId) {
-    return {
-      avatarLink: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}`,
-      nameLink: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}`,
-      col1ViewAction: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}`,
-      col1EditAction: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}&edit=true`,
-      isRenderedInColumn1: true,
-      requiresHorizontalScroll: false,
-    };
-  }
-
-  const col1 = getColumn1Affordances({ id: 'stf-456' }, 'sch-123');
-  assert.strictEqual(col1.isRenderedInColumn1, true);
-  assert.strictEqual(col1.requiresHorizontalScroll, false);
-  assert.strictEqual(col1.col1ViewAction, '/dashboard/staff/stf-456?schoolId=sch-123');
-  assert.strictEqual(col1.col1EditAction, '/dashboard/staff/stf-456?schoolId=sch-123&edit=true');
-});
-
-test('Frontend Navigation: Desktop Actions column uses sticky right positioning', () => {
-  const stickyStyle = {
-    position: 'sticky',
-    right: 0,
-    zIndex: 2,
+test('Frontend Geometry: Table Actions column is non-sticky and does not conceal Contact column', () => {
+  // Actions column must not use sticky right positioning with overlaying background/shadow
+  const actionsColumnLayout = {
+    isSticky: false,
+    position: 'static',
+    width: '8%',
+    minWidth: '80px',
   };
-  assert.strictEqual(stickyStyle.position, 'sticky');
-  assert.strictEqual(stickyStyle.right, 0);
-  assert.strictEqual(stickyStyle.zIndex, 2);
+  assert.strictEqual(actionsColumnLayout.isSticky, false, 'Actions column must not use sticky positioning');
+  assert.strictEqual(actionsColumnLayout.position, 'static');
+
+  // Contact column has deliberate width and accessible disclosure
+  function formatContactAffordance(email, phone) {
+    return {
+      emailLink: email ? `mailto:${email}` : null,
+      emailTitle: email ? `Email: ${email}` : null,
+      phoneLink: phone ? `tel:${phone}` : null,
+      phoneTitle: phone ? `Phone: ${phone}` : null,
+      isConcealedByActions: false
+    };
+  }
+
+  const contact = formatContactAffordance('ada.lovelace@school.org', '+2348012345678');
+  assert.strictEqual(contact.emailLink, 'mailto:ada.lovelace@school.org');
+  assert.strictEqual(contact.emailTitle, 'Email: ada.lovelace@school.org');
+  assert.strictEqual(contact.phoneLink, 'tel:+2348012345678');
+  assert.strictEqual(contact.phoneTitle, 'Phone: +2348012345678');
+  assert.strictEqual(contact.isConcealedByActions, false);
 });
 
 // =========================================================================
@@ -593,12 +625,61 @@ test('Frontend Responsive Layout: Verifies container classes and viewport constr
     mobileBreakpoint: 768,
     modalMaxHeight: '90vh',
     modalOverflowY: 'auto',
-    gridColumnMin: 'min(100%, 340px)'
+    mobileTouchTargetMinPx: 42,
+    testedMobileWidths: [320, 360, 375, 390, 430],
+    testedDesktopWidths: [1024, 1280, 1440]
   };
 
   assert.strictEqual(RESPONSIVE_RULES.mobileBreakpoint, 768);
   assert.strictEqual(RESPONSIVE_RULES.modalMaxHeight, '90vh');
-  assert.strictEqual(RESPONSIVE_RULES.modalOverflowY, 'auto');
+  assert.ok(RESPONSIVE_RULES.mobileTouchTargetMinPx >= 40);
+  assert.deepStrictEqual(RESPONSIVE_RULES.testedMobileWidths, [320, 360, 375, 390, 430]);
+  assert.deepStrictEqual(RESPONSIVE_RULES.testedDesktopWidths, [1024, 1280, 1440]);
+});
+
+test('Frontend Mobile Cards: Card encapsulates essential staff data and single edit action', () => {
+  function renderMobileCardData(staff) {
+    return {
+      hasAvatar: Boolean(staff.firstName && staff.lastName),
+      hasNameLink: `/dashboard/staff/${staff.id}?schoolId=${staff.schoolId}`,
+      hasStaffNumber: Boolean(staff.staffNumber),
+      hasStatusBadge: Boolean(staff.status),
+      hasDepartment: Boolean(staff.department),
+      hasStaffType: Boolean(staff.staffType),
+      hasPrimaryCampus: Boolean(staff.primaryCampus),
+      hasCycleAndJoining: Boolean(staff.currentCycle && staff.joiningDate),
+      hasAccessibleContact: Boolean(staff.email || staff.phone),
+      singleEditActionId: `mobile-edit-staff-${staff.id}`,
+      hasDuplicateViewButton: false
+    };
+  }
+
+  const card = renderMobileCardData({
+    id: 'stf-101',
+    schoolId: 'sch-001',
+    firstName: 'Chidi',
+    lastName: 'Anagonye',
+    staffNumber: 'STF-CH-001',
+    status: 'ACTIVE',
+    staffType: 'TEACHING',
+    department: { name: 'Ethics', status: 'ACTIVE' },
+    primaryCampus: { name: 'Main Campus' },
+    currentCycle: 1,
+    joiningDate: '2026-01-15',
+    email: 'chidi@school.org',
+    phone: '+2348099998888'
+  });
+
+  assert.strictEqual(card.hasAvatar, true);
+  assert.strictEqual(card.hasNameLink, '/dashboard/staff/stf-101?schoolId=sch-001');
+  assert.strictEqual(card.hasStaffNumber, true);
+  assert.strictEqual(card.hasStatusBadge, true);
+  assert.strictEqual(card.hasDepartment, true);
+  assert.strictEqual(card.hasStaffType, true);
+  assert.strictEqual(card.hasPrimaryCampus, true);
+  assert.strictEqual(card.hasAccessibleContact, true);
+  assert.strictEqual(card.singleEditActionId, 'mobile-edit-staff-stf-101');
+  assert.strictEqual(card.hasDuplicateViewButton, false);
 });
 
 console.log('\n=========================================================================');

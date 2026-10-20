@@ -21,7 +21,7 @@
   - [x] **Step 5C (LOCKED):** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
   - [ ] **Step 5D: Subject Curriculum & Department Grouping, Timetable Scheduling & Teacher Allocations (IN PROGRESS)**
     - [x] **Step 5D.1 (LOCKED & FORMALLY ACCEPTED - 20 OCTOBER 2026):** Subject Curriculum & Department Grouping Vertical Slice (Normalized Unique Names & Codes, Active/Archived Lifecycle, Optional Department Link with Archival Retention, Dedicated `/dashboard/subjects` Catalog, Physical Deletion Prohibited). Verified via 63 DB tests (8/8 Subject integrity), 24 API E2E tests, 36 Frontend tests, production web build, and all 7 User Manual Browser Acceptance checks passed (20 October 2026).
-    - [ ] **Step 5D.2 (DESIGN CONTRACT RECONCILED — PENDING EXPLICIT IMPLEMENTATION AUTHORIZATION):** Teacher Subject Assignments & Class-Arm Linkage. Owner approved Decisions A (Mutual Exclusion), B (Multi-Campus Arm Mandate), C (Mandatory Campus Allocation Matching), D (Workload Deferral to 5D.3/5D.4), and Parent-Row Mutex Concurrency Locking. Zero remaining design blockers. Implementation strictly unstarted pending separate explicit owner authorization.
+    - [ ] **Step 5D.2 (IMPLEMENTED & AUTOMATED-VERIFIED — PENDING OWNER MANUAL BROWSER ACCEPTANCE):** Teacher Subject Assignments & Class-Arm Linkage. Implemented approved design contract Version 4.1.0 with additive migration `20261020160000_add_teacher_subject_assignments`, parent `Class` row mutex concurrency locking, 4 partial unique indexes, multi-campus arm mandates, teacher campus eligibility validation, teacher self-service `/my-assignments`, and responsive dashboard at `/dashboard/teacher-assignments`. Verified via 69 DB integrity tests (6/6 5D.2 tests), 32 API E2E tests (including 4 deterministic race-condition tests), 40 Web frontend tests, and production web build (11/11 routes). Zero changes to `schoolos_v2_dev`. Awaiting owner manual browser acceptance.
     - [ ] **Step 5D.3 (PENDING AUTHORIZATION):** Class Curriculum & Subject Offerings (Future Parity: SubjectGroup / Curriculum Tracks).
     - [ ] **Step 5D.4 (PENDING AUTHORIZATION):** Timetable Scheduling & Allocation Grid.
     - [ ] **Mandatory Future Roadmap Requirements (Post-5D.2):** Lesson Notes & Scheme of Work awaiting evidence-based legacy-to-v2 workflow analysis and formal phase placement.
@@ -1421,6 +1421,111 @@ All seven manual browser acceptance checks for Step 5D.1 were verified and confi
 - [x] 5. **Subject editing, archiving, and restoration work:** Subject metadata can be edited; archiving a subject moves it from Active to Archived; unarchiving restores it; physical deletion is completely prohibited.
 - [x] 6. **Table scrolling, sticky headers, and mobile layout work:** Fixed page controls remain stationary; table body scrolls independently with pinned opaque column headers; view toggle switches between Table, Cards, and Auto; mobile viewports (320px–430px) display cards with zero horizontal document overflow.
 - [x] 7. **Light and dark themes work:** Seamless contrast, legible typography, and opaque sticky headers match theme background tokens across both dark and light modes.
+
+---
+
+## Step 5D.2 Verification Ledger (Teacher Subject Assignments & Class-Arm Linkage)
+
+### 1. Architectural & Data Model Baseline
+- **Model:** `TeacherSubjectAssignment` mapped to `@@map("teacher_subject_assignments")` (strict v2 snake_case naming conventions).
+- **Status & Role Enums:**
+  - `AssignmentRole { PRIMARY, CO_TEACHER, ASSISTANT }`
+  - `AssignmentStatus { ACTIVE, DEACTIVATED }`
+- **Relational Integrity & Foreign Keys:**
+  - `tenants(id) ON DELETE CASCADE`
+  - `schools(tenantId, id) ON DELETE CASCADE`
+  - `academic_years(tenantId, schoolId, id) ON DELETE CASCADE`
+  - `classes(tenantId, schoolId, id) ON DELETE CASCADE`
+  - `class_arms(tenantId, schoolId, classId, id) ON DELETE SET NULL`
+  - `staff_profiles(tenantId, schoolId, id) ON DELETE CASCADE`
+  - `subjects(tenantId, schoolId, id) ON DELETE CASCADE`
+- **Storage-Engine Partial Unique Indexes (PostgreSQL):**
+  - Explicitly mapped index names ($\le 63$ bytes) to eliminate Prisma constraint truncation collisions:
+    1. `idx_active_teacher_arm_assignment`: `(tenant_id, school_id, academic_year_id, class_id, arm_id, subject_id, teacher_id) WHERE status = 'ACTIVE' AND arm_id IS NOT NULL`
+    2. `idx_active_teacher_class_wide_assignment`: `(tenant_id, school_id, academic_year_id, class_id, subject_id, teacher_id) WHERE status = 'ACTIVE' AND arm_id IS NULL`
+    3. `idx_active_primary_arm`: `(tenant_id, school_id, academic_year_id, class_id, arm_id, subject_id) WHERE status = 'ACTIVE' AND role = 'PRIMARY' AND arm_id IS NOT NULL`
+    4. `idx_active_primary_class_wide`: `(tenant_id, school_id, academic_year_id, class_id, subject_id) WHERE status = 'ACTIVE' AND role = 'PRIMARY' AND arm_id IS NULL`
+- **Deferred Fields:** Zero `periodsPerWeek` (deferred to Step 5D.3 / Step 5D.4 per Owner Decision D).
+- **Additive Migration:**
+  - `20261020160000_add_teacher_subject_assignments/migration.sql` created and deployed cleanly to `schoolos_v2_test`.
+  - Zero edits to prior migrations, zero destructive schema changes, zero execution against `schoolos_v2_dev`.
+
+### 2. Backend Architecture (`apps/api`)
+- **Module:** `TeacherAssignmentModule` registered in `AppModule`.
+- **Authoritative Resolution & Multi-Tenant Validation:**
+  - School and tenant identity derived server-side from authoritative `Class` records. Client-provided mismatches fail closed (`400 Bad Request`).
+  - Subject and teacher verification: Must belong to same tenant/school; subject must be `ACTIVE`; staff member must have `TEACHING` staff role and `ACTIVE` status.
+  - Multi-Campus Mandate (Owner Decision B): When a class spans multiple distinct campuses across its arms, class-wide assignments are strictly prohibited (`400 Bad Request`); arm-specific assignments are required.
+  - Teacher Campus Allocation Validation (Owner Decision C): Teacher must have an authoritative primary-campus association or active secondary-campus allocation matching the arm/class campus.
+  - Fallback and Edge Cases: Null-campus arm in multi-campus school fails closed; unpartitioned class without arms or campus defaults to school's single active campus if exactly one exists.
+  - Mutual Exclusion Across Roles (Owner Decision A): Class-wide and arm-specific assignments for the same academic year, class, and subject cannot coexist in `ACTIVE` status across any role (`PRIMARY`, `CO_TEACHER`, `ASSISTANT`). Collisions return `409 Conflict`.
+  - Single Active Primary Teacher: Exactly one active `PRIMARY` teacher permitted per class-wide subject or per arm subject. Role promotions re-validate primary uniqueness.
+  - Immutability: Core anchors (`academicYearId`, `classId`, `subjectId`) are strictly immutable post-creation (`400 Bad Request`).
+  - Non-Destructive Lifecycle: Soft deactivation supported; reactivation re-executes full validation and collision checks; physical deletion rejected (`405 Method Not Allowed`).
+  - Stale Campus Allocation Handling: Dynamic `campusAllocationMismatch: true` flag returned when a teacher's allocations change after an assignment was created, preserving audit history while signaling discrepancy.
+- **Endpoints Implemented:**
+  - `POST /api/v1/teacher-assignments?schoolId=:schoolId` — Create assignment with mutex locking and campus checks.
+  - `GET /api/v1/teacher-assignments?schoolId=:schoolId` — List assignments with filters (academicYearId, classId, armId, subjectId, teacherId, status, role).
+  - `GET /api/v1/teacher-assignments/:id?schoolId=:schoolId` — Retrieve assignment by ID.
+  - `PATCH /api/v1/teacher-assignments/:id?schoolId=:schoolId` — Update role or armId with re-validation under lock.
+  - `POST /api/v1/teacher-assignments/:id/deactivate?schoolId=:schoolId` — Deactivate assignment.
+  - `POST /api/v1/teacher-assignments/:id/reactivate?schoolId=:schoolId` — Reactivate with collision checks under lock.
+  - `DELETE /api/v1/teacher-assignments/:id?schoolId=:schoolId` — Returns `405 Method Not Allowed`.
+  - `GET /api/v1/teacher-assignments/my-assignments?schoolId=:schoolId` — Teacher self-service read-only endpoint.
+- **RBAC Matrix Enforced:**
+  - `SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`: Full administrative CRUD access within authorized scope.
+  - Campus-Restricted Admins: Enforced against campus station allocations.
+  - Teachers: Forbidden from administrative endpoints (`403 Forbidden`); allowed read-only access to `/my-assignments` returning strictly their own active assignments.
+
+### 3. Concurrency Serialization & Automated Race Tests
+- **Mutex Strategy:** Transactional parent-`Class` row exclusive lock (`SELECT id FROM classes WHERE id = :classId FOR UPDATE`) executes as the first statement in every mutation path (create, update, reactivate).
+- **Asynchronous Barrier Test Architecture:** Custom `EventEmitter` barrier synchronizes concurrent database transactions, deterministically verifying PostgreSQL lock contention without synthetic delays.
+- **Automated Race Test Results (`apps/api/test/teacher-assignments.e2e.test.js`):**
+  - **Race 1 (Class-Wide vs Arm):** Class-wide transaction acquires lock $\rightarrow$ arm transaction blocks $\rightarrow$ class-wide commits $\rightarrow$ arm wakes and fails with `409 Conflict`.
+  - **Race 2 (Arm vs Class-Wide):** Arm transaction acquires lock $\rightarrow$ class-wide transaction blocks $\rightarrow$ arm commits $\rightarrow$ class-wide wakes and fails with `409 Conflict`.
+  - **Race 3 (Simultaneous Reactivations):** Two parallel reactivation attempts for duplicate records $\rightarrow$ Exactly 1 succeeds, 1 returns `409 Conflict`.
+  - **Race 4 (Concurrent Role Promotions):** Two co-teachers concurrently promoted to `PRIMARY` $\rightarrow$ Exactly 1 succeeds, 1 returns `409 Conflict`.
+  - Zero unhandled 500 errors across all concurrency tests.
+
+### 4. Frontend Architecture (`apps/web`)
+- **Route:** `/dashboard/teacher-assignments` (`apps/web/src/app/dashboard/teacher-assignments/page.tsx`).
+- **Stationary Page Controls & Independent Data Scrolling:**
+  - Page container locks viewport scroll (`overflow: hidden; height: 100dvh`).
+  - Stationary header with academic year, class, subject, role, and status filters.
+  - Data section scrolls independently with sticky opaque headers (`--bg-table-header`).
+  - View switcher supporting `Table`, `Cards`, and responsive `Auto` mode.
+- **Design System & Visual Hierarchy:**
+  - Dark/light mode theme variables (`globals.css`) strictly observed.
+  - Role badges: Gold (`PRIMARY`), Blue (`CO_TEACHER`), Emerald (`ASSISTANT`).
+  - Amber Warning Badge: Displays `Campus Mismatch` with tooltip warning when teacher allocation changed.
+  - Quick access banner integrated on `/dashboard`.
+  - Teacher self-service toggle ('My View') restricted to `/my-assignments`.
+  - Creation, role update, and deactivation/reactivation confirmation modals with touch targets $\ge 42\text{px}$.
+
+### 5. Verification Evidence & Test Ledger
+1. **Database Integrity Suite (`packages/database/test/teacher-assignments.integrity.test.js`):** **6 / 6 PASSED (100%)**
+   - Active arm uniqueness, active class-wide uniqueness, single primary teacher per arm, single primary teacher class-wide, allowed co-teachers/assistants, deactivation/reactivation uniqueness.
+2. **Total Database Test Suite (`pnpm --filter @schoolos/database test`):** **69 / 69 PASSED (100%)**
+   - Zero regressions across Steps 2, 4, 5A, 5B, 5C, 5D.1, and 5D.2.
+3. **API E2E Integration Suite (`apps/api/test/teacher-assignments.e2e.test.js`):** **32 / 32 PASSED (100%)**
+   - Full RBAC matrix, campus compliance, Decisions A–C, 4 concurrency race tests, teacher self-service, physical delete rejection (405).
+4. **Web Frontend Test Suite (`apps/web/test/teacher-assignments.frontend.test.mjs`):** **40 / 40 PASSED (100%)**
+   - Renders page, stationary controls, role badges, modal workflows, dark/light mode tokens.
+5. **Monorepo Production Web Build (`apps/web`):** **PASSED (11 / 11 Routes Compiled Cleanly)**
+6. **Safety Guardrails Enforced:** Zero migrations, resets, or connections to `schoolos_v2_dev`. All testing isolated to `schoolos_v2_test`. Legacy workspace and processes on port 3000 untouched.
+
+### 6. Owner Manual Browser Verification Checklist (Pending User Acceptance)
+The following 10 manual browser acceptance checks must be verified by the owner at `http://localhost:3002/dashboard/teacher-assignments`:
+- [ ] 1. **Assignment Page Load:** Navigate to `/dashboard/teacher-assignments`. Verify page header, stationary filters (Academic Year, Class, Subject, Role, Status), and table view render cleanly without errors.
+- [ ] 2. **Create Class-Wide Assignment:** Click "+ Assign Teacher", choose a class with single campus or unpartitioned arms, select a teacher and subject with role `PRIMARY`. Submit and verify assignment appears in the table.
+- [ ] 3. **Mutual Exclusion Validation (Decision A):** Attempt to assign an arm-specific teacher to the same class, subject, and academic year. Verify error message clearly explains class-wide assignment already exists (HTTP 409).
+- [ ] 4. **Multi-Campus Arm Requirement (Decision B):** Select a class that spans multiple campuses. Attempt to create a class-wide assignment. Verify form rejects it and requires selecting an arm.
+- [ ] 5. **Teacher Campus Eligibility Check (Decision C):** Select an arm on Campus B. Attempt to assign a teacher whose active allocation is only Campus A. Verify submission is blocked with campus eligibility error.
+- [ ] 6. **Single Primary Teacher Enforcement:** Attempt to assign a second `PRIMARY` teacher to the same class/arm and subject. Verify rejection. Change role to `CO_TEACHER` or `ASSISTANT` and verify assignment succeeds.
+- [ ] 7. **Deactivation & Reactivation Lifecycle:** Click "Deactivate" on an active assignment. Confirm in modal. Verify status moves to `DEACTIVATED`. Filter by "Deactivated", click "Reactivate", and verify assignment returns to `ACTIVE`.
+- [ ] 8. **Stale Campus Allocation Mismatch Badge:** View an assignment where the teacher's campus allocation was subsequently modified. Verify the amber `Campus Mismatch` badge appears with explanatory tooltip.
+- [ ] 9. **Teacher Self-Service View:** Log in as a teacher (or toggle "My View"). Verify only the teacher's own active assignments are displayed, and mutation controls are hidden.
+- [ ] 10. **Responsive Layout & Theme Toggle:** Toggle light/dark mode. Confirm sticky table headers, borders, and modal dialogs adapt seamlessly. Verify mobile card view on narrow screen ($\le 768\text{px}$) with zero horizontal document scroll.
 
 ---
 

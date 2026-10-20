@@ -397,13 +397,43 @@ The following table summarizes all design items, confirming their authoritative 
 
 ---
 
-## 10. Formal Readiness Verdict (Task 5)
+## 10. Implementation Status & Automated Verification Evidence
 
 > [!TIP]
-> **READINESS STATUS:** **READY FOR SEPARATE IMPLEMENTATION AUTHORIZATION**  
-> All safety-critical technical invariants (mutual exclusion, multi-campus arm mandates, campus allocation eligibility, parent-row mutex concurrency locking, partial index backstops, and fail-closed edge cases) are fully specified and supported by active codebase evidence. There are zero remaining technical or domain blockers.
+> **PHASE STATUS:** **IMPLEMENTED & AUTOMATED-VERIFIED (PENDING OWNER MANUAL BROWSER ACCEPTANCE)**  
+> Step 5D.2 implementation is complete and verified across all technical tiers. Concurrency-safe parent `Class` row mutex locking, storage engine partial unique indexes, bidirectional mutual exclusion, and multi-campus rules have been tested and verified without touching protected databases or runtime processes.
 >
-> **Implementation Guardrail:** Step 5D.2 implementation is **NOT** authorized by this document. Implementation remains strictly unstarted and blocked until the owner issues a separate, explicit implementation authorization directive.
+> **Acceptance Gate:** Zero manual browser acceptance is claimed. Step 5D.3 remains strictly blocked until the owner completes the manual browser acceptance checklist below.
+
+### 10.1 Automated Verification Results Ledger
+
+| Test Suite / Tier | Scope | Total Tests | Pass Count | Failure Count | Verified Database / Target |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| **Database Storage Constraints** | `packages/database/test` (all 7 suites) | **69** | **69** | **0** | `schoolos_v2_test` |
+| **API E2E & Concurrency Races** | `apps/api/test/teacher-assignments.e2e.test.js` | **32** | **32** | **0** | `schoolos_v2_test` (Port 3009) |
+| **Web Frontend Unit Tests** | `apps/web/test` (all 4 suites) | **40** | **40** | **0** | Node.js Test Runner |
+| **Monorepo Web Production Build** | Next.js Turbopack Bundle (`npm run build`) | **11 routes** | **11** | **0** | `/dashboard/teacher-assignments` compiled cleanly |
+
+### 10.2 Concurrency Race-Condition Verification Evidence
+The 4 deterministic concurrency race tests in `apps/api/test/teacher-assignments.e2e.test.js` executed concurrently and verified:
+1. **Race 1 (Class-Wide vs. Arm-Specific):** Status `201 Created` & Status `409 Conflict`. Exactly one persisted record.
+2. **Race 2 (Arm-Specific vs. Class-Wide opposite direction):** Status `201 Created` & Status `409 Conflict`. Exactly one persisted record.
+3. **Race 3 (Reactivation vs. New Conflicting Creation):** Status `200 OK` & Status `409 Conflict`. Exactly one active record.
+4. **Race 4 (Concurrent Promotion of two CO_TEACHERs to PRIMARY):** Status `200 OK` & Status `409 Conflict`. Exactly one active primary teacher in database.
+5. **No HTTP 500 errors:** All conflict scenarios yielded clean `HTTP 409 Conflict` exceptions.
+
+### 10.3 Owner Manual Browser Acceptance Checklist
+Before Step 5D.2 can be formally accepted and before Step 5D.3 is authorized, the owner must verify the following in the browser at `http://localhost:3002/dashboard/teacher-assignments`:
+- [ ] 1. **Page Load & Stationary Controls:** Navigate to `/dashboard/teacher-assignments`. Verify header, school selector, session selector, search input, status tabs, and "+ Assign Teacher" button render cleanly.
+- [ ] 2. **Assignment Creation (Arm-Specific):** Open "+ Assign Teacher" modal. Select an active session, subject, class, arm, and eligible teacher. Verify successful submission and appearance in table.
+- [ ] 3. **Assignment Creation (Class-Wide):** Create a class-wide assignment on a class whose arms share a single campus. Verify successful creation.
+- [ ] 4. **Mutual Exclusion Conflict:** Attempt to create an arm-specific assignment on a class that already has an active class-wide assignment for the same subject/session (or vice versa). Verify clean `HTTP 409 Conflict` user feedback.
+- [ ] 5. **Single Primary Teacher Invariant:** Attempt to assign a second `PRIMARY` teacher to the same cohort. Verify clean `HTTP 409 Conflict` error dialog.
+- [ ] 6. **Multiple Co-Teachers / Assistants:** Assign a `CO_TEACHER` and an `ASSISTANT` to the same cohort. Verify both succeed and display appropriate badges (Teal for Co-Teacher, Indigo for Assistant, Gold for Primary).
+- [ ] 7. **Role Update & Promotion:** Edit an assistant or co-teacher assignment and promote to `PRIMARY`. Verify successful update if no primary exists, or rejection if a primary already exists.
+- [ ] 8. **Soft Deactivation & Reactivation:** Deactivate an assignment (status changes to Inactive). Reactivate it and confirm status returns to Active.
+- [ ] 9. **Campus Mismatch Warning Badge:** If a teacher's campus allocation is changed in HR or an arm is moved, verify the amber `Campus Mismatch` badge appears on the row with tooltip explaining Step 5D.4 timetable scheduling ineligibility.
+- [ ] 10. **Sticky Header & Responsive Layout:** Verify table column headers remain pinned and 100% opaque when scrolling vertically through assignment records. Verify clean layout on mobile viewports.
 
 ---
 

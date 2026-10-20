@@ -17,7 +17,8 @@ import {
   AlertCircle,
   Briefcase,
   FolderTree,
-  BookOpen
+  BookOpen,
+  GraduationCap
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -479,6 +480,55 @@ export default function DashboardPage() {
           style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
         >
           <span>Manage Subjects</span>
+          <ArrowRight size={16} />
+        </button>
+      </section>
+
+      {/* Step 5D.2: Teacher Subject Assignments & Class-Arm Linkage Quick Access Banner */}
+      <section className="glass-panel" style={{
+        padding: '1.25rem 1.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(20, 184, 166, 0.15) 100%)',
+        border: '1px solid rgba(245, 158, 11, 0.35)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '10px',
+            background: 'rgba(245, 158, 11, 0.2)',
+            border: '1px solid var(--gold-primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#FDE68A'
+          }}>
+            <GraduationCap size={22} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              Teacher Subject Assignments
+              <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(20, 184, 166, 0.2)', color: '#5EEAD4', border: '1px solid rgba(20, 184, 166, 0.4)' }}>
+                Step 5D.2 Slice
+              </span>
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Pedagogical Cohort Assignments, Arm Mutex Serialization & Multi-Campus Compliance
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="nav-teacher-assignments-btn"
+          onClick={() => router.push('/dashboard/teacher-assignments')}
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
+        >
+          <span>Manage Assignments</span>
           <ArrowRight size={16} />
         </button>
       </section>

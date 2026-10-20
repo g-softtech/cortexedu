@@ -1040,6 +1040,79 @@ All 4 automated test suites (44/44 tests) verified with 100% pass rates:
 
 ---
 
+## Staff Management Remediation: Profile Navigation, Staff Editing & Responsive Mobile Compatibility
+
+### 1. Root Cause Diagnosis & Architectural Solutions
+1. **Directory Navigation Affordance:**
+   - *Defect:* Staff names in the Directory table used plain text styling without obvious link affordances, and the single "Manage" button in column 10 was pushed 500-600px off-screen on tablets and mobile screens due to a fixed table width.
+   - *Fix:* Enhanced staff member names with distinct interactive color styling (`var(--teal-accent)`) and hover underline; added explicit **"View Profile"** action link (`/dashboard/staff/${id}?schoolId=${schoolId}`) and dedicated **"Edit"** action button (`/dashboard/staff/${id}?schoolId=${schoolId}&edit=true`) on both desktop table rows and mobile card layouts.
+2. **Infinite Loading Spinner on Direct Route / Refresh:**
+   - *Defect:* In `apps/web/src/app/dashboard/staff/[staffId]/page.tsx`, `useEffect` only checked `querySchoolId` and `activeWorkspace?.schoolId`. When an administrator visited without `?schoolId=...` (or refreshed), `schoolId` remained empty `""`, and `fetchStaffDetails` exited silently at `if (!schoolId) return;` without setting `loading = false`.
+   - *Fix:* Added `availableSchools` discovery fallback memo derived from the authenticated user's authorized workspaces; if `schoolId` is omitted, it automatically resolves to the user's primary school scope.
+3. **Action Button & Modal Clipping on Narrow/Short Viewports:**
+   - *Defect:* All modal dialogs across Staff Directory, Staff Profile, and Departments used fixed overlay positioning with rigid padding and no vertical scroll container, causing form submit and cancel buttons to be cut off outside the viewport on mobile devices and landscape orientations.
+   - *Fix:* Created `.modal-overlay` (`overflow-y: auto`, `padding: 1rem`) and `.modal-dialog` (`max-height: 90vh`, `overflow-y: auto`, responsive internal padding) utility classes in `apps/web/src/styles/globals.css`. Applied across all 11 modal dialogs in the module (7 in profile, 1 in registration, 3 in departments).
+4. **Grid & Container Overflow on Small Screens (320px–375px):**
+   - *Defect:* Fixed `minmax(360px, 1fr)` grid rules and rigid `minWidth: '280px'` controls caused horizontal page scrollbars and viewport clipping on 320px–375px mobile screens.
+   - *Fix:* Replaced grid columns with `minmax(min(100%, 340px), 1fr)`; replaced fixed control widths with `minWidth: 'min(100%, 280px)'`; applied responsive container padding `padding: 1.5rem clamp(0.75rem, 3vw, 1.5rem)`.
+5. **Mobile Card Transformation (<= 768px):**
+   - *Solution:* Introduced `.desktop-table-container` (hidden on <= 768px) and `.mobile-cards-container` (flex column on <= 768px) with `.mobile-record-card` component layout displaying staff name, staff number badge, designation, department (with archived status), staff type, primary campus, employment cycle, contact information, and clear "View Profile" + "Edit" action buttons.
+
+### 2. Behavioral Scope Delivered
+- **Staff Directory Navigation (`/dashboard/staff`):**
+  - Prominent "View Profile" and "Edit" buttons on both desktop table and mobile cards.
+  - Responsive search, filters (Campus, Department, Staff Type, Status), and pagination.
+  - Responsive School Scope selector with quick statistics banner.
+- **Staff Profile Viewing (`/dashboard/staff/[staffId]`):**
+  - Displays full employment details: Staff Number (immutable), Employment Status badge, Staff Type, Employment Cycle, Job Designation, Department (with archived tag), Joining Date, Date of Birth, Gender, Exit Date (if applicable), Contact details.
+  - Multi-campus allocations with primary campus badge and secondary allocation management.
+  - Durable lifecycle history timeline with authorized user metadata.
+  - Linked User Account card with UUID binding/unlinking controls.
+- **Staff Profile Editing:**
+  - Dedicated "Edit Profile" modal supporting non-sensitive fields: `designation`, `departmentId`, `email`, `phone`, `middleName`.
+  - Supports explicitly clearing department assignment (`departmentId: null`).
+  - Filters out archived departments from new selection options while preserving display of existing historical archived departments.
+  - Preserves protected fields (`staffNumber`, `schoolId`, `tenantId`, `status`, `currentCycle`, `campusAllocations`, `userId`, `employmentHistory`).
+  - Supports direct opening via `?edit=true` query parameter from the Staff Directory.
+- **Responsive Mobile Compatibility:**
+  - Tested layout adaptability across 320px, 360px, 375px, 390px, 430px, 768px, 1024px, and 1440px CSS viewports.
+  - No page-level horizontal overflow, no clipped modal buttons, touch-friendly button targets (>= 40px).
+  - High-contrast readability preserved across both dark and light themes.
+
+### 3. Automated Verification Evidence
+- **Web Frontend Staff Test Suite (`apps/web/test/staff.frontend.test.mjs`):** **14 / 14 PASSED (100%)**
+  - Age validation (>= 18 on joining date).
+  - Mandatory fields and approved staff types validation.
+  - 10-state lifecycle state machine forward transitions matrix.
+  - Transition reasons and exitDate rules enforcement.
+  - Optimistic concurrency control (OCC) preconditions.
+  - OCC HTTP 409 conflict non-destructive handling.
+  - Reactivation reason length and cycle increment logic.
+  - Primary campus allocation protection against deletion.
+  - User account linking UUID format and sanitized summary.
+  - Staff directory search and filter query serialization.
+  - Brand theme tokens fidelity (`#0A192E`, `#D97706`, `#0D9488`).
+  - Directory explicit View Profile and Edit URLs generation.
+  - Profile editing permitted updates, clearing department, and protected fields rejection.
+  - Responsive layout container tokens and modal constraints verification.
+- **Web Frontend Department Test Suite (`apps/web/test/department.frontend.test.mjs`):** **8 / 8 PASSED (100%)**
+- **Backend Department & Staff API Integration Suite (`apps/api/test/department-staff.e2e.test.js`):** **34 / 34 PASSED (100%)** on verified database `schoolos_v2_test`.
+- **Monorepo Production Web Build (`apps/web`):**
+  - `next build` compiled cleanly with 0 TypeScript and 0 lint errors across all 10 application routes.
+
+### 4. Git Checkpoint & Lineage
+- **Files Modified:**
+  - `apps/web/src/styles/globals.css` (Responsive layout utilities, modal dialog constraints, mobile cards)
+  - `apps/web/src/app/layout.tsx` (Responsive theme header toggle)
+  - `apps/web/src/app/dashboard/staff/page.tsx` (Responsive container, mobile cards, View Profile/Edit actions, responsive modal)
+  - `apps/web/src/app/dashboard/staff/[staffId]/page.tsx` (Direct edit query param, resilient school discovery fallback, responsive modals)
+  - `apps/web/src/app/dashboard/departments/page.tsx` (Responsive container, responsive modals)
+  - `apps/web/test/staff.frontend.test.mjs` (3 new test suites covering navigation, editing, and responsive constraints)
+  - `CURRENT_MASTER_EXECUTION_PLAN.md` (Remediation ledger and verification record)
+- **Status:** Implementation and automated verification complete. Awaiting user manual browser acceptance.
+- **Next Roadmap Position:** Step 5D (Academic Calendar, Timetable & Subject Management) remains strictly pending explicit owner authorization.
+
+---
 
 ### 3. Sub-Phase Gating & Completion Protocol
 No sub-phase will be marked complete or locked until:

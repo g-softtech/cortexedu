@@ -1,6 +1,6 @@
 # SchoolOS v2 — Step 5D.2: Teacher Subject Assignments and Class-Arm Linkage — Final Design Contract & Implementation Readiness Gate
 
-**Document Version:** 4.0.0 (Hardened Concurrency Proof & Reusable Phase Protocol)  
+**Document Version:** 4.1.0 (Final Hardened Concurrency Proof & Reusable Phase Protocol)  
 **Status:** **READY FOR SEPARATE IMPLEMENTATION AUTHORIZATION (DESIGN HARDENED — IMPLEMENTATION STRICTLY NOT AUTHORIZED)**  
 **Creation Date:** 20 October 2026  
 **Last Updated:** 20 October 2026  
@@ -130,7 +130,7 @@ sequenceDiagram
     Note over Request 2,PG: Request 2 cleanly aborts with HTTP 409 Conflict
 ```
 
-#### The Protocol Specifications:
+#### Protocol Specifications:
 1. **Stable Serialization Point:**
    Every assignment mutation targeting a class acquires an exclusive row lock on the parent `Class` row:
    ```sql
@@ -148,9 +148,10 @@ sequenceDiagram
    - Role updates (`PATCH /teacher-assignments/:id` where role changes to `PRIMARY`)
    - Arm reassignment (`PATCH /teacher-assignments/:id` where arm changes)
    - Status changes (`POST /teacher-assignments/:id/deactivate`)
-   *Relational Immutability:* To prevent cross-class lock deadlocks, `classId`, `subjectId`, and `academicYearId` are **immutable** on existing assignments. To change a class, subject, or academic session, the existing record must be deactivated and a new assignment created.
-4. **Deterministic Deadlock-Free Guarantee:**
-   Because `classId` is immutable, every transaction acquires at most **ONE** `Class` row lock. When an operation acquires at most one lock, **deadlocks are mathematically impossible** ($D = 0$).
+   *Relational Immutability:* To eliminate cross-class multi-lock acquisition, `classId`, `subjectId`, and `academicYearId` are **immutable** on existing assignments. To change a class, subject, or academic session, the existing record must be deactivated and a new assignment created.
+4. **Deadlock Analysis & Boundary Scope:**
+   - *Application-Level Locks:* Because `classId` is immutable, each teacher assignment mutation acquires at most **ONE** application-level row lock (`Class FOR UPDATE`). When every transaction acquires $\le 1$ application lock, application-level deadlocks are mathematically impossible.
+   - *PostgreSQL Foreign Key Locks (`FOR KEY SHARE`):* In PostgreSQL, inserting into `teacher_subject_assignments` internally places `FOR KEY SHARE` locks on referenced rows (`staff_profiles`, `subjects`, `academic_years`, `class_arms`). To prevent theoretical lock-inversion deadlocks between teaching assignment mutations and concurrent HR staff updates or academic term changes, the service must execute assignment mutations promptly without interleaving external service calls.
 5. **Post-Lock Bidirectional Conflict Re-check:**
    - *If creating class-wide (`classArmId == null`):*
      ```sql
@@ -181,15 +182,16 @@ sequenceDiagram
 
 ### 4.3 Deterministic Concurrency Test Plan with Test Barrier
 To verify concurrency deterministically without relying on event-loop timing:
-1. **Coordination Barrier:** In the automated test suite, two concurrent worker routines are synchronized using an asynchronous barrier latch (`new Promise(resolve => ...)`) ensuring both workers have initiated HTTP requests before either transaction completes.
-2. **Test Invariant Assertions:**
-   - In a race between 1 class-wide and 1 arm-specific request:
-     - Exactly ONE returns `HTTP 201 Created`.
-     - Exactly ONE returns `HTTP 409 Conflict`.
-     - Total active assignments in database equals 1.
-   - In a race between 2 concurrent Reactivations:
-     - Exactly ONE returns `HTTP 200 OK`.
-     - Exactly ONE returns `HTTP 409 Conflict`.
+1. **Barrier Synchronization Mechanics:** In automated integration tests, two concurrent client routines are synchronized via a deterministic latch:
+   - Client 1 begins transaction, acquires `Class` lock, and pauses at a test barrier (e.g. an asynchronous latch promise or controlled test delay).
+   - Client 2 begins transaction and issues `SELECT ... FOR UPDATE` on the same `Class`. Client 2 is verified to enter PostgreSQL lock wait state (`pg_stat_activity` wait_event_type = 'Lock').
+   - The barrier releases Client 1 to insert and commit.
+   - Client 2 unblocks, re-queries inside its post-lock check, detects the committed conflict, and aborts with `HTTP 409 Conflict`.
+2. **Mandatory Race Test Cases:**
+   - **Race 1 (Class-Wide vs. Arm-Specific):** Client 1 class-wide vs. Client 2 arm $\rightarrow$ exactly one `201`, exactly one `409`.
+   - **Race 2 (Arm-Specific vs. Class-Wide):** Client 1 arm vs. Client 2 class-wide $\rightarrow$ exactly one `201`, exactly one `409`.
+   - **Race 3 (Simultaneous Reactivations):** Client 1 reactivates arm vs. Client 2 creates class-wide $\rightarrow$ exactly one `200/201`, exactly one `409`.
+   - **Race 4 (Simultaneous Primary Promotion):** Two co-teachers promoted to `PRIMARY` simultaneously $\rightarrow$ exactly one `200`, exactly one `409`.
 
 ---
 
@@ -199,14 +201,14 @@ The following table details the deterministic treatment for all campus scenarios
 
 | Scenario | Authoritative Contract Behavior | Error / Lifecycle Outcome | Classification |
 | :--- | :--- | :--- | :--- |
-| **Arm has an explicit campus (`classArm.campusId != null`)** | Validate teacher allocation against `classArm.campusId` (`staffProfile.primaryCampusId === arm.campusId || staffProfile.campusAllocations.some(ca => ca.campusId === arm.campusId)`). | If mismatch: `HTTP 400 Bad Request ("Assigned teacher is not allocated to the campus where this class arm is located.")` | **Owner Approved (Decision C)** |
-| **Arm has no explicit campus (`classArm.campusId == null`)** | • In single-campus school: Arm implicitly belongs to school's only campus. Validate teacher primary campus.<br>• In multi-campus school: Fail closed; physical location is indeterminate. | In multi-campus school: `HTTP 400 Bad Request ("Class arm lacks campus assignment in a multi-campus school. Configure campus on class arm before assigning teacher.")` | **Technical Rule (Fail-Closed)** |
+| **Arm has an explicit campus (`classArm.campusId != null`)** | Server verifies teacher allocation against `classArm.campusId` (`staffProfile.primaryCampusId === arm.campusId || staffProfile.campusAllocations.some(ca => ca.campusId === arm.campusId)`). | If mismatch: `HTTP 400 Bad Request ("Assigned teacher is not allocated to the campus where this class arm is located.")` | **Owner Approved (Decision C)** |
+| **Arm has no explicit campus (`classArm.campusId == null`)** | • In single-campus school (verified via `count(active campuses) === 1`): Arm implicitly belongs to school's only campus. Validate teacher primary campus.<br>• In multi-campus school (`count(active campuses) > 1`): Fail closed; physical location is indeterminate. Never infer from user or teacher. | In multi-campus school: `HTTP 400 Bad Request ("Class arm lacks campus assignment in a multi-campus school. Configure campus on class arm before assigning teacher.")` | **Technical Rule (Fail-Closed)** |
 | **Class has arms across multiple campuses** | **Decision B:** Class-wide assignments are strictly prohibited. All assignments must be arm-specific. | If `classArmId == null`: `HTTP 400 Bad Request ("Class has arms stationed across multiple campuses. Assignments must be arm-specific rather than class-wide.")` | **Owner Approved (Decision B)** |
 | **Class has arms but campus coverage is incomplete** | Fail closed: If any arm lacks a campus in a multi-campus school, class-wide assignment is rejected and unassigned arms cannot receive teachers. | `HTTP 400 Bad Request ("Class arm campus coverage is incomplete.")` | **Technical Rule (Fail-Closed)** |
 | **Class has no arms (`class.arms.length == 0`)** | • In single-campus school: Class-wide assignment allowed and anchored to single campus.<br>• In multi-campus school: Unpartitioned class has no physical campus anchor; class-wide assignment is blocked until an arm with campus is defined. | In multi-campus school: `HTTP 400 Bad Request ("Cannot assign teacher to unpartitioned class in multi-campus school. Define class arms with campuses first.")` | **Technical Rule (Fail-Closed)** |
 | **Campus-restricted administrator (`access.campusId != null`)** | • Can ONLY manage assignments for arms stationed at `access.campusId`.<br>• Strictly prohibited from creating class-wide assignments in multi-campus schools. | • Arm mismatch: `HTTP 403 Forbidden ("Cannot manage teaching assignments outside your authorized campus.")`<br>• Class-wide attempt: `HTTP 403 Forbidden ("Campus-restricted administrators cannot create class-wide assignments.")` | **Verified v2 Behavior** |
-| **Teacher allocation changes in Step 5C HR** | Existing assignments are NOT deleted (audit integrity). UI renders an amber warning badge (`Campus Allocation Mismatch`). | Future mutations/reactivations re-validate eligibility at execution time. | **Technical Rule (Non-Destructive)** |
-| **Arm is reassigned to another campus in Step 4** | Existing assignments remain intact in database. UI flags assignment with `Campus Mismatch`. | Future mutations/reactivations re-validate eligibility against updated campus. | **Technical Rule (Non-Destructive)** |
+| **Teacher allocation changes in Step 5C HR** | Existing assignments are NOT deleted (audit integrity). UI renders an amber warning badge (`Campus Allocation Mismatch`). In Step 5D.4, the assignment becomes **ineligible for new timetable slot allocation** until resolved. | **Resolution Workflow:** Administrator must either (a) deactivate assignment in 5D.2 and reassign to an allocated teacher, or (b) allocate teacher to the campus in Step 5C HR. | **Technical Rule (Non-Destructive & Blocked Scheduling)** |
+| **Arm is reassigned to another campus in Step 4** | Existing assignments remain intact in database. UI flags assignment with `Campus Mismatch`. Downstream timetable scheduling is blocked for that assignment. | **Resolution Workflow:** Administrator must reassign eligible staff or adjust arm allocation before timetable scheduling can proceed. | **Technical Rule (Non-Destructive & Blocked Scheduling)** |
 
 ---
 
@@ -302,7 +304,7 @@ Base Path: `/api/v1/teacher-assignments` | Guard: `JwtAuthGuard`
 export class CreateTeacherAssignmentDto {
   @IsUUID()
   @IsNotEmpty()
-  academicYearId: string;
+  academicYearId: string; // Mandatory explicit parameter
 
   @IsUUID()
   @IsNotEmpty()
@@ -318,7 +320,7 @@ export class CreateTeacherAssignmentDto {
 
   @IsUUID()
   @IsOptional()
-  classArmId?: string;
+  classArmId?: string; // Null indicates class-wide
 
   @IsEnum(AssignmentRole)
   @IsOptional()

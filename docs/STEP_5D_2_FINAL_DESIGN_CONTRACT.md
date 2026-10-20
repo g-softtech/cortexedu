@@ -1,7 +1,7 @@
 # SchoolOS v2 — Step 5D.2: Teacher Subject Assignments and Class-Arm Linkage — Final Design Contract & Implementation Readiness Gate
 
-**Document Version:** 2.0.0 (Remediated Design Review)  
-**Status:** **DESIGN CONTRACT & IMPLEMENTATION READINESS GATE (REVISED — IMPLEMENTATION BLOCKED AWAITING OWNER DECISIONS)**  
+**Document Version:** 3.0.0 (Owner Decisions Reconciled)  
+**Status:** **DESIGN CONTRACT & IMPLEMENTATION READINESS GATE (OWNER DECISIONS RECONCILED — IMPLEMENTATION AWAITING SEPARATE EXPLICIT AUTHORIZATION)**  
 **Creation Date:** 20 October 2026  
 **Last Updated:** 20 October 2026  
 **Scope Boundary:** Design & Architecture Only — No Implementation Authorized  
@@ -10,20 +10,43 @@
 
 ---
 
-## 1. Executive Summary & Purpose
+## 1. Owner Decision Record (Settled & Approved)
 
-Following the formal owner acceptance of **Step 5D.1 (Subject Catalog and Department Association)** on 20 October 2026, and subsequent architectural review of the preliminary Step 5D.2 proposal, this document establishes the remediated, production-grade architectural and domain design contract for **Step 5D.2: Teacher Subject Assignments and Class-Arm Linkage**.
-
-This contract resolves critical gaps identified during review:
-1. **Verified Authorization Matrix:** Replaces assumed blanket permissions with the exact, verified v2 identity checks (`User`, `TenantMembership`, `MemberRoleAssignment.role.code`, `UserSchoolAccess`, and campus restrictions).
-2. **PostgreSQL NULL Uniqueness Semantics:** Corrects the database uniqueness model to safely handle nullable `classArmId` and active vs. inactive assignment records using distinct partial unique indexes.
-3. **Campus Scope & Teacher Allocation Invariants:** Factually defines relationships among `Class`, `ClassArm`, `Campus`, `StaffProfile`, and `StaffCampusAllocation`, highlighting multi-campus policy choices.
-4. **Assignment Roles & Overlap Rules:** Formalizes the semantic boundaries of `PRIMARY`, `CO_TEACHER`, and `ASSISTANT`, defining class-wide versus arm-specific mutual exclusion.
-5. **Academic Year & Workload Ownership:** Establishes unambiguous academic year validation and recommends deferring nominal weekly period tracking (`periodsPerWeek`) to avoid split data ownership with future timetable modules.
-6. **Explicit Implementation Readiness Gate:** Formally classifies design items and identifies blocking policy decisions that require explicit owner sign-off before implementation can be authorized.
+On 20 October 2026, the product owner reviewed the Step 5D.2 design review report and formally approved the four core architectural decisions and the concurrency-safety requirement. 
 
 > [!IMPORTANT]
-> **Implementation Guardrail:** Step 5D.2 implementation is **NOT** authorized. This document is strictly an architectural blueprint and readiness gate. No application source code, Prisma schema definitions, database records, migrations, or dev processes shall be modified until the owner reviews this document and grants explicit, separate implementation authorization.
+> **Owner Status:** **Owner Approved — Design Only; Implementation Not Authorized**.  
+> The following decisions are fully settled in the design contract. No application code, database migrations, or schema changes are authorized until the owner issues a separate, explicit implementation directive.
+
+### 1.1 Decision A — Class-Wide vs. Arm-Specific Assignment Overlap
+- **Decision:** **APPROVED (Mutual Exclusion Policy).**
+- **Contract Rule:** Class-wide and arm-specific assignments are **strictly mutually exclusive** for the same subject, class, academic year, and school.
+- **Two-Way Enforcement:**
+  1. **Class-Wide Pre-emption:** An attempt to create a class-wide assignment (`classArmId = null`) MUST be rejected (`HTTP 409 Conflict`) if any active arm-specific assignment (`classArmId != null`) already exists for that `(tenantId, schoolId, academicYearId, classId, subjectId)`.
+  2. **Arm-Specific Pre-emption:** An attempt to create an arm-specific assignment (`classArmId != null`) MUST be rejected (`HTTP 409 Conflict`) if an active class-wide assignment (`classArmId = null`) already exists for that `(tenantId, schoolId, academicYearId, classId, subjectId)`.
+- **Role Scope:** Mutual exclusion applies across **all supported roles** (`PRIMARY`, `CO_TEACHER`, `ASSISTANT`). If a class is managed class-wide for a subject, no teacher may hold an arm-level assignment for that subject. If a class is split into arms for a subject, all teaching assignments for that subject must be assigned at the arm level.
+
+### 1.2 Decision B — Multi-Campus Classes
+- **Decision:** **APPROVED (Arm-Specific Mandate for Multi-Campus Classes).**
+- **Contract Rule:** Where a class has arms distributed across multiple campuses (e.g., Grade 10 Gold at Main Campus, Grade 10 Silver at North Campus), **class-wide assignments are strictly prohibited**.
+- **Enforcement:** The service layer detects whether active arms for the target class are stationed across more than one campus. If so, any request with `classArmId = null` is rejected with `HTTP 400 Bad Request ("Class has arms stationed across multiple campuses. Assignments must be arm-specific rather than class-wide.")`.
+
+### 1.3 Decision C — Teacher Campus Allocation Eligibility
+- **Decision:** **APPROVED (Mandatory Campus Allocation Matching).**
+- **Contract Rule:** For arm-specific assignments, the assigned teacher MUST possess a matching active campus allocation.
+- **Enforcement:** The teacher's `StaffProfile` record must satisfy:
+  `staffProfile.primaryCampusId === classArm.campusId || staffProfile.campusAllocations.some(ca => ca.campusId === classArm.campusId)`
+  If the teacher is not allocated to the arm's campus, the request is rejected with `HTTP 400 Bad Request ("Assigned teacher is not allocated to the campus where this class arm is located.")`.
+
+### 1.4 Decision D — Workload Field Deferral
+- **Decision:** **APPROVED (Defer Workload Tracking to Later Phases).**
+- **Contract Rule:** The nominal weekly workload field `periodsPerWeek` is **deferred to Step 5D.3 (Class Curriculum Offerings) and Step 5D.4 (Timetable Scheduling Grid)**.
+- **Enforcement:** `periodsPerWeek` is entirely omitted from the `TeacherSubjectAssignment` database model and API DTOs in Step 5D.2, eliminating split data ownership between assignment records and future timetable grids.
+
+### 1.5 Concurrency-Safety Condition
+- **Decision:** **REQUIRED.**
+- **Contract Rule:** The system must implement a database-enforced concurrency strategy ensuring that two simultaneous, conflicting requests (e.g. concurrent class-wide and arm-specific creation) cannot both commit.
+- **Specification:** Fully detailed in Section 4 below, featuring parent-row mutex locking (`SELECT ... FROM "classes" WHERE id = :classId FOR UPDATE`), partial unique indexes, and automated concurrency race condition tests.
 
 ---
 
@@ -40,15 +63,13 @@ Step 5D.2 is strictly focused on administrative assignment and teacher-level vis
 
 ### 2.2 Strict Domain Boundaries & Conceptual Distinctions
 
-To prevent architectural drift and scope creep into subsequent roadmap phases, Step 5D.2 enforces the following hard conceptual boundaries:
-
 | Dimension | In Step 5D.2 (Teacher Subject Assignments) | NOT in Step 5D.2 (Deferred to Later Roadmap Phases) |
 | :--- | :--- | :--- |
-| **Organizational vs. Academic** | **Teaching Assignment:** Academic duty linking a teacher to a subject and class/arm for instruction. | **HR Department (`Department`):** Organizational reporting and administrative cost center (governed by Step 5C.1). A teacher in the "Science Department" can be assigned to teach "Basic Science" in Junior Secondary and "Biology" in Senior Secondary. Department affiliation does NOT automatically create or restrict teaching assignments. |
-| **Catalog vs. Offering** | **Subject Record (`Subject`):** Canonical catalog entry (e.g., "Mathematics", "MAT101") from the accepted Step 5D.1 catalog. | **Class Subject Offerings (`ClassSubjectOffering` / `SubjectGroup`):** Formal curriculum tracks, elective rules, and cohort-specific subject offerings (Deferred to **Step 5D.3**). In Step 5D.2, assignments link directly to active `Subject` catalog items. |
-| **Assignment vs. Schedule** | **Teaching Duty Contract:** "Mr. Adebayo is assigned as Primary Teacher for Mathematics in Grade 10 Arm A." | **Timetable Grid (`TimetableEntry`):** Day-of-week, period slot, bell schedule, room assignment, and collision grid (Deferred to **Step 5D.4**). Nominal weekly periods (`periodsPerWeek`) are recommended for deferral to Step 5D.3/5D.4. |
+| **Organizational vs. Academic** | **Teaching Assignment:** Academic duty linking a teacher to a subject and class/arm for instruction. | **HR Department (`Department`):** Organizational reporting and administrative cost center (governed by Step 5C.1). Department affiliation does NOT automatically create or restrict teaching assignments. |
+| **Catalog vs. Offering** | **Subject Record (`Subject`):** Canonical catalog entry (e.g., "Mathematics", "MAT101") from the accepted Step 5D.1 catalog. | **Class Subject Offerings (`ClassSubjectOffering` / `SubjectGroup`):** Formal curriculum tracks, elective rules, and cohort-specific subject offerings (Deferred to **Step 5D.3**). |
+| **Assignment vs. Schedule** | **Teaching Duty Contract:** "Mr. Adebayo is assigned as Primary Teacher for Mathematics in Grade 10 Arm A." | **Timetable Grid (`TimetableEntry`):** Day-of-week, period slot, bell schedule, room assignment, and collision grid (Deferred to **Step 5D.4**). |
 | **Cohort Scope** | **Class & Optional Class Arm:** A teacher can be assigned to an entire cohort (`classArmId = null`) or to a specific section (`classArmId = "arm-uuid"`). | **Student Group / Individual Tutoring:** Individual student enrollment links (governed by Step 5B) or ad-hoc student sets. |
-| **Curriculum Content** | **Subject Metadata:** Name, code, description, and status. | **Lesson Notes & Scheme of Work:** Syllabus tracking, weekly lesson notes, lesson plan approvals, and content delivery (tracked as mandatory future roadmap requirements post-5D.2). |
+| **Curriculum Content** | **Subject Metadata:** Name, code, description, and status. | **Lesson Notes & Scheme of Work:** Syllabus tracking, weekly lesson notes, lesson plan approvals, and content delivery (mandatory future roadmap post-5D.2). |
 
 ---
 
@@ -56,10 +77,10 @@ To prevent architectural drift and scope creep into subsequent roadmap phases, S
 
 ### 3.1 Verified v2 Authorization Mechanics
 
-An exhaustive code audit of `apps/api/src/modules` (`identity`, `academics`, `staff`, `departments`, `students`, `subjects`) reveals that SchoolOS v2 enforces authorization through **service-level contextual evaluation** rather than route-level dynamic RBAC permission tables:
+An exhaustive code audit of `apps/api/src/modules` (`identity`, `academics`, `staff`, `departments`, `students`, `subjects`) establishes that SchoolOS v2 enforces authorization via **service-level contextual evaluation**:
 
 1. **Authentication:**
-   `JwtAuthGuard` validates the Bearer token and injects `req.user = { sub: userId, email: string }`.
+   [`JwtAuthGuard`](file:///C:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/apps/api/src/modules/identity/guards/jwt-auth.guard.ts) validates the Bearer token and injects `req.user = { sub: userId, email: string }`.
 2. **Context Resolution:**
    The service queries the database for `User` including `tenantMemberships` (with `roleAssignments.role`) and `schoolAccess` (with `school`, `campus`).
 3. **Hierarchical Access Evaluation:**
@@ -74,9 +95,7 @@ An exhaustive code audit of `apps/api/src/modules` (`identity`, `academics`, `st
 
 ### 3.2 Operation-to-Permission Matrix
 
-The table below outlines the verified effective authorization rules for all Step 5D.2 operations:
-
-| Operation | `SUPER_ADMIN` | `TENANT_ADMIN` | `SCHOOL_ADMIN` (School-Wide) | `SCHOOL_ADMIN` (Campus-Restricted) | `TEACHER` | Other / Student / Guardian |
+| Operation | `SUPER_ADMIN` | `TENANT_ADMIN` | `SCHOOL_ADMIN` (School-Wide) | `SCHOOL_ADMIN` (Campus-Restricted) | `TEACHER` | Other / Student / Guest |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`GET /teacher-assignments`** (List All) | Allowed | Allowed | Allowed | Allowed (Auto-filtered to authorized campus) | **Denied (403)** | **Denied (403)** |
 | **`GET /teacher-assignments/my-assignments`** | Allowed | Allowed | Allowed | Allowed | **Allowed** (Self only: `staffProfile.userId == req.user.sub`) | **Denied (403)** |
@@ -102,257 +121,137 @@ To guarantee absolute tenant and school isolation without data leakage:
 
 ---
 
-## 4. Database-Enforced Uniqueness & Concurrency Strategy
+## 4. Concurrency-Safe Overlap Strategy & Transactional Architecture
 
-### 4.1 PostgreSQL NULL Semantics & Partial Unique Indexes
+### 4.1 The Concurrency Race Condition Problem
 
-In SQL and PostgreSQL standard semantics, `NULL != NULL`. A standard composite unique constraint:
-`UNIQUE (tenantId, schoolId, academicYearId, staffProfileId, subjectId, classId, classArmId)`
-**fails silently** for class-wide assignments (`classArmId IS NULL`) because PostgreSQL treats each `NULL` as a distinct value. This would permit an infinite number of duplicate class-wide assignments for the same teacher and subject.
+In PostgreSQL standard `READ COMMITTED` isolation, sequential validation queries inside a naive transaction are susceptible to phantom read races:
+1. Request 1 attempts to create a class-wide assignment (`classArmId = null`) for Class C, Subject S, Year Y. It queries for existing arm assignments and finds 0 rows.
+2. Request 2 simultaneously attempts to create an arm-specific assignment (`classArmId = "arm-A"`) for Class C, Subject S, Year Y. It queries for existing class-wide assignments and finds 0 rows.
+3. Both requests proceed to `INSERT` and `COMMIT`.
+4. Result: Both incompatible rows commit, violating Decision A.
 
-Furthermore, because SchoolOS v2 mandates non-destructive lifecycles (`status = ACTIVE | INACTIVE`), historical deactivations must not permanently block re-assignment in future sessions or upon reactivation.
+Because class-wide rows (`classArmId IS NULL`) and arm-specific rows (`classArmId IS NOT NULL`) have different key shapes, PostgreSQL partial unique indexes cannot natively bridge the cross-shape mutual exclusion constraint.
 
-To solve both requirements safely without complex triggers, the database schema implements **two distinct partial unique indexes**:
+### 4.2 Concrete Mutex Coordination Strategy
 
-#### Index 1: Arm-Specific Active Assignment Uniqueness
-Prevents assigning the same teacher to the same arm, subject, and session more than once while active:
-```sql
-CREATE UNIQUE INDEX "idx_active_teacher_arm_assignment"
-ON "teacher_subject_assignments" (
-  "tenantId", 
-  "schoolId", 
-  "academicYearId", 
-  "staffProfileId", 
-  "subjectId", 
-  "classId", 
-  "classArmId"
-)
-WHERE "status" = 'ACTIVE' AND "classArmId" IS NOT NULL;
+To guarantee that two conflicting concurrent requests can never both commit, SchoolOS v2 implements **Parent-Row Mutex Locking** on the common `Class` entity within an interactive transaction (`db.$transaction`):
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Admin1 as Request 1 (Class-Wide)
+    actor Admin2 as Request 2 (Arm-Specific)
+    participant DB as PostgreSQL Transaction
+    
+    Admin1->>DB: BEGIN TRANSACTION
+    Admin2->>DB: BEGIN TRANSACTION
+    Admin1->>DB: SELECT id FROM classes WHERE id = :classId FOR UPDATE
+    Note over Admin1,DB: Class row exclusive lock ACQUIRED
+    Admin2->>DB: SELECT id FROM classes WHERE id = :classId FOR UPDATE
+    Note over Admin2,DB: BLOCKED waiting for Class lock
+    Admin1->>DB: Check: Any active arm assignments for (classId, subjectId, yearId)?
+    DB-->>Admin1: 0 rows found (Valid)
+    Admin1->>DB: INSERT INTO teacher_subject_assignments (classArmId = NULL)
+    Admin1->>DB: COMMIT TRANSACTION
+    Note over Admin1,DB: Class lock RELEASED
+    Note over Admin2,DB: Request 2 unblocks and ACQUIRES Class lock
+    Admin2->>DB: Check: Any active class-wide assignment for (classId, subjectId, yearId)?
+    DB-->>Admin2: 1 row found (Conflicting class-wide assignment exists!)
+    Admin2->>DB: ROLLBACK TRANSACTION
+    Note over Admin2,DB: Aborts cleanly with HTTP 409 Conflict
 ```
 
-#### Index 2: Class-Wide Active Assignment Uniqueness
-Prevents assigning the same teacher to the same class cohort and subject more than once while active:
-```sql
-CREATE UNIQUE INDEX "idx_active_teacher_class_wide_assignment"
-ON "teacher_subject_assignments" (
-  "tenantId", 
-  "schoolId", 
-  "academicYearId", 
-  "staffProfileId", 
-  "subjectId", 
-  "classId"
-)
-WHERE "status" = 'ACTIVE' AND "classArmId" IS NULL;
-```
+#### Detailed Transaction Steps:
+1. **Transaction Boundary:** All assignment mutations execute inside `db.$transaction(async (tx) => { ... })`.
+2. **Lock Acquisition:** The transaction immediately acquires an exclusive row lock on the target class:
+   ```sql
+   SELECT id FROM "classes" 
+   WHERE id = :classId AND "tenantId" = :tenantId AND "schoolId" = :schoolId 
+   FOR UPDATE;
+   ```
+   *Rationale:* Every assignment belongs to exactly one `Class`. The `classes` table row serves as the authoritative serialization anchor.
+3. **Conflict Re-check (Inside Locked Critical Section):**
+   - **If Creating Class-Wide (`classArmId == null`):**
+     ```sql
+     SELECT COUNT(*) FROM "teacher_subject_assignments"
+     WHERE "tenantId" = :tenantId AND "schoolId" = :schoolId 
+       AND "academicYearId" = :academicYearId AND "classId" = :classId 
+       AND "subjectId" = :subjectId AND "classArmId" IS NOT NULL 
+       AND "status" = 'ACTIVE';
+     ```
+     If `count > 0`, throw `ConflictException(409)`: `"Cannot create class-wide assignment: active arm-specific assignments already exist for this subject."`
+   - **If Creating Arm-Specific (`classArmId != null`):**
+     ```sql
+     SELECT COUNT(*) FROM "teacher_subject_assignments"
+     WHERE "tenantId" = :tenantId AND "schoolId" = :schoolId 
+       AND "academicYearId" = :academicYearId AND "classId" = :classId 
+       AND "subjectId" = :subjectId AND "classArmId" IS NULL 
+       AND "status" = 'ACTIVE';
+     ```
+     If `count > 0`, throw `ConflictException(409)`: `"Cannot create arm-specific assignment: an active class-wide assignment already covers this subject."`
+4. **Primary Teacher Invariant Check:**
+   If `role === 'PRIMARY'`:
+   Verify that no other active `PRIMARY` teacher exists for the specific target cohort (`classArmId` or class-wide). If count > 0, throw `ConflictException(409)`.
+5. **Database Partial Unique Indexes as Secondary Safeguard:**
+   If an exact duplicate race condition occurs (e.g., two identical arm requests), the database partial unique indexes reject the second insert with error code `P2002`.
+6. **Error Mapping:**
+   Prisma `P2002` errors and application validation failures are cleanly caught and translated to `ConflictException` (HTTP 409). Unhandled errors and generic 500s are strictly prevented.
 
-### 4.2 Enforcing the Single Primary Teacher Invariant
+### 4.3 Automated Concurrency Test Plan
 
-If the business policy dictates that a cohort can have at most **ONE** active `PRIMARY` teacher for a given subject (while allowing multiple `CO_TEACHER` or `ASSISTANT` roles), the database enforces this via partial indexes on `role = 'PRIMARY'`:
-
-#### Index 3: Single Primary Teacher per Arm
-```sql
-CREATE UNIQUE INDEX "idx_active_primary_arm"
-ON "teacher_subject_assignments" (
-  "tenantId", 
-  "schoolId", 
-  "academicYearId", 
-  "subjectId", 
-  "classId", 
-  "classArmId"
-)
-WHERE "status" = 'ACTIVE' AND "role" = 'PRIMARY' AND "classArmId" IS NOT NULL;
-```
-
-#### Index 4: Single Primary Teacher Class-Wide
-```sql
-CREATE UNIQUE INDEX "idx_active_primary_class_wide"
-ON "teacher_subject_assignments" (
-  "tenantId", 
-  "schoolId", 
-  "academicYearId", 
-  "subjectId", 
-  "classId"
-)
-WHERE "status" = 'ACTIVE' AND "role" = 'PRIMARY' AND "classArmId" IS NULL;
-```
-
-### 4.3 Division of Labor: Database Constraints vs. Service Validation
-
-| Invariant | Database-Enforced | Service-Level Enforced | Implementation Technique |
-| :--- | :---: | :---: | :--- |
-| **Exact Duplicate Active Arm Assignment** | **YES** | YES | Partial unique index `idx_active_teacher_arm_assignment` |
-| **Exact Duplicate Active Class-Wide Assignment** | **YES** | YES | Partial unique index `idx_active_teacher_class_wide_assignment` |
-| **Single Primary Teacher per Arm** | **YES** | YES | Partial unique index `idx_active_primary_arm` |
-| **Single Primary Teacher Class-Wide** | **YES** | YES | Partial unique index `idx_active_primary_class_wide` |
-| **Class-Wide vs. Arm Cross-Overlap** | NO | **YES** | Transactional check (`db.$transaction`): If class-wide primary exists, block arm assignment; if arm assignments exist, block class-wide assignment. |
-| **Teacher Campus Allocation Eligibility** | NO | **YES** | Validating teacher's `primaryCampusId` or `StaffCampusAllocation` matches target arm's `campusId`. |
-| **Subject Active Lifecycle Guard** | NO | **YES** | Checking `subject.status === SubjectStatus.ACTIVE` before creation. |
-| **Staff Active & Teaching Guard** | NO | **YES** | Checking `staff.status === StaffStatus.ACTIVE && staff.staffType === StaffType.TEACHING`. |
-
-### 4.4 Concurrency Races & Error Translation
-
-Under high-concurrency scenarios (e.g., two administrators simultaneously assigning primary teachers to the same class arm), the second request will violate one of the partial unique indexes.
-Prisma intercepts the PostgreSQL constraint failure and throws a `PrismaClientKnownRequestError` with error code `P2002`.
-
-The service layer must catch `P2002` and translate it into a structured `ConflictException` (HTTP 409):
-
-```typescript
-try {
-  return await this.assignmentRepo.createAssignment(...);
-} catch (err: any) {
-  if (err.code === "P2002") {
-    const target = (err.meta?.target || []) as string[];
-    if (target.includes("idx_active_primary_arm") || target.includes("idx_active_primary_class_wide")) {
-      throw new ConflictException("A Primary Teacher is already assigned to this subject and class/arm for this academic session.");
-    }
-    if (target.includes("idx_active_teacher_arm_assignment") || target.includes("idx_active_teacher_class_wide_assignment")) {
-      throw new ConflictException("This teacher already has an active assignment for this subject and class/arm.");
-    }
-    throw new ConflictException("An active assignment conflict was detected. Please refresh and review existing assignments.");
-  }
-  throw err;
-}
-```
+To formally prove that two conflicting concurrent requests cannot both commit:
+- **Test Case 1 (Simultaneous Class-Wide vs. Arm Race):**
+  - Execute `Promise.all([createClassWideAssignment(), createArmAssignment()])` targeting the exact same class, subject, and session.
+  - **Invariant Assertions:**
+    - Exactly ONE request returns `HTTP 201 Created`.
+    - Exactly ONE request returns `HTTP 409 Conflict`.
+    - Total active records in database for this subject/class equals 1.
+    - Zero `HTTP 500 Internal Server Error` responses.
+- **Test Case 2 (Simultaneous Multiple Primary Race):**
+  - Execute `Promise.all([createPrimaryTeacherA(), createPrimaryTeacherB()])` targeting the exact same class arm.
+  - **Invariant Assertions:** Exactly one returns 201; the second returns 409; exactly one primary teacher exists.
+- **Test Case 3 (Parallel Hammer Test):**
+  - Fire 10 simultaneous requests (1 class-wide and 9 arm-specific).
+  - **Invariant Assertion:** The final state contains *either* the 1 class-wide assignment *or* a subset of arm assignments, but NEVER both.
 
 ---
 
-## 5. Campus Scope & Teacher Allocation Rules
+## 5. Detailed Campus Semantics & Lifecycle Determinism
 
-### 5.1 Factual Model Analysis
+### 5.1 Factual Relational Hierarchy in v2
+- **`Class`:** School-scoped (`@@unique([tenantId, schoolId, id])`). **`Class` has no `campusId`.**
+- **`ClassArm`:** Class-scoped with an **optional `campusId String?`** referencing `Campus`.
+- **`StaffProfile`:** Mandatory `primaryCampusId String`.
+- **`StaffCampusAllocation`:** Secondary campus allocations for multi-campus teachers.
+- **`UserSchoolAccess`:** Optional `campusId String?` for campus-restricted administrators.
 
-Inspection of `packages/database/prisma/schema.prisma` reveals the exact relational hierarchy:
-1. **`Class`:** Bounded strictly to `(tenantId, schoolId)`. It represents an academic grade (e.g., "Grade 10"). **`Class` does NOT have a `campusId`.**
-2. **`ClassArm`:** Bounded to `(tenantId, schoolId, classId)`. It has an **optional `campusId String?`** referencing `Campus`. In multi-campus schools, arms can be distributed across different campuses (e.g., Grade 10 Gold at Main Campus, Grade 10 Silver at Annex Campus).
-3. **`StaffProfile`:** Has a **mandatory `primaryCampusId String`**.
-4. **`StaffCampusAllocation`:** Allows a staff member to be formally allocated to multiple campuses with secondary allocation records.
-5. **`UserSchoolAccess`:** Contains an **optional `campusId String?`**, enabling campus-restricted administrators.
+### 5.2 Deterministic Campus Rules
 
-### 5.2 Multi-Campus Assignment Semantics
-
-Because `Class` is school-scoped and `ClassArm` is campus-scoped, class-wide assignments require explicit operational definitions in multi-campus schools:
-
-```
-                  ┌──────────────────────┐
-                  │    School Context    │
-                  └──────────┬───────────┘
-                             │
-            ┌────────────────┴────────────────┐
-            ▼                                 ▼
-   ┌─────────────────┐               ┌─────────────────┐
-   │ Campus 1 (Main) │               │ Campus 2 (North)│
-   └────────┬────────┘               └────────┬────────┘
-            │                                 │
-     ┌──────┴──────┐                   ┌──────┴──────┐
-     │ ClassArm A  │                   │ ClassArm B  │
-     └─────────────┘                   └─────────────┘
-            ▲                                 ▲
-            │                                 │
-   Teacher X (Allocated)             Teacher Y (Allocated)
-```
-
-#### Rule 1: Arm-Specific Assignments
-When assigning a teacher to a specific arm (`classArmId != null`), the arm's campus is authoritative (`classArm.campusId`).
-- **Eligibility Check:** The assigned teacher MUST be allocated to `classArm.campusId`. Specifically:
-  `staffProfile.primaryCampusId === classArm.campusId || staffProfile.campusAllocations.some(ca => ca.campusId === classArm.campusId)`
-- If the teacher is not allocated to that campus, the assignment is rejected with `HTTP 400 Bad Request ("Teacher is not allocated to the campus where this class arm is stationed.")`.
-
-#### Rule 2: Class-Wide Assignments (`classArmId == null`)
-Because `Class` has no `campusId`, a class-wide assignment inherently represents teaching the entire cohort across the school.
-- **Scenario A (Single-Campus School):** All arms belong to the same single campus. A class-wide assignment is unambiguous and covers all students in the grade.
-- **Scenario B (Multi-Campus School):**
-  If a school has multiple active campuses, and a class has arms stationed at different campuses:
-  - *Option 1 (Prohibit Class-Wide in Multi-Campus):* If a class has arms stationed across multiple campuses, class-wide assignments are prohibited. Administrators must assign teachers per arm.
-  - *Option 2 (Multi-Campus Allocation Required):* A teacher can only be assigned class-wide if they hold valid allocations to *all* campuses hosting arms for that class.
-  - *Proposed Default:* **Option 1 (Prohibit Class-Wide when arms span multiple campuses)** to eliminate scheduling anomalies and cross-campus travel conflicts in Step 5D.4.
-
-#### Rule 3: Campus-Restricted Administrators
-If an administrator has a campus-restricted login (`access.campusId !== null`):
-- They CANNOT create or modify class-wide assignments that cross campus boundaries.
-- They CAN ONLY create or modify assignments for `ClassArm` records stationed at their authorized `campusId`.
+| Scenario | Rule & Verification Logic | Error Outcome |
+| :--- | :--- | :--- |
+| **Arm with explicit campus (`classArm.campusId != null`)** | Assigned teacher MUST hold active allocation (`primaryCampusId == arm.campusId` OR secondary allocation). | If not allocated: `HTTP 400 Bad Request ("Assigned teacher is not allocated to the campus where this class arm is located.")` |
+| **Arm without explicit campus (`classArm.campusId == null`)** | • In single-campus school: Arm implicitly belongs to school's only campus. Teacher primary campus verified.<br>• In multi-campus school: Ambiguous physical location. | In multi-campus school: `HTTP 400 Bad Request ("Class arm lacks campus assignment in a multi-campus school. Configure campus on class arm before assigning teacher.")` |
+| **Class with no arms (`class.arms.length == 0`)** | • In single-campus school: Class-wide assignment valid and anchored to single campus.<br>• In multi-campus school: Class cohort spans whole school or is unanchored. | In multi-campus school: `HTTP 400 Bad Request ("Cannot create class-wide assignment for unpartitioned class in multi-campus school. Define arms with campuses first.")` |
+| **Class whose arms span multiple campuses** | **Decision B:** Class-wide assignments are strictly prohibited. All assignments must be arm-specific. | If `classArmId == null`: `HTTP 400 Bad Request ("Class has arms stationed across multiple campuses. Assignments must be arm-specific rather than class-wide.")` |
+| **Campus-restricted administrator (`access.campusId != null`)** | • Can ONLY create/modify assignments for arms stationed at `access.campusId`.<br>• Strictly prohibited from creating class-wide assignments in multi-campus schools. | • Arm mismatch: `HTTP 403 Forbidden ("Cannot manage teaching assignments outside your authorized campus.")`<br>• Class-wide attempt: `HTTP 403 Forbidden ("Campus-restricted administrators cannot create class-wide assignments.")` |
+| **Teacher campus allocation changed in Step 5C HR** | Existing assignments are NOT deleted (non-destructive audit integrity). UI renders an amber warning badge (`Campus Allocation Mismatch`). | New assignments or reactivations re-validate eligibility at execution time. |
 
 ---
 
-## 6. Assignment Roles, Overlap Policies & Lifecycle
+## 6. Role Semantics, Invariants & Database Schema
 
-### 6.1 Role Definitions & Pedagogical Accountability
+### 6.1 Role Definitions
+- **`PRIMARY`:** The lead educator with statutory and pedagogical accountability for syllabus delivery and report card grading. Single active primary teacher per cohort.
+- **`CO_TEACHER`:** Qualified peer teacher sharing instruction (e.g. lab practicals, split syllabus). Multiple permitted.
+- **`ASSISTANT`:** Auxiliary support (e.g. teaching assistant, trainee, lab technician). Multiple permitted.
 
-The proposed `AssignmentRole` enum defines clear operational responsibilities:
+### 6.2 Relational Invariants
+1. **Single Role per Teacher per Cohort:** A teacher cannot hold multiple active assignments for the same arm or class-wide cohort. To change roles, administrators use `PATCH /teacher-assignments/:id`.
+2. **Reactivation Collision Protection:** Reactivating an inactive assignment (`POST /:id/reactivate`) re-runs all conflict checks inside the parent `Class` row lock. If another teacher has taken the primary slot or a class-wide assignment has been created, reactivation is rejected with `HTTP 409 Conflict`.
+3. **Role Updates (`PATCH`):** Promoting a co-teacher to `PRIMARY` runs inside the parent `Class` row lock and verifies no existing active primary teacher exists.
 
-1. **`PRIMARY` (Primary Subject Teacher):**
-   - The lead educator responsible for syllabus delivery, student assessment entry, continuous assessment (CA) grading, and statutory term report compilation.
-   - **Exclusivity:** Exactly **ONE** active `PRIMARY` teacher is permitted per cohort (class-wide or arm-specific).
-2. **`CO_TEACHER` (Co-Teacher / Joint Instructor):**
-   - A qualified peer teacher sharing classroom instruction (e.g., splitting physics lectures and laboratory practicals, or team-teaching large combined sections).
-   - Has gradebook editing access but does not hold primary reporting ownership.
-   - Multiple active co-teachers are permitted.
-3. **`ASSISTANT` (Teaching Assistant / Lab Assistant):**
-   - Supporting staff member (trainee teacher, national youth service corps, laboratory technician) providing auxiliary assistance.
-   - Has read-only or draft-only gradebook access.
-   - Multiple active assistants are permitted.
-
-### 6.2 Overlap & Coexistence Policy Matrix
-
-| Existing Assignment State | Incoming Assignment Request | Action / Result | Technical Reason |
-| :--- | :--- | :--- | :--- |
-| **No active assignments** | New `PRIMARY` (Arm or Class-wide) | **Allowed (201 Created)** | Clean initial assignment. |
-| **Teacher X is PRIMARY for Arm A** | Teacher X assigned PRIMARY for Arm A | **Rejected (409 Conflict)** | Exact duplicate teacher assignment (`idx_active_teacher_arm_assignment`). |
-| **Teacher X is PRIMARY for Arm A** | Teacher Y assigned PRIMARY for Arm A | **Rejected (409 Conflict)** | Violates single primary teacher invariant (`idx_active_primary_arm`). |
-| **Teacher X is PRIMARY for Arm A** | Teacher Y assigned CO_TEACHER for Arm A | **Allowed (201 Created)** | Co-teaching permitted alongside Primary teacher. |
-| **Teacher X is PRIMARY (Class-wide)** | Teacher Y assigned PRIMARY for Arm A | **Rejected (409 Conflict)** | Overlap conflict: A class-wide primary teacher covers all arms. |
-| **Teacher X is PRIMARY for Arm A** | Teacher Y assigned PRIMARY (Class-wide) | **Rejected (409 Conflict)** | Overlap conflict: Cannot establish class-wide primary when arm-specific primary exists. |
-| **Teacher X is INACTIVE for Arm A** | Teacher Y assigned PRIMARY for Arm A | **Allowed (201 Created)** | Historical records do not block new active assignments. |
-
-### 6.3 Lifecycle & Status Interlocking
-
-1. **Staff Lifecycle Changes (Step 5C HR Integration):**
-   - If an assigned teacher is marked `SUSPENDED` or `TERMINATED` in Step 5C:
-     - Existing assignment records are NOT physically deleted (audit integrity).
-     - Assignments remain in `ACTIVE` state with an alert badge, or administrators can execute a soft-deactivation.
-     - New assignments cannot be created for suspended or inactive teachers (`400 Bad Request`).
-2. **Subject Lifecycle Changes (Step 5D.1 Catalog Integration):**
-   - If a subject is archived (`SubjectStatus.ARCHIVED`):
-     - Existing historical assignments remain intact for audit logs and student academic history.
-     - Creating new assignments for an archived subject is strictly blocked with `HTTP 400 Bad Request ("Cannot assign teacher to an archived subject")`.
-3. **Assignment Deactivation & Reactivation:**
-   - Deactivating an assignment sets `status = INACTIVE`.
-   - Reactivating an inactive assignment re-runs all conflict validations (ensuring no other primary teacher has taken the slot while it was inactive).
-
----
-
-## 7. Academic-Year Scope & Workload Deferral
-
-### 7.1 Unambiguous Academic Year Selection
-
-`AcademicYear` represents an entire school session (e.g., "2026/2027 Academic Session"). In `schema.prisma`:
-- `AcademicYear` has `isCurrent: Boolean @default(false)`.
-- Multiple academic years may exist (past, current, future planning).
-
-#### Resolution Rules
-1. **Mandatory Explicit Parameter:** In `CreateTeacherAssignmentDto`, `academicYearId` is **required**.
-2. **Safe Fallback for Queries:** For list endpoints (`GET /teacher-assignments`), if `academicYearId` is omitted, the API defaults to the active year where `isCurrent = true`. If no year has `isCurrent = true`, the query returns `400 Bad Request ("academicYearId is required because no active session is configured")`.
-3. **Frontend UI Standard:** The administrative UI at `/dashboard/teacher-assignments` renders an explicit, prominent Academic Session Selector dropdown at the top of the stationary control bar, ensuring administrators never perform assignments against an ambiguous session.
-
-### 7.2 Review and Recommendation on `periodsPerWeek` (Workload Tracking)
-
-In the initial design draft, an optional field `periodsPerWeek Int?` was proposed on `TeacherSubjectAssignment`.
-
-#### Architectural Risk Analysis
-- **Split Data Ownership:** In the SchoolOS roadmap:
-  - **Step 5D.3 (Class Curriculum Offerings):** Establishes the authoritative curriculum requirement (e.g., "Grade 10 Mathematics requires 5 periods per week").
-  - **Step 5D.4 (Timetable Scheduling):** Allocates actual timetable grid slots, computing teacher weekly workload from concrete scheduled periods.
-- If `TeacherSubjectAssignment` also stores a static `periodsPerWeek` integer, it introduces a redundant third source of truth that will quickly drift out of synchronization with the curriculum requirements and actual timetable slots.
-
-#### Architecture Recommendation
-> [!TIP]
-> **Recommended Decision:** **DEFER `periodsPerWeek` to Step 5D.3 and Step 5D.4.**  
-> Keep `TeacherSubjectAssignment` focused purely on the *pedagogical duty relationship* (Who teaches what to whom). Let Step 5D.3 govern curriculum period requirements, and Step 5D.4 compute live teacher workload from the timetable allocation grid.  
-> *(If the owner desires nominal planning numbers before timetable scheduling is built, this field can be retained as strictly informational metadata, classified as a non-authoritative estimate).*
-
----
-
-## 8. Database Model & Migration Strategy (Design Only)
-
-### 8.1 Proposed Additive Prisma Schema Extension
+### 6.3 Proposed Additive Prisma Schema Extension
 
 ```prisma
 // -------------------------------------------------------------
@@ -408,20 +307,35 @@ model TeacherSubjectAssignment {
 }
 ```
 
-### 8.2 Migration SQL Plan (Pending Implementation Authorization)
+### 6.4 Four Partial Unique Indexes (Physical SQL)
 
-The planned additive migration `20261020XXXXXX_add_teacher_subject_assignments` will execute:
-1. `CREATE TYPE "AssignmentRole" AS ENUM ('PRIMARY', 'CO_TEACHER', 'ASSISTANT');`
-2. `CREATE TYPE "AssignmentStatus" AS ENUM ('ACTIVE', 'INACTIVE');`
-3. `CREATE TABLE "teacher_subject_assignments" (...);`
-4. The four PostgreSQL partial unique indexes defined in Section 4.
-5. Foreign key constraints with `ON DELETE RESTRICT` on core educational entities.
+```sql
+-- 1. Active Arm-Specific Teacher Uniqueness
+CREATE UNIQUE INDEX "idx_active_teacher_arm_assignment"
+ON "teacher_subject_assignments" ("tenantId", "schoolId", "academicYearId", "staffProfileId", "subjectId", "classId", "classArmId")
+WHERE "status" = 'ACTIVE' AND "classArmId" IS NOT NULL;
+
+-- 2. Active Class-Wide Teacher Uniqueness
+CREATE UNIQUE INDEX "idx_active_teacher_class_wide_assignment"
+ON "teacher_subject_assignments" ("tenantId", "schoolId", "academicYearId", "staffProfileId", "subjectId", "classId")
+WHERE "status" = 'ACTIVE' AND "classArmId" IS NULL;
+
+-- 3. Single Active Primary Teacher per Arm
+CREATE UNIQUE INDEX "idx_active_primary_arm"
+ON "teacher_subject_assignments" ("tenantId", "schoolId", "academicYearId", "subjectId", "classId", "classArmId")
+WHERE "status" = 'ACTIVE' AND "role" = 'PRIMARY' AND "classArmId" IS NOT NULL;
+
+-- 4. Single Active Primary Teacher Class-Wide
+CREATE UNIQUE INDEX "idx_active_primary_class_wide"
+ON "teacher_subject_assignments" ("tenantId", "schoolId", "academicYearId", "subjectId", "classId")
+WHERE "status" = 'ACTIVE' AND "role" = 'PRIMARY' AND "classArmId" IS NULL;
+```
 
 ---
 
-## 9. Proposed API & Frontend Specification
+## 7. Proposed API & Frontend Specification
 
-### 9.1 REST Endpoints
+### 7.1 REST Endpoints
 
 Base Path: `/api/v1/teacher-assignments`  
 Guard: `JwtAuthGuard`
@@ -429,13 +343,59 @@ Guard: `JwtAuthGuard`
 - `GET /api/v1/teacher-assignments` — List assignments (filtered by academicYearId, subjectId, classId, classArmId, staffProfileId, role, status, page, limit).
 - `GET /api/v1/teacher-assignments/my-assignments` — Self-service query for teachers returning assignments where `staffProfile.userId === caller.id`.
 - `GET /api/v1/teacher-assignments/:id` — Fetch assignment details with full relation metadata.
-- `POST /api/v1/teacher-assignments` — Create new assignment (enforcing campus, duplicate, and role invariants).
-- `PATCH /api/v1/teacher-assignments/:id` — Update role or notes.
+- `POST /api/v1/teacher-assignments` — Create new assignment (enforcing mutex lock, campus eligibility, and mutual exclusion).
+- `PATCH /api/v1/teacher-assignments/:id` — Update role or notes (mutex locked).
 - `POST /api/v1/teacher-assignments/:id/deactivate` — Soft deactivation (`status = INACTIVE`).
 - `POST /api/v1/teacher-assignments/:id/reactivate` — Reactivate assignment with collision re-check.
 - `DELETE /api/v1/teacher-assignments/:id` — **HTTP 405 Method Not Allowed.**
 
-### 9.2 Frontend UI Specification (`/dashboard/teacher-assignments`)
+### 7.2 Data Transfer Objects (DTOs)
+
+```typescript
+export class CreateTeacherAssignmentDto {
+  @IsUUID()
+  @IsNotEmpty()
+  academicYearId: string; // Mandatory explicit parameter
+
+  @IsUUID()
+  @IsNotEmpty()
+  staffProfileId: string;
+
+  @IsUUID()
+  @IsNotEmpty()
+  subjectId: string;
+
+  @IsUUID()
+  @IsNotEmpty()
+  classId: string;
+
+  @IsUUID()
+  @IsOptional()
+  classArmId?: string; // Null indicates class-wide
+
+  @IsEnum(AssignmentRole)
+  @IsOptional()
+  role?: AssignmentRole = AssignmentRole.PRIMARY;
+
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  notes?: string;
+}
+
+export class UpdateTeacherAssignmentDto {
+  @IsEnum(AssignmentRole)
+  @IsOptional()
+  role?: AssignmentRole;
+
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  notes?: string;
+}
+```
+
+### 7.3 Frontend UI Specification (`/dashboard/teacher-assignments`)
 
 Adheres strictly to the SchoolOS v2 UI standard established in Step 5C.3 and Step 5D.1:
 1. **Stationary Controls:** Pinned header, school selector, session selector, status tabs (`All`, `Active`, `Inactive`), search input, and filter dropdowns.
@@ -447,23 +407,23 @@ Adheres strictly to the SchoolOS v2 UI standard established in Step 5C.3 and Ste
 
 ---
 
-## 10. Concrete Acceptance Criteria & Test Matrix
+## 8. Concrete Acceptance Criteria & Test Matrix
 
-### 10.1 Automated Test Matrix
+### 8.1 Automated Test Matrix
 
 | Suite | Category | Scope & Key Test Assertions |
 | :--- | :--- | :--- |
 | `packages/database` | Database Integrity | 1. Foreign keys reject cross-tenant/cross-school entity bindings.<br>2. Partial unique index rejects duplicate active arm assignments.<br>3. Partial unique index rejects duplicate active class-wide assignments.<br>4. Partial unique index rejects multiple primary teachers for same arm or class-wide.<br>5. Inactive records do not block subsequent re-assignment.<br>6. Deleting active `Subject`, `Class`, or `StaffProfile` is blocked by `ON DELETE RESTRICT`. |
-| `apps/api` | API Integration / E2E | 1. `POST` creates valid assignment with HTTP 201.<br>2. Missing required fields or invalid UUIDs return HTTP 400.<br>3. Referenced entity belonging to another school returns HTTP 404/400.<br>4. Arm not belonging to specified class returns HTTP 400.<br>5. Teacher not allocated to arm's campus returns HTTP 400.<br>6. Assigning archived subject returns HTTP 400.<br>7. Assigning inactive/non-teaching staff returns HTTP 400.<br>8. Duplicate active assignment returns HTTP 409.<br>9. Multiple primary teachers on same cohort returns HTTP 409.<br>10. Co-teacher creation on cohort with existing primary teacher returns HTTP 201.<br>11. `TEACHER` role calling administrative endpoints returns HTTP 403.<br>12. `TEACHER` role calling `/my-assignments` returns only their records (HTTP 200).<br>13. `DELETE` returns HTTP 405 Method Not Allowed. |
+| `apps/api` | API Integration & Concurrency | 1. `POST` creates valid assignment with HTTP 201.<br>2. Missing required fields (`academicYearId`) or invalid UUIDs return HTTP 400.<br>3. Referenced entity belonging to another school returns HTTP 404/400.<br>4. Arm not belonging to specified class returns HTTP 400.<br>5. Teacher not allocated to arm's campus returns HTTP 400.<br>6. Class-wide assignment on class with multi-campus arms returns HTTP 400.<br>7. Class-wide creation when active arm assignments exist returns HTTP 409.<br>8. Arm creation when active class-wide assignment exists returns HTTP 409.<br>9. Parallel race condition (simultaneous class-wide and arm creation) allows exactly one to succeed and returns 409 for the other.<br>10. Assigning archived subject returns HTTP 400.<br>11. Assigning inactive/non-teaching staff returns HTTP 400.<br>12. `TEACHER` role calling administrative endpoints returns HTTP 403.<br>13. `TEACHER` role calling `/my-assignments` returns only their records (HTTP 200).<br>14. `DELETE` returns HTTP 405 Method Not Allowed. |
 | `apps/web` | Frontend Unit & Component | 1. Fixed page controls and sticky table header CSS token verification.<br>2. Modal dynamic dropdown population (selecting class filters arm options).<br>3. Conflict error message rendering on HTTP 409.<br>4. View mode toggle (Table / Cards / Auto).<br>5. Mobile viewport (320px–430px) overflow and touch target tests.<br>6. Dark and light theme CSS variable verification. |
 | Monorepo Build | Production Build | Turbopack compilation succeeds with 0 TypeScript errors. |
 
-### 10.2 Manual Browser Acceptance Checklist (Owner Review at `http://localhost:3002/dashboard/teacher-assignments`)
+### 8.2 Manual Browser Acceptance Checklist (Owner Review at `http://localhost:3002/dashboard/teacher-assignments`)
 
 - [ ] 1. **Page Controls Stationary:** Controls remain fixed at top while scrolling assignment records.
 - [ ] 2. **Assignment Creation Flow:** Modal opens, populates active teachers, subjects, classes, and arms; submits cleanly.
 - [ ] 3. **Primary Teacher Exclusivity:** Creating second primary teacher for same cohort triggers clear conflict feedback.
-- [ ] 4. **Duplicate Prevention:** Attempting to assign same teacher twice displays clear HTTP 409 conflict message.
+- [ ] 4. **Mutual Exclusion Feedback:** Attempting to assign arm teacher when class-wide exists displays descriptive HTTP 409 message.
 - [ ] 5. **Class-Arm Hierarchy:** Selecting class dynamically filters available arms to that class.
 - [ ] 6. **Campus Boundary Feedback:** Attempting to assign a teacher to an arm at a campus they do not belong to shows clear error.
 - [ ] 7. **Soft Deactivation & Reactivation:** Deactivating assignment marks it inactive; reactivating restores it; zero delete options exist.
@@ -473,32 +433,27 @@ Adheres strictly to the SchoolOS v2 UI standard established in Step 5C.3 and Ste
 
 ---
 
-## 11. Tabulated Decision Matrix & Implementation Readiness Gate
+## 9. Tabulated Decision Matrix & Implementation Readiness Gate
 
-The following table summarizes all design items, categorizing them by repository verification and explicit user decision requirements:
+The following table summarizes all design items, confirming their authoritative resolution:
 
-| # | Item / Decision | Available Evidence | Proposed Default | Classification | Owner Decision Required? |
+| # | Item / Decision | Available Evidence | Final Settled Policy | Classification | Owner Status |
 | :---: | :--- | :--- | :--- | :--- | :---: |
-| **1** | **Physical Deletion Absolute Prohibition** | Enforced across Subjects, Staff, Students; audit requirement. | Strictly prohibit physical deletion; soft-deactivation (`ACTIVE`/`INACTIVE`); HTTP 405 on `DELETE`. | **Verified v2 Behavior** | No (Standard enforced) |
-| **2** | **Effective Authorization Structure** | Verified in `StaffService` and `SubjectService`. | Role-code checks (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`), `UserSchoolAccess`, campus restriction. | **Verified v2 Behavior** | No (Standard enforced) |
-| **3** | **Database Uniqueness via Partial Indexes** | PostgreSQL NULL semantics (`NULL != NULL`). | Implement 4 partial unique indexes handling active status and nullable `classArmId`. | **Proposed Design** | Recommended technical choice |
-| **4** | **Class-Wide vs. Arm Cross-Overlap Policy** | `Class` has 1:N relationship with `ClassArm`. | Class-wide assignment mutually exclusive with arm assignments. Prohibit arm assignment if class-wide primary exists. | **Requires Explicit User Decision** | **YES (Decision A)** |
-| **5** | **Multi-Campus Class-Wide Policy** | `Class` has no `campusId`; arms have optional `campusId`. | Prohibit class-wide assignments if a class has arms distributed across multiple campuses; require arm assignments. | **Requires Explicit User Decision** | **YES (Decision B)** |
-| **6** | **Teacher Campus Eligibility** | `StaffProfile.primaryCampusId` and `StaffCampusAllocation`. | Teacher MUST be allocated to the target arm's campus to be eligible for assignment. | **Requires Explicit User Decision** | **YES (Decision C)** |
-| **7** | **Workload Tracking (`periodsPerWeek`)** | Future Step 5D.3/5D.4 will establish authoritative timetables. | Defer `periodsPerWeek` to Step 5D.3/5D.4 to avoid split ownership and stale workload numbers. | **Requires Explicit User Decision** | **YES (Decision D)** |
-| **8** | **Teacher Self-Service View Scope** | `req.user.sub` maps to `StaffProfile.userId`. | Provide read-only `GET /my-assignments` for teachers, denying all write/mutate endpoints. | **Proposed Design** | Recommended default |
+| **1** | **Decision A: Assignment Overlap** | Educational cohort structure. | Class-wide and arm assignments mutually exclusive in both directions for same subject/session across all roles. | **Owner Approved — Settled** | **APPROVED (2026-10-20)** |
+| **2** | **Decision B: Multi-Campus Classes** | Multi-campus physical facilities. | Prohibit class-wide assignments if class arms span multiple campuses; mandate arm assignments. | **Owner Approved — Settled** | **APPROVED (2026-10-20)** |
+| **3** | **Decision C: Teacher Campus Eligibility** | `StaffProfile.primaryCampusId` & `StaffCampusAllocation`. | Teacher MUST be allocated to the target arm's campus to be eligible for assignment. | **Owner Approved — Settled** | **APPROVED (2026-10-20)** |
+| **4** | **Decision D: Workload Field Deferral** | Roadmap separation (5D.3 & 5D.4). | Defer `periodsPerWeek` to Step 5D.3/5D.4; omit from 5D.2 assignment model. | **Owner Approved — Settled** | **APPROVED (2026-10-20)** |
+| **5** | **Concurrency Strategy** | PostgreSQL Read Committed isolation analysis. | Parent-row mutex lock (`SELECT ... FROM classes FOR UPDATE`) + 4 partial unique indexes + P2002 mapping. | **Technical Strategy — Settled** | **REQUIRED & SETTLED** |
+| **6** | **Physical Deletion Prohibition** | Enforced across Subjects, Staff, Students; audit requirement. | Strictly prohibit physical deletion; soft-deactivation (`ACTIVE`/`INACTIVE`); HTTP 405 on `DELETE`. | **Verified v2 Behavior** | **SETTLED** |
+| **7** | **Effective Authorization Structure** | Verified in `StaffService` and `SubjectService`. | Role-code checks (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`), `UserSchoolAccess`, campus restriction. | **Verified v2 Behavior** | **SETTLED** |
+| **8** | **Academic Year Scoping** | `AcademicYear` model exists with `isCurrent`. | Explicit mandatory `academicYearId` on creation; list queries default to current year with validation. | **Verified v2 Behavior** | **SETTLED** |
 
 ---
 
-## 12. Formal Readiness Verdict & Required Owner Decisions
+## 10. Formal Readiness Verdict
 
-> [!CAUTION]
-> **READINESS GATE RESULT: IMPLEMENTATION BLOCKED — PENDING OWNER DECISIONS**  
-> While the technical architecture, database constraints, authorization model, and UI patterns are fully detailed, **implementation cannot proceed safely without guessing on four business policy decisions**:
+> [!TIP]
+> **READINESS GATE RESULT: DESIGN COMPLETE & INTERNALLY CONSISTENT — READY FOR IMPLEMENTATION AUTHORIZATION**  
+> All four core architectural decisions (Decisions A, B, C, D) have been formally approved by the owner and reconciled into the design contract. The concurrency-safety strategy (parent `Class` row mutex locking + partial unique indexes) is formally documented and verifiable.
 >
-> 1. **Decision A (Class-Wide vs. Arm Overlap):** Do you approve the mutual exclusion policy (a class-wide assignment covers all arms and blocks arm-specific assignments for that subject, requiring explicit arm assignments if split among teachers)?
-> 2. **Decision B (Multi-Campus Classes):** In schools with multiple campuses, do you agree that classes with arms across different campuses must be assigned per-arm rather than class-wide?
-> 3. **Decision C (Teacher Campus Allocation):** Do you confirm that a teacher must hold a formal campus allocation (`primaryCampusId` or `StaffCampusAllocation`) to the target arm's campus to be eligible for assignment?
-> 4. **Decision D (Workload Deferral):** Do you approve deferring `periodsPerWeek` to Step 5D.3 (Curriculum Offerings) and Step 5D.4 (Timetable Grid) to eliminate duplicate ownership of workload data?
->
-> **Implementation remains 100% unauthorized and unstarted.** Work will commence only after these four decisions are confirmed by the owner.
+> **Implementation Guardrail:** Step 5D.2 implementation is **NOT** authorized by this document. Implementation remains strictly unstarted and blocked until the owner issues a separate, explicit implementation authorization directive.

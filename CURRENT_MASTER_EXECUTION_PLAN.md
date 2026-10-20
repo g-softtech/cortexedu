@@ -1276,37 +1276,25 @@ Per acceptance criteria, Phase 5C.2 is marked as **implemented and automated-tes
   - `apps/web/src/styles/globals.css` (Added `--bg-table-header` tokens, `.staff-directory-page`, `.staff-directory-controls`, `.staff-directory-data-section`, `.staff-data-toolbar`, `.staff-pagination-bar`, sticky `.staff-table th` with `border-collapse: separate`)
   - `apps/web/src/app/dashboard/staff/page.tsx` (Wrapped controls in `.staff-directory-controls`, added `.staff-directory-data-section` with view toggle toolbar, pinned `.staff-pagination-bar`, cleaned table markup)
   - `apps/web/test/staff.frontend.test.mjs` (Added Section 13 tests for fixed controls, sticky header, unified scroll context, and view mode switching)
-- **Implementation Commit:** `130bb871a25db193b2be03657bfa37b124806a66` (`130bb87`)
+- **Implementation Commit:** `130bb877163d993da75fc80c5146a79e00a6a862` (`130bb87`)
   - Commit message: `feat(staff): implement fixed page controls, sticky table header, and independent data scrolling`
-- **Documentation Commit:** Recorded in subsequent checkpoint commit.
+- **Initial Documentation Commit:** `140e33c3229d8b01003e4750366fa63a6078542c` (`140e33c`)
+  - Commit message: `docs(staff): document Phase 5C.3 fixed page controls, sticky table header, and independent data scrolling`
 - **Branch:** `main`
 - **Working Tree Status:** Clean after checkpoint commit.
 - **Remote Push Status:** No Git remote configured (`git push` skipped per strict guardrail).
-- **Status:** Implementation, unit tests, and production build complete. Awaiting owner manual browser acceptance.
-- **Roadmap Position:** Step 5D (Academic Calendar, Timetable & Subject Management) remains strictly pending explicit owner authorization.
+- **Status:** **Complete & Formally Accepted by Owner (2026-10-20)**. All manual browser acceptance checks passed.
+- **Roadmap Position:** Step 5C complete and locked. Step 5D (Academic Calendar, Timetable & Subject Management) remains strictly pending explicit owner authorization.
 
-#### 4. Owner Manual Browser Verification Checklist (Phase 5C.3)
-Per acceptance criteria, Phase 5C.3 is marked as **implemented and automated-test-verified**, but must remain **pending owner manual verification in the running application** before final phase locking:
-- [ ] 1. Open `http://localhost:3002/dashboard/staff` on desktop (1440px / 1280px / 1024px).
-- [ ] 2. Observe the page header controls: verify the title ("Staff Directory"), "Register New Staff" button, segmented tabs ("Directory" / "Departments"), school selector, quick summary stats, search field, and 4 filter dropdowns are clearly visible.
-- [ ] 3. Scroll vertically through the staff records table:
-  - Verify that the page controls DO NOT scroll or move — they remain completely stationary at the top of the page.
-  - Verify that the table column headers (`STAFF MEMBER`, `STAFF ID`, `DESIGNATION`, `DEPARTMENT`, `TYPE & CYCLE`, `STATUS`, `PRIMARY CAMPUS`, `CONTACT`, `ACTIONS`) remain pinned/sticky at the top of the table viewport throughout the entire scroll, even when viewing the last row.
-  - Verify that table rows slide under the sticky header and do NOT show or bleed through the solid header background.
-- [ ] 4. On a screen or window width where the table width exceeds the viewport (e.g. 1024px or resized browser):
-  - Scroll horizontally within the table viewport.
-  - Verify that column headers and data cells scroll together in exact lockstep without any column misalignment or drift.
-- [ ] 5. Observe the pagination bar at the bottom: verify it remains pinned at the bottom of the data container and does not jump or scroll away.
-- [ ] 6. Test the view toggle buttons in the data toolbar:
-  - Click `[Cards]`: verify the view switches to mobile card format with independent scrolling.
-  - Click `[Table]`: verify the view switches back to table format with sticky headers.
-  - Click `[Auto]`: verify it resets to the automatic responsive mode.
-- [ ] 7. Toggle between Dark Theme and Light Theme:
-  - Verify the sticky table header background seamlessly matches the theme background (`#0A192F` dark, `#FFFFFF` light) without visual clipping or transparency issues.
-- [ ] 8. Resize the browser to mobile widths (320px, 360px, 375px, 390px, 430px):
-  - Verify the page header controls stay stationary at the top.
-  - Verify the mobile cards scroll smoothly inside their dedicated vertical scroll container.
-  - Verify zero whole-page horizontal scrolling (`scrollWidth <= innerWidth`).
+#### 4. Owner Manual Browser Verification Checklist & Acceptance (Passed 2026-10-20)
+All manual browser acceptance checks for Staff Directory fixed controls, independently scrolling data region, sticky table header, horizontal column alignment, pagination, view switching, themes, and mobile responsiveness were verified and passed by the owner at `http://localhost:3002/dashboard/staff`:
+- [x] 1. **Stationary Page Controls:** Page header controls (title "Staff Directory", "Register New Staff" button, segmented tabs "Directory" / "Departments", school selector, quick summary stats, search field, and 4 filter dropdowns) are clearly visible and permanently fixed at the top of the page.
+- [x] 2. **Independent Scrolling & Sticky Table Header:** Vertical scrolling through staff records table moves only the data region while page controls remain stationary; column headers (`STAFF MEMBER`, `STAFF ID`, `DESIGNATION`, `DEPARTMENT`, `TYPE & CYCLE`, `STATUS`, `PRIMARY CAMPUS`, `CONTACT`, `ACTIONS`) remain pinned/sticky at the top of the table viewport throughout the entire scroll (including the last row); table rows slide smoothly beneath the opaque sticky header without text bleeding through.
+- [x] 3. **Horizontal Alignment Preservation:** Column headers and data cells scroll together horizontally in exact 100% lockstep without column drift or misalignment on viewports narrower than the table.
+- [x] 4. **Stationary Pagination Bar:** Pagination bar remains pinned at the bottom of the data section throughout scrolling.
+- [x] 5. **Interactive View Mode Switcher:** Clicking `[Cards]` switches to mobile card format; clicking `[Table]` switches back to table format with sticky headers; clicking `[Auto]` resets to automatic responsive mode.
+- [x] 6. **Theme Switching:** Sticky table header background seamlessly matches active theme background (`#0A192F` dark, `#FFFFFF` light) without visual clipping or transparency issues.
+- [x] 7. **Mobile Viewports (320px–430px):** Page header controls stay stationary at the top; mobile cards scroll independently inside their container; whole page maintains zero horizontal scrollbar (`scrollWidth <= innerWidth`).
 
 ---
 

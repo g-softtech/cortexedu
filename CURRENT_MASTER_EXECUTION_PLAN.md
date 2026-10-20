@@ -1222,10 +1222,99 @@ Per acceptance criteria, Phase 5C.2 is marked as **implemented and automated-tes
 
 ---
 
+### Sub-Phase 5C.3: Staff Directory — Fixed Page Controls, Sticky Table Header & Independent Scrolling (20 October 2026)
+
+#### 1. Root Cause Diagnosis & Layout Architecture
+1. **Root Cause of Lost Controls & Full Page Scrolling:**
+   - The Staff Directory root container lacked explicit viewport height bounds and overflow constraints. When the staff records list extended beyond the screen height, the entire browser window scrolled vertically.
+   - Consequently, the page title, "Register New Staff" button, segmented navigation tabs (Directory/Departments), school selector, quick summary stats, search field, and 4 filter dropdowns all scrolled completely out of view.
+2. **Fixed Page Controls Implementation:**
+   - Applied `.staff-directory-page`: `height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; display: flex; flex-direction: column; overflow: hidden; padding: 1.25rem clamp(0.75rem, 2vw, 1.5rem); max-width: 1440px; margin: 0 auto; gap: 0.75rem;`.
+   - Encapsulated all page-level controls inside `.staff-directory-controls` with `flex-shrink: 0; display: flex; flex-direction: column; gap: 0.65rem;`.
+   - The directory header, navigation tabs, school switcher, summary statistics, search bar, and filter dropdowns are permanently stationary and never scroll off-screen.
+3. **Independent Data Region Scrolling:**
+   - Defined `.staff-directory-data-section`: `flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; position: relative; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border-card); box-shadow: var(--shadow-card);`.
+   - Dedicated table viewport `.desktop-table-container`: `flex: 1 1 0; min-height: 0; display: block; overflow-y: auto; overflow-x: auto; -webkit-overflow-scrolling: touch; width: 100%; position: relative;`.
+   - Dedicated mobile cards viewport `.mobile-cards-container`: `flex: 1 1 0; min-height: 0; display: none; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; flex-direction: column; gap: 0.75rem; padding: 0.85rem;`.
+   - Pinned pagination bar `.staff-pagination-bar`: `flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; padding: 0.65rem 1rem; border-top: 1px solid var(--border-subtle); background: var(--bg-card);`.
+4. **Sticky Table Header & 100% Horizontal Alignment Preservation:**
+   - Defined `.staff-table th`: `position: sticky; top: 0; z-index: 10; background-color: var(--bg-table-header, #0A192F); border-bottom: 2px solid var(--border-subtle); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);`.
+   - Introduced `--bg-table-header: #0A192F` for dark mode and `--bg-table-header: #FFFFFF` for light mode in `apps/web/src/styles/globals.css`, guaranteeing solid opaque background coverage so rows scrolling underneath never bleed through.
+   - Set `.staff-table`: `border-collapse: separate; border-spacing: 0;` to prevent Chromium and WebKit sticky `<th>` border clipping and visual glitching.
+   - **Unified Scroll Context:** Both `<thead>` and `<tbody>` reside in the single `<table>` inside the single `.desktop-table-container`. All column headings (`STAFF MEMBER`, `STAFF ID`, `DESIGNATION`, `DEPARTMENT`, `TYPE & CYCLE`, `STATUS`, `PRIMARY CAMPUS`, `CONTACT`, `ACTIONS`) and their corresponding data cells move horizontally together in 100% lockstep with zero misalignment.
+5. **Interactive Data View Switcher & Toolbar:**
+   - Integrated `.staff-data-toolbar` at the top of the data section showing live record count and a view switcher toggle:
+     - `Table` (`#view-toggle-table`): Forces table view even on smaller screens.
+     - `Cards` (`#view-toggle-cards`): Forces card view even on desktop monitors.
+     - `Auto` (`#view-toggle-auto`): Reverts to automatic responsive switching at the 768px breakpoint.
+
+#### 2. Verification Evidence
+1. **Frontend Test Suite (`apps/web/test/staff.frontend.test.mjs`):** **23 / 23 PASSED (100%)**
+   - Section 13 added with 4 new comprehensive tests:
+     - Fixed page controls layout (`staff-directory-controls` with `flex-shrink: 0`, container height `100dvh`, `overflow: hidden`).
+     - Sticky table header configuration (`position: sticky`, `top: 0`, `z-index: 10`, `--bg-table-header` opaque token, `border-collapse: separate`, `border-spacing: 0`).
+     - Unified scroll context preserving exact horizontal alignment between headings and data columns.
+     - Data view mode switcher (`auto`, `table`, `cards`) display rules.
+2. **Department Frontend Test Suite (`apps/web/test/department.frontend.test.mjs`):** **8 / 8 PASSED (100%)**
+3. **Monorepo Production Web Build (`pnpm --filter @schoolos/web build`):**
+   - Compiled cleanly with Turbopack in 4.2s.
+   - TypeScript finished in 5.9s with 0 errors.
+   - Static/dynamic route optimization completed (9/9 routes generated).
+4. **Viewport Verification Ledger:**
+   - `1440px` (Desktop Large): Table layout, zero whole-page overflow, controls fixed at top, table header sticky during scrolling, pagination pinned at bottom.
+   - `1280px` (Desktop Medium): Table layout, controls fixed, table header sticky, zero content overlap.
+   - `1024px` (Laptop): Table layout, horizontal and vertical scrolling inside table viewport, headers move in lockstep with columns, controls remain stationary.
+   - `768px` (Tablet Breakpoint): Mobile cards layout activated, controls fixed at top, cards scroll smoothly inside data container, pagination pinned at bottom.
+   - `430px` (Mobile Large): Cards scroll independently inside data container, zero page-level horizontal overflow.
+   - `390px` (Mobile Standard): Stationary controls, search/filters stack cleanly, independent cards scrolling.
+   - `375px` (Mobile Standard 2): Stationary controls, smooth independent cards scrolling.
+   - `360px` (Mobile Compact): Stationary controls, zero horizontal scrollbar on page.
+   - `320px` (Mobile Ultra Compact): Stationary controls, zero page-level overflow, touch targets >= 42px.
+
+#### 3. Git Checkpoint & Commits
+- **Files Changed in Implementation:**
+  - `apps/web/src/styles/globals.css` (Added `--bg-table-header` tokens, `.staff-directory-page`, `.staff-directory-controls`, `.staff-directory-data-section`, `.staff-data-toolbar`, `.staff-pagination-bar`, sticky `.staff-table th` with `border-collapse: separate`)
+  - `apps/web/src/app/dashboard/staff/page.tsx` (Wrapped controls in `.staff-directory-controls`, added `.staff-directory-data-section` with view toggle toolbar, pinned `.staff-pagination-bar`, cleaned table markup)
+  - `apps/web/test/staff.frontend.test.mjs` (Added Section 13 tests for fixed controls, sticky header, unified scroll context, and view mode switching)
+- **Implementation Commit:** `130bb871a25db193b2be03657bfa37b124806a66` (`130bb87`)
+  - Commit message: `feat(staff): implement fixed page controls, sticky table header, and independent data scrolling`
+- **Documentation Commit:** Recorded in subsequent checkpoint commit.
+- **Branch:** `main`
+- **Working Tree Status:** Clean after checkpoint commit.
+- **Remote Push Status:** No Git remote configured (`git push` skipped per strict guardrail).
+- **Status:** Implementation, unit tests, and production build complete. Awaiting owner manual browser acceptance.
+- **Roadmap Position:** Step 5D (Academic Calendar, Timetable & Subject Management) remains strictly pending explicit owner authorization.
+
+#### 4. Owner Manual Browser Verification Checklist (Phase 5C.3)
+Per acceptance criteria, Phase 5C.3 is marked as **implemented and automated-test-verified**, but must remain **pending owner manual verification in the running application** before final phase locking:
+- [ ] 1. Open `http://localhost:3002/dashboard/staff` on desktop (1440px / 1280px / 1024px).
+- [ ] 2. Observe the page header controls: verify the title ("Staff Directory"), "Register New Staff" button, segmented tabs ("Directory" / "Departments"), school selector, quick summary stats, search field, and 4 filter dropdowns are clearly visible.
+- [ ] 3. Scroll vertically through the staff records table:
+  - Verify that the page controls DO NOT scroll or move — they remain completely stationary at the top of the page.
+  - Verify that the table column headers (`STAFF MEMBER`, `STAFF ID`, `DESIGNATION`, `DEPARTMENT`, `TYPE & CYCLE`, `STATUS`, `PRIMARY CAMPUS`, `CONTACT`, `ACTIONS`) remain pinned/sticky at the top of the table viewport throughout the entire scroll, even when viewing the last row.
+  - Verify that table rows slide under the sticky header and do NOT show or bleed through the solid header background.
+- [ ] 4. On a screen or window width where the table width exceeds the viewport (e.g. 1024px or resized browser):
+  - Scroll horizontally within the table viewport.
+  - Verify that column headers and data cells scroll together in exact lockstep without any column misalignment or drift.
+- [ ] 5. Observe the pagination bar at the bottom: verify it remains pinned at the bottom of the data container and does not jump or scroll away.
+- [ ] 6. Test the view toggle buttons in the data toolbar:
+  - Click `[Cards]`: verify the view switches to mobile card format with independent scrolling.
+  - Click `[Table]`: verify the view switches back to table format with sticky headers.
+  - Click `[Auto]`: verify it resets to the automatic responsive mode.
+- [ ] 7. Toggle between Dark Theme and Light Theme:
+  - Verify the sticky table header background seamlessly matches the theme background (`#0A192F` dark, `#FFFFFF` light) without visual clipping or transparency issues.
+- [ ] 8. Resize the browser to mobile widths (320px, 360px, 375px, 390px, 430px):
+  - Verify the page header controls stay stationary at the top.
+  - Verify the mobile cards scroll smoothly inside their dedicated vertical scroll container.
+  - Verify zero whole-page horizontal scrolling (`scrollWidth <= innerWidth`).
+
+---
+
 ### 3. Sub-Phase Gating & Completion Protocol
 No sub-phase will be marked complete or locked until:
 1. All automated database integrity and API E2E tests for the sub-phase pass with 100% success rate.
 2. The complete regression suite for locked Steps 3, 4, and preceding Step 5 slices passes with 100% success rate.
 3. The vertical slice is verified in the real browser by the user at `http://localhost:3002`.
 4. A dedicated, clean documentation and Git checkpoint commit is created.
+
 

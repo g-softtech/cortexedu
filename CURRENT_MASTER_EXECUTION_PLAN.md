@@ -1386,7 +1386,7 @@ All manual browser acceptance checks for Staff Directory fixed controls, indepen
 - **Incident-Fix Checkpoint:** `feccdfd9583053c53f1cdcd6aee9229b43e39a1c` (`feccdfd`) — `fix(academics): resolve subject catalog cannot get error and align department query validation`
 - **Working Tree Status:** Clean after documentation checkpoint.
 - **Remote Push Status:** No Git remote configured (`git push` skipped per strict safety guardrail).
-- **Roadmap Position:** Step 5D.1 complete and locked; Step 5D.2 Design Readiness Gate established ([`docs/STEP_5D_2_FINAL_DESIGN_CONTRACT.md`](file:///C:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5D_2_FINAL_DESIGN_CONTRACT.md)), awaiting separate explicit implementation authorization; SubjectGroup / Curriculum Tracks (Step 5D.3), Timetable Grid (Step 5D.4), and Lesson Notes / Scheme of Work tracked as explicit pending roadmap requirements.
+- **Roadmap Position:** Step 5D.1 complete and locked; Step 5D.2 Remediated Design Contract & Readiness Gate established ([`docs/STEP_5D_2_FINAL_DESIGN_CONTRACT.md`](file:///C:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5D_2_FINAL_DESIGN_CONTRACT.md)), with implementation blocked pending owner decisions on 4 critical policy choices; SubjectGroup / Curriculum Tracks (Step 5D.3), Timetable Grid (Step 5D.4), and Lesson Notes / Scheme of Work tracked as explicit pending roadmap requirements.
 
 ### 6. Step 5D.1 Incident Resolution: Subject Catalog "Cannot GET" & Port Misdirection
 - **Defect Reported:** The Subject Catalog in the real browser at `http://localhost:3002/dashboard/subjects` displayed:

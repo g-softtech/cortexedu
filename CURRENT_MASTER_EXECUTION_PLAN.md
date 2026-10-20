@@ -20,8 +20,8 @@
   - [ ] **Step 5B (IMPLEMENTED — AWAITING USER MANUAL BROWSER ACCEPTANCE):** Student Academic Enrollments & Class Placement Vertical Slice (Optional Initial Placement, Atomic Transfers, Withdrawal, Relational Integrity, Class Rosters). Verified via 100/100 automated tests across 8 suites (40 DB + 60 API), production web build passed, and frontend integrated.
   - [x] **Step 5C (LOCKED):** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
   - [ ] **Step 5D: Subject Curriculum & Department Grouping, Timetable Scheduling & Teacher Allocations (IN PROGRESS)**
-    - [ ] **Step 5D.1 (IMPLEMENTED — AWAITING USER MANUAL BROWSER ACCEPTANCE):** Subject Curriculum & Department Grouping Vertical Slice (Normalized Unique Names & Codes, Active/Archived Lifecycle, Optional Department Link with Archival Retention, Dedicated `/dashboard/subjects` Catalog, Physical Deletion Prohibited). Verified via 63 DB tests (8/8 Subject integrity), 24 API E2E tests, 36 Frontend tests, and production web build.
-    - [ ] **Step 5D.2 (PENDING AUTHORIZATION):** Teacher Subject Assignments & Teaching Workloads.
+    - [x] **Step 5D.1 (LOCKED & FORMALLY ACCEPTED - 20 OCTOBER 2026):** Subject Curriculum & Department Grouping Vertical Slice (Normalized Unique Names & Codes, Active/Archived Lifecycle, Optional Department Link with Archival Retention, Dedicated `/dashboard/subjects` Catalog, Physical Deletion Prohibited). Verified via 63 DB tests (8/8 Subject integrity), 24 API E2E tests, 36 Frontend tests, production web build, and all 7 User Manual Browser Acceptance checks passed (20 October 2026).
+    - [ ] **Step 5D.2 (DESIGN READINESS GATE — PENDING IMPLEMENTATION AUTHORIZATION):** Teacher Subject Assignments & Teaching Workloads.
     - [ ] **Step 5D.3 (PENDING AUTHORIZATION):** Class Curriculum & Subject Offerings (Future Parity: SubjectGroup / Curriculum Tracks).
     - [ ] **Step 5D.4 (PENDING AUTHORIZATION):** Timetable Scheduling & Allocation Grid.
     - [ ] **Mandatory Future Roadmap Requirements (Post-5D.2):** Lesson Notes & Scheme of Work awaiting evidence-based legacy-to-v2 workflow analysis and formal phase placement.
@@ -1380,9 +1380,13 @@ All manual browser acceptance checks for Staff Directory fixed controls, indepen
 
 ### 5. Git Checkpoint & Commits
 - **Branch:** `main`
-- **Implementation Status:** Step 5D.1 implemented and verified.
-- **Status:** **IMPLEMENTED — AWAITING OWNER MANUAL BROWSER ACCEPTANCE**.
-- **Roadmap Position:** Step 5D.1 complete and awaiting manual review; Step 5D.2 pending authorization; SubjectGroup/Curriculum Tracks, Lesson Notes, and Scheme of Work tracked as explicit pending roadmap requirements.
+- **Implementation Status:** Step 5D.1 implemented, verified, and formally accepted.
+- **Status:** **COMPLETE & FORMALLY ACCEPTED BY OWNER (2026-10-20)**. All seven manual browser acceptance checks passed.
+- **Implementation Checkpoint:** `be6924cac4c0572bf1640697d0fc0f6151e20b77` (`be6924c`) — `feat(academics): implement Step 5D.1 subject catalog, normalized uniqueness, and department grouping`
+- **Incident-Fix Checkpoint:** `feccdfd9583053c53f1cdcd6aee9229b43e39a1c` (`feccdfd`) — `fix(academics): resolve subject catalog cannot get error and align department query validation`
+- **Working Tree Status:** Clean after documentation checkpoint.
+- **Remote Push Status:** No Git remote configured (`git push` skipped per strict safety guardrail).
+- **Roadmap Position:** Step 5D.1 complete and locked; Step 5D.2 Design Readiness Gate established ([`docs/STEP_5D_2_FINAL_DESIGN_CONTRACT.md`](file:///C:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5D_2_FINAL_DESIGN_CONTRACT.md)), awaiting separate explicit implementation authorization; SubjectGroup / Curriculum Tracks (Step 5D.3), Timetable Grid (Step 5D.4), and Lesson Notes / Scheme of Work tracked as explicit pending roadmap requirements.
 
 ### 6. Step 5D.1 Incident Resolution: Subject Catalog "Cannot GET" & Port Misdirection
 - **Defect Reported:** The Subject Catalog in the real browser at `http://localhost:3002/dashboard/subjects` displayed:
@@ -1395,31 +1399,28 @@ All manual browser acceptance checks for Staff Directory fixed controls, indepen
   1. **Corrected Frontend Environment:** Updated `apps/web/.env.local` to point to canonical API port: `NEXT_PUBLIC_API_URL=http://localhost:3005`.
   2. **Updated Query Parameter:** Modified `apps/web/src/app/dashboard/subjects/page.tsx` to omit `status` when querying all departments (`/api/v1/departments?schoolId=${selectedSchoolId}&limit=100`), aligning with `DepartmentQueryDto`.
   3. **Restarted Port 3007 Process:** Safely stopped stale PID 24728 and restarted it with the latest compiled build on port 3007 so that both port 3005 and port 3007 correctly resolve `/api/v1/subjects` without 404.
-- **Verification Evidence:**
-  1. **Real Browser Live Verification:** Verified in active browser session at `http://localhost:3002/dashboard/subjects`. Page loaded completely with zero errors; clean header, stationary controls, empty state (`No Subjects Found`), and department options (`Administrative (Archived)`, `Language`).
-  2. **Captured Browser Network Trace:** Real browser DevTools network interception verified:
+- **Automated Verification Evidence (Reported by Implementation Agent):**
+  1. **Captured Browser Network Trace:** Real browser DevTools network interception verified:
      - `GET http://localhost:3005/api/v1/subjects?schoolId=f299de99-0ca4-47d7-90c0-c870f7f1e76c&page=1&limit=10&status=ACTIVE` $\rightarrow$ `HTTP 200 OK` with `{ success: true, data: { items: [], total: 0, page: 1, limit: 10, totalPages: 1 } }`.
      - `GET http://localhost:3005/api/v1/subjects?schoolId=...&status=ACTIVE&limit=1` $\rightarrow$ `HTTP 200 OK`.
      - `GET http://localhost:3005/api/v1/departments?schoolId=...&limit=100` $\rightarrow$ `HTTP 200 OK`.
-  3. **Screenshot Captured:** Full screenshot recorded and saved to artifacts (`subject_catalog_live_browser.png`).
-  4. **Regression Testing:**
-     - Database suite: **63 / 63 PASSED (100%)**
-     - API E2E suite: **69 / 69 PASSED (100%)**
-     - Web frontend suite: **36 / 36 PASSED (100%)**
-  5. **Safety Guardrails Enforced:** Zero database migrations, resets, or writes against `schoolos_v2_dev`. All testing isolated to `schoolos_v2_test`. Legacy workspace and processes on port 3000 untouched.
+  2. **Screenshot Captured:** Full screenshot recorded and saved to artifacts (`subject_catalog_live_browser.png`).
+  3. **Automated Test Regressions:**
+     - Database suite: **63 / 63 PASSED (100%)** (8/8 Subject integrity tests)
+     - API E2E suite: **69 / 69 PASSED (100%)** (24/24 Subject E2E tests)
+     - Web frontend suite: **36 / 36 PASSED (100%)** (5/5 Subject frontend unit tests)
+     - Monorepo production web build: Passed (10/10 routes compiled cleanly)
+  4. **Safety Guardrails Enforced:** Zero database migrations, resets, or writes against `schoolos_v2_dev`. All testing isolated to `schoolos_v2_test`. Legacy workspace and processes on port 3000 untouched.
 
-### 7. Owner Manual Browser Verification Checklist (Pending Owner Review)
-The following checklist is prepared for owner verification at `http://localhost:3002/dashboard/subjects`:
-- [ ] 1. **Page Controls Stationary:** Header, breadcrumbs, school selector, status tabs, department filter, search bar, and "+ Add New Subject" button remain fixed at top.
-- [ ] 2. **Independent Table Scrolling & Sticky Header:** Table data scrolls vertically while column headings (`SUBJECT NAME`, `CODE`, `DEPARTMENT`, `STATUS`, `ACTIONS`) remain pinned and opaque at top.
-- [ ] 3. **Subject Creation & Normalization:** Create a subject with messy whitespace and lowercase code; verify display name is clean and code is canonical uppercase.
-- [ ] 4. **Duplicate Rejection (409):** Attempt to create a subject with duplicate code or name; verify clear error feedback is shown in modal.
-- [ ] 5. **Department Association & Archival Warning:** Assign an active department; verify department displays cleanly. If department is archived, verify `[Archived]` badge is rendered.
-- [ ] 6. **Department Clearing:** Edit subject and select `-- No Department --`; verify association is cleared.
-- [ ] 7. **Archive & Reactivate Lifecycle:** Archive a subject; verify it disappears from active view and appears in Archived view. Reactivate subject; verify it returns to active curriculum.
-- [ ] 8. **View Mode Toggle:** Switch between `Auto`, `Table`, and `Cards`; verify seamless layout switching.
-- [ ] 9. **Mobile Viewport (320px–430px):** Verify stationary controls, independent card scrolling, zero page-level horizontal overflow, touch targets $\ge 42\text{px}$.
-- [ ] 10. **Theme Compatibility:** Verify seamless dark and light mode rendering.
+### 7. Owner Manual Browser Verification Checklist & Acceptance (Passed 2026-10-20)
+All seven manual browser acceptance checks for Step 5D.1 were verified and confirmed passed by the owner on 20 October 2026 at `http://localhost:3002/dashboard/subjects`:
+- [x] 1. **Subject Catalog loads without the `Cannot GET` error:** Page loads without 404/Cannot GET errors; header, stationary page controls, status tabs, department filters, empty state, and catalog records render cleanly.
+- [x] 2. **Subject creation succeeds:** "+ Add New Subject" modal opens, accepts subject details (name, code, optional department, description), submits successfully, and appends the subject to the catalog.
+- [x] 3. **Duplicate subject name/code validation works:** Submitting duplicate name or code (even with leading/trailing spaces or case differences) is cleanly rejected with HTTP 409 and descriptive user feedback.
+- [x] 4. **Department loading and association work:** Active departments populate the selector; assigning a department displays it properly; clearing department resets association; archived departments display with an `[Archived]` tag and cannot be selected for new subjects.
+- [x] 5. **Subject editing, archiving, and restoration work:** Subject metadata can be edited; archiving a subject moves it from Active to Archived; unarchiving restores it; physical deletion is completely prohibited.
+- [x] 6. **Table scrolling, sticky headers, and mobile layout work:** Fixed page controls remain stationary; table body scrolls independently with pinned opaque column headers; view toggle switches between Table, Cards, and Auto; mobile viewports (320px–430px) display cards with zero horizontal document overflow.
+- [x] 7. **Light and dark themes work:** Seamless contrast, legible typography, and opaque sticky headers match theme background tokens across both dark and light modes.
 
 ---
 

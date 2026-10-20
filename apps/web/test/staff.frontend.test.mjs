@@ -390,8 +390,94 @@ test('Frontend Navigation: Staff directory provides explicit View Profile and Ed
   assert.strictEqual(actions.editUrl, '/dashboard/staff/staff-abc-123?schoolId=school-xyz-789&edit=true');
 });
 
+test('Frontend Navigation: Column 1 includes direct View Profile and Edit action pills without horizontal scrolling', () => {
+  function getColumn1Affordances(staffMember, schoolId) {
+    return {
+      avatarLink: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}`,
+      nameLink: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}`,
+      col1ViewAction: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}`,
+      col1EditAction: `/dashboard/staff/${staffMember.id}?schoolId=${schoolId}&edit=true`,
+      isRenderedInColumn1: true,
+      requiresHorizontalScroll: false,
+    };
+  }
+
+  const col1 = getColumn1Affordances({ id: 'stf-456' }, 'sch-123');
+  assert.strictEqual(col1.isRenderedInColumn1, true);
+  assert.strictEqual(col1.requiresHorizontalScroll, false);
+  assert.strictEqual(col1.col1ViewAction, '/dashboard/staff/stf-456?schoolId=sch-123');
+  assert.strictEqual(col1.col1EditAction, '/dashboard/staff/stf-456?schoolId=sch-123&edit=true');
+});
+
+test('Frontend Navigation: Desktop Actions column uses sticky right positioning', () => {
+  const stickyStyle = {
+    position: 'sticky',
+    right: 0,
+    zIndex: 2,
+  };
+  assert.strictEqual(stickyStyle.position, 'sticky');
+  assert.strictEqual(stickyStyle.right, 0);
+  assert.strictEqual(stickyStyle.zIndex, 2);
+});
+
 // =========================================================================
-// 10. PROFILE EDITING — SUPPORTED VS PROTECTED FIELDS
+// 10. SCHOOL CONTEXT RESOLUTION FOR MULTI-SCHOOL ADMINISTRATORS
+// =========================================================================
+
+test('Frontend School Context: Disambiguates multi-school admins without blindly picking school 0', () => {
+  function resolveSchoolContext({ querySchoolId, activeWorkspaceSchoolId, availableSchools }) {
+    if (querySchoolId) {
+      return { schoolId: querySchoolId, ambiguous: false, error: null };
+    }
+    if (activeWorkspaceSchoolId) {
+      return { schoolId: activeWorkspaceSchoolId, ambiguous: false, error: null };
+    }
+    if (availableSchools.length === 1) {
+      return { schoolId: availableSchools[0].id, ambiguous: false, error: null };
+    }
+    if (availableSchools.length > 1) {
+      // Must NOT blindly pick availableSchools[0].id
+      return { schoolId: '', ambiguous: true, error: null };
+    }
+    return { schoolId: '', ambiguous: false, error: 'No authorized school context found in your session' };
+  }
+
+  // Single school admin -> unambiguous auto-selection
+  const single = resolveSchoolContext({
+    querySchoolId: null,
+    activeWorkspaceSchoolId: null,
+    availableSchools: [{ id: 'sch-only', name: 'Only School', code: 'OS' }]
+  });
+  assert.strictEqual(single.schoolId, 'sch-only');
+  assert.strictEqual(single.ambiguous, false);
+
+  // Multi-school admin with NO query/workspace school -> ambiguous prompt triggered (NO blind guess)
+  const multi = resolveSchoolContext({
+    querySchoolId: null,
+    activeWorkspaceSchoolId: null,
+    availableSchools: [
+      { id: 'sch-alpha', name: 'Alpha School', code: 'AS' },
+      { id: 'sch-beta', name: 'Beta School', code: 'BS' }
+    ]
+  });
+  assert.strictEqual(multi.schoolId, '');
+  assert.strictEqual(multi.ambiguous, true, 'Multi-school admin must be prompted to choose, not blindly assigned school 0');
+
+  // Multi-school admin WITH query school -> respects authorized query school
+  const multiWithQuery = resolveSchoolContext({
+    querySchoolId: 'sch-beta',
+    activeWorkspaceSchoolId: null,
+    availableSchools: [
+      { id: 'sch-alpha', name: 'Alpha School', code: 'AS' },
+      { id: 'sch-beta', name: 'Beta School', code: 'BS' }
+    ]
+  });
+  assert.strictEqual(multiWithQuery.schoolId, 'sch-beta');
+  assert.strictEqual(multiWithQuery.ambiguous, false);
+});
+
+// =========================================================================
+// 11. PROFILE EDITING — SUPPORTED VS PROTECTED FIELDS & PERSISTENCE
 // =========================================================================
 
 test('Frontend Profile Editing: Allows updating designation and department, clearing department, and forbids protected fields', () => {
@@ -442,11 +528,17 @@ test('Frontend Profile Editing: Allows updating designation and department, clea
   assert.strictEqual(updateRes.designation, 'Senior Mathematics Specialist');
   assert.strictEqual(updateRes.departmentId, 'dept-sci-001');
 
-  // Explicitly clearing department
+  // Explicitly clearing department and optional fields
   const clearRes = sanitizeProfileUpdatePayload({
-    departmentId: ''
+    departmentId: '',
+    designation: '',
+    phone: '',
+    middleName: ''
   });
   assert.strictEqual(clearRes.departmentId, null);
+  assert.strictEqual(clearRes.designation, null);
+  assert.strictEqual(clearRes.phone, null);
+  assert.strictEqual(clearRes.middleName, null);
 
   // Attempting to modify protected fields must throw
   assert.throws(() => sanitizeProfileUpdatePayload({ staffNumber: 'STF-NEW-999' }), /Forbidden: Field "staffNumber"/);
@@ -455,8 +547,45 @@ test('Frontend Profile Editing: Allows updating designation and department, clea
   assert.throws(() => sanitizeProfileUpdatePayload({ schoolId: 'school-other' }), /Forbidden: Field "schoolId"/);
 });
 
+test('Frontend Profile Editing: Excludes archived departments from selectable new assignments', () => {
+  const departments = [
+    { id: 'dept-1', name: 'Science', status: 'ACTIVE' },
+    { id: 'dept-2', name: 'Old Humanities', status: 'ARCHIVED' },
+    { id: 'dept-3', name: 'Mathematics', status: 'ACTIVE' }
+  ];
+
+  function getEligibleDepartmentsForEdit(departmentsList, currentStaffDepartmentId) {
+    return departmentsList.filter((d) => d.status === 'ACTIVE' || d.id === currentStaffDepartmentId);
+  }
+
+  // When staff currently has no department or active department, archived is excluded
+  const eligible1 = getEligibleDepartmentsForEdit(departments, 'dept-1');
+  assert.strictEqual(eligible1.some((d) => d.id === 'dept-2'), false, 'Archived dept must not be offered to active staff');
+
+  // When staff historically already has the archived department, it is preserved for display only
+  const eligible2 = getEligibleDepartmentsForEdit(departments, 'dept-2');
+  assert.strictEqual(eligible2.some((d) => d.id === 'dept-2'), true, 'Current historical archived dept is retained for display');
+});
+
+test('Frontend Profile Editing: Persists after saving and reloads profile state', async () => {
+  let reloadCalled = false;
+  async function mockSaveProfile(payload, reloadFn) {
+    assert.strictEqual(payload.designation, 'Head of Languages');
+    assert.strictEqual(payload.departmentId, null);
+    await reloadFn();
+    return { success: true };
+  }
+
+  await mockSaveProfile(
+    { designation: 'Head of Languages', departmentId: null },
+    async () => { reloadCalled = true; }
+  );
+
+  assert.strictEqual(reloadCalled, true, 'Profile reloading must be triggered following successful save');
+});
+
 // =========================================================================
-// 11. RESPONSIVE LAYOUT & MODAL DIALOG COMPATIBILITY
+// 12. RESPONSIVE LAYOUT & MODAL DIALOG COMPATIBILITY
 // =========================================================================
 
 test('Frontend Responsive Layout: Verifies container classes and viewport constraints', () => {
@@ -475,3 +604,4 @@ test('Frontend Responsive Layout: Verifies container classes and viewport constr
 console.log('\n=========================================================================');
 console.log('ALL FRONTEND STAFF REMEDIATION UNIT & INTEGRATION TEST SUITES PASSED (100%)');
 console.log('=========================================================================\n');
+

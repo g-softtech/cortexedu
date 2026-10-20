@@ -31,7 +31,8 @@ import {
   History,
   Info,
   Building2,
-  FolderTree
+  FolderTree,
+  School
 } from 'lucide-react';
 
 interface CampusAllocation {
@@ -124,6 +125,7 @@ function StaffDetailContent() {
 
   // Selected school context
   const [schoolId, setSchoolId] = useState<string>('');
+  const [ambiguousSchoolChoice, setAmbiguousSchoolChoice] = useState(false);
   const [campuses, setCampuses] = useState<any[]>([]);
 
   // Profile and history data
@@ -193,14 +195,27 @@ function StaffDetailContent() {
     return list;
   }, [workspaces]);
 
-  // Determine active school
+  // Authoritative school context resolution
   useEffect(() => {
     if (querySchoolId) {
       setSchoolId(querySchoolId);
+      setAmbiguousSchoolChoice(false);
     } else if (activeWorkspace?.schoolId) {
       setSchoolId(activeWorkspace.schoolId);
-    } else if (availableSchools.length > 0) {
+      setAmbiguousSchoolChoice(false);
+    } else if (availableSchools.length === 1) {
       setSchoolId(availableSchools[0].id);
+      setAmbiguousSchoolChoice(false);
+    } else if (availableSchools.length > 1) {
+      // Multi-school administrator: do NOT blindly guess school 0
+      setSchoolId('');
+      setAmbiguousSchoolChoice(true);
+      setLoading(false);
+    } else if (availableSchools.length === 0 && !querySchoolId) {
+      setSchoolId('');
+      setAmbiguousSchoolChoice(false);
+      setLoading(false);
+      setError("No authorized school context found in your session. Please select an active workspace.");
     }
   }, [querySchoolId, activeWorkspace, availableSchools]);
 
@@ -244,7 +259,11 @@ function StaffDetailContent() {
 
   // Fetch staff profile & history
   const fetchStaffDetails = useCallback(async () => {
-    if (!staffId || !schoolId) return;
+    if (!staffId) return;
+    if (!schoolId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
 
@@ -313,16 +332,29 @@ function StaffDetailContent() {
   // Handle Edit Profile
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setModalError(null);
 
     try {
-      const payload: any = {};
-      if (editEmail.trim()) payload.email = editEmail.trim();
-      if (editPhone.trim()) payload.phone = editPhone.trim();
-      if (editMiddleName.trim()) payload.middleName = editMiddleName.trim();
-      payload.designation = editDesignation.trim() ? editDesignation.trim() : null;
-      payload.departmentId = editDepartmentId.trim() ? editDepartmentId.trim() : null;
+      const payload: any = {
+        designation: editDesignation.trim() ? editDesignation.trim() : null,
+        departmentId: editDepartmentId.trim() ? editDepartmentId.trim() : null,
+      };
+
+      if (editEmail.trim()) {
+        payload.email = editEmail.trim().toLowerCase();
+      }
+      if (editPhone.trim()) {
+        payload.phone = editPhone.trim();
+      } else {
+        payload.phone = null;
+      }
+      if (editMiddleName.trim()) {
+        payload.middleName = editMiddleName.trim();
+      } else {
+        payload.middleName = null;
+      }
 
       const res = await apiFetch<StaffDetail>(`api/v1/staff/${staffId}?schoolId=${schoolId}`, {
         method: 'PATCH',
@@ -333,6 +365,8 @@ function StaffDetailContent() {
         setStaff(res.data);
         setMessage("Staff profile updated successfully");
         setIsEditModalOpen(false);
+        // Reload from database to confirm and display persisted values
+        await fetchStaffDetails();
       }
     } catch (err: any) {
       setModalError(err.message || "Failed to update profile");
@@ -636,6 +670,66 @@ function StaffDetailContent() {
     );
   }
 
+  // Ambiguous multi-school prompt
+  if (ambiguousSchoolChoice && !schoolId) {
+    return (
+      <main style={{ minHeight: '100vh', padding: '2rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1.25rem' }}>
+        <div style={{
+          width: '56px',
+          height: '56px',
+          borderRadius: '50%',
+          background: 'rgba(245, 158, 11, 0.15)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--gold-glow)'
+        }}>
+          <Building2 size={30} />
+        </div>
+        <h2 style={{ fontSize: '1.35rem', fontWeight: 800 }}>Select School Context</h2>
+        <p style={{ color: 'var(--text-secondary)', maxWidth: '480px', textAlign: 'center', fontSize: '0.9rem', lineHeight: 1.5 }}>
+          You hold administrative access across multiple schools. Please select the intended school to view this staff member's profile:
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', width: '100%', maxWidth: '420px', marginTop: '0.5rem' }}>
+          {availableSchools.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => {
+                setSchoolId(s.id);
+                setAmbiguousSchoolChoice(false);
+                router.replace(`/dashboard/staff/${staffId}?schoolId=${s.id}`);
+              }}
+              className="btn-secondary"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '0.85rem 1.25rem',
+                fontSize: '0.95rem'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <School size={18} color="var(--teal-accent)" />
+                <span style={{ fontWeight: 600 }}>{s.name}</span>
+                <span style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--gold-glow)', background: 'rgba(217, 119, 6, 0.1)', padding: '1px 6px', borderRadius: '4px' }}>
+                  {s.code}
+                </span>
+              </div>
+              <ChevronRight size={16} />
+            </button>
+          ))}
+        </div>
+        <button
+          onClick={() => router.push('/dashboard/staff')}
+          className="btn-secondary"
+          style={{ marginTop: '1rem', width: 'auto', fontSize: '0.85rem' }}
+        >
+          Return to Staff Directory
+        </button>
+      </main>
+    );
+  }
+
   if (error || !staff) {
     return (
       <main style={{ minHeight: '100vh', padding: '2rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem' }}>
@@ -791,9 +885,28 @@ function StaffDetailContent() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '1.5rem' }}>
         {/* Personal & Employment Details Card */}
         <section className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.75rem' }}>
-            <Briefcase size={18} color="var(--gold-glow)" />
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Employment Information</h3>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Briefcase size={18} color="var(--gold-glow)" />
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Employment Information</h3>
+            </div>
+            <button
+              id="edit-employment-btn"
+              onClick={() => {
+                setModalError(null);
+                setEditEmail(staff.email || '');
+                setEditPhone(staff.phone || '');
+                setEditMiddleName(staff.middleName || '');
+                setEditDesignation(staff.designation || '');
+                setEditDepartmentId(staff.departmentId || '');
+                setIsEditModalOpen(true);
+              }}
+              className="btn-secondary"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', padding: '0.35rem 0.75rem', width: 'auto' }}
+            >
+              <Edit3 size={14} />
+              <span>Edit Profile</span>
+            </button>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', fontSize: '0.85rem' }}>

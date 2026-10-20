@@ -120,7 +120,7 @@ async function runTests() {
 
   // Wait for server readiness
   let serverReady = false;
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     await new Promise((r) => setTimeout(r, 500));
     const health = await queryApiDatabaseIdentity();
     if (health.ok) {

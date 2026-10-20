@@ -707,19 +707,18 @@ function StaffDirectoryContent() {
           <>
             {/* Desktop Table View */}
             <div className="desktop-table-container">
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '950px' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '850px' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    <th style={{ padding: '0.75rem 1rem' }}>Staff Member</th>
-                    <th style={{ padding: '0.75rem 1rem' }}>Staff ID</th>
-                    <th style={{ padding: '0.75rem 1rem' }}>Designation</th>
-                    <th style={{ padding: '0.75rem 1rem' }}>Department</th>
-                    <th style={{ padding: '0.75rem 1rem' }}>Type</th>
-                    <th style={{ padding: '0.75rem 1rem' }}>Status</th>
-                    <th style={{ padding: '0.75rem 1rem' }}>Primary Campus</th>
-                    <th style={{ padding: '0.75rem 1rem' }}>Employment Cycle</th>
-                    <th style={{ padding: '0.75rem 1rem' }}>Contact</th>
-                    <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Actions</th>
+                    <th style={{ padding: '0.75rem 0.85rem' }}>Staff Member</th>
+                    <th style={{ padding: '0.75rem 0.85rem' }}>Staff ID</th>
+                    <th style={{ padding: '0.75rem 0.85rem' }}>Designation</th>
+                    <th style={{ padding: '0.75rem 0.85rem' }}>Department</th>
+                    <th style={{ padding: '0.75rem 0.85rem' }}>Type & Cycle</th>
+                    <th style={{ padding: '0.75rem 0.85rem' }}>Status</th>
+                    <th style={{ padding: '0.75rem 0.85rem' }}>Primary Campus</th>
+                    <th style={{ padding: '0.75rem 0.85rem' }}>Contact</th>
+                    <th className="table-sticky-actions" style={{ padding: '0.75rem 0.85rem', textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -729,46 +728,91 @@ function StaffDirectoryContent() {
                       style={{ borderBottom: '1px solid var(--border-subtle)', transition: 'background 0.2s ease' }}
                       className="staff-table-row"
                     >
-                      {/* Name & Gender */}
-                      <td style={{ padding: '1rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <div style={{
-                          width: '38px',
-                          height: '38px',
-                          borderRadius: '10px',
-                          background: 'linear-gradient(135deg, rgba(13, 148, 136, 0.25) 0%, rgba(217, 119, 6, 0.2) 100%)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: 'var(--gold-glow)',
-                          fontWeight: 700,
-                          fontSize: '0.85rem'
-                        }}>
+                      {/* Name, Avatar, & Obvious Column 1 Profile Actions */}
+                      <td style={{ padding: '0.85rem', display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+                        <Link
+                          href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
+                          style={{
+                            width: '40px',
+                            height: '40px',
+                            borderRadius: '10px',
+                            background: 'linear-gradient(135deg, rgba(13, 148, 136, 0.3) 0%, rgba(217, 119, 6, 0.25) 100%)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: 'var(--gold-glow)',
+                            fontWeight: 700,
+                            fontSize: '0.88rem',
+                            textDecoration: 'none',
+                            border: '1px solid rgba(245, 158, 11, 0.3)',
+                            flexShrink: 0
+                          }}
+                          title="Open Staff Profile"
+                        >
                           {st.firstName[0]}{st.lastName[0]}
-                        </div>
-                        <div>
+                        </Link>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
                           <Link
                             href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
+                            className="staff-name-link"
                             style={{
-                              textDecoration: 'none',
-                              color: 'var(--teal-accent)',
-                              fontWeight: 600,
-                              fontSize: '0.92rem',
-                              borderBottom: '1px dashed transparent',
-                              transition: 'border-color 0.2s ease'
+                              fontWeight: 700,
+                              fontSize: '0.94rem',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.25rem'
                             }}
-                            onMouseEnter={(e) => (e.currentTarget.style.borderBottomColor = 'var(--teal-accent)')}
-                            onMouseLeave={(e) => (e.currentTarget.style.borderBottomColor = 'transparent')}
                           >
-                            {st.firstName} {st.middleName ? `${st.middleName} ` : ''}{st.lastName}
+                            <span>{st.firstName} {st.middleName ? `${st.middleName} ` : ''}{st.lastName}</span>
+                            <ChevronRight size={14} color="var(--teal-accent)" />
                           </Link>
                           <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
                             {st.gender} • Joined {new Date(st.joiningDate).toLocaleDateString()}
                           </p>
+
+                          {/* Direct Column 1 Actions (Unmistakable & Never Scrolled Off-screen) */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.3rem' }}>
+                            <Link
+                              id={`col1-view-staff-${st.id}`}
+                              href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
+                              className="btn-secondary"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.25rem',
+                                fontSize: '0.72rem',
+                                padding: '0.25rem 0.55rem',
+                                borderRadius: '5px',
+                                textDecoration: 'none'
+                              }}
+                            >
+                              <span>View Profile</span>
+                              <ChevronRight size={11} />
+                            </Link>
+                            <Link
+                              id={`col1-edit-staff-${st.id}`}
+                              href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&edit=true`}
+                              className="btn-primary"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.25rem',
+                                fontSize: '0.72rem',
+                                padding: '0.25rem 0.55rem',
+                                borderRadius: '5px',
+                                textDecoration: 'none',
+                                width: 'auto'
+                              }}
+                            >
+                              <Briefcase size={11} />
+                              <span>Edit</span>
+                            </Link>
+                          </div>
                         </div>
                       </td>
 
                       {/* Staff Number Badge */}
-                      <td style={{ padding: '1rem' }}>
+                      <td style={{ padding: '0.85rem' }}>
                         <span style={{
                           fontFamily: 'monospace',
                           fontWeight: 700,
@@ -784,7 +828,7 @@ function StaffDirectoryContent() {
                       </td>
 
                       {/* Designation */}
-                      <td style={{ padding: '1rem', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                      <td style={{ padding: '0.85rem', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
                         {st.designation ? (
                           <span style={{ fontWeight: 600 }}>{st.designation}</span>
                         ) : (
@@ -793,7 +837,7 @@ function StaffDirectoryContent() {
                       </td>
 
                       {/* Department */}
-                      <td style={{ padding: '1rem', fontSize: '0.85rem' }}>
+                      <td style={{ padding: '0.85rem', fontSize: '0.85rem' }}>
                         {st.department ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                             <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{st.department.name}</span>
@@ -815,18 +859,24 @@ function StaffDirectoryContent() {
                         )}
                       </td>
 
-                      {/* Type Badge */}
-                      <td style={{ padding: '1rem' }}>
-                        {getTypeBadge(st.staffType)}
+                      {/* Type & Cycle Combined */}
+                      <td style={{ padding: '0.85rem' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                          <div>{getTypeBadge(st.staffType)}</div>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                            <Clock size={11} color="var(--gold-glow)" />
+                            Cycle {st.currentCycle}
+                          </span>
+                        </div>
                       </td>
 
                       {/* Status Badge */}
-                      <td style={{ padding: '1rem' }}>
+                      <td style={{ padding: '0.85rem' }}>
                         {getStatusBadge(st.status)}
                       </td>
 
                       {/* Primary Campus */}
-                      <td style={{ padding: '1rem' }}>
+                      <td style={{ padding: '0.85rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--text-primary)', fontSize: '0.85rem' }}>
                           <MapPin size={14} color="var(--teal-accent)" />
                           <span>{st.primaryCampus?.name || 'Assigned Campus'}</span>
@@ -838,16 +888,8 @@ function StaffDirectoryContent() {
                         </div>
                       </td>
 
-                      {/* Cycle Counter */}
-                      <td style={{ padding: '1rem' }}>
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                          <Clock size={13} color="var(--gold-glow)" />
-                          Cycle {st.currentCycle}
-                        </span>
-                      </td>
-
                       {/* Contact */}
-                      <td style={{ padding: '1rem' }}>
+                      <td style={{ padding: '0.85rem' }}>
                         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
                           {st.email ? (
                             <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
@@ -863,8 +905,8 @@ function StaffDirectoryContent() {
                         </div>
                       </td>
 
-                      {/* Actions */}
-                      <td style={{ padding: '1rem', textAlign: 'right' }}>
+                      {/* Sticky Actions Column */}
+                      <td className="table-sticky-actions" style={{ padding: '0.85rem', textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'flex-end' }}>
                           <Link
                             id={`view-staff-${st.id}`}
@@ -910,27 +952,35 @@ function StaffDirectoryContent() {
                 <div key={st.id} className="mobile-record-card">
                   <div className="mobile-card-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <div style={{
-                        width: '38px',
-                        height: '38px',
-                        borderRadius: '10px',
-                        background: 'linear-gradient(135deg, rgba(13, 148, 136, 0.25) 0%, rgba(217, 119, 6, 0.2) 100%)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--gold-glow)',
-                        fontWeight: 700,
-                        fontSize: '0.85rem',
-                        flexShrink: 0
-                      }}>
+                      <Link
+                        href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
+                        style={{
+                          width: '42px',
+                          height: '42px',
+                          borderRadius: '10px',
+                          background: 'linear-gradient(135deg, rgba(13, 148, 136, 0.3) 0%, rgba(217, 119, 6, 0.25) 100%)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: 'var(--gold-glow)',
+                          fontWeight: 700,
+                          fontSize: '0.9rem',
+                          textDecoration: 'none',
+                          border: '1px solid rgba(245, 158, 11, 0.3)',
+                          flexShrink: 0
+                        }}
+                        title="Open Staff Profile"
+                      >
                         {st.firstName[0]}{st.lastName[0]}
-                      </div>
+                      </Link>
                       <div>
                         <Link
                           href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
-                          style={{ textDecoration: 'none', color: 'var(--text-primary)', fontWeight: 700, fontSize: '0.95rem' }}
+                          className="staff-name-link"
+                          style={{ fontWeight: 700, fontSize: '0.96rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
                         >
-                          {st.firstName} {st.middleName ? `${st.middleName} ` : ''}{st.lastName}
+                          <span>{st.firstName} {st.middleName ? `${st.middleName} ` : ''}{st.lastName}</span>
+                          <ChevronRight size={14} color="var(--teal-accent)" />
                         </Link>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.2rem', flexWrap: 'wrap' }}>
                           <span style={{
@@ -1024,24 +1074,46 @@ function StaffDirectoryContent() {
                     )}
                   </div>
 
-                  <div className="mobile-card-actions">
+                  {/* Prominent Mobile Card Actions with touch targets >= 42px */}
+                  <div className="mobile-card-actions" style={{ display: 'flex', gap: '0.5rem', width: '100%' }}>
                     <Link
                       id={`mobile-view-staff-${st.id}`}
                       href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}`}
                       className="btn-secondary"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', padding: '0.45rem 0.85rem' }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.35rem',
+                        fontSize: '0.85rem',
+                        padding: '0.6rem 1rem',
+                        minHeight: '42px',
+                        flex: 1,
+                        textDecoration: 'none'
+                      }}
                     >
                       <span>View Profile</span>
-                      <ChevronRight size={14} />
+                      <ChevronRight size={15} />
                     </Link>
                     <Link
                       id={`mobile-edit-staff-${st.id}`}
                       href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&edit=true`}
                       className="btn-primary"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', padding: '0.45rem 0.85rem', width: 'auto' }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.35rem',
+                        fontSize: '0.85rem',
+                        padding: '0.6rem 1rem',
+                        minHeight: '42px',
+                        flex: 1,
+                        width: 'auto',
+                        textDecoration: 'none'
+                      }}
                     >
-                      <Briefcase size={13} />
-                      <span>Edit</span>
+                      <Briefcase size={14} />
+                      <span>Edit Profile</span>
                     </Link>
                   </div>
                 </div>

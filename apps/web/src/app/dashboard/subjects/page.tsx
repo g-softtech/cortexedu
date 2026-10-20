@@ -145,7 +145,7 @@ function SubjectsContent() {
   const fetchDepartments = useCallback(async () => {
     if (!selectedSchoolId) return;
     try {
-      const res = await apiFetch(`/api/v1/departments?schoolId=${selectedSchoolId}&status=ALL&limit=100`);
+      const res = await apiFetch(`/api/v1/departments?schoolId=${selectedSchoolId}&limit=100`);
       if (res && res.success && res.data) {
         setDepartments(res.data.items || []);
       }

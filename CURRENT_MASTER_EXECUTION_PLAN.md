@@ -1384,7 +1384,31 @@ All manual browser acceptance checks for Staff Directory fixed controls, indepen
 - **Status:** **IMPLEMENTED — AWAITING OWNER MANUAL BROWSER ACCEPTANCE**.
 - **Roadmap Position:** Step 5D.1 complete and awaiting manual review; Step 5D.2 pending authorization; SubjectGroup/Curriculum Tracks, Lesson Notes, and Scheme of Work tracked as explicit pending roadmap requirements.
 
-### 6. Owner Manual Browser Verification Checklist (Pending Owner Review)
+### 6. Step 5D.1 Incident Resolution: Subject Catalog "Cannot GET" & Port Misdirection
+- **Defect Reported:** The Subject Catalog in the real browser at `http://localhost:3002/dashboard/subjects` displayed:
+  `Cannot GET /api/v1/subjects?schoolId=f299de99-0ca4-47d7-90c0-c870f7f1e76c&page=1&limit=10&status=ACTIVE`
+- **Root Cause Established by Captured Network & Process Evidence:**
+  1. **Port Misdirection via `.env.local`:** In `apps/web/.env.local`, `NEXT_PUBLIC_API_URL` had been pinned to `http://localhost:3007` during Phase 5C manual testing. Next.js inlined `http://localhost:3007` into the browser bundle. Consequently, the browser at `http://localhost:3002` sent API requests to `http://localhost:3007`, NOT `http://localhost:3005`.
+  2. **Stale Process on Port 3007:** Port 3007 was being held by PID 24728 (`scratch/start_test_api.js`, launched on `10/19/2026 12:44 PM` during Phase 5C). Because it held yesterday's in-memory module graph prior to Step 5D.1, it returned `HTTP 404 Not Found` with `{"message":"Cannot GET /api/v1/subjects?schoolId=...","error":"Not Found","statusCode":404}`.
+  3. **Department Query Status Mismatch:** In `apps/web/src/app/dashboard/subjects/page.tsx`, `fetchDepartments` queried `?status=ALL`, whereas `DepartmentQueryDto` validates `status` against `DepartmentStatus` (`ACTIVE` | `ARCHIVED`), returning `400 Bad Request`.
+- **Minimal Evidence-Based Repairs:**
+  1. **Corrected Frontend Environment:** Updated `apps/web/.env.local` to point to canonical API port: `NEXT_PUBLIC_API_URL=http://localhost:3005`.
+  2. **Updated Query Parameter:** Modified `apps/web/src/app/dashboard/subjects/page.tsx` to omit `status` when querying all departments (`/api/v1/departments?schoolId=${selectedSchoolId}&limit=100`), aligning with `DepartmentQueryDto`.
+  3. **Restarted Port 3007 Process:** Safely stopped stale PID 24728 and restarted it with the latest compiled build on port 3007 so that both port 3005 and port 3007 correctly resolve `/api/v1/subjects` without 404.
+- **Verification Evidence:**
+  1. **Real Browser Live Verification:** Verified in active browser session at `http://localhost:3002/dashboard/subjects`. Page loaded completely with zero errors; clean header, stationary controls, empty state (`No Subjects Found`), and department options (`Administrative (Archived)`, `Language`).
+  2. **Captured Browser Network Trace:** Real browser DevTools network interception verified:
+     - `GET http://localhost:3005/api/v1/subjects?schoolId=f299de99-0ca4-47d7-90c0-c870f7f1e76c&page=1&limit=10&status=ACTIVE` $\rightarrow$ `HTTP 200 OK` with `{ success: true, data: { items: [], total: 0, page: 1, limit: 10, totalPages: 1 } }`.
+     - `GET http://localhost:3005/api/v1/subjects?schoolId=...&status=ACTIVE&limit=1` $\rightarrow$ `HTTP 200 OK`.
+     - `GET http://localhost:3005/api/v1/departments?schoolId=...&limit=100` $\rightarrow$ `HTTP 200 OK`.
+  3. **Screenshot Captured:** Full screenshot recorded and saved to artifacts (`subject_catalog_live_browser.png`).
+  4. **Regression Testing:**
+     - Database suite: **63 / 63 PASSED (100%)**
+     - API E2E suite: **69 / 69 PASSED (100%)**
+     - Web frontend suite: **36 / 36 PASSED (100%)**
+  5. **Safety Guardrails Enforced:** Zero database migrations, resets, or writes against `schoolos_v2_dev`. All testing isolated to `schoolos_v2_test`. Legacy workspace and processes on port 3000 untouched.
+
+### 7. Owner Manual Browser Verification Checklist (Pending Owner Review)
 The following checklist is prepared for owner verification at `http://localhost:3002/dashboard/subjects`:
 - [ ] 1. **Page Controls Stationary:** Header, breadcrumbs, school selector, status tabs, department filter, search bar, and "+ Add New Subject" button remain fixed at top.
 - [ ] 2. **Independent Table Scrolling & Sticky Header:** Table data scrolls vertically while column headings (`SUBJECT NAME`, `CODE`, `DEPARTMENT`, `STATUS`, `ACTIONS`) remain pinned and opaque at top.

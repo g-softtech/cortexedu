@@ -23,7 +23,7 @@ const {
   Gender
 } = require('@schoolos/database');
 
-const TEST_PORT = 3009;
+const TEST_PORT = process.env.TEST_PORT || 3005;
 const API_BASE = `http://localhost:${TEST_PORT}`;
 const TEST_DB_URL = 'postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test';
 
@@ -84,6 +84,7 @@ async function runTests() {
   console.log(`[SAFETY CHECK] Verified live test database: ${activeDb}\n`);
 
   let serverProcess = null;
+  let prismaHolder = null;
 
   async function queryApiDatabaseIdentity() {
     return new Promise((resolve) => {
@@ -107,45 +108,68 @@ async function runTests() {
     });
   }
 
-  // Launch dedicated NestJS API on TEST_PORT (3009)
-  console.log(`[SETUP] Spawning dedicated test API server on port ${TEST_PORT} against ${activeDb}...`);
-  const apiEntry = path.resolve(__dirname, '../dist/main.js');
+  // 1. Check if a process is already listening on TEST_PORT
+  const initialCheck = await queryApiDatabaseIdentity();
 
-  serverProcess = spawn('node', [apiEntry], {
-    cwd: path.resolve(__dirname, '..'),
-    env: {
-      ...process.env,
-      PORT: String(TEST_PORT),
-      DATABASE_URL: TEST_DB_URL,
-      NODE_ENV: 'test',
-    },
-    stdio: 'pipe',
-  });
-
-  serverProcess.stderr.on('data', (d) => {
-    const s = d.toString();
-    if (!s.includes('ExperimentalWarning')) {
-      console.error('[API Server STDERR]:', s);
+  if (initialCheck.ok) {
+    if (initialCheck.database !== 'schoolos_v2_test') {
+      throw new Error(
+        `CRITICAL GUARDRAIL: Running API process on port ${TEST_PORT} is connected to database '${initialCheck.database}'. Expected strictly 'schoolos_v2_test'. Failing closed.`
+      );
     }
-  });
+    console.log(`[SETUP] Verified running API Server on port ${TEST_PORT} is actively connected to: ${initialCheck.database} (reusing verified process)...\n`);
+  } else {
+    // 2. Launch dedicated test NestJS API on TEST_PORT explicitly configured for schoolos_v2_test
+    console.log(`[SETUP] Spawning dedicated test API server on port ${TEST_PORT} against ${activeDb}...`);
+    const apiEntry = path.resolve(__dirname, '../dist/main.js');
 
-  // Wait for server readiness
-  let serverReady = false;
-  for (let i = 0; i < 80; i++) {
-    await new Promise((r) => setTimeout(r, 500));
-    const health = await queryApiDatabaseIdentity();
-    if (health.ok) {
-      if (health.database !== 'schoolos_v2_test') {
-        throw new Error(`CRITICAL: Server connected to unexpected database: ${health.database}`);
+    serverProcess = spawn('node', [apiEntry], {
+      cwd: path.resolve(__dirname, '..'),
+      env: {
+        ...process.env,
+        PORT: String(TEST_PORT),
+        DATABASE_URL: TEST_DB_URL,
+        DIRECT_URL: TEST_DB_URL,
+        JWT_SECRET: 'schoolos-v2-local-dev-secret-key-32charsmin!',
+        JWT_EXPIRES_IN: '15m',
+        NODE_ENV: 'test',
+      },
+      stdio: 'pipe',
+    });
+
+    serverProcess.stdout.on('data', (d) => {
+      // console.log('[API Server STDOUT]:', d.toString().trim());
+    });
+
+    serverProcess.stderr.on('data', (d) => {
+      const s = d.toString();
+      if (!s.includes('ExperimentalWarning')) {
+        console.error('[API Server STDERR]:', s.trim());
       }
-      serverReady = true;
-      console.log(`[SETUP] Server is live and healthy on port ${TEST_PORT} (verified database: ${health.database}).\n`);
-      break;
-    }
-  }
+    });
 
-  if (!serverReady) {
-    throw new Error('Failed to start test API server on port ' + TEST_PORT);
+    serverProcess.on('exit', (code, signal) => {
+      console.log(`[API Server EXITED]: code=${code}, signal=${signal}`);
+    });
+
+    // Wait for server readiness
+    let serverReady = false;
+    for (let i = 0; i < 80; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const health = await queryApiDatabaseIdentity();
+      if (health.ok) {
+        if (health.database !== 'schoolos_v2_test') {
+          throw new Error(`CRITICAL: Server connected to unexpected database: ${health.database}`);
+        }
+        serverReady = true;
+        console.log(`[SETUP] Server is live and healthy on port ${TEST_PORT} (verified database: ${health.database}).\n`);
+        break;
+      }
+    }
+
+    if (!serverReady) {
+      throw new Error('Failed to start test API server on port ' + TEST_PORT);
+    }
   }
 
   let testCount = 0;
@@ -905,19 +929,59 @@ async function runTests() {
     });
     tracked.subjectIds.push(race1Subject.id);
 
-    await test('Race 1 (Class-Wide vs. Arm-Specific): Exactly ONE 201 Created and ONE 409 Conflict', async () => {
-      // Request 1: Class-Wide assignment (armId = null)
-      const reqClassWide = () => makeRequest('POST', `/api/v1/teacher-assignments?schoolId=${schoolId}`, {
-        academicYearId: academicYear.id,
-        staffProfileId: teacher1.id,
-        subjectId: race1Subject.id,
-        classId: raceClass.id,
-        classArmId: null,
-        role: 'PRIMARY',
-      }, schoolAdminToken);
+    // -------------------------------------------------------------
+    // 5. DETERMINISTIC CONCURRENCY TESTS WITH ASYNCHRONOUS BARRIER
+    // -------------------------------------------------------------
+    prismaHolder = new PrismaClient({ datasources: { db: { url: TEST_DB_URL } } });
 
-      // Request 2: Arm-Specific assignment (armId = raceArm.id)
-      const reqArmSpecific = () => makeRequest('POST', `/api/v1/teacher-assignments?schoolId=${schoolId}`, {
+    async function waitForLockContention(classId, timeoutMs = 5000) {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        const locks = await prisma.$queryRaw`
+          SELECT a.pid, a.wait_event_type, a.wait_event, a.query, l.locktype, l.mode, l.granted
+          FROM pg_stat_activity a
+          JOIN pg_locks l ON a.pid = l.pid
+          WHERE a.query LIKE '%classes%FOR UPDATE%' AND l.granted = false
+        `;
+        if (locks && locks.length > 0) {
+          return locks[0];
+        }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      throw new Error(`Timeout waiting for PostgreSQL lock contention on class ${classId}`);
+    }
+
+    await test('Race 1 (Deterministic Barrier: Class-Wide vs. Arm-Specific): Proves PostgreSQL Lock Wait and Mutual Exclusion (409)', async () => {
+      let releaseHolder;
+      const holderPromise = new Promise((resolve) => { releaseHolder = resolve; });
+
+      let holderLocked = false;
+      const txHolder = prismaHolder.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM classes WHERE id = ${raceClass.id} FOR UPDATE`;
+        holderLocked = true;
+        await holderPromise;
+        const cw = await tx.teacherSubjectAssignment.create({
+          data: {
+            tenantId,
+            schoolId,
+            academicYearId: academicYear.id,
+            staffProfileId: teacher1.id,
+            subjectId: race1Subject.id,
+            classId: raceClass.id,
+            classArmId: null,
+            role: 'PRIMARY',
+            status: 'ACTIVE',
+          },
+        });
+        tracked.assignmentIds.push(cw.id);
+      });
+
+      while (!holderLocked) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+
+      // Dispatch competing HTTP request for Arm-Specific assignment
+      const httpPromise = makeRequest('POST', `/api/v1/teacher-assignments?schoolId=${schoolId}`, {
         academicYearId: academicYear.id,
         staffProfileId: teacher3.id,
         subjectId: race1Subject.id,
@@ -926,19 +990,20 @@ async function runTests() {
         role: 'PRIMARY',
       }, schoolAdminToken);
 
-      // Fire simultaneously
-      const [res1, res2] = await Promise.all([reqClassWide(), reqArmSpecific()]);
+      // Verify lock wait in PostgreSQL
+      const lockEvidence = await waitForLockContention(raceClass.id);
+      console.log(`      ✓ Lock contention verified: PID ${lockEvidence.pid}, wait_event: ${lockEvidence.wait_event}, granted: ${lockEvidence.granted}`);
 
-      const statuses = [res1.status, res2.status].sort();
-      console.log(`      Race 1 Outcomes: Status ${res1.status} & Status ${res2.status}`);
+      // Release holder to commit
+      releaseHolder();
+      await txHolder;
 
-      assert.strictEqual(statuses[0], 201, 'Exactly one request must succeed with 201');
-      assert.strictEqual(statuses[1], 409, 'Conflicting request must be rejected with 409');
+      // Await HTTP response
+      const res = await httpPromise;
+      assert.strictEqual(res.status, 409, 'Blocked HTTP request must unblock and fail with 409 Conflict');
+      assert(res.data.message.includes('class-wide assignment already covers this subject'));
 
-      if (res1.status === 201) tracked.assignmentIds.push(res1.data.data.id);
-      if (res2.status === 201) tracked.assignmentIds.push(res2.data.data.id);
-
-      // Verify database state: exactly 1 active assignment exists for this class & subject
+      // Verify DB state
       const dbCount = await prisma.teacherSubjectAssignment.count({
         where: {
           tenantId,
@@ -966,18 +1031,37 @@ async function runTests() {
     });
     tracked.subjectIds.push(race2Subject.id);
 
-    await test('Race 2 (Arm-Specific vs. Class-Wide opposite direction): Exactly ONE 201 and ONE 409', async () => {
-      // Opposite order invocation
-      const reqArmSpecific = () => makeRequest('POST', `/api/v1/teacher-assignments?schoolId=${schoolId}`, {
-        academicYearId: academicYear.id,
-        staffProfileId: teacher1.id,
-        subjectId: race2Subject.id,
-        classId: raceClass.id,
-        classArmId: raceArm.id,
-        role: 'PRIMARY',
-      }, schoolAdminToken);
+    await test('Race 2 (Deterministic Barrier: Arm-Specific vs. Class-Wide opposite direction): Proves PostgreSQL Lock Wait and Mutual Exclusion (409)', async () => {
+      let releaseHolder;
+      const holderPromise = new Promise((resolve) => { releaseHolder = resolve; });
 
-      const reqClassWide = () => makeRequest('POST', `/api/v1/teacher-assignments?schoolId=${schoolId}`, {
+      let holderLocked = false;
+      const txHolder = prismaHolder.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM classes WHERE id = ${raceClass.id} FOR UPDATE`;
+        holderLocked = true;
+        await holderPromise;
+        const arm = await tx.teacherSubjectAssignment.create({
+          data: {
+            tenantId,
+            schoolId,
+            academicYearId: academicYear.id,
+            staffProfileId: teacher1.id,
+            subjectId: race2Subject.id,
+            classId: raceClass.id,
+            classArmId: raceArm.id,
+            role: 'PRIMARY',
+            status: 'ACTIVE',
+          },
+        });
+        tracked.assignmentIds.push(arm.id);
+      });
+
+      while (!holderLocked) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+
+      // Dispatch competing HTTP request for Class-Wide assignment
+      const httpPromise = makeRequest('POST', `/api/v1/teacher-assignments?schoolId=${schoolId}`, {
         academicYearId: academicYear.id,
         staffProfileId: teacher3.id,
         subjectId: race2Subject.id,
@@ -986,17 +1070,20 @@ async function runTests() {
         role: 'PRIMARY',
       }, schoolAdminToken);
 
-      const [res1, res2] = await Promise.all([reqArmSpecific(), reqClassWide()]);
+      // Verify lock wait in PostgreSQL
+      const lockEvidence = await waitForLockContention(raceClass.id);
+      console.log(`      ✓ Lock contention verified: PID ${lockEvidence.pid}, wait_event: ${lockEvidence.wait_event}, granted: ${lockEvidence.granted}`);
 
-      const statuses = [res1.status, res2.status].sort();
-      console.log(`      Race 2 Outcomes: Status ${res1.status} & Status ${res2.status}`);
+      // Release holder to commit
+      releaseHolder();
+      await txHolder;
 
-      assert.strictEqual(statuses[0], 201, 'Exactly one request must succeed with 201');
-      assert.strictEqual(statuses[1], 409, 'Conflicting request must be rejected with 409');
+      // Await HTTP response
+      const res = await httpPromise;
+      assert.strictEqual(res.status, 409, 'Blocked HTTP request must unblock and fail with 409 Conflict');
+      assert(res.data.message.includes('active arm-specific assignments already exist for this subject'));
 
-      if (res1.status === 201) tracked.assignmentIds.push(res1.data.data.id);
-      if (res2.status === 201) tracked.assignmentIds.push(res2.data.data.id);
-
+      // Verify DB state
       const dbCount = await prisma.teacherSubjectAssignment.count({
         where: {
           tenantId,
@@ -1010,7 +1097,7 @@ async function runTests() {
       assert.strictEqual(dbCount, 1, 'Database must have exactly 1 active assignment');
     });
 
-    // Subject for Race 3: Concurrent Reactivations
+    // Subject for Race 3: Concurrent Reactivation vs Conflicting Creation
     const race3Subject = await prisma.subject.create({
       data: {
         tenantId,
@@ -1024,7 +1111,7 @@ async function runTests() {
     });
     tracked.subjectIds.push(race3Subject.id);
 
-    await test('Race 3 (Reactivation vs. New Conflicting Creation): Exactly ONE 200/201 and ONE 409', async () => {
+    await test('Race 3 (Deterministic Barrier: Reactivation vs. Conflicting Creation): Proves Lock Wait & Collision Re-Check (409)', async () => {
       // Step A: Create and deactivate arm assignment
       const createRes = await makeRequest('POST', `/api/v1/teacher-assignments?schoolId=${schoolId}`, {
         academicYearId: academicYear.id,
@@ -1041,26 +1128,67 @@ async function runTests() {
       const deactRes = await makeRequest('POST', `/api/v1/teacher-assignments/${assignmentId}/deactivate?schoolId=${schoolId}`, null, schoolAdminToken);
       assert.strictEqual(deactRes.status, 200);
 
-      // Now race: Reactivate the arm assignment VS Create class-wide assignment
-      const reactivateReq = () => makeRequest('POST', `/api/v1/teacher-assignments/${assignmentId}/reactivate?schoolId=${schoolId}`, null, schoolAdminToken);
-      const createClassWideReq = () => makeRequest('POST', `/api/v1/teacher-assignments?schoolId=${schoolId}`, {
-        academicYearId: academicYear.id,
-        staffProfileId: teacher3.id,
-        subjectId: race3Subject.id,
-        classId: raceClass.id,
-        classArmId: null,
-        role: 'PRIMARY',
-      }, schoolAdminToken);
+      // Step B: Holder locks class row
+      let releaseHolder;
+      const holderPromise = new Promise((resolve) => { releaseHolder = resolve; });
 
-      const [resReact, resCW] = await Promise.all([reactivateReq(), createClassWideReq()]);
-      const validSuccess = (resReact.status === 200 && resCW.status === 409) || (resReact.status === 409 && resCW.status === 201);
-      console.log(`      Race 3 Outcomes: Reactivate ${resReact.status} & Create Class-Wide ${resCW.status}`);
-      assert.strictEqual(validSuccess, true, 'One must succeed and one must conflict (409)');
+      let holderLocked = false;
+      const txHolder = prismaHolder.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM classes WHERE id = ${raceClass.id} FOR UPDATE`;
+        holderLocked = true;
+        await holderPromise;
+        // Insert conflicting active class-wide assignment
+        const cw = await tx.teacherSubjectAssignment.create({
+          data: {
+            tenantId,
+            schoolId,
+            academicYearId: academicYear.id,
+            staffProfileId: teacher3.id,
+            subjectId: race3Subject.id,
+            classId: raceClass.id,
+            classArmId: null,
+            role: 'PRIMARY',
+            status: 'ACTIVE',
+          },
+        });
+        tracked.assignmentIds.push(cw.id);
+      });
 
-      if (resCW.status === 201) tracked.assignmentIds.push(resCW.data.data.id);
+      while (!holderLocked) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+
+      // Step C: Dispatch competing reactivation request
+      const httpPromise = makeRequest('POST', `/api/v1/teacher-assignments/${assignmentId}/reactivate?schoolId=${schoolId}`, null, schoolAdminToken);
+
+      // Verify lock wait in PostgreSQL
+      const lockEvidence = await waitForLockContention(raceClass.id);
+      console.log(`      ✓ Lock contention verified: PID ${lockEvidence.pid}, wait_event: ${lockEvidence.wait_event}, granted: ${lockEvidence.granted}`);
+
+      // Release holder to commit class-wide assignment
+      releaseHolder();
+      await txHolder;
+
+      // Reactivation must unblock, detect active class-wide assignment, and reject with 409
+      const res = await httpPromise;
+      assert.strictEqual(res.status, 409, 'Reactivation request must fail with 409 Conflict');
+      assert(res.data.message.includes('active class-wide assignment currently covers this subject'));
+
+      // Verify DB: exactly 1 active assignment exists
+      const activeCount = await prisma.teacherSubjectAssignment.count({
+        where: {
+          tenantId,
+          schoolId,
+          academicYearId: academicYear.id,
+          classId: raceClass.id,
+          subjectId: race3Subject.id,
+          status: 'ACTIVE',
+        },
+      });
+      assert.strictEqual(activeCount, 1, 'Only the class-wide assignment must be active');
     });
 
-    // Subject for Race 4: Concurrent Role Promotion
+    // Subject for Race 4: Concurrent PRIMARY Role Promotion
     const race4Subject = await prisma.subject.create({
       data: {
         tenantId,
@@ -1074,7 +1202,7 @@ async function runTests() {
     });
     tracked.subjectIds.push(race4Subject.id);
 
-    await test('Race 4 (Concurrent Promotion of two CO_TEACHERs to PRIMARY): Exactly ONE 200 and ONE 409', async () => {
+    await test('Race 4 (Deterministic Barrier: Concurrent PRIMARY Role Promotion): Proves Lock Wait & Single Primary Invariant (409)', async () => {
       // Create two CO_TEACHER assignments on raceArm
       const resA = await makeRequest('POST', `/api/v1/teacher-assignments?schoolId=${schoolId}`, {
         academicYearId: academicYear.id,
@@ -1100,18 +1228,43 @@ async function runTests() {
       const idB = resB.data.data.id;
       tracked.assignmentIds.push(idB);
 
-      // Now race: both attempt to PATCH role to PRIMARY simultaneously!
-      const promoteA = () => makeRequest('PATCH', `/api/v1/teacher-assignments/${idA}?schoolId=${schoolId}`, { role: 'PRIMARY' }, schoolAdminToken);
-      const promoteB = () => makeRequest('PATCH', `/api/v1/teacher-assignments/${idB}?schoolId=${schoolId}`, { role: 'PRIMARY' }, schoolAdminToken);
+      // Holder locks class row
+      let releaseHolder;
+      const holderPromise = new Promise((resolve) => { releaseHolder = resolve; });
 
-      const [resP1, resP2] = await Promise.all([promoteA(), promoteB()]);
-      const statuses = [resP1.status, resP2.status].sort();
-      console.log(`      Race 4 Outcomes: Promotion A ${resP1.status} & Promotion B ${resP2.status}`);
+      let holderLocked = false;
+      const txHolder = prismaHolder.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM classes WHERE id = ${raceClass.id} FOR UPDATE`;
+        holderLocked = true;
+        await holderPromise;
+        // Promote Teacher 1 (idA) to PRIMARY
+        await tx.teacherSubjectAssignment.update({
+          where: { id: idA },
+          data: { role: 'PRIMARY' },
+        });
+      });
 
-      assert.strictEqual(statuses[0], 200, 'Exactly one promotion must succeed with 200');
-      assert.strictEqual(statuses[1], 409, 'Second concurrent promotion must fail with 409');
+      while (!holderLocked) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
 
-      // Verify in DB that only 1 is PRIMARY
+      // Dispatch competing HTTP PATCH promoting Teacher 3 (idB) to PRIMARY
+      const httpPromise = makeRequest('PATCH', `/api/v1/teacher-assignments/${idB}?schoolId=${schoolId}`, { role: 'PRIMARY' }, schoolAdminToken);
+
+      // Verify lock wait in PostgreSQL
+      const lockEvidence = await waitForLockContention(raceClass.id);
+      console.log(`      ✓ Lock contention verified: PID ${lockEvidence.pid}, wait_event: ${lockEvidence.wait_event}, granted: ${lockEvidence.granted}`);
+
+      // Release holder to commit promotion A
+      releaseHolder();
+      await txHolder;
+
+      // Promotion B must unblock, detect active PRIMARY exists, and fail with 409
+      const res = await httpPromise;
+      assert.strictEqual(res.status, 409, 'Competing promotion must fail with 409 Conflict');
+      assert(res.data.message.includes('active primary teacher is already assigned to this cohort'));
+
+      // Verify DB: exactly 1 is PRIMARY
       const primaryCount = await prisma.teacherSubjectAssignment.count({
         where: {
           tenantId,
@@ -1156,6 +1309,7 @@ async function runTests() {
         await prisma.user.deleteMany({ where: { id: { in: tracked.userIds } } });
       }
       await prisma.$disconnect();
+      await prismaHolder.$disconnect();
     } catch (e) {
       console.error('[TEARDOWN ERROR]:', e.message);
     }

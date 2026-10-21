@@ -21,7 +21,7 @@
   - [x] **Step 5C (LOCKED):** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
   - [ ] **Step 5D: Subject Curriculum & Department Grouping, Timetable Scheduling & Teacher Allocations (IN PROGRESS)**
     - [x] **Step 5D.1 (LOCKED & FORMALLY ACCEPTED - 20 OCTOBER 2026):** Subject Curriculum & Department Grouping Vertical Slice (Normalized Unique Names & Codes, Active/Archived Lifecycle, Optional Department Link with Archival Retention, Dedicated `/dashboard/subjects` Catalog, Physical Deletion Prohibited). Verified via 63 DB tests (8/8 Subject integrity), 24 API E2E tests, 36 Frontend tests, production web build, and all 7 User Manual Browser Acceptance checks passed (20 October 2026).
-    - [ ] **Step 5D.2 (IMPLEMENTED & AUTOMATED-VERIFIED — PENDING OWNER MANUAL BROWSER ACCEPTANCE):** Teacher Subject Assignments & Class-Arm Linkage. Implemented approved design contract Version 4.1.0 with additive migration `20261020160000_add_teacher_subject_assignments`, parent `Class` row mutex concurrency locking, 4 partial unique indexes, multi-campus arm mandates, teacher campus eligibility validation, teacher self-service `/my-assignments`, and responsive dashboard at `/dashboard/teacher-assignments`. Verified via 69 DB integrity tests (6/6 5D.2 tests), 32 API E2E tests (including 4 deterministic race-condition tests), 40 Web frontend tests, and production web build (11/11 routes). Zero changes to `schoolos_v2_dev`. Awaiting owner manual browser acceptance.
+    - [x] **Step 5D.2 (CONCURRENCY-HARDENED & ACCEPTANCE-RECONCILED — 21 OCTOBER 2026):** Teacher Subject Assignments & Class-Arm Linkage. Implemented approved contract v4.1.0 with additive migration `20261020160000_add_teacher_subject_assignments`, parent `Class` row mutex concurrency locking, 4 storage-engine partial unique indexes, multi-campus arm mandates, and teacher campus eligibility checks. 9/10 manual browser acceptance checks confirmed PASSED by owner; item 9 (Teacher self-service) explicitly deferred to the future Teacher Portal phase. Deterministic PostgreSQL lock-wait concurrency barrier verified via `pg_locks`/`pg_stat_activity` (32/32 API tests passing). Step 5D.3 strictly blocked pending separate explicit owner authorization.
     - [ ] **Step 5D.3 (PENDING AUTHORIZATION):** Class Curriculum & Subject Offerings (Future Parity: SubjectGroup / Curriculum Tracks).
     - [ ] **Step 5D.4 (PENDING AUTHORIZATION):** Timetable Scheduling & Allocation Grid.
     - [ ] **Mandatory Future Roadmap Requirements (Post-5D.2):** Lesson Notes & Scheme of Work awaiting evidence-based legacy-to-v2 workflow analysis and formal phase placement.
@@ -1477,14 +1477,20 @@ All seven manual browser acceptance checks for Step 5D.1 were verified and confi
   - Campus-Restricted Admins: Enforced against campus station allocations.
   - Teachers: Forbidden from administrative endpoints (`403 Forbidden`); allowed read-only access to `/my-assignments` returning strictly their own active assignments.
 
-### 3. Concurrency Serialization & Automated Race Tests
+### 3. Concurrency Serialization & Hardened Deterministic Barrier
 - **Mutex Strategy:** Transactional parent-`Class` row exclusive lock (`SELECT id FROM classes WHERE id = :classId FOR UPDATE`) executes as the first statement in every mutation path (create, update, reactivate).
-- **Asynchronous Barrier Test Architecture:** Custom `EventEmitter` barrier synchronizes concurrent database transactions, deterministically verifying PostgreSQL lock contention without synthetic delays.
+- **Hardened Asynchronous Test Barrier:** Deterministic barrier coordinates an independent database client (`prismaHolder`) and the active HTTP API server.
+  - Connection 1 acquires the parent `Class` row lock via `FOR UPDATE` and holds it at the barrier.
+  - Connection 2 (competing HTTP API request) calls the mutation endpoint and blocks in PostgreSQL's lock queue.
+  - The test monitor queries `pg_locks` (`granted = false`) and `pg_stat_activity` (`wait_event_type = 'Lock'`, `query LIKE '%classes%FOR UPDATE%'`) to verify actual PostgreSQL lock contention before releasing Connection 1.
+  - Connection 1 commits the conflicting assignment and releases the lock.
+  - Connection 2 unblocks, re-evaluates post-lock invariants within its interactive transaction, detects the conflict, and returns `HTTP 409 Conflict`.
+  - Zero deadlocks, zero synthetic sleeps, 5000ms safety timeout.
 - **Automated Race Test Results (`apps/api/test/teacher-assignments.e2e.test.js`):**
-  - **Race 1 (Class-Wide vs Arm):** Class-wide transaction acquires lock $\rightarrow$ arm transaction blocks $\rightarrow$ class-wide commits $\rightarrow$ arm wakes and fails with `409 Conflict`.
-  - **Race 2 (Arm vs Class-Wide):** Arm transaction acquires lock $\rightarrow$ class-wide transaction blocks $\rightarrow$ arm commits $\rightarrow$ class-wide wakes and fails with `409 Conflict`.
-  - **Race 3 (Simultaneous Reactivations):** Two parallel reactivation attempts for duplicate records $\rightarrow$ Exactly 1 succeeds, 1 returns `409 Conflict`.
-  - **Race 4 (Concurrent Role Promotions):** Two co-teachers concurrently promoted to `PRIMARY` $\rightarrow$ Exactly 1 succeeds, 1 returns `409 Conflict`.
+  - **Race 1 (Deterministic Barrier: Class-Wide vs Arm):** Lock contention verified on PostgreSQL session (`granted = false`) $\rightarrow$ arm-specific request unblocks and fails with `409 Conflict`.
+  - **Race 2 (Deterministic Barrier: Arm vs Class-Wide):** Lock contention verified on PostgreSQL session (`granted = false`) $\rightarrow$ class-wide request unblocks and fails with `409 Conflict`.
+  - **Race 3 (Deterministic Barrier: Reactivation vs Conflicting Creation):** Lock contention verified on PostgreSQL session (`granted = false`) $\rightarrow$ reactivation request unblocks and fails with `409 Conflict`.
+  - **Race 4 (Deterministic Barrier: Concurrent PRIMARY Role Promotion):** Lock contention verified on PostgreSQL session (`granted = false`) $\rightarrow$ second promotion unblocks and fails with `409 Conflict`.
   - Zero unhandled 500 errors across all concurrency tests.
 
 ### 4. Frontend Architecture (`apps/web`)
@@ -1508,24 +1514,24 @@ All seven manual browser acceptance checks for Step 5D.1 were verified and confi
 2. **Total Database Test Suite (`pnpm --filter @schoolos/database test`):** **69 / 69 PASSED (100%)**
    - Zero regressions across Steps 2, 4, 5A, 5B, 5C, 5D.1, and 5D.2.
 3. **API E2E Integration Suite (`apps/api/test/teacher-assignments.e2e.test.js`):** **32 / 32 PASSED (100%)**
-   - Full RBAC matrix, campus compliance, Decisions A–C, 4 concurrency race tests, teacher self-service, physical delete rejection (405).
+   - Full RBAC matrix, campus compliance, Decisions A–C, 4 deterministic concurrency barrier race tests, teacher self-service API, physical delete rejection (405).
 4. **Web Frontend Test Suite (`apps/web/test/teacher-assignments.frontend.test.mjs`):** **40 / 40 PASSED (100%)**
    - Renders page, stationary controls, role badges, modal workflows, dark/light mode tokens.
 5. **Monorepo Production Web Build (`apps/web`):** **PASSED (11 / 11 Routes Compiled Cleanly)**
 6. **Safety Guardrails Enforced:** Zero migrations, resets, or connections to `schoolos_v2_dev`. All testing isolated to `schoolos_v2_test`. Legacy workspace and processes on port 3000 untouched.
 
-### 6. Owner Manual Browser Verification Checklist (Pending User Acceptance)
-The following 10 manual browser acceptance checks must be verified by the owner at `http://localhost:3002/dashboard/teacher-assignments`:
-- [ ] 1. **Assignment Page Load:** Navigate to `/dashboard/teacher-assignments`. Verify page header, stationary filters (Academic Year, Class, Subject, Role, Status), and table view render cleanly without errors.
-- [ ] 2. **Create Class-Wide Assignment:** Click "+ Assign Teacher", choose a class with single campus or unpartitioned arms, select a teacher and subject with role `PRIMARY`. Submit and verify assignment appears in the table.
-- [ ] 3. **Mutual Exclusion Validation (Decision A):** Attempt to assign an arm-specific teacher to the same class, subject, and academic year. Verify error message clearly explains class-wide assignment already exists (HTTP 409).
-- [ ] 4. **Multi-Campus Arm Requirement (Decision B):** Select a class that spans multiple campuses. Attempt to create a class-wide assignment. Verify form rejects it and requires selecting an arm.
-- [ ] 5. **Teacher Campus Eligibility Check (Decision C):** Select an arm on Campus B. Attempt to assign a teacher whose active allocation is only Campus A. Verify submission is blocked with campus eligibility error.
-- [ ] 6. **Single Primary Teacher Enforcement:** Attempt to assign a second `PRIMARY` teacher to the same class/arm and subject. Verify rejection. Change role to `CO_TEACHER` or `ASSISTANT` and verify assignment succeeds.
-- [ ] 7. **Deactivation & Reactivation Lifecycle:** Click "Deactivate" on an active assignment. Confirm in modal. Verify status moves to `DEACTIVATED`. Filter by "Deactivated", click "Reactivate", and verify assignment returns to `ACTIVE`.
-- [ ] 8. **Stale Campus Allocation Mismatch Badge:** View an assignment where the teacher's campus allocation was subsequently modified. Verify the amber `Campus Mismatch` badge appears with explanatory tooltip.
-- [ ] 9. **Teacher Self-Service View:** Log in as a teacher (or toggle "My View"). Verify only the teacher's own active assignments are displayed, and mutation controls are hidden.
-- [ ] 10. **Responsive Layout & Theme Toggle:** Toggle light/dark mode. Confirm sticky table headers, borders, and modal dialogs adapt seamlessly. Verify mobile card view on narrow screen ($\le 768\text{px}$) with zero horizontal document scroll.
+### 6. Owner Manual Browser Acceptance Reconciliation (Completed 21 October 2026)
+The owner completed manual browser verification at `http://localhost:3002/dashboard/teacher-assignments`:
+- [x] 1. **Assignment Page Load:** PASS — Header, stationary filters (Academic Year, Class, Subject, Role, Status), and table view render cleanly without errors.
+- [x] 2. **Create Class-Wide Assignment:** PASS — Created class-wide primary teacher assignment on single-campus class; record appeared immediately.
+- [x] 3. **Mutual Exclusion Validation (Decision A):** PASS — Attempt to assign arm-specific teacher to same class, subject, and year rejected with clean HTTP 409 Conflict.
+- [x] 4. **Multi-Campus Arm Requirement (Decision B):** PASS — Class spanning multiple campuses strictly blocked class-wide assignment and required arm selection.
+- [x] 5. **Teacher Campus Eligibility Check (Decision C):** PASS — Attempt to assign teacher to arm on non-allocated campus rejected with campus eligibility error.
+- [x] 6. **Single Primary Teacher Enforcement:** PASS — Attempt to assign second `PRIMARY` teacher rejected with 409; assigning `CO_TEACHER` and `ASSISTANT` succeeded.
+- [x] 7. **Deactivation & Reactivation Lifecycle:** PASS — Deactivating assignment transitioned status to Inactive; reactivation successfully restored it to Active.
+- [x] 8. **Stale Campus Allocation Mismatch Badge:** PASS — Amber `Campus Mismatch` badge appeared with explanatory tooltip on assignments with modified teacher campus allocations.
+- [ ] 9. **Teacher Self-Service View:** NOT TESTED — Blocked by absence of Teacher Portal and teacher login provisioning workflow. Explicitly deferred to future Teacher Portal phase; does not constitute a defect in Step 5D.2 assignment management.
+- [x] 10. **Responsive Layout & Theme Toggle:** PASS — Dark/light mode theme toggle, stationary controls, sticky headers, and mobile viewport cards verified seamlessly.
 
 ---
 

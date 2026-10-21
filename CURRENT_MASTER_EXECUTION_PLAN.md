@@ -1621,8 +1621,73 @@ Implemented dedicated NestJS module `ClassCurriculumModule` (`apps/api/src/modul
 
 ### 5. Next Roadmap Position & Authorization Gate
 - **Phase Status:** **STEP 5D.3 STAGE B (BACKEND) AUDIT COMPLETE & REMEDIATED**
-- **Next Milestone:** **Step 5D.3 Stage C — Web Frontend & Dashboard Workflows (`/dashboard/class-curriculum`)**.
-- **Authorization Gate:** Stage C frontend work remains deferred awaiting explicit owner review and authorization.
+- **Next Milestone:** **Step 5D.3 Stage C — Web Frontend & Dashboard Workflows (`/dashboard/class-curriculum`)** — Authorized and Implemented.
+
+---
+
+## 5. Step 5D.3: Class Curriculum & Subject Offerings (Stage C Frontend Implementation & Verification Record — 21 October 2026)
+
+### 1. Authorized Scope & Governance
+- **Authorization:** Owner explicit authorization granted for Step 5D.3 Stage C Frontend Implementation and Verification (`/dashboard/class-curriculum`).
+- **Database Safety & Isolation:** Zero database migrations, writes, or connections against `schoolos_v2_dev`. Stage C executed purely within the web application frontend layer.
+- **Runtime Environment:** Port 3000 web dev process, legacy workspace, and recovery workspace preserved untouched.
+- **Backend Stability:** Backend API contracts, schemas, authorization rules, and endpoints preserved unchanged.
+
+### 2. Implemented Frontend Features (`apps/web/src/app/dashboard/class-curriculum/page.tsx`)
+1. **Stationary Controls & Sticky Headers:**
+   - Stationary top bar (`position: 'sticky'`, `top: '0.75rem'`, `zIndex: 30`) with school selector, academic session selector, list refresh, and offering creation action.
+   - Sticky table headers using design system token `var(--bg-table-header)` with clear opaque background preventing bleed-through during scrolling.
+2. **Workload Summary & 40-Period Non-Blocking Advisory:**
+   - Dynamic summary cards displaying total offerings, compulsory periods per week, configured classes count, and active subject groups.
+   - 40-Period Weekly Compulsory Threshold: Evaluates `totalCompulsoryPeriods > 40`. Renders an amber, informational advisory banner informing the administrator of standard scheduling guidelines while never blocking form submission or creation.
+3. **Curriculum Offerings Management:**
+   - Responsive Dual-View layout: interactive table mode and responsive mobile cards mode (optimized for 320px–430px viewports).
+   - Rich filtering: Class, Arm/Scope (`Class-Wide` vs specific arm), Offering Type (`COMPULSORY`, `ELECTIVE`, `REMEDIAL`), Subject Group, Status (`ACTIVE`, `INACTIVE`, `ALL`), and client-side instant search.
+   - Create & Edit Offering modals with validation:
+     - `periodsPerWeek` required positive integer; database safe integer upper bound; no arbitrary pedagogical cap of 15.
+     - `offeringType` defaults to `COMPULSORY`.
+     - Mutual exclusion conflict handling: displays clear, user-friendly explanations for HTTP 409 conflict responses.
+     - Dynamic Multi-Campus Arm Detection: Automatically inspects selected class arms. If arms span multiple campuses, the class-wide radio option is disabled with an explanatory warning banner directing the administrator to use arm-specific offerings.
+   - Offering Detail modal displaying complete cohort, scope, track, workload, and syllabus notes.
+   - Deactivate / Reactivate lifecycle actions using approved backend endpoints (`POST /api/v1/academics/class-offerings/:id/deactivate` and `/reactivate`).
+4. **SubjectGroup Administration Tab:**
+   - Dedicated management interface for curriculum tracks/categories (Sciences, Arts, Commercial).
+   - Create, edit, and soft-archive workflows using approved endpoints.
+   - Immutability guardrail: physical deletion strictly prohibited; archive confirmation modal informs the user of soft-archival semantics.
+   - Authorization bounds: campus-restricted administrators receive clear read-only notifications with creation/edit controls hidden.
+5. **Reconciliation Report Tab:**
+   - Live paginated administrative ledger cross-referencing curriculum demand against staffing supply.
+   - Finding classification: `MATCHED`, `UNASSIGNED_OFFERING` (staffing gap), `UNCONFIGURED_ASSIGNMENT` (assignment without offering), `STAFF_CAMPUS_MISMATCH`, and `LEGITIMATE_CO_TEACHING` (collaborative instruction clearly distinguished as valid, not a defect).
+   - Filtering by finding type and class.
+6. **Dashboard Navigation Integration (`apps/web/src/app/dashboard/page.tsx`):**
+   - Added Step 5D.3 quick access card featuring button `id="nav-class-curriculum-btn"` routing to `/dashboard/class-curriculum`.
+
+### 3. Automated Test Verification Results
+1. **Step 5D.3 Frontend Unit & Regression Suite (`apps/web/test/class-curriculum.frontend.test.mjs`):** **6 / 6 PASSED (100%)**:
+   - Subtest 1: Validates required fields, periods range, positive integer, and sanitizes payload.
+   - Subtest 2: Detects multi-campus class arms and disables class-wide scope.
+   - Subtest 3: Computes 40-period compulsory workload advisory correctly (non-blocking).
+   - Subtest 4: Correctly classifies reconciliation finding groups and collaborative teaching semantics.
+   - Subtest 5: Validates and normalizes SubjectGroup data (code uppercase, name trim, soft archival).
+   - Subtest 6: Verifies UI contract, sticky headers, stationary controls, and design tokens in `page.tsx`.
+2. **Full Web Application Test Suite (`pnpm --filter @schoolos/web test`):** **46 / 46 PASSED (100%)** across:
+   - `staff.frontend.test.mjs` (23/23 PASS)
+   - `department.frontend.test.mjs` (8/8 PASS)
+   - `subjects.frontend.test.mjs` (5/5 PASS)
+   - `teacher-assignments.frontend.test.mjs` (4/4 PASS)
+   - `class-curriculum.frontend.test.mjs` (6/6 PASS)
+3. **Web Production Build (`pnpm --filter @schoolos/web build`):** **PASSED (Exit Code 0)**:
+   - Next.js 16.3.4 (Turbopack) compiled successfully.
+   - TypeScript check passed with 0 errors.
+   - 12 static/dynamic routes generated, including `/dashboard/class-curriculum`.
+4. **API Production Build (`pnpm --filter @schoolos/api build`):** **PASSED (`tsc` Exit Code 0)**.
+
+### 4. Git Checkpoint & Roadmap Position
+- **Git Branch:** `main`
+- **Remote Status:** No remote configured (local git only).
+- **Roadmap Position:** **STEP 5D.3 STAGE C (FRONTEND) COMPLETE & VERIFIED**
+- **Pending Action:** Owner manual browser acceptance testing (see checklist below).
+- **Step 5D.4 Status:** Timetable scheduling grid and publication workflows remain strictly unauthorized.
 
 ---
 

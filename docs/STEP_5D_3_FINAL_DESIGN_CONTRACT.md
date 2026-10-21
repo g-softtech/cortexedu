@@ -751,30 +751,34 @@ This matrix records the formal status of all design decisions following the owne
 
 ## 13. Phased Implementation Sequence
 
-When implementation authorization is granted by the owner, Step 5D.3 will execute according to the following strict stages:
+Step 5D.3 execution status:
 
-- **Stage 1 — Readiness Review & Contract Authorization (Current Stage):** Review and formal sign-off of this design contract and owner decisions.
-- **Stage 2 — Database Schema & Additive Migration:**
-  - Add `subject_groups` table (approved limited scope).
-  - Add additive `@@unique([tenantId, schoolId, classId, id])` on `class_arms`.
-  - Add `class_subject_offerings` table with composite foreign keys and partial unique indexes.
-  - Deploy additive migration cleanly to `schoolos_v2_test`.
-  - Validate database integrity tests (`class-curriculum.integrity.test.js`).
-- **Stage 3 — Backend API & Concurrency Serialization:**
-  - Implement `ClassCurriculumModule` with parent `Class` row mutex locking.
-  - Implement reconciliation report endpoint.
-  - Validate 100% passing API E2E tests, including deterministic PostgreSQL lock-wait concurrency race tests.
-- **Stage 4 — Web Frontend & Dashboard Workflows:**
-  - Implement `/dashboard/class-curriculum` with stationary controls, workload summary, and responsive mobile cards.
-  - Pass production Turbopack build with 0 TypeScript compilation errors across 12 routes.
-- **Stage 5 — Owner Manual Acceptance & Git Checkpoint:**
-  - Complete 10-point manual browser acceptance checklist.
-  - Commit dedicated Git checkpoint commit on `main`.
+- **Stage 1 — Readiness Review & Contract Authorization:** COMPLETED & APPROVED.
+- **Stage 2 — Database Schema & Additive Migration (Stage A):** COMPLETED & VERIFIED.
+  - Added `subject_groups` table with soft-archival lifecycle.
+  - Added additive `@@unique([tenantId, schoolId, classId, id])` on `class_arms`.
+  - Added `class_subject_offerings` table with composite foreign keys and partial unique indexes.
+  - Deployed additive migration cleanly to `schoolos_v2_test`.
+  - Validated database integrity tests (`class-curriculum.integrity.test.js` 9/9 PASS).
+- **Stage 3 — Backend API & Concurrency Serialization (Stage B):** COMPLETED, AUDITED & REMEDIATED.
+  - Implemented `ClassCurriculumModule` with parent `Class` row mutex locking.
+  - Implemented reconciliation report endpoint.
+  - Remediated teacher authorization & arm topology atomicity.
+  - Validated 100% passing API E2E tests (`class-curriculum.e2e.test.js` 49/49 PASS; 78/78 DB integrity PASS; 32/32 teacher-assignments regression PASS).
+- **Stage 4 — Web Frontend & Dashboard Workflows (Stage C):** COMPLETED & VERIFIED.
+  - Implemented `/dashboard/class-curriculum` with stationary controls, workload summary, 40-period advisory, offerings table/cards, SubjectGroup administration, and reconciliation report tab.
+  - Added dashboard quick-access banner (`#nav-class-curriculum-btn`) in `/dashboard/page.tsx`.
+  - Validated frontend tests (`class-curriculum.frontend.test.mjs` 6/6 PASS; 46/46 web suite PASS).
+  - Passed production Turbopack build with 0 TypeScript compilation errors across 12 routes.
+- **Stage 5 — Owner Manual Acceptance & Phase Reconciliation (Next Step):**
+  - Owner manual browser acceptance execution.
+  - Phase reconciliation and lock. Step 5D.4 remains strictly unauthorized.
 
 ---
 
 ## 14. Stop Condition & Implementation Guardrail
 
-This design contract is complete. All six owner decisions have been reconciled into the contract. No implementation has started, no code has been modified, and no database writes have occurred.
+Stage C frontend implementation is complete and verified with automated test suites and production build. No database writes to `schoolos_v2_dev`, no schema changes, and no backend API contract alterations were introduced.
 
-**Next Action:** Awaiting your explicit implementation authorization before proceeding to Step 5D.3 Stage 2.
+**Next Action:** Awaiting owner manual browser acceptance testing on `http://localhost:3002/dashboard/class-curriculum`.
+

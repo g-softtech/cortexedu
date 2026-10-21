@@ -10,7 +10,8 @@
     "test:staff": "node test/staff.e2e.test.js",
     "test:department": "node test/department-staff.e2e.test.js",
     "test:subjects": "node test/subjects.e2e.test.js",
-    "test:teacher-assignments": "node test/teacher-assignments.e2e.test.js"
+    "test:teacher-assignments": "node test/teacher-assignments.e2e.test.js",
+    "test:class-curriculum": "node test/class-curriculum.e2e.test.js"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",

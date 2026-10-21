@@ -192,6 +192,31 @@ export class AcademicsService {
       }
     }
 
+    // Step 5D.3 Invariant: If class has active class-wide offerings, adding an arm must not cause the class to span multiple campuses
+    const activeClassWideOfferings = await db.classSubjectOffering.count({
+      where: {
+        tenantId,
+        schoolId,
+        classId,
+        classArmId: null,
+        status: "ACTIVE",
+      },
+    });
+
+    if (activeClassWideOfferings > 0) {
+      const existingArms = targetClass.arms || [];
+      const existingCampusIds = Array.from(
+        new Set(existingArms.filter((a: any) => a.campusId).map((a: any) => a.campusId))
+      );
+
+      // If adding this arm would cause the class to span multiple campuses
+      if (dto.campusId && existingCampusIds.length > 0 && !existingCampusIds.includes(dto.campusId)) {
+        throw new BadRequestException(
+          "Cannot add arm on a different campus to a class with active class-wide offerings. The class-wide offerings must first be reconciled or converted to arm-specific offerings."
+        );
+      }
+    }
+
     try {
       return await this.academicsRepo.createArm(tenantId, schoolId, classId, dto);
     } catch (err: any) {

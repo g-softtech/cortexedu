@@ -1547,7 +1547,82 @@ The owner completed manual browser verification at `http://localhost:3002/dashbo
   - **Step 5D.3:** Class Curriculum and Subject Offerings — next phase, awaiting separate explicit authorization.
   - **Step 5D.4:** Timetable Scheduling and Allocation Grid — later phase, not authorized.
 - **Next Roadmap Position:** **Step 5D.3 — Class Curriculum and Subject Offerings**.
-- **Hard Authorization Gate:** Step 5D.3 remains strictly blocked pending separate explicit owner authorization. Do not begin implementation, schema changes, migrations, or tests for Step 5D.3 without explicit approval.
+- **Hard Authorization Gate:** Step 5D.3 Stage B (Backend API Implementation & Verification) authorized and executed. Stage C (Frontend Web UI) awaits separate authorization.
+
+---
+
+## 4. Step 5D.3: Class Curriculum & Subject Offerings (Stage B Backend Execution Record — 21 October 2026)
+
+### 1. Authorized Scope & Governance
+- **Authorization:** Owner explicit authorization granted for Step 5D.3 Stage B Backend API Implementation and Verification (`docs/STEP_5D_3_FINAL_DESIGN_CONTRACT.md`).
+- **Database Safety & Isolation:** Zero database migrations, writes, or connections against `schoolos_v2_dev`. All testing and migration execution applied strictly and exclusively to disposable test database: `schoolos_v2_test`.
+- **Runtime Processes:** Port 3000 web dev process, legacy workspace, and recovery workspace preserved untouched.
+
+### 2. Schema, Additive Migration & Database Integrity
+- **Additive Migration:** `packages/database/prisma/migrations/20261021170000_add_class_subject_offerings/migration.sql` deployed cleanly to `schoolos_v2_test`.
+- **DDL Artifacts:**
+  - 3 New Enums: `SubjectGroupStatus` (`ACTIVE`, `ARCHIVED`), `OfferingType` (`COMPULSORY`, `ELECTIVE`, `REMEDIAL`), `OfferingStatus` (`ACTIVE`, `INACTIVE`).
+  - 2 New Tables: `subject_groups`, `class_subject_offerings`.
+  - Additive Composite Unique Key on `class_arms`: `@@unique([tenantId, schoolId, classId, id])`.
+  - 2 Approved Partial Unique Indexes for intra-scope uniqueness backstop:
+    - `idx_active_arm_subject_offering` on `(tenantId, schoolId, academicYearId, classId, classArmId, subjectId) WHERE status = 'ACTIVE' AND classArmId IS NOT NULL`.
+    - `idx_active_class_wide_subject_offering` on `(tenantId, schoolId, academicYearId, classId, subjectId) WHERE status = 'ACTIVE' AND classArmId IS NULL`.
+  - 9 Foreign Key Constraints with `ON DELETE CASCADE` for tenant/school and `ON DELETE RESTRICT` for academic entities.
+- **Database Storage Integrity Suite (`packages/database/test/class-curriculum.integrity.test.js`):** **9 / 9 PASSED (100%)** on `schoolos_v2_test`:
+  - Verified composite foreign key arm-to-class containment (engine rejects cross-class arm linkage).
+  - Verified `MATCH SIMPLE` nullable composite key semantics for class-wide offerings (`classArmId = null`).
+  - Verified intra-scope partial unique index enforcement and replacement upon soft-deactivation.
+  - Verified `onDelete: Restrict` prevents deletion of referenced Subject or SubjectGroup.
+
+### 3. Backend Architecture & Service Implementation
+Implemented dedicated NestJS module `ClassCurriculumModule` (`apps/api/src/modules/class-curriculum/`):
+1. **SubjectGroup API (`/api/v1/academics/subject-groups`):**
+   - Full tenant/school isolation on all routes.
+   - Normalized uniqueness validation (`normalizedName`, `normalizedCode`) with clean `409 Conflict` mapping.
+   - Soft-archival lifecycle (`ACTIVE` -> `ARCHIVED`); physical deletion prohibited (`405 Method Not Allowed`).
+   - Campus-restricted admins and teachers denied management access (`403 Forbidden`).
+2. **ClassSubjectOffering API (`/api/v1/academics/class-offerings`):**
+   - `periodsPerWeek` required on creation, validated as positive integer within database safe integer bounds (no arbitrary pedagogical ceiling of 15; no default of 1 invented).
+   - Default `offeringType` is `COMPULSORY`.
+   - Full parent `Class` row mutex locking (`SELECT id FROM classes WHERE id = :classId AND tenantId = :tenantId AND schoolId = :schoolId FOR UPDATE;`) inside Prisma interactive transaction.
+   - Dual-scope conflict rechecking enforcing bidirectional mutual exclusion between active class-wide and arm-specific offerings (`CURRICULUM_SCOPE_CONFLICT` -> `409 Conflict`).
+   - Fail-closed multi-campus topology: arm-less class in multi-campus school rejected (`400 Bad Request`); class whose arms span multiple campuses rejected for class-wide offerings (`400 Bad Request`).
+   - Single-campus school: arm-less class permitted for class-wide offerings (inherited by interpretation, zero shadow rows).
+   - Protected `AcademicsService.createArm`: rejects adding an arm stationed on another campus to a class with active class-wide offerings (`400 Bad Request`).
+   - Physical deletion prohibited (`405 Method Not Allowed`).
+3. **Teacher Read-Only Visibility:**
+   - Teacher portal endpoint `/api/v1/academics/class-offerings/my-offerings` and filtered `/class-offerings` granting read-only visibility into published offerings for classes/arms the teacher instructs.
+   - Mutation routes strictly prohibited for teachers (`403 Forbidden`).
+4. **Reconciliation Report API (`/api/v1/academics/class-offerings/reconciliation-report`):**
+   - Read-only, paginated administrative report cross-referencing syllabus demand (`ClassSubjectOffering`) against staffing supply (`TeacherSubjectAssignment`).
+   - Orthogonal findings classification:
+     - Curriculum: `MATCHED`, `UNCONFIGURED_ASSIGNMENT`, `UNASSIGNED_OFFERING`.
+     - Staffing & Campus Allocation: `STAFF_CAMPUS_ELIGIBLE`, `STAFF_CAMPUS_MISMATCH`.
+     - Structure: `STRUCTURE_VALID`, `INACTIVE_STRUCTURE`.
+     - Co-Teaching: `SINGLE_INSTRUCTOR`, `LEGITIMATE_CO_TEACHING`.
+   - Non-destructive guarantee: zero records modified as a side effect.
+   - Teachers denied access (`403 Forbidden`).
+
+### 4. Automated Verification Results
+1. **Class Curriculum E2E Suite (`apps/api/test/class-curriculum.e2e.test.js`):** **40 / 40 PASSED (100%)** on port 3008 against verified `schoolos_v2_test`:
+   - 4 Auth & Discovery tests passed.
+   - 8 SubjectGroup Administration & Constraints tests passed.
+   - 9 ClassSubjectOffering Validation & Lifecycle tests passed.
+   - 6 Campus Topology & Fail-Closed Invariant tests passed.
+   - 3 Cross-Scope Mutual Exclusion Invariant tests passed.
+   - 5 Authorization & Campus-Restricted Admin tests passed.
+   - 2 Teacher Visibility & Reconciliation Report tests passed.
+   - 3 Deterministic PostgreSQL Concurrency Barrier tests passed (verified `wait_event_type = 'Lock' / transactionid` contention).
+2. **Database Integrity Suite (`packages/database/test/class-curriculum.integrity.test.js`):** **9 / 9 PASSED (100%)** on `schoolos_v2_test`.
+3. **Full Database Regression Suite (`packages/database`):** **78 / 78 PASSED (100%)** across all 8 constituent integrity suites.
+4. **Step 5D.2 E2E Regression Suite (`apps/api/test/teacher-assignments.e2e.test.js`):** **32 / 32 PASSED (100%)** on `schoolos_v2_test`.
+5. **API Production Build (`pnpm --filter @schoolos/api build`):** **PASSED (`tsc` exited 0 with 0 compilation errors)**.
+6. **Safety Guardrails Enforced:** Zero migrations or writes to `schoolos_v2_dev`. Legacy workspace, recovery workspace, and port 3000 process untouched.
+
+### 5. Next Roadmap Position & Authorization Gate
+- **Phase Status:** **STEP 5D.3 STAGE B (BACKEND) COMPLETE & VERIFIED**
+- **Next Milestone:** **Step 5D.3 Stage C — Web Frontend & Dashboard Workflows (`/dashboard/class-curriculum`)**.
+- **Authorization Gate:** Stage C frontend work remains deferred awaiting explicit owner review and authorization.
 
 ---
 

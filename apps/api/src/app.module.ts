@@ -6,6 +6,7 @@ import { StaffModule } from "./modules/staff/staff.module.js";
 import { DepartmentModule } from "./modules/departments/department.module.js";
 import { SubjectModule } from "./modules/subjects/subject.module.js";
 import { TeacherAssignmentModule } from "./modules/teacher-assignments/teacher-assignment.module.js";
+import { ClassCurriculumModule } from "./modules/class-curriculum/class-curriculum.module.js";
 import { HealthController } from "./health.controller.js";
 
 @Module({
@@ -17,6 +18,7 @@ import { HealthController } from "./health.controller.js";
     DepartmentModule,
     SubjectModule,
     TeacherAssignmentModule,
+    ClassCurriculumModule,
   ],
   controllers: [HealthController],
 })

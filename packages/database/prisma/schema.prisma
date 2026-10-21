@@ -87,6 +87,22 @@ enum SubjectStatus {
   ARCHIVED
 }
 
+enum SubjectGroupStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum OfferingType {
+  COMPULSORY
+  ELECTIVE
+  REMEDIAL
+}
+
+enum OfferingStatus {
+  ACTIVE
+  INACTIVE
+}
+
 enum AssignmentRole {
   PRIMARY
   CO_TEACHER
@@ -164,11 +180,11 @@ model User {
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
-  tenantMemberships   TenantMembership[]
-  schoolAccess        UserSchoolAccess[]
-  auditLogs           SecurityAuditLog[]
-  staffProfiles       StaffProfile[]
-  staffStatusChanges  StaffStatusHistory[]
+  tenantMemberships  TenantMembership[]
+  schoolAccess       UserSchoolAccess[]
+  auditLogs          SecurityAuditLog[]
+  staffProfiles      StaffProfile[]
+  staffStatusChanges StaffStatusHistory[]
 
   @@index([email])
   @@index([platformRole])
@@ -180,35 +196,37 @@ model User {
 // -------------------------------------------------------------
 
 model Tenant {
-  id          String       @id @default(uuid())
-  name        String
-  slug        String       @unique
-  status      TenantStatus @default(ACTIVE)
-  domain      String?      @unique
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id        String       @id @default(uuid())
+  name      String
+  slug      String       @unique
+  status    TenantStatus @default(ACTIVE)
+  domain    String?      @unique
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
 
-  schools           School[]
-  campuses          Campus[]
-  memberships       TenantMembership[]
-  roles             Role[]
-  schoolAccess      UserSchoolAccess[]
-  auditLogs         SecurityAuditLog[]
-  academicYears     AcademicYear[]
-  academicTerms     AcademicTerm[]
-  classes           Class[]
-  classArms         ClassArm[]
-  students          Student[]
-  guardians         Guardian[]
-  studentGuardians  StudentGuardian[]
-  schoolSequences         SchoolSequence[]
-  enrollments             StudentEnrollment[]
-  staffProfiles           StaffProfile[]
-  staffCampusAllocations  StaffCampusAllocation[]
-  staffStatusHistories    StaffStatusHistory[]
-  departments             Department[]
-  subjects                Subject[]
+  schools                   School[]
+  campuses                  Campus[]
+  memberships               TenantMembership[]
+  roles                     Role[]
+  schoolAccess              UserSchoolAccess[]
+  auditLogs                 SecurityAuditLog[]
+  academicYears             AcademicYear[]
+  academicTerms             AcademicTerm[]
+  classes                   Class[]
+  classArms                 ClassArm[]
+  students                  Student[]
+  guardians                 Guardian[]
+  studentGuardians          StudentGuardian[]
+  schoolSequences           SchoolSequence[]
+  enrollments               StudentEnrollment[]
+  staffProfiles             StaffProfile[]
+  staffCampusAllocations    StaffCampusAllocation[]
+  staffStatusHistories      StaffStatusHistory[]
+  departments               Department[]
+  subjects                  Subject[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
+  subjectGroups             SubjectGroup[]
+  classSubjectOfferings     ClassSubjectOffering[]
 
   @@index([slug])
   @@index([status])
@@ -216,30 +234,32 @@ model Tenant {
 }
 
 model School {
-  id          String       @id @default(uuid())
-  tenantId    String
-  name        String
-  code        String
-  status      SchoolStatus @default(ACTIVE)
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id        String       @id @default(uuid())
+  tenantId  String
+  name      String
+  code      String
+  status    SchoolStatus @default(ACTIVE)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
 
-  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  campuses          Campus[]
-  userSchoolAccess  UserSchoolAccess[]
-  academicYears     AcademicYear[]
-  academicTerms     AcademicTerm[]
-  classes           Class[]
-  classArms         ClassArm[]
-  students          Student[]
-  schoolSequences         SchoolSequence[]
-  enrollments             StudentEnrollment[]
-  staffProfiles           StaffProfile[]
-  staffCampusAllocations  StaffCampusAllocation[]
-  staffStatusHistories    StaffStatusHistory[]
-  departments             Department[]
-  subjects                Subject[]
+  tenant                    Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  campuses                  Campus[]
+  userSchoolAccess          UserSchoolAccess[]
+  academicYears             AcademicYear[]
+  academicTerms             AcademicTerm[]
+  classes                   Class[]
+  classArms                 ClassArm[]
+  students                  Student[]
+  schoolSequences           SchoolSequence[]
+  enrollments               StudentEnrollment[]
+  staffProfiles             StaffProfile[]
+  staffCampusAllocations    StaffCampusAllocation[]
+  staffStatusHistories      StaffStatusHistory[]
+  departments               Department[]
+  subjects                  Subject[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
+  subjectGroups             SubjectGroup[]
+  classSubjectOfferings     ClassSubjectOffering[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -248,23 +268,23 @@ model School {
 }
 
 model Campus {
-  id          String       @id @default(uuid())
-  tenantId    String
-  schoolId    String
-  name        String
-  code        String
-  status      SchoolStatus @default(ACTIVE)
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id        String       @id @default(uuid())
+  tenantId  String
+  schoolId  String
+  name      String
+  code      String
+  status    SchoolStatus @default(ACTIVE)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
 
-  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school            School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  userSchoolAccess  UserSchoolAccess[]
-  classArms         ClassArm[]
-  students                Student[]
-  enrollments             StudentEnrollment[]
-  primaryStaffProfiles    StaffProfile[]
-  staffCampusAllocations  StaffCampusAllocation[]
+  tenant                 Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school                 School                  @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  userSchoolAccess       UserSchoolAccess[]
+  classArms              ClassArm[]
+  students               Student[]
+  enrollments            StudentEnrollment[]
+  primaryStaffProfiles   StaffProfile[]
+  staffCampusAllocations StaffCampusAllocation[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -307,7 +327,7 @@ model Department {
 
 model Role {
   id          String   @id @default(uuid())
-  tenantId    String?  // null indicates canonical global role template
+  tenantId    String? // null indicates canonical global role template
   name        String
   code        String
   description String?
@@ -315,9 +335,9 @@ model Role {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  tenant           Tenant?                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  roleAssignments  MemberRoleAssignment[]
-  rolePermissions  RolePermission[]
+  tenant          Tenant?                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roleAssignments MemberRoleAssignment[]
+  rolePermissions RolePermission[]
 
   @@unique([tenantId, code])
   @@index([tenantId])
@@ -337,12 +357,12 @@ model Permission {
 }
 
 model RolePermission {
-  id           String     @id @default(uuid())
+  id           String @id @default(uuid())
   roleId       String
   permissionId String
 
-  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
 
   @@unique([roleId, permissionId])
   @@index([roleId])
@@ -369,13 +389,13 @@ model TenantMembership {
 }
 
 model MemberRoleAssignment {
-  id           String           @id @default(uuid())
+  id           String   @id @default(uuid())
   membershipId String
   roleId       String
-  createdAt    DateTime         @default(now())
+  createdAt    DateTime @default(now())
 
-  membership   TenantMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
-  role         Role             @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  membership TenantMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  role       Role             @relation(fields: [roleId], references: [id], onDelete: Restrict)
 
   @@unique([membershipId, roleId])
   @@index([membershipId])
@@ -397,10 +417,10 @@ model UserSchoolAccess {
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
 
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school    School           @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  campus    Campus?          @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school School  @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus Campus? @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
 
   @@index([userId])
   @@index([tenantId])
@@ -424,8 +444,8 @@ model SecurityAuditLog {
   metadata  Json?
   createdAt DateTime    @default(now())
 
-  user      User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
-  tenant    Tenant?     @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([tenantId])
@@ -433,7 +453,6 @@ model SecurityAuditLog {
   @@index([createdAt])
   @@map("security_audit_logs")
 }
-
 
 // -------------------------------------------------------------
 // ACADEMIC STRUCTURE (Step 4)
@@ -443,8 +462,8 @@ model AcademicYear {
   id        String         @id @default(uuid())
   tenantId  String
   schoolId  String
-  name      String         // e.g., "2026/2027 Academic Session"
-  code      String         // e.g., "2026-2027"
+  name      String // e.g., "2026/2027 Academic Session"
+  code      String // e.g., "2026-2027"
   startDate DateTime
   endDate   DateTime
   isCurrent Boolean        @default(false)
@@ -452,11 +471,12 @@ model AcademicYear {
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 
-  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school    School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  terms     AcademicTerm[]
-  enrollments StudentEnrollment[]
+  tenant                    Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school                    School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  terms                     AcademicTerm[]
+  enrollments               StudentEnrollment[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
+  subjectOfferings          ClassSubjectOffering[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -471,8 +491,8 @@ model AcademicTerm {
   tenantId       String
   schoolId       String
   academicYearId String
-  name           String         // e.g., "First Term", "Term 1"
-  code           String         // e.g., "TERM-1"
+  name           String // e.g., "First Term", "Term 1"
+  code           String // e.g., "TERM-1"
   startDate      DateTime
   endDate        DateTime
   isCurrent      Boolean        @default(false)
@@ -480,9 +500,9 @@ model AcademicTerm {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
-  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school         School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  academicYear   AcademicYear   @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
 
   @@unique([academicYearId, code])
   @@index([tenantId])
@@ -496,18 +516,19 @@ model Class {
   id           String         @id @default(uuid())
   tenantId     String
   schoolId     String
-  name         String         // e.g., "Grade 10", "Senior Secondary 1"
-  code         String         // e.g., "SS1"
+  name         String // e.g., "Grade 10", "Senior Secondary 1"
+  code         String // e.g., "SS1"
   displayOrder Int            @default(0)
   status       AcademicStatus @default(ACTIVE)
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
-  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school       School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  arms         ClassArm[]
-  enrollments  StudentEnrollment[]
+  tenant                    Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school                    School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  arms                      ClassArm[]
+  enrollments               StudentEnrollment[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
+  subjectOfferings          ClassSubjectOffering[]     @relation("ClassSubjectOfferings")
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -522,29 +543,30 @@ model ClassArm {
   schoolId  String
   classId   String
   campusId  String?
-  name      String         // e.g., "Gold", "Arm A"
-  code      String         // e.g., "SS1-A"
+  name      String // e.g., "Gold", "Arm A"
+  code      String // e.g., "SS1-A"
   capacity  Int?
   status    AcademicStatus @default(ACTIVE)
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 
-  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school    School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  class     Class          @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  campus    Campus?        @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  enrollments StudentEnrollment[]
+  tenant                    Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school                    School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  class                     Class                      @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  campus                    Campus?                    @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  enrollments               StudentEnrollment[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
+  subjectOfferings          ClassSubjectOffering[]     @relation("ClassArmSubjectOfferings")
 
   @@unique([tenantId, schoolId, id])
   @@unique([classId, code])
+  @@unique([tenantId, schoolId, classId, id])
   @@index([tenantId])
   @@index([schoolId])
   @@index([classId])
   @@index([campusId])
   @@map("class_arms")
 }
-
 
 // -------------------------------------------------------------
 // STUDENT & GUARDIAN DOMAIN (Step 5A)
@@ -555,7 +577,7 @@ model Student {
   tenantId        String
   schoolId        String
   currentCampusId String?
-  studentNumber   String        // e.g. "DHS/2026/0001"
+  studentNumber   String // e.g. "DHS/2026/0001"
   firstName       String
   lastName        String
   middleName      String?
@@ -568,11 +590,11 @@ model Student {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school          School        @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  currentCampus   Campus?       @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
-  guardians       StudentGuardian[]
-  enrollments     StudentEnrollment[]
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school        School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  currentCampus Campus?             @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  guardians     StudentGuardian[]
+  enrollments   StudentEnrollment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -584,19 +606,19 @@ model Student {
 }
 
 model Guardian {
-  id          String   @id @default(uuid())
-  tenantId    String
-  firstName   String
-  lastName    String
-  email       String?
-  phone       String?
-  address     String?
-  occupation  String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id         String   @id @default(uuid())
+  tenantId   String
+  firstName  String
+  lastName   String
+  email      String?
+  phone      String?
+  address    String?
+  occupation String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  students    StudentGuardian[]
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  students StudentGuardian[]
 
   @@index([tenantId])
   @@index([email])
@@ -615,9 +637,9 @@ model StudentGuardian {
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 
-  tenant             Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  student            Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  guardian           Guardian             @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
 
   @@unique([studentId, guardianId])
   @@index([tenantId])
@@ -630,14 +652,14 @@ model SchoolSequence {
   id           String   @id @default(uuid())
   tenantId     String
   schoolId     String
-  prefix       String   // e.g., "STUDENT"
-  year         Int      // e.g., 2026
+  prefix       String // e.g., "STUDENT"
+  year         Int // e.g., 2026
   currentValue Int      @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school       School   @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
 
   @@unique([schoolId, prefix, year])
   @@index([tenantId])
@@ -645,35 +667,34 @@ model SchoolSequence {
   @@map("school_sequences")
 }
 
-
 // -------------------------------------------------------------
 // STUDENT ENROLLMENTS & CLASS PLACEMENTS (Step 5B)
 // -------------------------------------------------------------
 
 model StudentEnrollment {
-  id              String           @id @default(uuid())
-  tenantId        String
-  schoolId        String
-  studentId       String
-  academicYearId  String
-  classId         String
-  classArmId      String?
-  campusId        String
-  enrollmentDate  DateTime         @default(now())
-  status          EnrollmentStatus @default(ACTIVE)
-  exitDate        DateTime?
-  exitReason      String?
-  notes           String?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  id             String           @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  studentId      String
+  academicYearId String
+  classId        String
+  classArmId     String?
+  campusId       String
+  enrollmentDate DateTime         @default(now())
+  status         EnrollmentStatus @default(ACTIVE)
+  exitDate       DateTime?
+  exitReason     String?
+  notes          String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 
-  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school          School           @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  student         Student          @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  academicYear    AcademicYear     @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  class           Class            @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  classArm        ClassArm?        @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  campus          Campus           @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  student      Student      @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  class        Class        @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  classArm     ClassArm?    @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  campus       Campus       @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
 
   @@unique([tenantId, schoolId, id])
   @@index([tenantId])
@@ -692,37 +713,37 @@ model StudentEnrollment {
 // -------------------------------------------------------------
 
 model StaffProfile {
-  id              String       @id @default(uuid())
+  id              String      @id @default(uuid())
   tenantId        String
   schoolId        String
   primaryCampusId String
   userId          String?
-  staffNumber     String       // Immutable sequential code, e.g. "DHS/STF/2026/0001"
+  staffNumber     String // Immutable sequential code, e.g. "DHS/STF/2026/0001"
   firstName       String
   lastName        String
   middleName      String?
   gender          Gender
-  dateOfBirth     DateTime     // Enforced statutory age >= 18 on joining
-  joiningDate     DateTime     @default(now()) // Immutable statutory joining date
+  dateOfBirth     DateTime // Enforced statutory age >= 18 on joining
+  joiningDate     DateTime    @default(now()) // Immutable statutory joining date
   phone           String?
   email           String?
-  staffType       StaffType    @default(TEACHING)
-  status          StaffStatus  @default(ACTIVE)
-  currentCycle    Int          @default(1)
+  staffType       StaffType   @default(TEACHING)
+  status          StaffStatus @default(ACTIVE)
+  currentCycle    Int         @default(1)
   exitDate        DateTime?
   designation     String?
   departmentId    String?
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 
-  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  school          School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Restrict)
-  primaryCampus   Campus       @relation(fields: [tenantId, schoolId, primaryCampusId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  user            User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
-  department      Department?  @relation(fields: [tenantId, schoolId, departmentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  school        School      @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Restrict)
+  primaryCampus Campus      @relation(fields: [tenantId, schoolId, primaryCampusId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  user          User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  department    Department? @relation(fields: [tenantId, schoolId, departmentId], references: [tenantId, schoolId, id], onDelete: Restrict)
 
-  campusAllocations StaffCampusAllocation[]
-  statusHistories   StaffStatusHistory[]
+  campusAllocations         StaffCampusAllocation[]
+  statusHistories           StaffStatusHistory[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
 
   @@unique([tenantId, schoolId, id])
@@ -739,21 +760,21 @@ model StaffProfile {
 }
 
 model StaffCampusAllocation {
-  id             String       @id @default(uuid())
+  id             String   @id @default(uuid())
   tenantId       String
   schoolId       String
   staffProfileId String
   campusId       String
   roleTitle      String?
-  isPrimary      Boolean      @default(false)
-  allocatedAt    DateTime     @default(now())
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  isPrimary      Boolean  @default(false)
+  allocatedAt    DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school         School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  staffProfile   StaffProfile @relation(fields: [tenantId, schoolId, staffProfileId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  campus         Campus       @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  staffProfile StaffProfile @relation(fields: [tenantId, schoolId, staffProfileId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  campus       Campus       @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
 
   @@unique([staffProfileId, campusId])
   @@index([tenantId])
@@ -778,10 +799,10 @@ model StaffStatusHistory {
   effectiveDate   DateTime     @default(now())
   createdAt       DateTime     @default(now())
 
-  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school          School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  staffProfile    StaffProfile @relation(fields: [tenantId, schoolId, staffProfileId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  changedByUser   User?        @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school        School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  staffProfile  StaffProfile @relation(fields: [tenantId, schoolId, staffProfileId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  changedByUser User?        @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@index([schoolId])
@@ -809,10 +830,11 @@ model Subject {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
-  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school         School        @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  department     Department?   @relation(fields: [tenantId, schoolId, departmentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  tenant                    Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school                    School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  department                Department?                @relation(fields: [tenantId, schoolId, departmentId], references: [tenantId, schoolId, id], onDelete: Restrict)
   teacherSubjectAssignments TeacherSubjectAssignment[]
+  subjectOfferings          ClassSubjectOffering[]     @relation("SubjectOfferings")
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, normalizedName])
@@ -830,27 +852,27 @@ model Subject {
 // -------------------------------------------------------------
 
 model TeacherSubjectAssignment {
-  id              String           @id @default(uuid())
-  tenantId        String
-  schoolId        String
-  academicYearId  String
-  staffProfileId  String
-  subjectId       String
-  classId         String
-  classArmId      String?
-  role            AssignmentRole   @default(PRIMARY)
-  status          AssignmentStatus @default(ACTIVE)
-  notes           String?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  id             String           @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  academicYearId String
+  staffProfileId String
+  subjectId      String
+  classId        String
+  classArmId     String?
+  role           AssignmentRole   @default(PRIMARY)
+  status         AssignmentStatus @default(ACTIVE)
+  notes          String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 
-  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school          School           @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  academicYear    AcademicYear     @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  staffProfile    StaffProfile     @relation(fields: [tenantId, schoolId, staffProfileId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  subject         Subject          @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  class           Class            @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  classArm        ClassArm?        @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  staffProfile StaffProfile @relation(fields: [tenantId, schoolId, staffProfileId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  subject      Subject      @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  class        Class        @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  classArm     ClassArm?    @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: Restrict)
 
   @@unique([tenantId, schoolId, id])
   @@index([tenantId])
@@ -866,3 +888,73 @@ model TeacherSubjectAssignment {
   @@map("teacher_subject_assignments")
 }
 
+// -------------------------------------------------------------
+// ACADEMIC SUBJECT GROUPS / CATEGORIES (Step 5D.3)
+// -------------------------------------------------------------
+
+model SubjectGroup {
+  id             String             @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  name           String // e.g., "Sciences", "Commercial", "Humanities", "General Core"
+  normalizedName String // e.g., "SCIENCES"
+  code           String // e.g., "SCI"
+  normalizedCode String // e.g., "SCI"
+  description    String?
+  status         SubjectGroupStatus @default(ACTIVE)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  tenant    Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school    School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  offerings ClassSubjectOffering[] @relation("SubjectGroupOfferings")
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, normalizedName])
+  @@unique([tenantId, schoolId, normalizedCode])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([status])
+  @@map("subject_groups")
+}
+
+// -------------------------------------------------------------
+// CLASS SUBJECT OFFERINGS (Step 5D.3)
+// -------------------------------------------------------------
+
+model ClassSubjectOffering {
+  id             String         @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  academicYearId String
+  classId        String
+  classArmId     String? // null = class-wide offering
+  subjectId      String
+  subjectGroupId String? // optional curriculum category (SubjectGroup)
+  offeringType   OfferingType   @default(COMPULSORY)
+  periodsPerWeek Int // Required positive integer, no default invented
+  status         OfferingStatus @default(ACTIVE)
+  notes          String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School        @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear AcademicYear  @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  class        Class         @relation("ClassSubjectOfferings", fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  classArm     ClassArm?     @relation("ClassArmSubjectOfferings", fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
+  subject      Subject       @relation("SubjectOfferings", fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  subjectGroup SubjectGroup? @relation("SubjectGroupOfferings", fields: [tenantId, schoolId, subjectGroupId], references: [tenantId, schoolId, id], onDelete: Restrict)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([academicYearId])
+  @@index([classId])
+  @@index([classArmId])
+  @@index([subjectId])
+  @@index([subjectGroupId])
+  @@index([status])
+  @@index([tenantId, schoolId, academicYearId, classId, subjectId], map: "class_subject_offerings_cohort_lookup_idx")
+  @@map("class_subject_offerings")
+}

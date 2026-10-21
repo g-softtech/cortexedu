@@ -402,7 +402,7 @@ The following table summarizes all design items, confirming their authoritative 
 > **PHASE STATUS:** **IMPLEMENTED, CONCURRENCY-HARDENED & ACCEPTANCE-RECONCILED (FORMAL ACCEPTANCE CHECKPOINT — 21 OCTOBER 2026)**  
 > Step 5D.2 implementation is complete and verified across all technical tiers. Concurrency-safe parent `Class` row mutex locking has been hardened with a deterministic asynchronous barrier verifying real PostgreSQL lock contention in `pg_locks` and `pg_stat_activity`. Owner manual browser acceptance has been reconciled: 9 of 10 checks passed, with teacher self-service view recorded as NOT TESTED and deferred to the future Teacher Portal phase (not a defect in Step 5D.2).
 >
-> **Acceptance Gate:** Step 5D.2 is formally complete and locked. Step 5D.3 remains strictly blocked until separate owner authorization.
+> **Acceptance Gate:** Step 5D.2 is formally complete and locked. Step 5D.3 (Class Curriculum and Subject Offerings) remains strictly blocked until separate owner authorization.
 
 ### 10.1 Automated Verification Results Ledger
 
@@ -443,6 +443,14 @@ The owner completed manual browser verification at `http://localhost:3002/dashbo
 - [x] 9. **Campus Mismatch Warning Badge:** PASS — Amber `Campus Mismatch` badge appeared with explanatory tooltip on assignments with modified teacher campus allocations.
 - [x] 10. **Sticky Header & Responsive Layout:** PASS — Table column headers remain pinned and 100% opaque when scrolling vertically. Verified clean layout and zero horizontal overflow on mobile viewports.
 - [ ] **Teacher Self-Service View:** NOT TESTED — Blocked by absence of Teacher Portal and teacher login provisioning workflow. Explicitly deferred to future Teacher Portal phase; does not constitute a defect in Step 5D.2 assignment management.
+
+### 10.4 Canonical Roadmap Reconciliation & Next Position
+- **Step 5D.1:** Subject Catalog and Department Association — complete.
+- **Step 5D.2:** Teacher Subject Assignments and Class-Arm Linkage — complete and acceptance-reconciled, with Teacher self-service explicitly not tested.
+- **Step 5D.3:** Class Curriculum and Subject Offerings — next phase, awaiting separate explicit authorization.
+- **Step 5D.4:** Timetable Scheduling and Allocation Grid — later phase, not authorized.
+- **Next Authorized Roadmap Position:** **Step 5D.3 — Class Curriculum and Subject Offerings**.
+- **Hard Authorization Gate:** Step 5D.3 remains strictly blocked pending separate explicit owner authorization.
 
 ---
 

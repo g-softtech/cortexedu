@@ -192,6 +192,40 @@ export class ClassCurriculumService {
       }
     }
 
+    // Teacher check: teachers can only view ACTIVE offerings for cohorts they are assigned to instruct
+    if (auth.role === "TEACHER") {
+      if (offering.status !== OfferingStatus.ACTIVE) {
+        throw new NotFoundException("Class subject offering not found");
+      }
+      const staff = await this.repo.client.staffProfile.findFirst({
+        where: {
+          userId: auth.userId,
+          tenantId: auth.tenantId,
+          schoolId,
+          status: "ACTIVE",
+        },
+      });
+      if (!staff) {
+        throw new ForbiddenException("Teachers may only view offerings for classes they are assigned to instruct");
+      }
+      const hasAssignment = await this.repo.client.teacherSubjectAssignment.findFirst({
+        where: {
+          tenantId: auth.tenantId,
+          schoolId,
+          staffProfileId: staff.id,
+          classId: offering.classId,
+          status: "ACTIVE",
+          OR: [
+            { classArmId: null },
+            ...(offering.classArmId ? [{ classArmId: offering.classArmId }] : []),
+          ],
+        },
+      });
+      if (!hasAssignment) {
+        throw new ForbiddenException("Teachers may only view offerings for classes they are assigned to instruct");
+      }
+    }
+
     return offering;
   }
 
@@ -418,6 +452,27 @@ export class ClassCurriculumService {
 
         // Post-Lock Mutual Exclusion Re-check
         if (!dto.classArmId) {
+          // In a multi-campus school, verify arms have not changed concurrently to span multiple campuses
+          if (!isSingleCampus) {
+            const freshArms = await tx.classArm.findMany({
+              where: {
+                tenantId: auth.tenantId,
+                schoolId,
+                classId: dto.classId,
+                status: AcademicStatus.ACTIVE,
+              },
+            });
+            if (freshArms.length === 0) {
+              throw new BadRequestException(
+                "In a multi-campus school, class arms with assigned campuses must be configured before curriculum offerings can be established."
+              );
+            }
+            const distinctCampuses = Array.from(new Set(freshArms.filter((a: any) => a.campusId).map((a: any) => a.campusId)));
+            if (distinctCampuses.length > 1) {
+              throw new BadRequestException("Class arms span multiple campuses; offerings must be arm-specific");
+            }
+          }
+
           // Class-wide requested: re-check that ZERO active arm-specific offerings exist
           const armConflictCount = await tx.classSubjectOffering.count({
             where: {

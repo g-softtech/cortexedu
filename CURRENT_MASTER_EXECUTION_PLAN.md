@@ -1604,14 +1604,14 @@ Implemented dedicated NestJS module `ClassCurriculumModule` (`apps/api/src/modul
    - Teachers denied access (`403 Forbidden`).
 
 ### 4. Automated Verification Results
-1. **Class Curriculum E2E Suite (`apps/api/test/class-curriculum.e2e.test.js`):** **40 / 40 PASSED (100%)** on port 3008 against verified `schoolos_v2_test`:
+1. **Class Curriculum E2E Suite (`apps/api/test/class-curriculum.e2e.test.js`):** **49 / 49 PASSED (100%)** on port 3008 against verified `schoolos_v2_test`:
    - 4 Auth & Discovery tests passed.
    - 8 SubjectGroup Administration & Constraints tests passed.
    - 9 ClassSubjectOffering Validation & Lifecycle tests passed.
    - 6 Campus Topology & Fail-Closed Invariant tests passed.
    - 3 Cross-Scope Mutual Exclusion Invariant tests passed.
-   - 5 Authorization & Campus-Restricted Admin tests passed.
-   - 2 Teacher Visibility & Reconciliation Report tests passed.
+   - 7 Authorization & Campus-Restricted Admin tests passed (including cross-campus detail denial).
+   - 9 Teacher Visibility & Reconciliation Report tests passed (including assigned vs. unassigned detail access, teacher mutation denials, 405 Method Not Allowed, and campus report isolation).
    - 3 Deterministic PostgreSQL Concurrency Barrier tests passed (verified `wait_event_type = 'Lock' / transactionid` contention).
 2. **Database Integrity Suite (`packages/database/test/class-curriculum.integrity.test.js`):** **9 / 9 PASSED (100%)** on `schoolos_v2_test`.
 3. **Full Database Regression Suite (`packages/database`):** **78 / 78 PASSED (100%)** across all 8 constituent integrity suites.
@@ -1620,7 +1620,7 @@ Implemented dedicated NestJS module `ClassCurriculumModule` (`apps/api/src/modul
 6. **Safety Guardrails Enforced:** Zero migrations or writes to `schoolos_v2_dev`. Legacy workspace, recovery workspace, and port 3000 process untouched.
 
 ### 5. Next Roadmap Position & Authorization Gate
-- **Phase Status:** **STEP 5D.3 STAGE B (BACKEND) COMPLETE & VERIFIED**
+- **Phase Status:** **STEP 5D.3 STAGE B (BACKEND) AUDIT COMPLETE & REMEDIATED**
 - **Next Milestone:** **Step 5D.3 Stage C — Web Frontend & Dashboard Workflows (`/dashboard/class-curriculum`)**.
 - **Authorization Gate:** Stage C frontend work remains deferred awaiting explicit owner review and authorization.
 

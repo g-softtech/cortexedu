@@ -1032,6 +1032,7 @@ async function runTests() {
       assert.strictEqual(res.status, 403);
     });
 
+    let northArmOfferingId = '';
     await test('Campus-restricted admin can create offering for assigned campus arm (201 Created)', async () => {
       // armNorth is on NORTH campus
       const res = await makeRequest('POST', `/api/v1/academics/class-offerings?schoolId=${schoolId}`, {
@@ -1043,7 +1044,29 @@ async function runTests() {
       }, campusAdminToken);
 
       assert.strictEqual(res.status, 201);
+      northArmOfferingId = res.data.data.id;
       tracked.offeringIds.push(res.data.data.id);
+    });
+
+    // Create an offering on armMain (MAIN campus) for foreign campus isolation testing
+    let mainArmOfferingId = '';
+    await test('School Admin creates offering on Main Arm (201 Created)', async () => {
+      const res = await makeRequest('POST', `/api/v1/academics/class-offerings?schoolId=${schoolId}`, {
+        academicYearId: academicYear.id,
+        classId: multiCampusClass.id,
+        classArmId: armMain.id,
+        subjectId: subjectPhysics.id,
+        periodsPerWeek: 4,
+      }, schoolAdminToken);
+
+      assert.strictEqual(res.status, 201);
+      mainArmOfferingId = res.data.data.id;
+      tracked.offeringIds.push(res.data.data.id);
+    });
+
+    await test('Campus-restricted admin GET /api/v1/academics/class-offerings/:id for other campus arm is denied (403 Forbidden)', async () => {
+      const res = await makeRequest('GET', `/api/v1/academics/class-offerings/${mainArmOfferingId}?schoolId=${schoolId}`, null, campusAdminToken);
+      assert.strictEqual(res.status, 403);
     });
 
     await test('Teacher calling POST /api/v1/academics/class-offerings is denied (403 Forbidden)', async () => {
@@ -1106,6 +1129,50 @@ async function runTests() {
       assert.ok(Array.isArray(res.data.data.items));
       // Should see Math offering on armNorthA and English class-wide offering for that class
       assert.ok(res.data.data.items.length >= 1);
+    });
+
+    await test('Teacher GET /api/v1/academics/class-offerings/:id succeeds for assigned cohort (200)', async () => {
+      // teacherStaff is assigned to armNorthA for Math
+      const res = await makeRequest('GET', `/api/v1/academics/class-offerings/${offeringArmAId}?schoolId=${schoolId}`, null, teacherToken);
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.data.data.id, offeringArmAId);
+    });
+
+    await test('Teacher GET /api/v1/academics/class-offerings/:id is denied for unassigned cohort (403 Forbidden)', async () => {
+      // teacherStaff is NOT assigned to multiCampusClass
+      const res = await makeRequest('GET', `/api/v1/academics/class-offerings/${northArmOfferingId}?schoolId=${schoolId}`, null, teacherToken);
+      assert.strictEqual(res.status, 403);
+    });
+
+    await test('Teacher PATCH /api/v1/academics/class-offerings/:id is denied (403 Forbidden)', async () => {
+      const res = await makeRequest('PATCH', `/api/v1/academics/class-offerings/${offeringArmAId}?schoolId=${schoolId}`, {
+        periodsPerWeek: 7,
+      }, teacherToken);
+      assert.strictEqual(res.status, 403);
+    });
+
+    await test('Teacher POST /api/v1/academics/class-offerings/:id/deactivate is denied (403 Forbidden)', async () => {
+      const res = await makeRequest('POST', `/api/v1/academics/class-offerings/${offeringArmAId}/deactivate?schoolId=${schoolId}`, null, teacherToken);
+      assert.strictEqual(res.status, 403);
+    });
+
+    await test('Teacher POST /api/v1/academics/class-offerings/:id/reactivate is denied (403 Forbidden)', async () => {
+      const res = await makeRequest('POST', `/api/v1/academics/class-offerings/${offeringArmAId}/reactivate?schoolId=${schoolId}`, null, teacherToken);
+      assert.strictEqual(res.status, 403);
+    });
+
+    await test('Teacher DELETE /api/v1/academics/class-offerings/:id returns 405 Method Not Allowed', async () => {
+      const res = await makeRequest('DELETE', `/api/v1/academics/class-offerings/${offeringArmAId}?schoolId=${schoolId}`, null, teacherToken);
+      assert.strictEqual(res.status, 405);
+    });
+
+    await test('Campus-restricted admin GET /reconciliation-report is restricted to authorized campus', async () => {
+      const res = await makeRequest('GET', `/api/v1/academics/class-offerings/reconciliation-report?schoolId=${schoolId}&academicYearId=${academicYear.id}`, null, campusAdminToken);
+      assert.strictEqual(res.status, 200);
+      assert.ok(Array.isArray(res.data.data.items));
+      // None of the returned items should belong to armMain (MAIN campus)
+      const mainItem = res.data.data.items.find((i) => i.classArmId === armMain.id);
+      assert.strictEqual(mainItem, undefined, 'Campus admin must not see Main arm items');
     });
 
     await test('GET /api/v1/academics/class-offerings/reconciliation-report returns categorized findings (200)', async () => {

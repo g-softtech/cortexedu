@@ -188,8 +188,9 @@ export class AcademicsRepository {
     });
   }
 
-  async createArm(tenantId: string, schoolId: string, classId: string, dto: CreateClassArmDto) {
-    return db.classArm.create({
+  async createArm(tenantId: string, schoolId: string, classId: string, dto: CreateClassArmDto, tx?: any) {
+    const client = tx || db;
+    return client.classArm.create({
       data: {
         tenantId,
         schoolId,

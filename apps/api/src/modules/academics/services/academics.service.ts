@@ -192,39 +192,52 @@ export class AcademicsService {
       }
     }
 
-    // Step 5D.3 Invariant: If class has active class-wide offerings, adding an arm must not cause the class to span multiple campuses
-    const activeClassWideOfferings = await db.classSubjectOffering.count({
-      where: {
-        tenantId,
-        schoolId,
-        classId,
-        classArmId: null,
-        status: "ACTIVE",
-      },
-    });
+    // Step 5D.3 Concurrency & Topology Mutex: Lock parent Class row to serialize with offering mutations
+    return await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT "id" FROM "classes" WHERE "id" = ${classId} AND "schoolId" = ${schoolId} AND "tenantId" = ${tenantId} FOR UPDATE`;
 
-    if (activeClassWideOfferings > 0) {
-      const existingArms = targetClass.arms || [];
-      const existingCampusIds = Array.from(
-        new Set(existingArms.filter((a: any) => a.campusId).map((a: any) => a.campusId))
-      );
+      const freshClass = await tx.class.findFirst({
+        where: { id: classId, schoolId, tenantId },
+        include: { arms: true },
+      });
+      if (!freshClass) {
+        throw new BadRequestException("Class does not belong to this school or organization");
+      }
 
-      // If adding this arm would cause the class to span multiple campuses
-      if (dto.campusId && existingCampusIds.length > 0 && !existingCampusIds.includes(dto.campusId)) {
-        throw new BadRequestException(
-          "Cannot add arm on a different campus to a class with active class-wide offerings. The class-wide offerings must first be reconciled or converted to arm-specific offerings."
+      // Step 5D.3 Invariant: If class has active class-wide offerings, adding an arm must not cause the class to span multiple campuses
+      const activeClassWideOfferings = await tx.classSubjectOffering.count({
+        where: {
+          tenantId,
+          schoolId,
+          classId,
+          classArmId: null,
+          status: "ACTIVE",
+        },
+      });
+
+      if (activeClassWideOfferings > 0) {
+        const existingArms = freshClass.arms || [];
+        const existingCampusIds = Array.from(
+          new Set(existingArms.filter((a: any) => a.campusId).map((a: any) => a.campusId))
         );
-      }
-    }
 
-    try {
-      return await this.academicsRepo.createArm(tenantId, schoolId, classId, dto);
-    } catch (err: any) {
-      if (err.code === "P2002") {
-        throw new BadRequestException(`Class Arm with code '${dto.code}' already exists in this class`);
+        // If adding this arm would cause the class to span multiple campuses
+        if (dto.campusId && existingCampusIds.length > 0 && !existingCampusIds.includes(dto.campusId)) {
+          throw new BadRequestException(
+            "Cannot add arm on a different campus to a class with active class-wide offerings. The class-wide offerings must first be reconciled or converted to arm-specific offerings."
+          );
+        }
       }
-      throw err;
-    }
+
+      try {
+        return await this.academicsRepo.createArm(tenantId, schoolId, classId, dto, tx);
+      } catch (err: any) {
+        if (err.code === "P2002") {
+          throw new BadRequestException(`Class Arm with code '${dto.code}' already exists in this class`);
+        }
+        throw err;
+      }
+    });
   }
 
   // -------------------------------------------------------------

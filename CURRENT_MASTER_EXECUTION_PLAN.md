@@ -21,10 +21,9 @@
   - [x] **Step 5C (LOCKED):** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
   - [ ] **Step 5D: Subject Curriculum & Department Grouping, Timetable Scheduling & Teacher Allocations (IN PROGRESS)**
     - [x] **Step 5D.1 (LOCKED & FORMALLY ACCEPTED - 20 OCTOBER 2026):** Subject Catalog and Department Association Vertical Slice (Normalized Unique Names & Codes, Active/Archived Lifecycle, Optional Department Link with Archival Retention, Dedicated `/dashboard/subjects` Catalog, Physical Deletion Prohibited). Verified via 63 DB tests (8/8 Subject integrity), 24 API E2E tests, 36 Frontend tests, production web build, and all 7 User Manual Browser Acceptance checks passed (20 October 2026).
-    - [x] **Step 5D.2 (CONCURRENCY-HARDENED & ACCEPTANCE-RECONCILED — 21 OCTOBER 2026):** Teacher Subject Assignments and Class-Arm Linkage. Implemented approved contract v4.1.0 with additive migration `20261020160000_add_teacher_subject_assignments`, parent `Class` row mutex concurrency locking, 4 storage-engine partial unique indexes, multi-campus arm mandates, and teacher campus eligibility checks. 9/10 manual browser acceptance checks confirmed PASSED by owner; item 9 (Teacher self-service) explicitly deferred to the future Teacher Portal phase. Deterministic PostgreSQL lock-wait concurrency barrier verified via `pg_locks`/`pg_stat_activity` (32/32 API tests passing). Step 5D.3 strictly blocked pending separate explicit owner authorization.
-    - [ ] **Step 5D.3 (PENDING AUTHORIZATION):** Class Curriculum and Subject Offerings — next phase, awaiting separate explicit authorization (Future Parity: SubjectGroup / Curriculum Tracks).
-    - [ ] **Step 5D.4 (PENDING AUTHORIZATION):** Timetable Scheduling and Allocation Grid — later phase, not authorized.
-    - [ ] **Mandatory Future Roadmap Requirements (Post-5D.2):** Lesson Notes & Scheme of Work awaiting evidence-based legacy-to-v2 workflow analysis and formal phase placement.
+    - [x] **Step 5D.3 (LOCKED & FORMALLY ACCEPTED — 21 OCTOBER 2026):** Class Curriculum and Subject Offerings Vertical Slice (Demand Modeling, periodsPerWeek, Compulsory/Elective/Remedial Types, SubjectGroup Categories, Dual-Scope Mutual Exclusion, 40-Period Non-blocking Advisory, Parent Class Row Mutex Concurrency, Dedicated `/dashboard/class-curriculum`, and Live Demand vs Supply Reconciliation Ledger). Verified via 78 DB tests (9/9 integrity), 49 API E2E tests, 46 Frontend tests, Next.js production build, and User Manual Browser Acceptance (21 October 2026).
+    - [ ] **Step 5D.4 (PENDING AUTHORIZATION):** Timetable Scheduling and Allocation Grid — next phase, awaiting separate explicit authorization.
+    - [ ] **Mandatory Future Roadmap Requirements (Post-5D.3):** Lesson Notes & Scheme of Work awaiting evidence-based legacy-to-v2 workflow analysis and formal phase placement.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
 
 ---
@@ -1682,12 +1681,24 @@ Implemented dedicated NestJS module `ClassCurriculumModule` (`apps/api/src/modul
    - 12 static/dynamic routes generated, including `/dashboard/class-curriculum`.
 4. **API Production Build (`pnpm --filter @schoolos/api build`):** **PASSED (`tsc` Exit Code 0)**.
 
-### 4. Git Checkpoint & Roadmap Position
+### 4. Owner Manual Browser Acceptance Results (21 October 2026)
+- **Execution Target:** Live browser verification on `http://localhost:3002/dashboard/class-curriculum` against verified `schoolos_v2_test`.
+- **Verified Workflows & Invariants:**
+  1. **Stationary Control Bar & Sticky Headers:** Top controls remain pinned at `top: 0.75rem`; table headers remain pinned with opaque navy background during deep scrolling.
+  2. **Live Routing & Process Staleness Remediation:** Diagnosed and resolved `Cannot GET /api/v1/academics/class-offerings` by terminating stale pre-5D.3 process (PID 36500) and launching fresh API (PID 22544) with live `SELECT current_database();` identity verification (`schoolos_v2_test`).
+  3. **Demand vs. Supply Reconciliation Engine:** Confirmed live reconciliation metrics on Demo High School (`Total Demand: 1`, `Total Staffing: 1`, `Matched: 0`, `Unassigned Offerings: 1`, `Unconfigured Demand: 1`, `All Findings: 2`).
+  4. **Orthogonal Finding Classification:** Verified accurate live categorization:
+     - `Hausa (HAU-001)` in `SS1 Silver`: correctly classified as `⚠ Staffing Gap (Unassigned)` (demand exists, teacher missing).
+     - `Hausa (HAU-001)` in `JSS3 diamond`: correctly classified as `ⓘ Assignment Without Offering` (assigned to Gbemisola Jayeoba, offering missing from syllabus).
+  5. **Visual Excellence & Tokens:** High readability, clean contrast, responsive badge rendering, and theme token adherence verified by the owner.
+- **Owner Disposition:** **STEP 5D.3 IS FORMALLY LOCKED AND COMPLETE.**
+
+### 5. Git Checkpoint & Next Roadmap Position
 - **Git Branch:** `main`
 - **Remote Status:** No remote configured (local git only).
-- **Roadmap Position:** **STEP 5D.3 STAGE C (FRONTEND) COMPLETE & VERIFIED**
-- **Pending Action:** Owner manual browser acceptance testing (see checklist below).
-- **Step 5D.4 Status:** Timetable scheduling grid and publication workflows remain strictly unauthorized.
+- **Roadmap Position:** **STEP 5D.3 FULLY LOCKED & CLOSED**
+- **Next Authorized Milestone:** **Step 5D.4: Timetable Scheduling & Allocation Grid (Phase-Readiness Review & Design Contract Authorization)**.
+- **Step 5D.4 Implementation Status:** Implementation strictly unauthorized until Stage 1–3 review and design contract are signed off by the owner.
 
 ---
 

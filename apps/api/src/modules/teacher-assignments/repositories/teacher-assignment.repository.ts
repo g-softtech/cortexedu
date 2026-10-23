@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { PrismaClient, AssignmentRole, AssignmentStatus } from "@schoolos/database";
+import { PrismaClient, AssignmentRole, AssignmentStatus, StaffStatus } from "@schoolos/database";
 
 export interface AssignmentFilter {
   tenantId: string;
@@ -125,9 +125,13 @@ export class TeacherAssignmentRepository {
     return { items, total, page, limit, totalPages: Math.ceil(total / limit) || 1 };
   }
 
-  async findByTeacherUserId(userId: string, schoolId: string, academicYearId?: string) {
+  async findByTeacherUserId(userId: string, schoolId: string, academicYearId?: string, tenantId?: string) {
+    const staffWhere: any = { userId, schoolId, status: StaffStatus.ACTIVE };
+    if (tenantId) {
+      staffWhere.tenantId = tenantId;
+    }
     const staff = await this.db.staffProfile.findFirst({
-      where: { userId, schoolId },
+      where: staffWhere,
     });
     if (!staff) {
       return { items: [], staffProfile: null };
@@ -137,6 +141,9 @@ export class TeacherAssignmentRepository {
       schoolId,
       staffProfileId: staff.id,
     };
+    if (tenantId) {
+      where.tenantId = tenantId;
+    }
     if (academicYearId) {
       where.academicYearId = academicYearId;
     }

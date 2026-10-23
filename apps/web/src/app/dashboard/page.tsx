@@ -19,7 +19,8 @@ import {
   FolderTree,
   BookOpen,
   GraduationCap,
-  GitCompare
+  GitCompare,
+  Sparkles
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -28,6 +29,11 @@ export default function DashboardPage() {
   const [switchMessage, setSwitchMessage] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const router = useRouter();
+
+  const roles = user?.roles || [];
+  const isAdmin = user?.platformRole === 'SUPER_ADMIN' || roles.includes('TENANT_ADMIN') || roles.includes('SCHOOL_ADMIN');
+  const isTeacher = roles.includes('TEACHER');
+  const isTeacherOnly = isTeacher && !isAdmin;
 
   const handleLogout = async () => {
     await logout();
@@ -240,8 +246,125 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Step 4: Academic Management Quick Access Banner */}
-      <section className="glass-panel" style={{
+      {/* Teacher Self-Service or Administrator Management Slices */}
+      {isTeacherOnly ? (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <Sparkles size={22} color="var(--gold-glow)" />
+            <h2 style={{ fontSize: '1.3rem', fontWeight: 700 }}>
+              Teacher Self-Service Portal
+            </h2>
+            <span style={{ fontSize: '0.75rem', padding: '3px 8px', borderRadius: '6px', background: 'rgba(20, 184, 166, 0.2)', color: '#5EEAD4', border: '1px solid rgba(20, 184, 166, 0.4)', fontWeight: 700 }}>
+              Teaching Schedule & Offerings
+            </span>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+            {/* Card 1: My Teaching Assignments */}
+            <div className="glass-panel" style={{
+              padding: '1.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1.25rem',
+              background: 'linear-gradient(135deg, rgba(15, 39, 68, 0.7) 0%, rgba(245, 158, 11, 0.15) 100%)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              borderRadius: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+                <div style={{
+                  width: '46px',
+                  height: '46px',
+                  borderRadius: '10px',
+                  background: 'rgba(245, 158, 11, 0.2)',
+                  border: '1px solid var(--gold-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#FDE68A',
+                  flexShrink: 0
+                }}>
+                  <GraduationCap size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    My Teaching Assignments
+                    <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(20, 184, 166, 0.2)', color: '#5EEAD4', border: '1px solid rgba(20, 184, 166, 0.4)' }}>
+                      Step 5D.2 / 5D.3
+                    </span>
+                  </h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                    View your allocated subjects, class cohorts, arms, and instructional roles (Primary, Co-Teacher, Assistant).
+                  </p>
+                </div>
+              </div>
+
+              <button
+                id="nav-teacher-assignments-btn"
+                onClick={() => router.push('/dashboard/teacher-assignments')}
+                className="btn-primary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%' }}
+              >
+                <span>View My Teaching Assignments</span>
+                <ArrowRight size={16} />
+              </button>
+            </div>
+
+            {/* Card 2: My Class Curriculum & Syllabi */}
+            <div className="glass-panel" style={{
+              padding: '1.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1.25rem',
+              background: 'linear-gradient(135deg, rgba(15, 39, 68, 0.7) 0%, rgba(20, 184, 166, 0.15) 100%)',
+              border: '1px solid rgba(20, 184, 166, 0.4)',
+              borderRadius: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+                <div style={{
+                  width: '46px',
+                  height: '46px',
+                  borderRadius: '10px',
+                  background: 'rgba(20, 184, 166, 0.2)',
+                  border: '1px solid var(--teal-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#5EEAD4',
+                  flexShrink: 0
+                }}>
+                  <BookOpen size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    My Class Curriculum & Syllabi
+                    <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.2)', color: '#FDE68A', border: '1px solid rgba(245, 158, 11, 0.4)' }}>
+                      Step 5D.3 Slice
+                    </span>
+                  </h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                    Inspect curriculum offerings, periods per week, and subject groups for the class cohorts you instruct.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                id="nav-class-curriculum-btn"
+                onClick={() => router.push('/dashboard/class-curriculum')}
+                className="btn-primary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%' }}
+              >
+                <span>View My Class Offerings</span>
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* Step 4: Academic Management Quick Access Banner */}
+          <section className="glass-panel" style={{
         padding: '1.25rem 1.75rem',
         display: 'flex',
         alignItems: 'center',
@@ -582,6 +705,8 @@ export default function DashboardPage() {
           <ArrowRight size={16} />
         </button>
       </section>
+      </>
+      )}
 
       {/* Hierarchy Workspaces Section */}
       <section style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>

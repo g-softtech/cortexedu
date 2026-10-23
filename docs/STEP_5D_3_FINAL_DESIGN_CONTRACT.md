@@ -572,7 +572,7 @@ All requests require JWT authentication (`JwtAuthGuard`) and are authorized agai
 2. **Tenant Admin:** Full administrative authority across all schools within their tenant organization (`roles.includes("TENANT_ADMIN")`).
 3. **School Admin (School-Wide):** Full administrative authority for the specific school (`roles.includes("SCHOOL_ADMIN")` and `userSchoolAccess.campusId === null`).
 4. **Campus-Restricted Admin:** Administrative authority restricted to arms on their assigned campus (`roles.includes("SCHOOL_ADMIN")` and `userSchoolAccess.campusId !== null`). Cannot create or mutate Class-Wide offerings (which span the whole cohort) or foreign campus arms. Cannot manage school-wide SubjectGroups.
-5. **Teacher:** Authenticated staff member with role `TEACHER`. Granted read-only visibility into published syllabus offerings for classes they instruct. Mutation is strictly forbidden (`403 Forbidden`). Dedicated teacher self-service portal workflows remain **deferred** until the Teacher Portal is implemented.
+5. **Teacher:** Authenticated staff member with role `TEACHER`. Granted read-only visibility into published syllabus offerings for classes they instruct. Mutation is strictly forbidden (`403 Forbidden`). Dedicated teacher self-service portal workflows (`/dashboard/teacher-assignments` and `/dashboard/class-curriculum`) implemented and verified with strict server-side boundary enforcement (23 October 2026).
 
 ### 9.2 Data Transfer Objects (DTOs)
 

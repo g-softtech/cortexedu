@@ -218,14 +218,14 @@ export class TeacherAssignmentService {
 
   async getMyAssignments(userId: string, schoolId: string, academicYearId?: string) {
     // Allows TEACHER
-    await this.resolveContext(userId, schoolId, false);
+    const auth = await this.resolveContext(userId, schoolId, false);
 
     const activeCampuses = await this.repo.client.campus.findMany({
-      where: { schoolId, status: "ACTIVE" },
+      where: { tenantId: auth.tenantId, schoolId, status: "ACTIVE" },
     });
     const singleCampusId = activeCampuses.length === 1 ? activeCampuses[0].id : null;
 
-    const result = await this.repo.findByTeacherUserId(userId, schoolId, academicYearId);
+    const result = await this.repo.findByTeacherUserId(userId, schoolId, academicYearId, auth.tenantId);
 
     const decoratedItems = result.items.map((item) => ({
       ...item,

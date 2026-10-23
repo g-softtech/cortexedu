@@ -169,8 +169,19 @@ function ClassCurriculumContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
+  const roles = user?.roles || [];
+  const isAdmin = user?.platformRole === 'SUPER_ADMIN' || roles.includes('TENANT_ADMIN') || roles.includes('SCHOOL_ADMIN');
+  const isTeacher = roles.includes('TEACHER');
+  const isTeacherOnly = isTeacher && !isAdmin;
+
   // Tab mode: 'offerings' | 'reconciliation' | 'groups'
   const [activeTab, setActiveTab] = useState<'offerings' | 'reconciliation' | 'groups'>('offerings');
+
+  useEffect(() => {
+    if (isTeacherOnly && activeTab !== 'offerings') {
+      setActiveTab('offerings');
+    }
+  }, [isTeacherOnly, activeTab]);
 
   // School Selection
   const availableSchools = useMemo(() => {
@@ -789,10 +800,14 @@ function ClassCurriculumContent() {
           </button>
 
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               <BookOpen size={20} color="var(--gold-glow)" />
               <h1 style={{ fontSize: '1.35rem', fontWeight: 800 }}>
-                Class Curriculum <span className="gold-gradient-text">& Offerings</span>
+                {isTeacherOnly ? (
+                  <>My Class Curriculum <span className="gold-gradient-text">& Syllabi</span></>
+                ) : (
+                  <>Class Curriculum <span className="gold-gradient-text">& Offerings</span></>
+                )}
               </h1>
               <span
                 style={{
@@ -805,11 +820,13 @@ function ClassCurriculumContent() {
                   fontWeight: 700,
                 }}
               >
-                Step 5D.3
+                {isTeacherOnly ? 'Assigned Cohorts View' : 'Step 5D.3'}
               </span>
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginTop: '2px' }}>
-              Curriculum Syllabus Demand, Workload Allocation & Academic Track Offerings
+              {isTeacherOnly
+                ? 'Curriculum syllabus workload and subject offerings for your assigned classes and cohorts.'
+                : 'Curriculum Syllabus Demand, Workload Allocation & Academic Track Offerings'}
             </p>
           </div>
         </div>
@@ -871,19 +888,21 @@ function ClassCurriculumContent() {
             <RefreshCw size={16} className={loading || recLoading ? 'animate-spin' : ''} />
           </button>
 
-          {/* Create Offering Button */}
-          <button
-            id="add-offering-btn"
-            onClick={() => {
-              setFormError(null);
-              setIsCreateModalOpen(true);
-            }}
-            className="btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1.15rem' }}
-          >
-            <Plus size={16} />
-            <span>Add Offering</span>
-          </button>
+          {/* Create Offering Button (Administrators only) */}
+          {isAdmin && (
+            <button
+              id="add-offering-btn"
+              onClick={() => {
+                setFormError(null);
+                setIsCreateModalOpen(true);
+              }}
+              className="btn-primary"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1.15rem' }}
+            >
+              <Plus size={16} />
+              <span>Add Offering</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -911,52 +930,56 @@ function ClassCurriculumContent() {
             }}
           >
             <BookOpen size={16} />
-            <span>Class Offerings ({totalOfferings})</span>
+            <span>{isTeacherOnly ? 'My Class Offerings' : 'Class Offerings'} ({totalOfferings})</span>
           </button>
 
-          <button
-            id="tab-reconciliation-btn"
-            onClick={() => setActiveTab('reconciliation')}
-            style={{
-              padding: '0.5rem 1.25rem',
-              fontSize: '0.85rem',
-              fontWeight: 700,
-              borderRadius: '8px',
-              border: 'none',
-              cursor: 'pointer',
-              background: activeTab === 'reconciliation' ? 'var(--teal-primary)' : 'transparent',
-              color: activeTab === 'reconciliation' ? '#FFF' : 'var(--text-secondary)',
-              transition: 'all 0.2s ease',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-            }}
-          >
-            <GitCompare size={16} />
-            <span>Reconciliation Report</span>
-          </button>
+          {isAdmin && (
+            <>
+              <button
+                id="tab-reconciliation-btn"
+                onClick={() => setActiveTab('reconciliation')}
+                style={{
+                  padding: '0.5rem 1.25rem',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  borderRadius: '8px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  background: activeTab === 'reconciliation' ? 'var(--teal-primary)' : 'transparent',
+                  color: activeTab === 'reconciliation' ? '#FFF' : 'var(--text-secondary)',
+                  transition: 'all 0.2s ease',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                }}
+              >
+                <GitCompare size={16} />
+                <span>Reconciliation Report</span>
+              </button>
 
-          <button
-            id="tab-groups-btn"
-            onClick={() => setActiveTab('groups')}
-            style={{
-              padding: '0.5rem 1.25rem',
-              fontSize: '0.85rem',
-              fontWeight: 700,
-              borderRadius: '8px',
-              border: 'none',
-              cursor: 'pointer',
-              background: activeTab === 'groups' ? 'var(--navy-accent)' : 'transparent',
-              color: activeTab === 'groups' ? '#FFF' : 'var(--text-secondary)',
-              transition: 'all 0.2s ease',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-            }}
-          >
-            <Tag size={16} />
-            <span>Subject Groups / Tracks ({subjectGroups.length})</span>
-          </button>
+              <button
+                id="tab-groups-btn"
+                onClick={() => setActiveTab('groups')}
+                style={{
+                  padding: '0.5rem 1.25rem',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  borderRadius: '8px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  background: activeTab === 'groups' ? 'var(--navy-accent)' : 'transparent',
+                  color: activeTab === 'groups' ? '#FFF' : 'var(--text-secondary)',
+                  transition: 'all 0.2s ease',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                }}
+              >
+                <Tag size={16} />
+                <span>Subject Groups / Tracks ({subjectGroups.length})</span>
+              </button>
+            </>
+          )}
         </div>
 
         {/* View Mode (Table vs Cards) for offerings tab */}
@@ -1279,7 +1302,9 @@ function ClassCurriculumContent() {
                     ) : displayedOfferings.length === 0 ? (
                       <tr>
                         <td colSpan={7} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                          No curriculum offerings found matching the selected filters.
+                          {isTeacherOnly
+                            ? 'No curriculum offerings found for your assigned classes in this academic session.'
+                            : 'No curriculum offerings found matching the selected filters.'}
                         </td>
                       </tr>
                     ) : (
@@ -1368,28 +1393,32 @@ function ClassCurriculumContent() {
                                   <Eye size={15} />
                                 </button>
 
-                                <button
-                                  onClick={() => openEditModal(off)}
-                                  className="btn-secondary"
-                                  style={{ padding: '0.35rem', borderRadius: '6px' }}
-                                  title="Edit Offering"
-                                >
-                                  <Edit2 size={15} />
-                                </button>
+                                {isAdmin && (
+                                  <>
+                                    <button
+                                      onClick={() => openEditModal(off)}
+                                      className="btn-secondary"
+                                      style={{ padding: '0.35rem', borderRadius: '6px' }}
+                                      title="Edit Offering"
+                                    >
+                                      <Edit2 size={15} />
+                                    </button>
 
-                                <button
-                                  onClick={() => handleToggleOfferingStatus(off)}
-                                  className="btn-secondary"
-                                  style={{
-                                    padding: '0.35rem',
-                                    borderRadius: '6px',
-                                    color: off.status === 'ACTIVE' ? '#F87171' : '#34D399',
-                                    borderColor: off.status === 'ACTIVE' ? 'rgba(239, 68, 68, 0.3)' : 'rgba(16, 185, 129, 0.3)',
-                                  }}
-                                  title={off.status === 'ACTIVE' ? 'Deactivate Offering' : 'Reactivate Offering'}
-                                >
-                                  {off.status === 'ACTIVE' ? <PowerOff size={15} /> : <RotateCcw size={15} />}
-                                </button>
+                                    <button
+                                      onClick={() => handleToggleOfferingStatus(off)}
+                                      className="btn-secondary"
+                                      style={{
+                                        padding: '0.35rem',
+                                        borderRadius: '6px',
+                                        color: off.status === 'ACTIVE' ? '#F87171' : '#34D399',
+                                        borderColor: off.status === 'ACTIVE' ? 'rgba(239, 68, 68, 0.3)' : 'rgba(16, 185, 129, 0.3)',
+                                      }}
+                                      title={off.status === 'ACTIVE' ? 'Deactivate Offering' : 'Reactivate Offering'}
+                                    >
+                                      {off.status === 'ACTIVE' ? <PowerOff size={15} /> : <RotateCcw size={15} />}
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -1475,24 +1504,29 @@ function ClassCurriculumContent() {
                       </span>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                        <button onClick={() => openDetailModal(off)} className="btn-secondary" style={{ padding: '0.4rem', minHeight: '42px', minWidth: '42px' }}>
+                        <button onClick={() => openDetailModal(off)} className="btn-secondary" style={{ padding: '0.4rem', minHeight: '42px', minWidth: '42px' }} title="View Details">
                           <Eye size={16} />
                         </button>
-                        <button onClick={() => openEditModal(off)} className="btn-secondary" style={{ padding: '0.4rem', minHeight: '42px', minWidth: '42px' }}>
-                          <Edit2 size={16} />
-                        </button>
-                        <button
-                          onClick={() => handleToggleOfferingStatus(off)}
-                          className="btn-secondary"
-                          style={{
-                            padding: '0.4rem',
-                            minHeight: '42px',
-                            minWidth: '42px',
-                            color: off.status === 'ACTIVE' ? '#F87171' : '#34D399',
-                          }}
-                        >
-                          {off.status === 'ACTIVE' ? <PowerOff size={16} /> : <RotateCcw size={16} />}
-                        </button>
+                        {isAdmin && (
+                          <>
+                            <button onClick={() => openEditModal(off)} className="btn-secondary" style={{ padding: '0.4rem', minHeight: '42px', minWidth: '42px' }} title="Edit Offering">
+                              <Edit2 size={16} />
+                            </button>
+                            <button
+                              onClick={() => handleToggleOfferingStatus(off)}
+                              className="btn-secondary"
+                              style={{
+                                padding: '0.4rem',
+                                minHeight: '42px',
+                                minWidth: '42px',
+                                color: off.status === 'ACTIVE' ? '#F87171' : '#34D399',
+                              }}
+                              title={off.status === 'ACTIVE' ? 'Deactivate Offering' : 'Reactivate Offering'}
+                            >
+                              {off.status === 'ACTIVE' ? <PowerOff size={16} /> : <RotateCcw size={16} />}
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>

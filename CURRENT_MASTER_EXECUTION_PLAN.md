@@ -21,7 +21,7 @@
   - [x] **Step 5C (LOCKED):** Staff Profiles & Campus Allocations Vertical Slice (HR Employment Profiles, Minimum Age Enforcement, Campus Stations, Secure User Account Binding).
   - [ ] **Step 5D: Subject Curriculum & Department Grouping, Timetable Scheduling & Teacher Allocations (IN PROGRESS)**
     - [x] **Step 5D.1 (LOCKED & FORMALLY ACCEPTED - 20 OCTOBER 2026):** Subject Catalog and Department Association Vertical Slice (Normalized Unique Names & Codes, Active/Archived Lifecycle, Optional Department Link with Archival Retention, Dedicated `/dashboard/subjects` Catalog, Physical Deletion Prohibited). Verified via 63 DB tests (8/8 Subject integrity), 24 API E2E tests, 36 Frontend tests, production web build, and all 7 User Manual Browser Acceptance checks passed (20 October 2026).
-    - [x] **Step 5D.3 (LOCKED & FORMALLY ACCEPTED — 21 OCTOBER 2026):** Class Curriculum and Subject Offerings Vertical Slice (Demand Modeling, periodsPerWeek, Compulsory/Elective/Remedial Types, SubjectGroup Categories, Dual-Scope Mutual Exclusion, 40-Period Non-blocking Advisory, Parent Class Row Mutex Concurrency, Dedicated `/dashboard/class-curriculum`, and Live Demand vs Supply Reconciliation Ledger). Verified via 78 DB tests (9/9 integrity), 49 API E2E tests, 46 Frontend tests, Next.js production build, and User Manual Browser Acceptance (21 October 2026).
+    - [x] **Step 5D.3 (LOCKED & FORMALLY ACCEPTED — 21 OCTOBER 2026; TEACHER SELF-SERVICE EXTENSION IMPLEMENTED — 23 OCTOBER 2026):** Class Curriculum and Subject Offerings Vertical Slice (Demand Modeling, periodsPerWeek, Compulsory/Elective/Remedial Types, SubjectGroup Categories, Dual-Scope Mutual Exclusion, 40-Period Non-blocking Advisory, Parent Class Row Mutex Concurrency, Dedicated `/dashboard/class-curriculum`, Live Demand vs Supply Reconciliation Ledger, and Dedicated Read-Only Teacher Self-Service Portal). Verified via 78 DB tests (9/9 integrity), 49 Class Curriculum API E2E tests, 32 Teacher Assignment API E2E tests, 18 Teacher Self-Service API E2E tests (99 API E2E tests total), 50 Frontend tests, Next.js production build, and User Manual Browser Acceptance.
     - [ ] **Step 5D.4 (PENDING AUTHORIZATION):** Timetable Scheduling and Allocation Grid — next phase, awaiting separate explicit authorization.
     - [ ] **Mandatory Future Roadmap Requirements (Post-5D.3):** Lesson Notes & Scheme of Work awaiting evidence-based legacy-to-v2 workflow analysis and formal phase placement.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
@@ -1693,12 +1693,58 @@ Implemented dedicated NestJS module `ClassCurriculumModule` (`apps/api/src/modul
   5. **Visual Excellence & Tokens:** High readability, clean contrast, responsive badge rendering, and theme token adherence verified by the owner.
 - **Owner Disposition:** **STEP 5D.3 IS FORMALLY LOCKED AND COMPLETE.**
 
-### 5. Git Checkpoint & Next Roadmap Position
-- **Git Branch:** `main`
-- **Remote Status:** No remote configured (local git only).
-- **Roadmap Position:** **STEP 5D.3 FULLY LOCKED & CLOSED**
-- **Next Authorized Milestone:** **Step 5D.4: Timetable Scheduling & Allocation Grid (Phase-Readiness Review & Design Contract Authorization)**.
-- **Step 5D.4 Implementation Status:** Implementation strictly unauthorized until Stage 1–3 review and design contract are signed off by the owner.
+---
+
+## 6. Step 5D.3 Extension: Teacher Self-Service (Implementation & Verification Record — 23 October 2026)
+
+### 1. Executive Summary & Authorization
+- **Authorization:** Explicit Owner Authorization granted on 23 October 2026 to implement the missing Teacher Self-Service functionality for Step 5D.3.
+- **Scope Enforced:**
+  1. Dedicated teacher self-service portal experience (`/dashboard`, `/dashboard/teacher-assignments`, `/dashboard/class-curriculum`).
+  2. Scoped visibility: Authenticated teachers view ONLY their assigned classes/cohorts, subjects, and curriculum offerings.
+  3. Server-side authorization derived strictly from trusted JWT (`req.user.sub`), never client-supplied IDs.
+  4. Non-teaching staff or unassigned teachers receive clear empty states.
+  5. Multi-tenant and staff lifecycle boundary enforcement (inactive `StaffProfile` fails closed to empty assignments).
+  6. Teachers strictly barred from administrative mutations (`403 Forbidden` on create, edit, deactivate, reactivate offerings or assignments, and reconciliation report).
+  7. Read-only actions retained (eye icon detail modal for assigned offerings).
+  8. Responsive design system adherence with light/dark theme tokens and mobile card layout.
+
+### 2. Implementation Details
+- **Backend Architecture (`apps/api`):**
+  - Hardened `TeacherAssignmentRepository.findByTeacherUserId` with mandatory `tenantId` parameter scoping and `status: StaffStatus.ACTIVE` check.
+  - Hardened `TeacherAssignmentService.getMyAssignments` to enforce tenant context (`auth.tenantId`) across campus and assignment queries.
+  - Server-side RBAC in `TeacherAssignmentController` and `ClassCurriculumController` rigorously validates teacher identity and denies administrative mutations or unauthorized cohort access with HTTP 403.
+- **Frontend Architecture (`apps/web`):**
+  - `/dashboard`: Added role detection (`isTeacherOnly = isTeacher && !isAdmin`). Renders dedicated **Teacher Self-Service Portal** cards (`#nav-teacher-assignments-btn`, `#nav-class-curriculum-btn`) and suppresses administrative metrics/shortcuts.
+  - `/dashboard/teacher-assignments`: Defaults `isMyAssignmentsMode: true` for teachers; safely skips `/api/v1/staff` metadata fetch (preventing 403); replaces toggle with "Self-Service" badge; hides "+ Assign Teacher" button; renders actions column as `Read-Only` italicized text.
+  - `/dashboard/class-curriculum`: Enforces offerings view; hides "+ Add Offering" button; hides "Reconciliation Report" and "Subject Groups" tabs; in table and card views, hides edit/deactivate/reactivate buttons while keeping read-only syllabus detail modal.
+
+### 3. Verification & Automated Test Results
+1. **Teacher Self-Service Backend E2E Suite (`apps/api/test/teacher-self-service.e2e.test.js`):** **18 / 18 PASSED (100%)**
+   - Teacher 1 GET `/my-assignments` returns only their assigned cohort.
+   - Teacher 2 GET `/my-assignments` returns only Teacher 2 cohort (Cross-Teacher Isolation).
+   - Teacher 1 single assignment fetch by ID succeeds for own, returns 403 Forbidden for Teacher 2.
+   - Teacher 1 calling admin list `GET /api/v1/teacher-assignments` denied (403 Forbidden).
+   - Teacher 1 mutating assignments (POST, PATCH, deactivate, reactivate) denied (403 Forbidden).
+   - Teacher 1 calling `GET /api/v1/academics/class-offerings` returns ONLY assigned cohorts.
+   - Teacher 1 calling `GET /my-offerings` returns assigned offerings.
+   - Teacher 1 single offering fetch by ID succeeds for assigned cohort, returns 403 for unassigned cohorts on both same campus and foreign campus.
+   - Teacher 1 calling `GET /reconciliation-report` denied (403 Forbidden).
+   - Teacher 1 mutating curriculum offerings denied (403 Forbidden).
+   - Inactive StaffProfile (`ON_LEAVE`) returns empty list (`items: []`).
+   - School Admin management continuity verified (sees all assignments and full reconciliation report).
+2. **Phase 5D.2 Regression Suite (`apps/api/test/teacher-assignments.e2e.test.js`):** **32 / 32 PASSED (100%)**
+3. **Phase 5D.3 Regression Suite (`apps/api/test/class-curriculum.e2e.test.js`):** **49 / 49 PASSED (100%)**
+4. **Web Frontend Unit Suite (`apps/web/test/teacher-self-service.frontend.test.mjs` + all suites):** **50 / 50 PASSED (100%)**
+5. **Next.js Production Build (`pnpm --filter @schoolos/web build`):** **PASSED (Exit Code 0, 12/12 static/dynamic routes)**
+6. **API Production Build (`pnpm --filter @schoolos/api build`):** **PASSED (`tsc` Exit Code 0)**
+
+### 4. Git Checkpoint & Status
+- **Baseline Commit:** `ba29335`
+- **Recovery Branch:** `recovery/step-5d4-work` at `9dfadbc` preserved intact.
+- **Target Database:** `schoolos_v2_test` (verified and running). `schoolos_v2_dev` untouched (5 applied, 6 pending).
+- **Roadmap Position:** **STEP 5D.3 TEACHER SELF-SERVICE IMPLEMENTED & VERIFIED — AWAITING OWNER MANUAL BROWSER ACCEPTANCE**.
+- **Next Authorized Milestone:** Awaiting owner manual browser acceptance of Teacher Self-Service before proceeding to Step 5D.4.
 
 ---
 

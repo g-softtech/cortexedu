@@ -101,6 +101,11 @@ function TeacherAssignmentsContent() {
   const searchParams = useSearchParams();
   const querySchoolId = searchParams.get('schoolId');
 
+  const roles = user?.roles || [];
+  const isAdmin = user?.platformRole === 'SUPER_ADMIN' || roles.includes('TENANT_ADMIN') || roles.includes('SCHOOL_ADMIN');
+  const isTeacher = roles.includes('TEACHER');
+  const isTeacherOnly = isTeacher && !isAdmin;
+
   // School & Core Filters
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>('');
   const [academicYears, setAcademicYears] = useState<AcademicYearItem[]>([]);
@@ -113,7 +118,13 @@ function TeacherAssignmentsContent() {
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
 
   // Mode: Admin vs Teacher Self-Service
-  const [isMyAssignmentsMode, setIsMyAssignmentsMode] = useState<boolean>(false);
+  const [isMyAssignmentsMode, setIsMyAssignmentsMode] = useState<boolean>(isTeacherOnly);
+
+  useEffect(() => {
+    if (isTeacherOnly) {
+      setIsMyAssignmentsMode(true);
+    }
+  }, [isTeacherOnly]);
 
   // Data states
   const [assignments, setAssignments] = useState<TeacherAssignmentItem[]>([]);
@@ -222,10 +233,12 @@ function TeacherAssignmentsContent() {
           setClasses(classesRes.data);
         }
 
-        // Fetch Active Teaching Staff
-        const staffRes = await apiFetch(`/api/v1/staff?schoolId=${selectedSchoolId}&staffType=TEACHING&status=ACTIVE&limit=100`);
-        if (mounted && staffRes.success && staffRes.data?.items) {
-          setStaffList(staffRes.data.items);
+        // Fetch Active Teaching Staff (Administrators only)
+        if (isAdmin) {
+          const staffRes = await apiFetch(`/api/v1/staff?schoolId=${selectedSchoolId}&staffType=TEACHING&status=ACTIVE&limit=100`);
+          if (mounted && staffRes.success && staffRes.data?.items) {
+            setStaffList(staffRes.data.items);
+          }
         }
       } catch (err: any) {
         console.error('Failed to load metadata:', err);
@@ -480,14 +493,18 @@ function TeacherAssignmentsContent() {
             <GraduationCap size={22} />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <h1 style={{ fontSize: '1.35rem', fontWeight: 800 }}>Teacher Subject Assignments</h1>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <h1 style={{ fontSize: '1.35rem', fontWeight: 800 }}>
+                {isTeacherOnly ? 'My Teaching Assignments' : 'Teacher Subject Assignments'}
+              </h1>
               <span style={{ fontSize: '0.7rem', padding: '2px 8px', borderRadius: '4px', background: 'rgba(20, 184, 166, 0.2)', color: '#5EEAD4', border: '1px solid rgba(20, 184, 166, 0.4)' }}>
-                Step 5D.2
+                {isTeacherOnly ? 'Teacher Self-Service' : 'Step 5D.2'}
               </span>
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-              Pedagogical Linkage, Class-Arm Mutex Boundaries & Multi-Campus Compliance
+              {isTeacherOnly
+                ? 'Your authorized pedagogical assignments, subject cohorts, and teaching roles.'
+                : 'Pedagogical Linkage, Class-Arm Mutex Boundaries & Multi-Campus Compliance'}
             </p>
           </div>
         </div>
@@ -532,24 +549,44 @@ function TeacherAssignmentsContent() {
             </select>
           </div>
 
-          {/* Teacher Self-Service Toggle */}
-          <button
-            onClick={() => setIsMyAssignmentsMode(!isMyAssignmentsMode)}
-            className="btn-secondary"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              padding: '0.55rem 0.9rem',
-              fontSize: '0.82rem',
-              background: isMyAssignmentsMode ? 'rgba(20, 184, 166, 0.25)' : undefined,
-              borderColor: isMyAssignmentsMode ? 'var(--teal-primary)' : undefined,
-              color: isMyAssignmentsMode ? '#5EEAD4' : undefined,
-            }}
-          >
-            <UserCheck size={16} />
-            <span>{isMyAssignmentsMode ? 'My View' : 'All Staff'}</span>
-          </button>
+          {/* Teacher Self-Service Toggle / Badge */}
+          {isAdmin ? (
+            <button
+              onClick={() => setIsMyAssignmentsMode(!isMyAssignmentsMode)}
+              className="btn-secondary"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.55rem 0.9rem',
+                fontSize: '0.82rem',
+                background: isMyAssignmentsMode ? 'rgba(20, 184, 166, 0.25)' : undefined,
+                borderColor: isMyAssignmentsMode ? 'var(--teal-primary)' : undefined,
+                color: isMyAssignmentsMode ? '#5EEAD4' : undefined,
+              }}
+            >
+              <UserCheck size={16} />
+              <span>{isMyAssignmentsMode ? 'My View' : 'All Staff'}</span>
+            </button>
+          ) : (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.45rem 0.85rem',
+                fontSize: '0.82rem',
+                background: 'rgba(20, 184, 166, 0.2)',
+                borderRadius: '8px',
+                border: '1px solid rgba(20, 184, 166, 0.4)',
+                color: '#5EEAD4',
+                fontWeight: 600,
+              }}
+            >
+              <UserCheck size={15} />
+              <span>Self-Service</span>
+            </div>
+          )}
 
           {/* Refresh Button */}
           <button
@@ -561,19 +598,21 @@ function TeacherAssignmentsContent() {
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
           </button>
 
-          {/* Create Assignment Button */}
-          <button
-            id="create-assignment-btn"
-            onClick={() => {
-              setCreateError(null);
-              setIsCreateModalOpen(true);
-            }}
-            className="btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1.15rem' }}
-          >
-            <Plus size={16} />
-            <span>Assign Teacher</span>
-          </button>
+          {/* Create Assignment Button (Admins only) */}
+          {isAdmin && (
+            <button
+              id="create-assignment-btn"
+              onClick={() => {
+                setCreateError(null);
+                setIsCreateModalOpen(true);
+              }}
+              className="btn-primary"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1.15rem' }}
+            >
+              <Plus size={16} />
+              <span>Assign Teacher</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -747,9 +786,13 @@ function TeacherAssignmentsContent() {
                     ) : (
                       <div>
                         <BookOpen size={36} color="var(--text-secondary)" style={{ margin: '0 auto 0.75rem', opacity: 0.5 }} />
-                        <p style={{ fontWeight: 600, fontSize: '0.95rem' }}>No teaching assignments found</p>
+                        <p style={{ fontWeight: 600, fontSize: '0.95rem' }}>
+                          {isMyAssignmentsMode ? 'No personal teaching assignments found' : 'No teaching assignments found'}
+                        </p>
                         <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
-                          Adjust filters or assign teachers using the button above.
+                          {isMyAssignmentsMode
+                            ? 'You currently have no classes or cohorts allocated for this academic session. Please contact your school administrator if your schedule is pending.'
+                            : 'Adjust filters or assign teachers using the button above.'}
                         </p>
                       </div>
                     )}
@@ -935,55 +978,61 @@ function TeacherAssignmentsContent() {
 
                       {/* Actions */}
                       <td style={{ padding: '0.85rem 1.25rem', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <button
-                            onClick={() => {
-                              setEditingAssignment(a);
-                              setEditRole(a.role);
-                              setEditNotes(a.notes || '');
-                              setEditError(null);
-                              setIsEditModalOpen(true);
-                            }}
-                            className="btn-secondary"
-                            style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
-                            title="Edit role / notes"
-                          >
-                            <Edit2 size={13} />
-                            <span>Edit</span>
-                          </button>
+                        {isAdmin ? (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <button
+                              onClick={() => {
+                                setEditingAssignment(a);
+                                setEditRole(a.role);
+                                setEditNotes(a.notes || '');
+                                setEditError(null);
+                                setIsEditModalOpen(true);
+                              }}
+                              className="btn-secondary"
+                              style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                              title="Edit role / notes"
+                            >
+                              <Edit2 size={13} />
+                              <span>Edit</span>
+                            </button>
 
-                          {a.status === 'ACTIVE' ? (
-                            <button
-                              onClick={() => {
-                                setTargetAssignment(a);
-                                setStatusAction('DEACTIVATE');
-                                setStatusModalError(null);
-                                setIsStatusModalOpen(true);
-                              }}
-                              className="btn-secondary"
-                              style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#FCA5A5' }}
-                              title="Deactivate assignment"
-                            >
-                              <PowerOff size={13} />
-                              <span>Deactivate</span>
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => {
-                                setTargetAssignment(a);
-                                setStatusAction('REACTIVATE');
-                                setStatusModalError(null);
-                                setIsStatusModalOpen(true);
-                              }}
-                              className="btn-secondary"
-                              style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#6EE7B7' }}
-                              title="Reactivate assignment"
-                            >
-                              <RotateCcw size={13} />
-                              <span>Reactivate</span>
-                            </button>
-                          )}
-                        </div>
+                            {a.status === 'ACTIVE' ? (
+                              <button
+                                onClick={() => {
+                                  setTargetAssignment(a);
+                                  setStatusAction('DEACTIVATE');
+                                  setStatusModalError(null);
+                                  setIsStatusModalOpen(true);
+                                }}
+                                className="btn-secondary"
+                                style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#FCA5A5' }}
+                                title="Deactivate assignment"
+                              >
+                                <PowerOff size={13} />
+                                <span>Deactivate</span>
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => {
+                                  setTargetAssignment(a);
+                                  setStatusAction('REACTIVATE');
+                                  setStatusModalError(null);
+                                  setIsStatusModalOpen(true);
+                                }}
+                                className="btn-secondary"
+                                style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#6EE7B7' }}
+                                title="Reactivate assignment"
+                              >
+                                <RotateCcw size={13} />
+                                <span>Reactivate</span>
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                            Read-Only
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );

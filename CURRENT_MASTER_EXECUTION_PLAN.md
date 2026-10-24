@@ -27,6 +27,12 @@
       - **Decision 2 (Subjects — Option A School-Wide Catalogue):** Preserved Subject as shared school-wide catalogue entity with explicit UI banners and notes; campus deployment enforced through Class Curriculum Offerings.
       - **Decision 3 (Curriculum & Teacher Assignments — Targeted Corrections):** Server-side and frontend campus filtering, arm selector restrictions by active campus, arm campus station badges, teacher selector filtered by arm campus, and secondary allocation validation.
       - **Verification:** 10/10 Department Dual Scope DB integrity tests, 26/26 Multi-Campus Scope API E2E tests, all regression suites passing (18/18 Teacher Self-Service, 32/32 Teacher Assignments, 49/49 Class Curriculum, 34/34 Department Staff, 24/24 Subjects, 50/50 Frontend tests), and Next.js / TypeScript production builds clean.
+    - [x] **Prefilled Test Login Credentials Restoration (VERIFIED & LOCKED — 24 OCTOBER 2026):**
+      - Restored auto-prefilled test login for the authorized School Administrator (`school.admin@schoolos.test` / Demo High School) on initial load in the approved local development/test environment.
+      - Added interactive dev-only test account selector pills for Administrator and Teacher Self-Service (`tosinjaiyeoba@yahoo.com` / Cluster 5).
+      - Strict multi-layer production safeguards: server-only Route Handler `/api/dev/test-accounts` rejects with HTTP 404 in production runtime (`NODE_ENV === 'production'`) or when `SCHOOLOS_ENABLE_DEV_TEST_LOGIN === 'false'`. Next.js build-time dead-code elimination completely strips test accounts selector JSX and fetch logic from production client bundles (`.next/static/**`). Verified via zero leakage audit of `.next/static/**`.
+      - Masked password input by default (`type="password"` with reveal toggle); manual submission via "Sign In to SchoolOS" submit button preserved with zero auth flow bypass.
+      - Full test suites passing: 50/50 frontend unit tests across 6 suites, 11/11 auth E2E, 18/18 teacher self-service, 26/26 multi-campus scope tests, clean Next.js and API TypeScript builds.
     - [ ] **Step 5D.4 (PENDING AUTHORIZATION):** Timetable Scheduling and Allocation Grid — next phase, awaiting separate explicit authorization.
     - [ ] **Mandatory Future Roadmap Requirements (Post-5D.3):** Lesson Notes & Scheme of Work awaiting evidence-based legacy-to-v2 workflow analysis and formal phase placement.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.

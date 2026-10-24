@@ -1,10 +1,20 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
 import { apiFetch } from '@/lib/api-client';
 import { Shield, Lock, Mail, Eye, EyeOff, ArrowRight, Loader2, AlertCircle, Sparkles } from 'lucide-react';
+
+interface DevTestAccount {
+  id: string;
+  label: string;
+  roleBadge: string;
+  roleDescription: string;
+  email: string;
+  password: string;
+  isDefault: boolean;
+}
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -12,9 +22,48 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [testAccounts, setTestAccounts] = useState<DevTestAccount[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
 
   const { login } = useAuth();
   const router = useRouter();
+
+  // Load verified test accounts in development only
+  useEffect(() => {
+    // Next.js replaces process.env.NODE_ENV with 'production' at build time.
+    // In production builds, this entire branch is eliminated by dead-code elimination.
+    if (process.env.NODE_ENV !== 'production') {
+      fetch('/api/dev/test-accounts')
+        .then((res) => {
+          if (!res.ok) return null;
+          return res.json();
+        })
+        .then((data) => {
+          if (data?.testAccounts && Array.isArray(data.testAccounts)) {
+            setTestAccounts(data.testAccounts);
+            // Default prefill: Authorized School Administrator test account
+            const defaultAccount =
+              data.testAccounts.find((a: DevTestAccount) => a.isDefault) ||
+              data.testAccounts[0];
+            if (defaultAccount) {
+              setEmail(defaultAccount.email);
+              setPassword(defaultAccount.password);
+              setSelectedAccountId(defaultAccount.id);
+            }
+          }
+        })
+        .catch(() => {
+          // Non-blocking in dev if endpoint is unavailable
+        });
+    }
+  }, []);
+
+  const handleSelectTestAccount = (account: DevTestAccount) => {
+    setEmail(account.email);
+    setPassword(account.password);
+    setSelectedAccountId(account.id);
+    setError('');
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,7 +100,7 @@ export default function LoginPage() {
     }}>
       <div className="glass-panel" style={{
         width: '100%',
-        maxWidth: '480px',
+        maxWidth: '520px',
         padding: '2.5rem 2rem',
         display: 'flex',
         flexDirection: 'column',
@@ -84,108 +133,81 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Demo Credentials Quick-Fill Pills */}
-        <div style={{
-          background: 'rgba(13, 148, 136, 0.08)',
-          border: '1px dashed var(--teal-primary)',
-          borderRadius: '10px',
-          padding: '0.75rem',
-          fontSize: '0.8rem',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '0.4rem'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--teal-accent)', fontWeight: 600 }}>
-            <Sparkles size={14} /> Quick Demo Accounts (Tenant &rarr; School &rarr; Campus):
-          </div>
-          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              id="fill-super-admin"
-              onClick={() => { setEmail('admin@schoolos.test'); setPassword('Password123!'); }}
-              style={{
-                background: 'rgba(255, 255, 255, 0.06)',
-                border: '1px solid var(--border-subtle)',
-                color: '#FDE68A',
-                padding: '3px 8px',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                fontSize: '0.75rem',
-                fontWeight: 600
-              }}
-            >
-              Super Admin
-            </button>
-            <button
-              type="button"
-              id="fill-tenant-admin"
-              onClick={() => { setEmail('tenant.admin@schoolos.test'); setPassword('Password123!'); }}
-              style={{
-                background: 'rgba(255, 255, 255, 0.06)',
-                border: '1px solid var(--border-subtle)',
-                color: '#5EEAD4',
-                padding: '3px 8px',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                fontSize: '0.75rem',
-                fontWeight: 600
-              }}
-            >
-              Tenant Admin (Org-Wide)
-            </button>
-            <button
-              type="button"
-              id="fill-school-admin"
-              onClick={() => { setEmail('school.admin@schoolos.test'); setPassword('Password123!'); }}
-              style={{
-                background: 'rgba(255, 255, 255, 0.06)',
-                border: '1px solid var(--border-subtle)',
-                color: '#93C5FD',
-                padding: '3px 8px',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                fontSize: '0.75rem',
-                fontWeight: 600
-              }}
-            >
-              School Admin (School-Wide)
-            </button>
-            <button
-              type="button"
-              id="fill-campus-teacher"
-              onClick={() => { setEmail('campus.teacher@schoolos.test'); setPassword('Password123!'); }}
-              style={{
-                background: 'rgba(255, 255, 255, 0.06)',
-                border: '1px solid var(--border-subtle)',
-                color: '#C4B5FD',
-                padding: '3px 8px',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                fontSize: '0.75rem',
-                fontWeight: 600
-              }}
-            >
-              Campus Teacher (North Wing)
-            </button>
-            <button
-              type="button"
-              id="fill-suspended"
-              onClick={() => { setEmail('suspended@schoolos.test'); setPassword('Password123!'); }}
-              style={{
-                background: 'rgba(239, 68, 68, 0.15)',
-                border: '1px solid rgba(239, 68, 68, 0.4)',
-                color: '#FCA5A5',
-                padding: '3px 8px',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                fontSize: '0.75rem',
-                fontWeight: 600
-              }}
-            >
-              Suspended Account
-            </button>
-          </div>
-        </div>
+        {/* Development-Only Test Accounts Selector */}
+        {process.env.NODE_ENV !== 'production' && testAccounts.length > 0 && (
+          <section
+            id="dev-test-accounts-selector"
+            aria-label="Development Test Account Selector"
+            style={{
+              background: 'rgba(13, 148, 136, 0.08)',
+              border: '1px solid rgba(20, 184, 166, 0.35)',
+              borderRadius: '12px',
+              padding: '0.85rem 1rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.65rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: '#2DD4BF', fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                <Sparkles size={14} />
+                <span>Test Accounts (Local Dev Only)</span>
+              </div>
+              <span style={{ fontSize: '0.68rem', color: 'var(--teal-accent)', background: 'rgba(13, 148, 136, 0.2)', padding: '2px 7px', borderRadius: '4px', fontWeight: 600 }}>
+                Auto-Prefilled
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.5rem' }}>
+              {testAccounts.map((account) => {
+                const isSelected = selectedAccountId === account.id;
+                return (
+                  <button
+                    key={account.id}
+                    type="button"
+                    id={`select-test-account-${account.id}`}
+                    onClick={() => handleSelectTestAccount(account)}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      textAlign: 'left',
+                      padding: '0.65rem 0.85rem',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      border: isSelected
+                        ? '1.5px solid #2DD4BF'
+                        : '1px solid rgba(255, 255, 255, 0.1)',
+                      background: isSelected
+                        ? 'rgba(13, 148, 136, 0.22)'
+                        : 'rgba(255, 255, 255, 0.03)',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginBottom: '0.25rem' }}>
+                      <span style={{ fontWeight: 700, fontSize: '0.84rem', color: isSelected ? '#5EEAD4' : 'var(--text-primary)' }}>
+                        {account.label}
+                      </span>
+                      <span style={{
+                        fontSize: '0.65rem',
+                        fontWeight: 600,
+                        padding: '1px 6px',
+                        borderRadius: '4px',
+                        background: isSelected ? 'rgba(94, 234, 212, 0.25)' : 'rgba(255, 255, 255, 0.08)',
+                        color: isSelected ? '#5EEAD4' : 'var(--text-secondary)',
+                      }}>
+                        {account.roleBadge}
+                      </span>
+                    </div>
+                    <span style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', lineHeight: 1.25 }}>
+                      {account.roleDescription}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Error Notification */}
         {error && (
@@ -220,7 +242,10 @@ export default function LoginPage() {
                 className="input-field"
                 placeholder="name@schoolos.test"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setSelectedAccountId('');
+                }}
               />
             </div>
           </div>
@@ -238,7 +263,10 @@ export default function LoginPage() {
                 className="input-field"
                 placeholder="Enter password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  setSelectedAccountId('');
+                }}
               />
               <button
                 type="button"
@@ -274,7 +302,7 @@ export default function LoginPage() {
         </form>
 
         <div style={{ textAlign: 'center', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-          Connected to Greenfield API &bull; Port 3005 &bull; Database: schoolos_v2_dev
+          SchoolOS v2 Greenfield Platform &bull; Enterprise Multi-Campus Edition &bull; Port 3005
         </div>
       </div>
     </main>

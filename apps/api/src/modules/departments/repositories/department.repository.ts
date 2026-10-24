@@ -7,6 +7,7 @@ export class DepartmentRepository {
     tenantId: string;
     schoolId: string;
     campusId?: string;
+    scope?: string;
     status?: DepartmentStatus;
     search?: string;
     skip: number;
@@ -22,13 +23,19 @@ export class DepartmentRepository {
     }
 
     let campusCondition: any = null;
-    if (filter.campusId) {
-      campusCondition = {
-        OR: [
-          { campusId: null },
-          { campusId: filter.campusId },
-        ],
-      };
+    if (filter.scope === "SCHOOL_WIDE") {
+      campusCondition = { campusId: null };
+    } else if (filter.campusId) {
+      if (filter.scope === "CAMPUS_STRICT") {
+        campusCondition = { campusId: filter.campusId };
+      } else {
+        campusCondition = {
+          OR: [
+            { campusId: null },
+            { campusId: filter.campusId },
+          ],
+        };
+      }
     }
 
     let searchCondition: any = null;
@@ -46,7 +53,11 @@ export class DepartmentRepository {
     if (campusCondition && searchCondition) {
       where.AND = [campusCondition, searchCondition];
     } else if (campusCondition) {
-      where.OR = campusCondition.OR;
+      if (campusCondition.OR) {
+        where.OR = campusCondition.OR;
+      } else {
+        Object.assign(where, campusCondition);
+      }
     } else if (searchCondition) {
       where.OR = searchCondition.OR;
     }

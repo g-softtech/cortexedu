@@ -226,6 +226,7 @@ export class DepartmentService {
       tenantId: auth.tenantId,
       schoolId,
       campusId: effectiveCampusId,
+      scope: query.scope,
       status: query.status,
       search: query.q || query.search,
       skip,

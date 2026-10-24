@@ -56,6 +56,10 @@ export class DepartmentQueryDto {
   @IsOptional()
   campusId?: string;
 
+  @IsString()
+  @IsOptional()
+  scope?: string;
+
   @IsEnum(DepartmentStatus, { message: "Invalid department status" })
   @IsOptional()
   status?: DepartmentStatus;

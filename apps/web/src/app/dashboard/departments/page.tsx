@@ -174,7 +174,19 @@ function DepartmentsContent() {
 
       if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim());
       if (selectedStatus && selectedStatus !== 'ALL') params.set('status', selectedStatus);
-      if (selectedCampusId && selectedCampusId !== 'ALL') params.set('campusId', selectedCampusId);
+      if (selectedCampusId === 'SCHOOL_WIDE') {
+        params.set('scope', 'SCHOOL_WIDE');
+      } else if (selectedCampusId.endsWith(':STRICT')) {
+        const cId = selectedCampusId.split(':')[0];
+        params.set('campusId', cId);
+        params.set('scope', 'CAMPUS_STRICT');
+      } else if (selectedCampusId.endsWith(':COMBINED')) {
+        const cId = selectedCampusId.split(':')[0];
+        params.set('campusId', cId);
+        params.set('scope', 'CAMPUS_COMBINED');
+      } else if (selectedCampusId && selectedCampusId !== 'ALL') {
+        params.set('campusId', selectedCampusId);
+      }
 
       const res = await apiFetch<{
         items: DepartmentItem[];
@@ -579,10 +591,16 @@ function DepartmentsContent() {
                 }}
               >
                 <option value="ALL">All Departments (School & All Campuses)</option>
+                <option value="SCHOOL_WIDE">School-Wide Departments Only</option>
                 {campuses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} (Campus Scope)
-                  </option>
+                  <React.Fragment key={c.id}>
+                    <option value={`${c.id}:STRICT`}>
+                      {c.name} (Strictly Campus-Only)
+                    </option>
+                    <option value={`${c.id}:COMBINED`}>
+                      {c.name} (Campus + School-Wide)
+                    </option>
+                  </React.Fragment>
                 ))}
               </select>
             </div>
@@ -619,9 +637,12 @@ function DepartmentsContent() {
                 setCreateName('');
                 setCreateCode('');
                 setCreateDescription('');
-                if (selectedCampusId !== 'ALL') {
+                const activeCampus = selectedCampusId.includes(':')
+                  ? selectedCampusId.split(':')[0]
+                  : (selectedCampusId !== 'ALL' && selectedCampusId !== 'SCHOOL_WIDE' ? selectedCampusId : null);
+                if (activeCampus) {
                   setCreateScope('CAMPUS');
-                  setCreateCampusId(selectedCampusId);
+                  setCreateCampusId(activeCampus);
                 } else if (activeWorkspace?.campusId) {
                   setCreateScope('CAMPUS');
                   setCreateCampusId(activeWorkspace.campusId);

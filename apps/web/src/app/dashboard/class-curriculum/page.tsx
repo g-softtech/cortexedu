@@ -221,6 +221,19 @@ function ClassCurriculumContent() {
   const [pageSize] = useState(20);
   const [totalPages, setTotalPages] = useState(1);
 
+  // Campuses & Campus Filter
+  const [campuses, setCampuses] = useState<Array<{ id: string; name: string; code: string }>>([]);
+  const [selectedCampusId, setSelectedCampusId] = useState<string>('ALL');
+
+  // Sync workspace campus on load or workspace switch
+  useEffect(() => {
+    if (activeWorkspace?.campusId) {
+      setSelectedCampusId(activeWorkspace.campusId);
+    } else {
+      setSelectedCampusId('ALL');
+    }
+  }, [activeWorkspace?.campusId]);
+
   // Filters
   const [selectedStatus, setSelectedStatus] = useState<string>('ACTIVE');
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('ALL');
@@ -299,14 +312,19 @@ function ClassCurriculumContent() {
     let mounted = true;
     async function loadMetadata() {
       try {
-        const [yearsRes, classesRes, subjectsRes, groupsRes] = await Promise.all([
+        const [yearsRes, classesRes, subjectsRes, groupsRes, campusesRes] = await Promise.all([
           apiFetch(`/api/v1/academics/years?schoolId=${selectedSchoolId}`),
           apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}`),
           apiFetch(`/api/v1/subjects?schoolId=${selectedSchoolId}&status=ACTIVE&limit=100`),
           apiFetch(`/api/v1/academics/subject-groups?schoolId=${selectedSchoolId}`),
+          apiFetch(`/api/v1/academics/campuses?schoolId=${selectedSchoolId}`),
         ]);
 
         if (!mounted) return;
+
+        if (campusesRes.success && Array.isArray(campusesRes.data)) {
+          setCampuses(campusesRes.data);
+        }
 
         if (yearsRes.success && Array.isArray(yearsRes.data)) {
           setAcademicYears(yearsRes.data);
@@ -373,6 +391,7 @@ function ClassCurriculumContent() {
         }
       }
       if (selectedGroupFilter && selectedGroupFilter !== 'ALL') q.append('subjectGroupId', selectedGroupFilter);
+      if (selectedCampusId && selectedCampusId !== 'ALL') q.append('campusId', selectedCampusId);
 
       const res = await apiFetch(`/api/v1/academics/class-offerings?${q.toString()}`);
       if (res.success && res.data) {
@@ -390,7 +409,7 @@ function ClassCurriculumContent() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSchoolId, selectedYearId, selectedStatus, selectedTypeFilter, selectedClassFilter, selectedArmFilter, selectedGroupFilter, page, pageSize]);
+  }, [selectedSchoolId, selectedYearId, selectedStatus, selectedTypeFilter, selectedClassFilter, selectedArmFilter, selectedGroupFilter, selectedCampusId, page, pageSize]);
 
   // Fetch Reconciliation Report
   const fetchReconciliationReport = useCallback(async () => {
@@ -1184,6 +1203,26 @@ function ClassCurriculumContent() {
 
             {/* Secondary Select Dropdowns */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', paddingTop: '0.5rem', borderTop: '1px solid var(--border-subtle)' }}>
+              {/* Campus Filter */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'var(--bg-input)', padding: '0.35rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                <School size={14} color="var(--text-muted)" />
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Campus:</span>
+                <select
+                  id="curriculum-campus-filter"
+                  value={selectedCampusId}
+                  onChange={(e) => {
+                    setSelectedCampusId(e.target.value);
+                    setPage(1);
+                  }}
+                  style={{ background: 'transparent', border: 'none', color: 'var(--text-primary)', fontSize: '0.82rem', fontWeight: 600, outline: 'none' }}
+                >
+                  <option value="ALL" style={{ background: '#111827', color: '#FFF' }}>All Campuses</option>
+                  {campuses.map((c) => (
+                    <option key={c.id} value={c.id} style={{ background: '#111827', color: '#FFF' }}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+
               {/* Class Filter */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'var(--bg-input)', padding: '0.35rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
                 <Filter size={14} color="var(--text-muted)" />
@@ -1221,9 +1260,11 @@ function ClassCurriculumContent() {
                   {selectedClassFilter !== 'ALL' &&
                     classes
                       .find((c) => c.id === selectedClassFilter)
-                      ?.arms.map((a) => (
+                      ?.arms
+                      .filter((a) => selectedCampusId === 'ALL' || a.campusId === selectedCampusId)
+                      .map((a) => (
                         <option key={a.id} value={a.id} style={{ background: '#111827', color: '#FFF' }}>
-                          Arm: {a.name}
+                          Arm: {a.name} ({a.campus?.name || 'Station'})
                         </option>
                       ))}
                 </select>
@@ -1331,11 +1372,19 @@ function ClassCurriculumContent() {
                             <td style={{ padding: '0.85rem 1rem' }}>
                               <div style={{ fontWeight: 600 }}>{off.class?.name}</div>
                               {off.classArmId ? (
-                                <span style={{ fontSize: '0.72rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(20, 184, 166, 0.15)', color: '#5EEAD4', border: '1px solid rgba(20, 184, 166, 0.3)' }}>
-                                  Arm: {off.classArm?.name}
-                                </span>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '3px' }}>
+                                  <span style={{ fontSize: '0.72rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(20, 184, 166, 0.15)', color: '#5EEAD4', border: '1px solid rgba(20, 184, 166, 0.3)', width: 'fit-content' }}>
+                                    Arm: {off.classArm?.name}
+                                  </span>
+                                  {off.classArm?.campus && (
+                                    <span style={{ fontSize: '0.7rem', color: 'var(--teal-accent)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                      <School size={11} />
+                                      {off.classArm.campus.name}
+                                    </span>
+                                  )}
+                                </div>
                               ) : (
-                                <span style={{ fontSize: '0.72rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.15)', color: '#FDE68A', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
+                                <span style={{ fontSize: '0.72rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.15)', color: '#FDE68A', border: '1px solid rgba(245, 158, 11, 0.3)', display: 'inline-block', marginTop: '3px' }}>
                                   All Arms (Class-Wide)
                                 </span>
                               )}
@@ -1480,11 +1529,18 @@ function ClassCurriculumContent() {
                         <span style={{ color: 'var(--text-secondary)' }}>Class:</span>
                         <span style={{ fontWeight: 600 }}>{off.class?.name}</span>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>Scope:</span>
-                        <span style={{ fontWeight: 600, color: off.classArmId ? '#5EEAD4' : '#FDE68A' }}>
-                          {off.classArmId ? `Arm: ${off.classArm?.name}` : 'Class-Wide'}
-                        </span>
+                        <div style={{ textAlign: 'right' }}>
+                          <span style={{ fontWeight: 600, color: off.classArmId ? '#5EEAD4' : '#FDE68A' }}>
+                            {off.classArmId ? `Arm: ${off.classArm?.name}` : 'Class-Wide'}
+                          </span>
+                          {off.classArm?.campus && (
+                            <div style={{ fontSize: '0.7rem', color: 'var(--teal-accent)' }}>
+                              ({off.classArm.campus.name})
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>Workload:</span>
@@ -1956,11 +2012,13 @@ function ClassCurriculumContent() {
                     style={{ width: '100%', padding: '0.55rem', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '8px', color: 'var(--text-primary)', outline: 'none' }}
                   >
                     <option value="" style={{ background: '#111827', color: '#FFF' }}>-- Choose an Arm --</option>
-                    {targetClassForModal?.arms.map((a) => (
-                      <option key={a.id} value={a.id} style={{ background: '#111827', color: '#FFF' }}>
-                        {a.name} ({a.code})
-                      </option>
-                    ))}
+                    {targetClassForModal?.arms
+                      .filter((a) => selectedCampusId === 'ALL' || a.campusId === selectedCampusId)
+                      .map((a) => (
+                        <option key={a.id} value={a.id} style={{ background: '#111827', color: '#FFF' }}>
+                          {a.name} ({a.campus?.name || a.code})
+                        </option>
+                      ))}
                   </select>
                 </div>
               )}

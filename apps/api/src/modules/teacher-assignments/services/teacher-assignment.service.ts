@@ -165,7 +165,18 @@ export class TeacherAssignmentService {
     const singleCampusId = activeCampuses.length === 1 ? activeCampuses[0].id : null;
 
     let effectiveCampusId: string | undefined = undefined;
-    if (auth.isCampusRestricted) {
+    if (query.campusId) {
+      if (auth.isCampusRestricted && query.campusId !== auth.authorizedCampusId) {
+        throw new ForbiddenException("Cannot access assignments for a campus outside your authorized jurisdiction");
+      }
+      const campusExists = await this.repo.client.campus.findFirst({
+        where: { id: query.campusId, tenantId: auth.tenantId, schoolId },
+      });
+      if (!campusExists) {
+        throw new BadRequestException("Campus does not belong to the target school");
+      }
+      effectiveCampusId = query.campusId;
+    } else if (auth.isCampusRestricted) {
       effectiveCampusId = auth.authorizedCampusId || undefined;
     }
 

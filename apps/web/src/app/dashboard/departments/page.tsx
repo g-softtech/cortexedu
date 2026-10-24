@@ -29,10 +29,18 @@ import {
   BookOpen
 } from 'lucide-react';
 
+interface CampusItem {
+  id: string;
+  name: string;
+  code: string;
+}
+
 interface DepartmentItem {
   id: string;
   tenantId: string;
   schoolId: string;
+  campusId?: string | null;
+  campus?: CampusItem | null;
   name: string;
   code?: string | null;
   description?: string | null;
@@ -52,6 +60,8 @@ function DepartmentsContent() {
 
   // School & Filter states
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>('');
+  const [campuses, setCampuses] = useState<CampusItem[]>([]);
+  const [selectedCampusId, setSelectedCampusId] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
@@ -72,6 +82,8 @@ function DepartmentsContent() {
   const [createName, setCreateName] = useState('');
   const [createCode, setCreateCode] = useState('');
   const [createDescription, setCreateDescription] = useState('');
+  const [createScope, setCreateScope] = useState<'SCHOOL_WIDE' | 'CAMPUS'>('SCHOOL_WIDE');
+  const [createCampusId, setCreateCampusId] = useState<string>('');
   const [createError, setCreateError] = useState<string | null>(null);
 
   // Edit Modal State
@@ -80,6 +92,8 @@ function DepartmentsContent() {
   const [editName, setEditName] = useState('');
   const [editCode, setEditCode] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editScope, setEditScope] = useState<'SCHOOL_WIDE' | 'CAMPUS'>('SCHOOL_WIDE');
+  const [editCampusId, setEditCampusId] = useState<string>('');
   const [editError, setEditError] = useState<string | null>(null);
 
   // Archive / Unarchive Confirmation Modal State
@@ -121,6 +135,31 @@ function DepartmentsContent() {
     }
   }, [querySchoolId, activeWorkspace, availableSchools]);
 
+  // Load campuses for the selected school
+  useEffect(() => {
+    if (!selectedSchoolId) return;
+    let mounted = true;
+    async function loadCampuses() {
+      try {
+        const res = await apiFetch<any>(`/api/v1/academics/campuses?schoolId=${selectedSchoolId}`);
+        if (mounted && res.success && Array.isArray(res.data)) {
+          setCampuses(res.data);
+          if (activeWorkspace?.campusId && res.data.some((c: any) => c.id === activeWorkspace.campusId)) {
+            setSelectedCampusId(activeWorkspace.campusId);
+            setCreateCampusId(activeWorkspace.campusId);
+            setCreateScope('CAMPUS');
+          } else if (res.data.length > 0) {
+            setCreateCampusId(res.data[0].id);
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load campuses:', e);
+      }
+    }
+    loadCampuses();
+    return () => { mounted = false; };
+  }, [selectedSchoolId, activeWorkspace?.campusId]);
+
   // Fetch departments
   const fetchDepartments = useCallback(async () => {
     if (!selectedSchoolId) return;
@@ -135,6 +174,7 @@ function DepartmentsContent() {
 
       if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim());
       if (selectedStatus && selectedStatus !== 'ALL') params.set('status', selectedStatus);
+      if (selectedCampusId && selectedCampusId !== 'ALL') params.set('campusId', selectedCampusId);
 
       const res = await apiFetch<{
         items: DepartmentItem[];
@@ -155,7 +195,7 @@ function DepartmentsContent() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSchoolId, debouncedSearch, selectedStatus, page, pageSize]);
+  }, [selectedSchoolId, debouncedSearch, selectedStatus, selectedCampusId, page, pageSize]);
 
   useEffect(() => {
     if (selectedSchoolId) {
@@ -176,12 +216,18 @@ function DepartmentsContent() {
       return;
     }
 
+    if (createScope === 'CAMPUS' && !createCampusId) {
+      setCreateError('Please select an assigned campus');
+      return;
+    }
+
     setIsSubmitting(true);
     setCreateError(null);
 
     try {
       const payload: any = {
         name: createName.trim(),
+        campusId: createScope === 'CAMPUS' ? createCampusId : null,
       };
       if (createCode.trim()) payload.code = createCode.trim().toUpperCase();
       if (createDescription.trim()) payload.description = createDescription.trim();
@@ -200,7 +246,11 @@ function DepartmentsContent() {
       fetchDepartments();
     } catch (err: any) {
       if (err.statusCode === 409 || err.message?.includes('already exists')) {
-        setCreateError(`A department named "${createName.trim()}" already exists in this school.`);
+        setCreateError(
+          createScope === 'CAMPUS'
+            ? `A department named "${createName.trim()}" already exists in this campus.`
+            : `A school-wide department named "${createName.trim()}" already exists in this school.`
+        );
       } else {
         setCreateError(err.message || 'Failed to create department');
       }
@@ -215,6 +265,8 @@ function DepartmentsContent() {
     setEditName(dept.name);
     setEditCode(dept.code || '');
     setEditDescription(dept.description || '');
+    setEditScope(dept.campusId ? 'CAMPUS' : 'SCHOOL_WIDE');
+    setEditCampusId(dept.campusId || (campuses[0]?.id || ''));
     setEditError(null);
     setIsEditModalOpen(true);
   };
@@ -229,6 +281,11 @@ function DepartmentsContent() {
       return;
     }
 
+    if (editScope === 'CAMPUS' && !editCampusId) {
+      setEditError('Please select an assigned campus');
+      return;
+    }
+
     setIsSubmitting(true);
     setEditError(null);
 
@@ -237,6 +294,7 @@ function DepartmentsContent() {
         name: editName.trim(),
         code: editCode.trim() ? editCode.trim().toUpperCase() : null,
         description: editDescription.trim() ? editDescription.trim() : null,
+        campusId: editScope === 'CAMPUS' ? editCampusId : null,
       };
 
       await apiFetch(`api/v1/departments/${editingDepartment.id}?schoolId=${selectedSchoolId}`, {
@@ -251,7 +309,11 @@ function DepartmentsContent() {
       fetchDepartments();
     } catch (err: any) {
       if (err.statusCode === 409 || err.message?.includes('already exists')) {
-        setEditError(`A department named "${editName.trim()}" already exists in this school.`);
+        setEditError(
+          editScope === 'CAMPUS'
+            ? `A department named "${editName.trim()}" already exists in this campus.`
+            : `A school-wide department named "${editName.trim()}" already exists in this school.`
+        );
       } else {
         setEditError(err.message || 'Failed to update department');
       }
@@ -496,6 +558,35 @@ function DepartmentsContent() {
 
           {/* Filters & Actions */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            {/* Campus Scope Filter */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <School size={15} color="var(--text-muted)" />
+              <select
+                id="department-campus-filter"
+                value={selectedCampusId}
+                onChange={(e) => {
+                  setSelectedCampusId(e.target.value);
+                  setPage(1);
+                }}
+                className="select-field"
+                style={{
+                  background: 'var(--bg-secondary)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '0.6rem 0.85rem',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.85rem'
+                }}
+              >
+                <option value="ALL">All Departments (School & All Campuses)</option>
+                {campuses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} (Campus Scope)
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <Filter size={15} color="var(--text-muted)" />
               <select
@@ -528,6 +619,16 @@ function DepartmentsContent() {
                 setCreateName('');
                 setCreateCode('');
                 setCreateDescription('');
+                if (selectedCampusId !== 'ALL') {
+                  setCreateScope('CAMPUS');
+                  setCreateCampusId(selectedCampusId);
+                } else if (activeWorkspace?.campusId) {
+                  setCreateScope('CAMPUS');
+                  setCreateCampusId(activeWorkspace.campusId);
+                } else {
+                  setCreateScope('SCHOOL_WIDE');
+                  if (campuses.length > 0) setCreateCampusId(campuses[0].id);
+                }
                 setIsCreateModalOpen(true);
               }}
               className="btn-primary"
@@ -549,6 +650,7 @@ function DepartmentsContent() {
                 <th style={{ padding: '1rem 1.25rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Department</th>
                 <th style={{ padding: '1rem 1.25rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Code</th>
                 <th style={{ padding: '1rem 1.25rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Description</th>
+                <th style={{ padding: '1rem 1.25rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Scope</th>
                 <th style={{ padding: '1rem 1.25rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Status</th>
                 <th style={{ padding: '1rem 1.25rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Assigned Staff</th>
                 <th style={{ padding: '1rem 1.25rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Created</th>
@@ -558,14 +660,14 @@ function DepartmentsContent() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={8} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                     <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 0.75rem auto' }} />
                     <p>Loading departments...</p>
                   </td>
                 </tr>
               ) : departments.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: '3.5rem 1.5rem', textAlign: 'center' }}>
+                  <td colSpan={8} style={{ padding: '3.5rem 1.5rem', textAlign: 'center' }}>
                     <div style={{ maxWidth: '360px', margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
                       <div style={{
                         width: '50px',
@@ -669,6 +771,49 @@ function DepartmentsContent() {
                         }}>
                           {dept.description || '—'}
                         </span>
+                      </td>
+
+                      {/* Scope */}
+                      <td style={{ padding: '1rem 1.25rem' }}>
+                        {dept.campusId && dept.campus ? (
+                          <span
+                            id={`scope-badge-${dept.id}`}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              padding: '3px 8px',
+                              borderRadius: '6px',
+                              background: 'rgba(20, 184, 166, 0.12)',
+                              color: 'var(--teal-accent)',
+                              border: '1px solid rgba(20, 184, 166, 0.25)'
+                            }}
+                          >
+                            <School size={13} />
+                            <span>Campus: {dept.campus.name}</span>
+                          </span>
+                        ) : (
+                          <span
+                            id={`scope-badge-${dept.id}`}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              padding: '3px 8px',
+                              borderRadius: '6px',
+                              background: 'rgba(99, 102, 241, 0.12)',
+                              color: '#A5B4FC',
+                              border: '1px solid rgba(99, 102, 241, 0.25)'
+                            }}
+                          >
+                            <Building2 size={13} />
+                            <span>School-Wide</span>
+                          </span>
+                        )}
                       </td>
 
                       {/* Status */}
@@ -867,6 +1012,88 @@ function DepartmentsContent() {
 
             <form onSubmit={handleCreateDepartment} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.35rem' }}>
+                  Department Scope *
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                  <button
+                    type="button"
+                    id="create-scope-schoolwide-btn"
+                    onClick={() => setCreateScope('SCHOOL_WIDE')}
+                    style={{
+                      padding: '0.6rem 0.85rem',
+                      borderRadius: '8px',
+                      border: createScope === 'SCHOOL_WIDE' ? '1px solid var(--gold-glow)' : '1px solid var(--border-subtle)',
+                      background: createScope === 'SCHOOL_WIDE' ? 'rgba(245, 158, 11, 0.15)' : 'var(--bg-input)',
+                      color: createScope === 'SCHOOL_WIDE' ? 'var(--gold-glow)' : 'var(--text-secondary)',
+                      fontWeight: 600,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem'
+                    }}
+                  >
+                    <Building2 size={15} />
+                    <span>School-Wide</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="create-scope-campus-btn"
+                    onClick={() => {
+                      setCreateScope('CAMPUS');
+                      if (!createCampusId && campuses.length > 0) setCreateCampusId(campuses[0].id);
+                    }}
+                    style={{
+                      padding: '0.6rem 0.85rem',
+                      borderRadius: '8px',
+                      border: createScope === 'CAMPUS' ? '1px solid var(--teal-accent)' : '1px solid var(--border-subtle)',
+                      background: createScope === 'CAMPUS' ? 'rgba(20, 184, 166, 0.15)' : 'var(--bg-input)',
+                      color: createScope === 'CAMPUS' ? 'var(--teal-accent)' : 'var(--text-secondary)',
+                      fontWeight: 600,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem'
+                    }}
+                  >
+                    <School size={15} />
+                    <span>Specific Campus</span>
+                  </button>
+                </div>
+                {createScope === 'CAMPUS' && (
+                  <div style={{ marginTop: '0.5rem' }}>
+                    <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Assigned Campus *</label>
+                    <select
+                      id="create-dept-campus-select"
+                      value={createCampusId}
+                      onChange={(e) => setCreateCampusId(e.target.value)}
+                      className="select-field"
+                      style={{
+                        width: '100%',
+                        marginTop: '0.25rem',
+                        padding: '0.6rem 0.85rem',
+                        background: 'var(--bg-input)',
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: '8px',
+                        color: 'var(--text-primary)',
+                        fontSize: '0.85rem'
+                      }}
+                    >
+                      {campuses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Department Name *</label>
                 <input
                   id="create-dept-name-input"
@@ -990,6 +1217,88 @@ function DepartmentsContent() {
             )}
 
             <form onSubmit={handleUpdateDepartment} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.35rem' }}>
+                  Department Scope *
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                  <button
+                    type="button"
+                    id="edit-scope-schoolwide-btn"
+                    onClick={() => setEditScope('SCHOOL_WIDE')}
+                    style={{
+                      padding: '0.6rem 0.85rem',
+                      borderRadius: '8px',
+                      border: editScope === 'SCHOOL_WIDE' ? '1px solid var(--gold-glow)' : '1px solid var(--border-subtle)',
+                      background: editScope === 'SCHOOL_WIDE' ? 'rgba(245, 158, 11, 0.15)' : 'var(--bg-input)',
+                      color: editScope === 'SCHOOL_WIDE' ? 'var(--gold-glow)' : 'var(--text-secondary)',
+                      fontWeight: 600,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem'
+                    }}
+                  >
+                    <Building2 size={15} />
+                    <span>School-Wide</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="edit-scope-campus-btn"
+                    onClick={() => {
+                      setEditScope('CAMPUS');
+                      if (!editCampusId && campuses.length > 0) setEditCampusId(campuses[0].id);
+                    }}
+                    style={{
+                      padding: '0.6rem 0.85rem',
+                      borderRadius: '8px',
+                      border: editScope === 'CAMPUS' ? '1px solid var(--teal-accent)' : '1px solid var(--border-subtle)',
+                      background: editScope === 'CAMPUS' ? 'rgba(20, 184, 166, 0.15)' : 'var(--bg-input)',
+                      color: editScope === 'CAMPUS' ? 'var(--teal-accent)' : 'var(--text-secondary)',
+                      fontWeight: 600,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem'
+                    }}
+                  >
+                    <School size={15} />
+                    <span>Specific Campus</span>
+                  </button>
+                </div>
+                {editScope === 'CAMPUS' && (
+                  <div style={{ marginTop: '0.5rem' }}>
+                    <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Assigned Campus *</label>
+                    <select
+                      id="edit-dept-campus-select"
+                      value={editCampusId}
+                      onChange={(e) => setEditCampusId(e.target.value)}
+                      className="select-field"
+                      style={{
+                        width: '100%',
+                        marginTop: '0.25rem',
+                        padding: '0.6rem 0.85rem',
+                        background: 'var(--bg-input)',
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: '8px',
+                        color: 'var(--text-primary)',
+                        fontSize: '0.85rem'
+                      }}
+                    >
+                      {campuses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Department Name *</label>
                 <input

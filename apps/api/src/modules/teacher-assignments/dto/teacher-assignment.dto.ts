@@ -59,6 +59,10 @@ export class TeacherAssignmentQueryDto {
   @IsOptional()
   schoolId?: string;
 
+  @IsUUID(undefined, { message: "campusId must be a valid UUID" })
+  @IsOptional()
+  campusId?: string;
+
   @IsUUID(undefined, { message: "academicYearId must be a valid UUID" })
   @IsOptional()
   academicYearId?: string;

@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsEnum,
   IsInt,
+  IsUUID,
   Min,
   Max,
 } from "class-validator";
@@ -22,6 +23,10 @@ export class CreateDepartmentDto {
   @IsString()
   @IsOptional()
   description?: string;
+
+  @IsUUID(undefined, { message: "campusId must be a valid UUID" })
+  @IsOptional()
+  campusId?: string | null;
 }
 
 export class UpdateDepartmentDto {
@@ -36,12 +41,20 @@ export class UpdateDepartmentDto {
   @IsString()
   @IsOptional()
   description?: string;
+
+  @IsUUID(undefined, { message: "campusId must be a valid UUID" })
+  @IsOptional()
+  campusId?: string | null;
 }
 
 export class DepartmentQueryDto {
   @IsString()
   @IsOptional()
   schoolId?: string;
+
+  @IsUUID(undefined, { message: "campusId must be a valid UUID" })
+  @IsOptional()
+  campusId?: string;
 
   @IsEnum(DepartmentStatus, { message: "Invalid department status" })
   @IsOptional()

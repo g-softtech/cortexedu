@@ -483,6 +483,35 @@ function SubjectsContent() {
           </button>
         </div>
 
+        {/* School-Wide Catalogue Scope Banner */}
+        <div
+          style={{
+            background: 'rgba(59, 130, 246, 0.1)',
+            border: '1px solid rgba(59, 130, 246, 0.3)',
+            borderRadius: '10px',
+            padding: '0.85rem 1.25rem',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '0.75rem',
+            fontSize: '0.85rem',
+            color: '#BFDBFE',
+          }}
+        >
+          <Building2 size={20} color="#60A5FA" style={{ flexShrink: 0, marginTop: '2px' }} />
+          <div>
+            <span style={{ fontWeight: 700, color: '#93C5FD', display: 'block', marginBottom: '2px' }}>
+              School-Wide Academic Catalogue (Universal Curriculum Entity)
+            </span>
+            <span>
+              Subjects defined here form the master academic catalogue shared across all campuses of this school. Once added to this catalogue, a subject is deployed to specific campuses, cohorts, and arms through{' '}
+              <Link href={`/dashboard/class-curriculum?schoolId=${selectedSchoolId}`} style={{ color: '#FDE68A', textDecoration: 'underline', fontWeight: 600 }}>
+                Class Curriculum Offerings
+              </Link>
+              , where campus stationing, periods per week, and teacher assignments are established.
+            </span>
+          </div>
+        </div>
+
         {/* Global Feedback Notifications */}
         {message && (
           <div
@@ -1232,6 +1261,23 @@ function SubjectsContent() {
                 <span>{createError}</span>
               </div>
             )}
+
+            <div style={{
+              background: 'rgba(59, 130, 246, 0.12)',
+              border: '1px solid rgba(59, 130, 246, 0.25)',
+              borderRadius: '8px',
+              padding: '0.65rem 0.85rem',
+              fontSize: '0.78rem',
+              color: '#93C5FD',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+            }}>
+              <Building2 size={16} color="#60A5FA" style={{ flexShrink: 0 }} />
+              <span>
+                Subjects are catalogue entries shared school-wide across all campuses. Once saved, this subject can be scheduled at any campus via Class Curriculum Offerings.
+              </span>
+            </div>
 
             <form onSubmit={handleCreateSubject} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>

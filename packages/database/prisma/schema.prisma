@@ -285,6 +285,7 @@ model Campus {
   enrollments            StudentEnrollment[]
   primaryStaffProfiles   StaffProfile[]
   staffCampusAllocations StaffCampusAllocation[]
+  departments            Department[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -301,6 +302,7 @@ model Department {
   id          String           @id @default(uuid())
   tenantId    String
   schoolId    String
+  campusId    String?
   name        String
   code        String?
   description String?
@@ -310,13 +312,14 @@ model Department {
 
   tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school        School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus        Campus?        @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
   staffProfiles StaffProfile[]
   subjects      Subject[]
 
   @@unique([tenantId, schoolId, id])
-  @@unique([tenantId, schoolId, name])
   @@index([tenantId])
   @@index([schoolId])
+  @@index([campusId])
   @@index([status])
   @@map("departments")
 }

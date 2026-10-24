@@ -146,6 +146,22 @@ export class ClassCurriculumService {
       return this.getTeacherOfferings(auth, schoolId, query);
     }
 
+    let targetCampusId: string | undefined = undefined;
+    if (query.campusId) {
+      if (auth.isCampusRestricted && query.campusId !== auth.authorizedCampusId) {
+        throw new ForbiddenException("Cannot access offerings for a campus outside your authorized jurisdiction");
+      }
+      const campusExists = await this.repo.client.campus.findFirst({
+        where: { id: query.campusId, tenantId: auth.tenantId, schoolId },
+      });
+      if (!campusExists) {
+        throw new BadRequestException("Campus does not belong to the target school");
+      }
+      targetCampusId = query.campusId;
+    } else if (auth.isCampusRestricted) {
+      targetCampusId = auth.authorizedCampusId!;
+    }
+
     const filter: ClassOfferingFilter = {
       tenantId: auth.tenantId,
       schoolId,
@@ -156,7 +172,7 @@ export class ClassCurriculumService {
       subjectGroupId: query.subjectGroupId,
       offeringType: query.offeringType as OfferingType,
       status: query.status as OfferingStatus,
-      campusId: auth.isCampusRestricted ? auth.authorizedCampusId! : undefined,
+      campusId: targetCampusId,
       page: query.page,
       limit: query.limit,
     };

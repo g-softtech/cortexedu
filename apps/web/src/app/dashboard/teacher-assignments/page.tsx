@@ -96,7 +96,7 @@ interface TeacherAssignmentItem {
 }
 
 function TeacherAssignmentsContent() {
-  const { user, workspaces, isLoading, isAuthenticated } = useAuth();
+  const { user, activeWorkspace, workspaces, isLoading, isAuthenticated } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const querySchoolId = searchParams.get('schoolId');
@@ -108,6 +108,8 @@ function TeacherAssignmentsContent() {
 
   // School & Core Filters
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>('');
+  const [campuses, setCampuses] = useState<Array<{ id: string; name: string; code: string }>>([]);
+  const [selectedCampusId, setSelectedCampusId] = useState<string>('ALL');
   const [academicYears, setAcademicYears] = useState<AcademicYearItem[]>([]);
   const [selectedYearId, setSelectedYearId] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('ACTIVE');
@@ -116,6 +118,15 @@ function TeacherAssignmentsContent() {
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+
+  // Sync workspace campus on load or workspace switch
+  useEffect(() => {
+    if (activeWorkspace?.campusId) {
+      setSelectedCampusId(activeWorkspace.campusId);
+    } else {
+      setSelectedCampusId('ALL');
+    }
+  }, [activeWorkspace?.campusId]);
 
   // Mode: Admin vs Teacher Self-Service
   const [isMyAssignmentsMode, setIsMyAssignmentsMode] = useState<boolean>(isTeacherOnly);
@@ -227,6 +238,12 @@ function TeacherAssignmentsContent() {
           setSubjects(subjectsRes.data.items);
         }
 
+        // Fetch Campuses
+        const campusesRes = await apiFetch(`/api/v1/academics/campuses?schoolId=${selectedSchoolId}`);
+        if (mounted && campusesRes.success && Array.isArray(campusesRes.data)) {
+          setCampuses(campusesRes.data);
+        }
+
         // Fetch Classes & Arms
         const classesRes = await apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}`);
         if (mounted && classesRes.success && Array.isArray(classesRes.data)) {
@@ -276,6 +293,7 @@ function TeacherAssignmentsContent() {
         });
 
         if (selectedYearId) queryParams.append('academicYearId', selectedYearId);
+        if (selectedCampusId !== 'ALL') queryParams.append('campusId', selectedCampusId);
         if (selectedStatus !== 'ALL') queryParams.append('status', selectedStatus);
         if (selectedRole !== 'ALL') queryParams.append('role', selectedRole);
         if (selectedSubjectFilter !== 'ALL') queryParams.append('subjectId', selectedSubjectFilter);
@@ -295,7 +313,7 @@ function TeacherAssignmentsContent() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSchoolId, selectedYearId, selectedStatus, selectedRole, selectedSubjectFilter, selectedClassFilter, page, pageSize, isMyAssignmentsMode]);
+  }, [selectedSchoolId, selectedCampusId, selectedYearId, selectedStatus, selectedRole, selectedSubjectFilter, selectedClassFilter, page, pageSize, isMyAssignmentsMode]);
 
   useEffect(() => {
     fetchAssignments();
@@ -327,8 +345,50 @@ function TeacherAssignmentsContent() {
   const currentClassArms = React.useMemo(() => {
     if (!createClassId) return [];
     const found = classes.find((c) => c.id === createClassId);
-    return found ? found.arms : [];
-  }, [createClassId, classes]);
+    if (!found) return [];
+    if (selectedCampusId !== 'ALL') {
+      // If a specific campus filter is active, only show arms belonging to that campus (or unassigned arms)
+      return found.arms.filter((a) => !a.campusId || a.campusId === selectedCampusId);
+    }
+    return found.arms;
+  }, [createClassId, classes, selectedCampusId]);
+
+  // Selected Arm & Staff Eligibility Helper for Create Modal
+  const selectedArmForCreate = React.useMemo(() => {
+    return currentClassArms.find((a) => a.id === createArmId) || null;
+  }, [currentClassArms, createArmId]);
+
+  const armCampusIdForCreate = selectedArmForCreate?.campusId || null;
+
+  const { eligibleStaffForCreate, otherStaffForCreate } = React.useMemo(() => {
+    if (!armCampusIdForCreate) {
+      return { eligibleStaffForCreate: staffList, otherStaffForCreate: [] };
+    }
+    const eligible: StaffProfileItem[] = [];
+    const other: StaffProfileItem[] = [];
+
+    for (const st of staffList) {
+      const isPrimary = st.primaryCampusId === armCampusIdForCreate;
+      const isAllocated = Array.isArray(st.campusAllocations) && st.campusAllocations.some((ca: any) => ca.campusId === armCampusIdForCreate);
+      if (isPrimary || isAllocated) {
+        eligible.push(st);
+      } else {
+        other.push(st);
+      }
+    }
+    return { eligibleStaffForCreate: eligible, otherStaffForCreate: other };
+  }, [staffList, armCampusIdForCreate]);
+
+  const selectedStaffObjForCreate = React.useMemo(() => {
+    return staffList.find((st) => st.id === createStaffId) || null;
+  }, [staffList, createStaffId]);
+
+  const isCrossCampusWarning = React.useMemo(() => {
+    if (!selectedStaffObjForCreate || !armCampusIdForCreate) return false;
+    const isPrimary = selectedStaffObjForCreate.primaryCampusId === armCampusIdForCreate;
+    const isAllocated = Array.isArray(selectedStaffObjForCreate.campusAllocations) && selectedStaffObjForCreate.campusAllocations.some((ca: any) => ca.campusId === armCampusIdForCreate);
+    return !isPrimary && !isAllocated;
+  }, [selectedStaffObjForCreate, armCampusIdForCreate]);
 
   // Create Assignment Action
   const handleCreateAssignment = async (e: React.FormEvent) => {
@@ -544,6 +604,28 @@ function TeacherAssignmentsContent() {
               {academicYears.map((y) => (
                 <option key={y.id} value={y.id} style={{ background: '#111827', color: '#FFF' }}>
                   {y.name} {y.isCurrent ? '★ Current' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Campus Selector */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'var(--input-bg)', padding: '0.35rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+            <Building2 size={15} color="#3B82F6" />
+            <select
+              value={selectedCampusId}
+              onChange={(e) => {
+                setSelectedCampusId(e.target.value);
+                setPage(1);
+              }}
+              style={{ background: 'transparent', border: 'none', color: 'var(--text-primary)', fontSize: '0.85rem', fontWeight: 600, outline: 'none' }}
+            >
+              <option value="ALL" style={{ background: '#111827', color: '#FFF' }}>
+                All Campuses
+              </option>
+              {campuses.map((c) => (
+                <option key={c.id} value={c.id} style={{ background: '#111827', color: '#FFF' }}>
+                  {c.name}
                 </option>
               ))}
             </select>
@@ -1240,12 +1322,44 @@ function TeacherAssignmentsContent() {
                   required
                 >
                   <option value="">Select teaching staff...</option>
-                  {staffList.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.firstName} {st.lastName} ({st.staffNumber}) — Campus: {st.primaryCampus?.name || 'Primary'}
-                    </option>
-                  ))}
+                  {eligibleStaffForCreate.length > 0 && (
+                    <optgroup label={armCampusIdForCreate ? `Eligible Teachers (${selectedArmForCreate?.campus?.name || 'Arm Campus'})` : 'Active Teachers'}>
+                      {eligibleStaffForCreate.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          ✓ {st.firstName} {st.lastName} ({st.staffNumber}) — {st.primaryCampusId === armCampusIdForCreate ? 'Primary Station' : (st.primaryCampus?.name || 'Stationed')}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {otherStaffForCreate.length > 0 && (
+                    <optgroup label="Other Teachers (Cross-Campus Allocation Warning)">
+                      {otherStaffForCreate.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          ⚠️ {st.firstName} {st.lastName} ({st.staffNumber}) — Station: {st.primaryCampus?.name || 'Other Campus'}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
+                {isCrossCampusWarning && (
+                  <div style={{
+                    marginTop: '0.4rem',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '6px',
+                    background: 'rgba(245, 158, 11, 0.15)',
+                    border: '1px solid rgba(245, 158, 11, 0.3)',
+                    color: '#FDE68A',
+                    fontSize: '0.78rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.4rem'
+                  }}>
+                    <AlertTriangle size={15} color="#F59E0B" style={{ flexShrink: 0 }} />
+                    <span>
+                      Cross-Campus Notice: {selectedStaffObjForCreate?.firstName} {selectedStaffObjForCreate?.lastName} is stationed at {selectedStaffObjForCreate?.primaryCampus?.name || 'another campus'}. This assignment is permitted but will carry a Campus Mismatch indicator.
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Assignment Role */}

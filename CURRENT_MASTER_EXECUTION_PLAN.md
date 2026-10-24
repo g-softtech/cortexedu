@@ -22,6 +22,11 @@
   - [ ] **Step 5D: Subject Curriculum & Department Grouping, Timetable Scheduling & Teacher Allocations (IN PROGRESS)**
     - [x] **Step 5D.1 (LOCKED & FORMALLY ACCEPTED - 20 OCTOBER 2026):** Subject Catalog and Department Association Vertical Slice (Normalized Unique Names & Codes, Active/Archived Lifecycle, Optional Department Link with Archival Retention, Dedicated `/dashboard/subjects` Catalog, Physical Deletion Prohibited). Verified via 63 DB tests (8/8 Subject integrity), 24 API E2E tests, 36 Frontend tests, production web build, and all 7 User Manual Browser Acceptance checks passed (20 October 2026).
     - [x] **Step 5D.3 (LOCKED & FORMALLY ACCEPTED — 21 OCTOBER 2026; TEACHER SELF-SERVICE EXTENSION IMPLEMENTED — 23 OCTOBER 2026):** Class Curriculum and Subject Offerings Vertical Slice (Demand Modeling, periodsPerWeek, Compulsory/Elective/Remedial Types, SubjectGroup Categories, Dual-Scope Mutual Exclusion, 40-Period Non-blocking Advisory, Parent Class Row Mutex Concurrency, Dedicated `/dashboard/class-curriculum`, Live Demand vs Supply Reconciliation Ledger, and Dedicated Read-Only Teacher Self-Service Portal). Verified via 78 DB tests (9/9 integrity), 49 Class Curriculum API E2E tests, 32 Teacher Assignment API E2E tests, 18 Teacher Self-Service API E2E tests (99 API E2E tests total), 50 Frontend tests, Next.js production build, and User Manual Browser Acceptance.
+    - [x] **Multi-Campus Scope Integrity Implementation (APPROVED & VERIFIED — 24 OCTOBER 2026):** Resolved multi-campus scope discrepancies across Subjects, Departments, Staff/Teachers, Teacher Assignments, and Class Curriculum Offerings:
+      - **Decision 1 (Departments — Option A Dual Scope):** Implemented school-wide (`campusId = null`) and campus-specific departments with partial unique indexes (`departments_schoolwide_name_unique` & `departments_campus_name_unique`), scope badges, and scope selectors in create/edit modals. Existing departments preserved school-wide.
+      - **Decision 2 (Subjects — Option A School-Wide Catalogue):** Preserved Subject as shared school-wide catalogue entity with explicit UI banners and notes; campus deployment enforced through Class Curriculum Offerings.
+      - **Decision 3 (Curriculum & Teacher Assignments — Targeted Corrections):** Server-side and frontend campus filtering, arm selector restrictions by active campus, arm campus station badges, teacher selector filtered by arm campus, and secondary allocation validation.
+      - **Verification:** 10/10 Department Dual Scope DB integrity tests, 26/26 Multi-Campus Scope API E2E tests, all regression suites passing (18/18 Teacher Self-Service, 32/32 Teacher Assignments, 49/49 Class Curriculum, 34/34 Department Staff, 24/24 Subjects, 50/50 Frontend tests), and Next.js / TypeScript production builds clean.
     - [ ] **Step 5D.4 (PENDING AUTHORIZATION):** Timetable Scheduling and Allocation Grid — next phase, awaiting separate explicit authorization.
     - [ ] **Mandatory Future Roadmap Requirements (Post-5D.3):** Lesson Notes & Scheme of Work awaiting evidence-based legacy-to-v2 workflow analysis and formal phase placement.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
@@ -1745,6 +1750,77 @@ Implemented dedicated NestJS module `ClassCurriculumModule` (`apps/api/src/modul
 - **Target Database:** `schoolos_v2_test` (verified and running). `schoolos_v2_dev` untouched (5 applied, 6 pending).
 - **Roadmap Position:** **STEP 5D.3 TEACHER SELF-SERVICE IMPLEMENTED & VERIFIED — AWAITING OWNER MANUAL BROWSER ACCEPTANCE**.
 - **Next Authorized Milestone:** Awaiting owner manual browser acceptance of Teacher Self-Service before proceeding to Step 5D.4.
+
+---
+
+## Multi-Campus Scope Integrity Implementation Verification Ledger (24 October 2026)
+
+### 1. Architectural Decisions Implemented & Bound
+- **Decision 1 (Departments — Option A Dual Scope):**
+  - Department schema updated with `campusId String?` and foreign key relation to `Campus` (ON DELETE CASCADE).
+  - `campusId = null` denotes a school-wide department.
+  - Non-null `campusId` denotes a campus-specific department.
+  - Partial unique indexes applied via migration `20261024010000_add_department_dual_scope`:
+    - `departments_schoolwide_name_unique`: `WHERE "campus_id" IS NULL`
+    - `departments_campus_name_unique`: `WHERE "campus_id" IS NOT NULL`
+  - School-wide department names are unique school-wide (case-insensitive). Campus-specific department names are unique per campus.
+  - Cross-campus and cross-tenant consistency enforced: a campus-specific department must reference an active campus belonging to the validated school and tenant.
+  - Existing departments remain school-wide (`campusId = null`).
+  - Frontend `/dashboard/departments`: Added scope filter ("All Departments", "School-Wide", "Campus-Specific"), Scope column with distinct badges (`★ School-Wide` vs `Campus: [Name]`), and scope selector radio buttons in Create and Edit modals.
+- **Decision 2 (Subjects — Option A School-Wide Catalogue):**
+  - `Subject` remains a school-wide catalogue entity. No junction table added.
+  - Frontend `/dashboard/subjects`: Added prominent informational scope banner and modal helper notes clarifying that the catalogue is shared across all campuses and deployed via Class Curriculum Offerings.
+- **Decision 3 (Curriculum & Teacher Assignments — Targeted Corrections):**
+  - Backend `ClassSubjectOfferingQueryDto` and `TeacherAssignmentQueryDto` support `campusId?: string`.
+  - Authorized All Campuses views return all school offerings and assignments. Campus-specific queries return matching arm-specific records AND class-wide records stationed across that campus.
+  - In creation/edit forms, class arms are filtered by active campus context. Table rows and cards render explicit campus station badges.
+  - Teacher selectors in Teacher Assignments are filtered by the target arm's campus station, grouping eligible teachers (primary or active secondary allocation) and flagging cross-campus assignments with non-destructive mismatch warnings.
+
+### 2. Comprehensive Automated Verification Evidence
+1. **Department Dual Scope Integrity DB Suite (`packages/database/test/departments.integrity.test.js`):** **10 / 10 PASSED (100%)**
+   - School-wide department creation with `campusId = null`.
+   - Rejection of duplicate school-wide department (case-insensitive).
+   - Same school-wide department name permitted in a different school.
+   - Campus-specific department creation with valid `campusId`.
+   - Rejection of duplicate campus-specific department on same campus.
+   - Same department name permitted across different campuses of same school.
+   - Composite FK rejects department referencing campus from another school.
+   - Composite FK rejects department referencing mismatched tenant.
+   - Campus view query retrieves school-wide plus active campus departments only.
+2. **All Database Integrity Suites (`scratch/run-db-tests.js`):** **9 / 9 SUITES PASSED (100%)**
+   - `db-connection.test.js`, `tenant-school-campus.test.js`, `academics.test.js`, `students.test.js`, `enrollments.test.js`, `staff.test.js`, `departments.integrity.test.js`, `subjects.integrity.test.js`, `teacher-assignments.integrity.test.js`, `class-curriculum.integrity.test.js`.
+3. **Multi-Campus Scope Integrity API E2E Suite (`apps/api/test/multi-campus-scope.e2e.test.js`):** **26 / 26 PASSED (100%)**
+   - Cluster 5, Main Campus, and North Wing curriculum offering isolation.
+   - Cross-campus offering invisibility (Cluster 5 offering invisible in Main and North).
+   - All Campuses view returns all school offerings.
+   - Teacher assignment table campus filtering.
+   - Aligned teacher assignment has `campusAllocationMismatch: false`.
+   - Unallocated cross-campus teacher creation rejected with HTTP 400 (Step 5D.2 Decision C).
+   - Secondary campus allocation via Staff API grants eligibility (201 Created).
+   - Removing secondary allocation dynamically flags existing assignment with `campusAllocationMismatch: true`.
+   - Dual-scope department visibility across Cluster 5, Main Campus, and All Campuses.
+   - Department uniqueness enforcement for both school-wide and campus-specific scopes.
+   - Department rejection when referencing campus from another school.
+   - Security: Campus-restricted user cannot query foreign campus curriculum or assignments (HTTP 403).
+   - Security: Campus-restricted user omitting campusId is automatically scoped to their authorized campus.
+   - Security: Campus-restricted user cannot create school-wide or foreign-campus departments (HTTP 403), but succeeds on authorized campus.
+   - Subject catalogue remains school-wide and shared.
+4. **Regression API E2E Suites:**
+   - `teacher-self-service.e2e.test.js`: **18 / 18 PASSED (100%)**
+   - `teacher-assignments.e2e.test.js`: **32 / 32 PASSED (100%)**
+   - `class-curriculum.e2e.test.js`: **49 / 49 PASSED (100%)**
+   - `department-staff.e2e.test.js`: **34 / 34 PASSED (100%)**
+   - `subjects.e2e.test.js`: **24 / 24 PASSED (100%)**
+5. **Web Frontend Test Suites (`node --test apps/web/test/*.frontend.test.mjs`):** **50 / 50 PASSED (100%)**
+6. **Next.js Production Build (`pnpm --filter @schoolos/web build`):** **PASSED (Exit Code 0, all 12 routes generated)**
+7. **API Production Build (`pnpm --filter @schoolos/api build`):** **PASSED (`tsc` Exit Code 0)**
+8. **Database Build (`pnpm --filter @schoolos/database build`):** **PASSED (`tsc -b` Exit Code 0)**
+
+### 3. Database & Safety Guardrails Confirmed
+- **Target Database:** `schoolos_v2_test` on `localhost:5432` (verified active, 12 migrations applied).
+- **Development Database:** `schoolos_v2_dev` completely untouched (5 applied migrations).
+- **Recovery Branch:** `recovery/step-5d4-work` at commit `9dfadbc` preserved intact.
+- **Port Isolation:** Port 3000 untouched; SchoolOS v2 runs on 3005 (API) and 3002 (Web).
 
 ---
 

@@ -89,9 +89,23 @@ export class TeacherAssignmentRepository {
       where.status = filter.status;
     }
     if (filter.campusId) {
-      where.classArm = {
-        campusId: filter.campusId,
-      };
+      where.OR = [
+        {
+          classArm: {
+            campusId: filter.campusId,
+          },
+        },
+        {
+          classArmId: null,
+          class: {
+            arms: {
+              some: {
+                campusId: filter.campusId,
+              },
+            },
+          },
+        },
+      ];
     }
 
     const skip = (page - 1) * limit;

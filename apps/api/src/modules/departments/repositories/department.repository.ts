@@ -6,6 +6,7 @@ export class DepartmentRepository {
   async findMany(filter: {
     tenantId: string;
     schoolId: string;
+    campusId?: string;
     status?: DepartmentStatus;
     search?: string;
     skip: number;
@@ -20,13 +21,34 @@ export class DepartmentRepository {
       where.status = filter.status;
     }
 
+    let campusCondition: any = null;
+    if (filter.campusId) {
+      campusCondition = {
+        OR: [
+          { campusId: null },
+          { campusId: filter.campusId },
+        ],
+      };
+    }
+
+    let searchCondition: any = null;
     if (filter.search && filter.search.trim()) {
       const q = filter.search.trim();
-      where.OR = [
-        { name: { contains: q, mode: "insensitive" } },
-        { code: { contains: q, mode: "insensitive" } },
-        { description: { contains: q, mode: "insensitive" } },
-      ];
+      searchCondition = {
+        OR: [
+          { name: { contains: q, mode: "insensitive" } },
+          { code: { contains: q, mode: "insensitive" } },
+          { description: { contains: q, mode: "insensitive" } },
+        ],
+      };
+    }
+
+    if (campusCondition && searchCondition) {
+      where.AND = [campusCondition, searchCondition];
+    } else if (campusCondition) {
+      where.OR = campusCondition.OR;
+    } else if (searchCondition) {
+      where.OR = searchCondition.OR;
     }
 
     const [total, items] = await Promise.all([
@@ -37,6 +59,13 @@ export class DepartmentRepository {
         take: filter.take,
         orderBy: [{ name: "asc" }, { id: "asc" }],
         include: {
+          campus: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+            },
+          },
           _count: {
             select: {
               staffProfiles: true,
@@ -56,6 +85,13 @@ export class DepartmentRepository {
         schoolId,
       },
       include: {
+        campus: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+          },
+        },
         _count: {
           select: {
             staffProfiles: true,
@@ -88,9 +124,24 @@ export class DepartmentRepository {
     });
   }
 
+  async findByNameAndScope(tenantId: string, schoolId: string, name: string, campusId?: string | null) {
+    return db.department.findFirst({
+      where: {
+        tenantId,
+        schoolId,
+        campusId: campusId ? campusId : null,
+        name: {
+          equals: name,
+          mode: "insensitive",
+        },
+      },
+    });
+  }
+
   async create(data: {
     tenantId: string;
     schoolId: string;
+    campusId?: string | null;
     name: string;
     code?: string | null;
     description?: string | null;
@@ -100,12 +151,20 @@ export class DepartmentRepository {
       data: {
         tenantId: data.tenantId,
         schoolId: data.schoolId,
+        campusId: data.campusId || null,
         name: data.name,
         code: data.code || null,
         description: data.description || null,
         status: data.status || DepartmentStatus.ACTIVE,
       },
       include: {
+        campus: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+          },
+        },
         _count: {
           select: {
             staffProfiles: true,
@@ -121,6 +180,7 @@ export class DepartmentRepository {
       name?: string;
       code?: string | null;
       description?: string | null;
+      campusId?: string | null;
       status?: DepartmentStatus;
     },
   ) {
@@ -130,9 +190,17 @@ export class DepartmentRepository {
         ...(data.name !== undefined && { name: data.name }),
         ...(data.code !== undefined && { code: data.code }),
         ...(data.description !== undefined && { description: data.description }),
+        ...(data.campusId !== undefined && { campusId: data.campusId || null }),
         ...(data.status !== undefined && { status: data.status }),
       },
       include: {
+        campus: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+          },
+        },
         _count: {
           select: {
             staffProfiles: true,

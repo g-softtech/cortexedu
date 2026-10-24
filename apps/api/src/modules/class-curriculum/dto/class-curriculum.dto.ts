@@ -80,6 +80,10 @@ export class ClassSubjectOfferingQueryDto {
   schoolId?: string;
 
   @IsOptional()
+  @IsUUID(undefined, { message: "campusId must be a valid UUID" })
+  campusId?: string;
+
+  @IsOptional()
   @IsUUID()
   academicYearId?: string;
 

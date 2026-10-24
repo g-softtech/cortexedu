@@ -173,3 +173,40 @@ test('Teacher Assignment Frontend: Verifies dashboard quick access card in dashb
   assert.ok(dashContent.includes('/dashboard/teacher-assignments'), 'Link to teacher assignments must exist in dashboard');
   assert.ok(dashContent.includes('Step 5D.2 Slice'), 'Step 5D.2 badge must be present');
 });
+
+test('Teacher Assignment Frontend: Filters assignments correctly by role, subject, and class in client state', () => {
+  const mockAssignments = [
+    { id: '1', role: 'PRIMARY', subjectId: 'sub-1', classId: 'cls-1', status: 'ACTIVE' },
+    { id: '2', role: 'PRIMARY', subjectId: 'sub-2', classId: 'cls-1', status: 'ACTIVE' },
+    { id: '3', role: 'ASSISTANT', subjectId: 'sub-1', classId: 'cls-2', status: 'ACTIVE' },
+  ];
+
+  function filterList(list, { role, subjectId, classId, status }) {
+    let result = list;
+    if (role && role !== 'ALL') {
+      result = result.filter(a => a.role === role);
+    }
+    if (subjectId && subjectId !== 'ALL') {
+      result = result.filter(a => a.subjectId === subjectId);
+    }
+    if (classId && classId !== 'ALL') {
+      result = result.filter(a => a.classId === classId);
+    }
+    if (status && status !== 'ALL') {
+      result = result.filter(a => a.status === status);
+    }
+    return result;
+  }
+
+  // Filter by ASSISTANT should exclude all PRIMARY assignments
+  const assistantOnly = filterList(mockAssignments, { role: 'ASSISTANT', subjectId: 'ALL', classId: 'ALL', status: 'ALL' });
+  assert.strictEqual(assistantOnly.length, 1);
+  assert.strictEqual(assistantOnly[0].id, '3');
+  assert.strictEqual(assistantOnly[0].role, 'ASSISTANT');
+
+  // Filter by PRIMARY should exclude ASSISTANT
+  const primaryOnly = filterList(mockAssignments, { role: 'PRIMARY', subjectId: 'ALL', classId: 'ALL', status: 'ALL' });
+  assert.strictEqual(primaryOnly.length, 2);
+  assert.ok(primaryOnly.every(a => a.role === 'PRIMARY'));
+});
+

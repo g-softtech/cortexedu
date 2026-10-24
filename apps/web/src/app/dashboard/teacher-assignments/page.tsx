@@ -319,27 +319,48 @@ function TeacherAssignmentsContent() {
     fetchAssignments();
   }, [fetchAssignments]);
 
-  // Client-side search filtering (by teacher name, subject, or class)
+  // Client-side filtering (by role, subject, class, status, and search query)
   const filteredAssignments = React.useMemo(() => {
-    if (!debouncedSearch.trim()) return assignments;
-    const q = debouncedSearch.toLowerCase();
-    return assignments.filter((a) => {
-      const teacherName = a.staffProfile ? `${a.staffProfile.firstName} ${a.staffProfile.lastName}`.toLowerCase() : '';
-      const staffNo = a.staffProfile?.staffNumber?.toLowerCase() || '';
-      const subjName = a.subject?.name?.toLowerCase() || '';
-      const subjCode = a.subject?.code?.toLowerCase() || '';
-      const className = a.class?.name?.toLowerCase() || '';
-      const armName = a.classArm?.name?.toLowerCase() || '';
-      return (
-        teacherName.includes(q) ||
-        staffNo.includes(q) ||
-        subjName.includes(q) ||
-        subjCode.includes(q) ||
-        className.includes(q) ||
-        armName.includes(q)
-      );
-    });
-  }, [assignments, debouncedSearch]);
+    let list = assignments;
+
+    if (selectedRole !== 'ALL') {
+      list = list.filter((a) => a.role === selectedRole);
+    }
+
+    if (selectedSubjectFilter !== 'ALL') {
+      list = list.filter((a) => a.subjectId === selectedSubjectFilter);
+    }
+
+    if (selectedClassFilter !== 'ALL') {
+      list = list.filter((a) => a.classId === selectedClassFilter);
+    }
+
+    if (selectedStatus !== 'ALL') {
+      list = list.filter((a) => a.status === selectedStatus);
+    }
+
+    if (debouncedSearch.trim()) {
+      const q = debouncedSearch.toLowerCase();
+      list = list.filter((a) => {
+        const teacherName = a.staffProfile ? `${a.staffProfile.firstName} ${a.staffProfile.lastName}`.toLowerCase() : '';
+        const staffNo = a.staffProfile?.staffNumber?.toLowerCase() || '';
+        const subjName = a.subject?.name?.toLowerCase() || '';
+        const subjCode = a.subject?.code?.toLowerCase() || '';
+        const className = a.class?.name?.toLowerCase() || '';
+        const armName = a.classArm?.name?.toLowerCase() || '';
+        return (
+          teacherName.includes(q) ||
+          staffNo.includes(q) ||
+          subjName.includes(q) ||
+          subjCode.includes(q) ||
+          className.includes(q) ||
+          armName.includes(q)
+        );
+      });
+    }
+
+    return list;
+  }, [assignments, debouncedSearch, selectedRole, selectedSubjectFilter, selectedClassFilter, selectedStatus]);
 
   // Selected Class Arms helper for Create Modal
   const currentClassArms = React.useMemo(() => {

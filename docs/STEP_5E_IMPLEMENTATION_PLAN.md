@@ -385,7 +385,7 @@ flowchart TD
 ---
 
 ### Stage 3: Gradebook Configuration & Validation
-* **Objective & Explicit Scope:** Implement configuration modules in `apps/api` for grading scales, boundaries, and assessment components with strict mathematical validation (descending order, half-open intervals, gap/overlap detection, 100% component weight validation $\pm 0.01$).
+* **Objective & Explicit Scope:** Implement configuration modules in `apps/api` for grading scales, boundaries, and assessment components with strict mathematical validation (descending order, half-open intervals, gap/overlap detection, 100% component weight validation $\pm 0.01$), concurrency-safe validation, and active configuration locking.
 * **Existing Files to Inspect or Extend:** `apps/api/src/app.module.ts`, `apps/api/src/modules/academics/`.
 * **Expected Files, Models, APIs & UI Areas:**
   - Create: `apps/api/src/modules/academics/grading-scale/` (`grading-scale.controller.ts`, `grading-scale.service.ts`, `grading-scale-validation.service.ts`, `dto/create-scale.dto.ts`, `dto/create-boundary.dto.ts`).
@@ -395,6 +395,10 @@ flowchart TD
   - Create: `apps/api/test/gradebook-config.e2e.test.js` (E2E API tests).
 * **Database Migration & Rollback Considerations:** Pure API addition; zero database schema changes. Rollback: revert NestJS module code.
 * **Authorization & Tenant-Isolation Requirements:** Administrative access gated by `academics:manage_assignments` / `ROLE_SCHOOL_ADMIN`. Tenant and school scope verified strictly from JWT session context. Non-admin roles rejected with HTTP 403.
+* **Configuration Integrity & Active Locking Rules:**
+  - **100% Component Weight Rule:** Enforced with tolerance $\pm 0.01$. Handled concurrency-safely inside interactive database transactions with cohort-level locking to prevent race conditions from concurrent administrative updates.
+  - **Boundary Partitioning:** Boundaries must cover $[0.00, 100.00]$ without gaps or overlaps.
+  - **Active Configuration Locking Rule:** Once scores or gradebook submissions reference an assessment component or grading scale (`scores.length > 0` or `submissions.length > 0`), direct mutations to weights, maxScore, or boundaries are strictly rejected with HTTP 409 (`CONFIGURATION_LOCKED_ACTIVE_RESULTS`).
 * **Automated Test Cases & Expected Behavior:**
   - Unit tests (`grading-scale-validation.spec.ts`):
     - Rejects boundary gaps ($minScore_i > maxScore_{i+1}$) with `BOUNDARY_GAP_DETECTED` (HTTP 422).
@@ -405,6 +409,7 @@ flowchart TD
   - E2E tests (`gradebook-config.e2e.test.js`):
     - Negative: Cross-tenant configuration creation rejected (HTTP 403 / 404).
     - Negative: Unauthorized teacher role attempting scale creation rejected (HTTP 403).
+    - Negative: Mutating component weights when active scores exist rejected with HTTP 409 (`CONFIGURATION_LOCKED_ACTIVE_RESULTS`).
     - Positive: Administrative CRUD on grading scales, boundaries, and components verified.
 * **Manual Acceptance Criteria:** Create WAEC grading scale via API/Swagger; verify that attempting to submit an overlapping boundary returns HTTP 422 with structured gap/overlap payload.
 * **Definition of Done:** Unit and E2E suites pass; TypeScript compilation exits cleanly with zero errors.
@@ -426,12 +431,18 @@ flowchart TD
   - Create: `apps/web/test/gradebook-matrix.frontend.test.mjs`.
 * **Database Migration & Rollback Considerations:** Pure frontend and backend feature; zero schema alterations. Rollback: revert frontend components and API controller additions.
 * **Authorization & Tenant-Isolation Requirements:** Server-side verification against `TeacherSubjectAssignment`. Class teacher alone rejected (HTTP 403). Mismatched campus station rejected (HTTP 403). Inactive assignment rejected (HTTP 403).
+* **Score Integrity & Component Scope Matching Obligation:**
+  - Server-side validation must verify that every submitted \`assessmentComponentId\` belongs to the exact same \`subjectId\`, \`classId\`, \`academicYearId\`, \`termId\`, and applicable \`classArmId\` (or class-wide \`null\` arm) as the target \`SubjectResult\`.
+  - Mismatched component submissions are rejected with HTTP 422 (`COMPONENT_SCOPE_MISMATCH`).
 * **Automated Test Cases & Expected Behavior:**
-  - Negative authorization tests:
+  - Negative authorization & scope matching tests:
     - Teacher without assignment for class/subject rejected (HTTP 403).
     - Teacher assigned to Campus A attempting to edit grades for Campus B arm rejected (HTTP 403).
     - Teacher with inactive assignment rejected (HTTP 403).
     - Form teacher without subject assignment rejected (HTTP 403).
+    - Attempting to record a score using a component from another subject rejected with HTTP 422 (`COMPONENT_SCOPE_MISMATCH`).
+    - Attempting to record a score using a component from another class/arm rejected with HTTP 422 (`COMPONENT_SCOPE_MISMATCH`).
+    - Attempting to record a score using a component from another academic term rejected with HTTP 422 (`COMPONENT_SCOPE_MISMATCH`).
   - Concurrency & regression tests:
     - Save draft with stale `expectedVersion` returns HTTP 409 (`STALE_RECORD_CONFLICT`).
     - Matrix reload regression test: Enter distinct scores across 3 components (e.g. 15, 12, 60), save, reload; asserts scores remain 15, 12, 60 with zero cross-component multiplication.
@@ -503,32 +514,41 @@ flowchart TD
 ---
 
 ### Stage 7: Stakeholder Results & Printable Report Card
-* **Objective & Explicit Scope:** Implement Student Portal results view (`/dashboard/results`), Parent Portal child results view (`/dashboard/parent/results`), and print-ready terminal report card (`/dashboard/results/print/[studentId]`) using print-specific CSS (`@media print`). Enforce hardcoded `status: 'PUBLISHED'` queries and strict attendance fallback (render attendance only when authoritative data exists, otherwise omit or show "Attendance: Not recorded / N/A").
+* **Objective & Explicit Scope:** Implement Student Portal results view (`/dashboard/results`), Parent Portal child results view (`/dashboard/parent/results`), and print-ready terminal report card (`/dashboard/results/print/[studentId]`) using print-specific CSS (`@media print`). Enforce hardcoded `status: 'PUBLISHED'` queries, student photograph display with initials avatar fallback, school branding with typographic/seal fallbacks, individualized student comments (subject remarks from \`SubjectResult.remark\`, class teacher holistic term comments, principal endorsements), and strict attendance fallback.
 * **Existing Files to Inspect or Extend:** `apps/api/src/modules/portal/`, `apps/web/src/app/(dashboard)/dashboard/`.
 * **Expected Files, Models, APIs & UI Areas:**
   - Create: `apps/api/src/modules/portal/results/` (`portal-results.controller.ts`, `portal-results.service.ts`).
   - Create: `apps/web/src/app/(dashboard)/dashboard/results/page.tsx` (Student results).
   - Create: `apps/web/src/app/(dashboard)/dashboard/parent/results/page.tsx` (Parent child results).
   - Create: `apps/web/src/app/(dashboard)/dashboard/results/print/[studentId]/page.tsx` (Printable report card).
-  - Create: `apps/web/src/components/report-card/` (`ReportCardHeader.tsx`, `ReportCardGrid.tsx`, `ReportCardLegend.tsx`).
+  - Create: `apps/web/src/components/report-card/` (`ReportCardHeader.tsx`, `ReportCardGrid.tsx`, `ReportCardLegend.tsx`, `ReportCardComments.tsx`).
   - Create: `apps/api/test/portal-results.e2e.test.js`.
 * **Database Migration & Rollback Considerations:** Pure frontend and API addition; zero schema alterations. Rollback: revert portal pages and endpoints.
 * **Authorization & Tenant-Isolation Requirements:**
   - Student: Query restricted to authenticated student's own enrollment. Attempting to view another student's results rejected (HTTP 403).
   - Guardian: Query restricted to children linked via active `StudentGuardian` record. Unlinked child rejected (HTTP 403).
   - Results query hardcodes `where: { status: 'PUBLISHED' }`. Draft, submitted, or reopened results return 404 or empty list.
-* **Automated Test Cases & Expected Behavior (`apps/api/test/portal-results.e2e.test.js`):**
+* **Report-Card Specific Governance & Fallback Invariants:**
+  - **Student Photograph:** Renders \`Student.photoUrl\` when available and school photo toggle is enabled. If null or disabled, renders a clean 35mm $\times$ 45mm initials silhouette fallback.
+  - **School Branding:** Displays school logo and brand colors. If absent, gracefully falls back to official \`School.name\` in an elegant typographic banner with a standardized academic seal SVG. Print styles enforce high-contrast monochrome printing on white paper.
+  - **Individualized Comments:** Subject teacher remarks displayed from \`SubjectResult.remark\`. Class teacher and principal comments rendered with staff attribution; editable only during \`DRAFT\` and locked upon publication. Zero AI-generated comments.
+  - **Attendance Fallback:** Strictly conditional. Renders attendance only when authoritative data exists; otherwise renders `"Attendance: Not recorded / N/A"`.
+* **Automated Test Cases & Expected Behavior (`apps/api/test/portal-results.e2e.test.js` & `report-card.spec.tsx`):**
   - Negative authorization & leakage tests:
     - Student querying another student's ID rejected (HTTP 403).
     - Guardian querying unlinked child ID rejected (HTTP 403).
     - Student querying results while gradebook is `DRAFT` or `SUBMITTED` returns zero results.
     - Admin reopens gradebook; student immediately queries results and verifies zero results returned.
-  - Report card layout tests:
-    - Print view contains `@media print` rules hiding navigation and sidebars.
+  - Report card layout and fallback tests:
+    - Renders passport photo when \`photoUrl\` exists; renders initials avatar fallback when \`photoUrl\` is null.
+    - Respects school toggle hiding photo when disabled.
+    - Falls back to official \`School.name\` banner and seal when logo is absent.
+    - Print view contains `@media print` rules hiding navigation/sidebars and enforcing monochrome high contrast.
+    - Renders subject remarks from \`SubjectResult.remark\` and authorized class-teacher comments.
     - Attendance section renders "Attendance: Not recorded / N/A" when no authoritative source exists.
-* **Manual Acceptance Criteria:** Student logs in, views published results, clicks "Print Report Card", verifies clean A4 print preview with school branding, grades, positions, and attendance fallback.
+* **Manual Acceptance Criteria:** Student logs in, views published results, clicks "Print Report Card", verifies clean A4 print preview with student photo/avatar, school branding/seal, subject grades, individualized remarks, teacher comments, and attendance fallback.
 * **Definition of Done:** Portal API E2E tests pass; Next.js web build succeeds cleanly across dynamic routes.
-* **Documentation Updates:** Record report card layout spec and print stylesheet rules.
+* **Documentation Updates:** Record report card layout spec, branding fallbacks, and print stylesheet rules.
 * **Git Checkpoint Requirements:** `feat(web): implement student parent result views and print ready report card`
 * **Next-Stage Prerequisite:** Stage 7 complete; results presentation verified.
 

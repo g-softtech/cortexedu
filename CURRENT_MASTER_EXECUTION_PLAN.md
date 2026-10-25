@@ -1980,63 +1980,32 @@ No sub-phase will be marked complete or locked until:
   - Step 5I: Deferred Timetable Scheduling (preserved on `recovery/step-5d4-work`).
   - Step 6: Future Phase Locking & Production Readiness Checkpoint.
 - **Step 5E Stage 2 Execution & Verification Record (25 October 2026):**
-  - **Authorization:** Stage 2 (Schema & Database Integrity) approved by owner with strict guardrails targeting `schoolos_v2_test` only.
+  - **Authorization:** Stage 2 (Schema & Database Integrity) approved by owner with strict guardrails targeting \`schoolos_v2_test\` only.
   - **Prisma Schema Enhancements:**
-    - Added 3 enums to `packages/database/prisma/schema.prisma`: `ResultStatus` (`DRAFT`, `FINALIZED`, `PUBLISHED`), `WorkflowStatus` (`DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`, `PUBLISHED`), and `ScoreProvenance` (`MANUAL`, `CBT`, `CBT_MANUAL_OVERRIDE`).
-    - Added 10 Gradebook models:
-      1. `GradingScale` (`acd_grading_scales`)
-      2. `GradeBoundary` (`acd_grade_boundaries`)
-      3. `AcademicGradingConfig` (`acd_academic_grading_configs`)
-      4. `AssessmentType` (`acd_assessment_types`)
-      5. `AssessmentComponent` (`acd_assessment_components`)
-      6. `AssessmentScore` (`acd_assessment_scores`)
-      7. `SubjectResult` (`acd_subject_results`)
-      8. `GradebookSubmission` (`acd_gradebook_submissions`)
-      9. `ScoreAuditLog` (`acd_score_audit_logs`)
-      10. `WorkflowAuditLog` (`acd_workflow_audit_logs`)
-    - Enforced multi-tenant isolation with composite foreign keys `(tenantId, schoolId)` throughout all models.
-    - Added reciprocal relation fields on existing models: `Tenant`, `School`, `AcademicYear`, `AcademicTerm`, `Class`, `ClassArm`, `Student`, `StudentEnrollment`, `Subject`.
+    - Added 3 enums to \`packages/database/prisma/schema.prisma\`: \`ResultStatus\` (\`DRAFT\`, \`FINALIZED\`, \`PUBLISHED\`), \`WorkflowStatus\` (\`DRAFT\`, \`SUBMITTED\`, \`APPROVED\`, \`REJECTED\`, \`PUBLISHED\`), and \`ScoreProvenance\` (\`MANUAL\`, \`CBT\`, \`CBT_MANUAL_OVERRIDE\`).
+    - Added 10 Gradebook models: \`GradingScale\`, \`GradeBoundary\`, \`AcademicGradingConfig\`, \`AssessmentType\`, \`AssessmentComponent\`, \`AssessmentScore\`, \`SubjectResult\`, \`GradebookSubmission\`, \`ScoreAuditLog\`, \`WorkflowAuditLog\`.
+    - Enforced multi-tenant isolation with composite foreign keys \`(tenantId, schoolId)\` throughout all models.
   - **Migration Generation & Application:**
-    - Migration: `20261025120000_add_gradebook_and_academic_results`
-    - Path: `packages/database/prisma/migrations/20261025120000_add_gradebook_and_academic_results/migration.sql`
-    - Custom PostgreSQL Check Constraints Added (9):
-      1. `chk_assessment_scores_absent_exempt`: `CHECK (NOT ("isAbsent" AND "isExempt"))`
-      2. `chk_assessment_scores_range`: `CHECK ("score" IS NULL OR ("score" >= 0.00 AND "score" <= "maxScore"))`
-      3. `chk_assessment_scores_max`: `CHECK ("maxScore" > 0.00)`
-      4. `chk_assessment_scores_weight`: `CHECK ("weight" >= 0.00 AND "weight" <= 100.00)`
-      5. `chk_assessment_components_max`: `CHECK ("maxScore" > 0.00)`
-      6. `chk_assessment_components_weight`: `CHECK ("weight" >= 0.00 AND "weight" <= 100.00)`
-      7. `chk_grade_boundaries_range`: `CHECK ("minScore" >= 0.00 AND "maxScore" <= 100.00 AND "minScore" <= "maxScore")`
-      8. `chk_grade_boundaries_point`: `CHECK ("gradePoint" >= 0.00)`
-      9. `chk_subject_results_total`: `CHECK ("totalScore" IS NULL OR ("totalScore" >= 0.00 AND "totalScore" <= 100.00))`
-    - Custom Partial Unique Indexes Added (3):
-      1. `idx_active_class_wide_gradebook_submission`: ON `acd_gradebook_submissions ("tenantId", "schoolId", "academicYearId", "termId", "classId", "subjectId") WHERE ("classArmId" IS NULL)`
-      2. `idx_active_class_wide_assessment_component`: ON `acd_assessment_components ("tenantId", "schoolId", "academicYearId", "termId", "classId", "subjectId", "assessmentTypeId") WHERE ("classArmId" IS NULL)`
-      3. `idx_active_arm_assessment_component`: ON `acd_assessment_components ("tenantId", "schoolId", "academicYearId", "termId", "classId", "classArmId", "subjectId", "assessmentTypeId") WHERE ("classArmId" IS NOT NULL)`
-    - Target: Strictly `schoolos_v2_test`. Applied via `prisma migrate deploy`. Status: "Database schema is up to date!", 13 applied migrations.
-  - **Physical Schema Parity & Reconciliation:**
-    - Physical table count: Exactly 39 tables in `schoolos_v2_test.public` (28 baseline + 10 Gradebook + 1 `_prisma_migrations`).
-    - Prisma Client: Generated cleanly via `prisma generate`. Package built via `tsc -b`.
-    - Zero drift verified via `prisma migrate diff` between `schema.prisma` and `schoolos_v2_test` ("No difference detected.").
+    - Migration: \`20261025120000_add_gradebook_and_academic_results\` deployed to \`schoolos_v2_test\`.
+    - Custom PostgreSQL Check Constraints Added: 9 constraints (score range, absence/exemption mutual exclusion, maxScore > 0, weight <= 100, boundary ranges, grade points).
+    - Custom Partial Unique Indexes Added: 3 partial indexes (class-wide submission uniqueness, class-wide component uniqueness, arm component uniqueness).
+    - Physical table count: Exactly 39 tables in \`schoolos_v2_test.public\` (28 baseline + 10 Gradebook + 1 metadata).
+    - Zero drift verified via \`prisma migrate diff\` ("No difference detected.").
     - Zero timetable residue verified (0 timetable tables, 0 timetable enums).
-    - `schoolos_v2_dev` verified completely untouched (21 tables, 5 applied migrations).
+    - \`schoolos_v2_dev\` verified completely untouched (21 tables, 5 applied migrations).
   - **Automated Verification:**
-    - New Suite: `packages/database/test/gradebook.integrity.test.js` — 14 / 14 tests passed (100%).
-      - Positive tests: Valid grading scale & boundaries, academic grading config, assessment components summing to 100%, decimal scores with provenance, audit logging, submissions.
-      - Negative relational tests: Cross-tenant composite FK linkage rejection, duplicate scores rejection, duplicate submission partial index rejection, `onDelete: Restrict` on Subject and AssessmentComponent deletion.
-      - Negative constraint tests: Rejection of simultaneous `isAbsent=true` and `isExempt=true`, score exceeding maxScore, non-positive maxScore, weight > 100%, invalid boundary intervals.
-    - Full Regression Suite: `pnpm --filter @schoolos/database test` — 102 / 102 tests passed across all 10 suites:
-      - `test/integrity.test.js` (13/13)
-      - `test/academics.test.js` (8/8)
-      - `test/students.test.js` (10/10)
-      - `test/enrollments.test.js` (9/9)
-      - `test/staff.test.js` (15/15)
-      - `test/departments.integrity.test.js` (10/10)
-      - `test/subjects.integrity.test.js` (8/8)
-      - `test/teacher-assignments.integrity.test.js` (6/6)
-      - `test/class-curriculum.integrity.test.js` (9/9)
-      - `test/gradebook.integrity.test.js` (14/14)
+    - Dedicated Gradebook Integrity Suite: \`packages/database/test/gradebook.integrity.test.js\` — 14 / 14 tests passed (100%).
+    - Full Regression Suite: \`pnpm --filter @schoolos/database test\` — 102 / 102 tests passed across all 10 suites (100%).
+  - **Requirements Reconciliation & Stage 2 Documentation Correction (25 October 2026):**
+    - Completed forensic review of Report Card requirements: student photo fallback (using \`Student.photoUrl\` with initials silhouette fallback), school branding fallbacks (using \`School.name\` and academic seal), and individualized student comments (subject remarks on \`SubjectResult.remark\`, class-teacher term comments, comment bank assistance, staff-confirmed evidence-based suggestions, zero AI comments).
+    - Documented active configuration locking rule and concurrency-safe weight validation for Stage 3.
+    - Documented component scope matching validation for Stage 4.
+    - Documented transactional status synchronization and mandatory reopening reasons for Stage 6.
+    - Checkpoint Commit: d3903e6 (docs(academics): reconcile report card requirements and configuration integrity contracts).
+    - Push Status: Verified zero remote configured (git remote -v empty; zero pushes).
+    - Working-Tree State: Clean (untracked scratch/ safely preserves pre-cleanup database backup).
+    - Next Roadmap Position: Step 5E Stage 3 (Gradebook Configuration & Validation) strictly blocked pending explicit owner review and authorization.
 - **Explicit Stage 3 Implementation Authorization Gate:**
-  - **Stage 1 (Test Database Cleanup) and Stage 2 (Schema & Database Integrity) are fully completed and verified.**
+  - **Stage 1 (Test Database Cleanup) and Stage 2 (Schema & Database Integrity) are fully completed, verified, and closed.**
   - **Step 5E Stage 3 (Gradebook Configuration & Validation) implementation remains strictly blocked pending explicit owner review and authorization.**
   - No API endpoints, services, frontend UI, or workflows have been created. Timetable remains deferred to Step 5I.

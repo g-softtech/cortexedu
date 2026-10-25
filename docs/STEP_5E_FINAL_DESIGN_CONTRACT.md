@@ -140,8 +140,24 @@ The following six product and architectural decisions have been explicitly appro
 
 ### Decision C: Printable / Print-Ready Terminal Report Cards (APPROVED)
 - **Approved Policy:** Step 5E includes an official, print-ready terminal report card web view styled with dedicated print stylesheets (`@media print`).
+- **Phasing Scope:** The report-card implementation is strictly assigned to **Stage 7** (Stakeholder Results & Printable Report Card). It does not block earlier administrative configuration (Stage 3) or score entry (Stage 4).
 - **No Heavy PDF Library:** Eliminates complex binary dependencies (e.g. Puppeteer, Chrome headless, or native C++ canvas bindings). Printing is triggered via the browser's native print engine (`window.print()`).
-- **Authoritative Data & Branding:** Renders strictly `PUBLISHED` results, displaying school crest/logo, school name, term, campus station, student metadata, subject results table, letter grades, remarks, class/arm positions, teacher/principal comment boxes, and signature lines.
+- **Student Photograph Specification:**
+  - Uses the correct student's existing \`Student.photoUrl\` where available in the database.
+  - When a photograph is absent (null/empty), renders a professional fallback consisting of a 35mm $\times$ 45mm academic passport container displaying an SVG silhouette and the student's uppercase initials.
+  - Includes a configurable school-level toggle to show or hide student photographs on report cards.
+  - Preserves student privacy and strict tenant/school isolation; photos are served only via authenticated, tenant-scoped URLs.
+- **School-Specific Branding Specification:**
+  - Renders the verified school's name, logo, configured brand colours, and available contact details.
+  - Professional Branding Fallback: When optional branding (logo, custom brand colors, contact details) is unavailable, the report card gracefully falls back to an elegant typographic header with official \`School.name\`, a standardized academic seal SVG, campus station name, and school code.
+  - Universal Printing Palette: Screen preview displays school brand color accents; the \`@media print\` stylesheet enforces crisp, high-contrast monochrome printing (`#000000` / `#333333`) on standard white backgrounds to ensure universal legibility and zero print ink bleeding.
+- **Individualized Student Comments & Governance:**
+  - **Subject-Teacher Remarks:** Persisted directly on \`SubjectResult.remark\`, auto-matched from the applicable grade boundary and editable by the subject teacher during draft score entry.
+  - **Class-Teacher Overall Comments & Principal Endorsements:** Supported per student and reporting period. Class teachers provide qualitative holistic evaluation; principals/head teachers provide institutional endorsements where enabled by the school workflow.
+  - **Comment Governance:** Configurable school-level policies define which comments are mandatory prior to gradebook publication. Authorized staff edit and save comments strictly for their assigned cohorts and term.
+  - **Comment Banks:** Optional school-managed comment banks assist staff with standardized academic progress templates, but comments remain individually reviewable and editable. Generic comments are never forced onto students.
+  - **Evidence-Based Suggestions:** Any performance-informed comment suggestion must be grounded strictly in actual recorded results, fully editable, and confirmed by an authorized staff member. Automated AI-generated comments and synthetic achievements are strictly prohibited.
+  - **Publication Lifecycle:** All comments are editable during \`DRAFT\`, locked during \`SUBMITTED\` and \`APPROVED\`, visible to students and guardians strictly upon \`PUBLISHED\`, and reverted to editable if reopened by an authorized administrator.
 - **Strict Attendance Fallback Rule (No Hidden Attendance Dependency):** The report card may render an attendance summary **only when authoritative, correctly scoped attendance data is available through an existing supported contract**. If attendance data is unavailable, the report card must cleanly omit the summary or display `"Attendance: Not recorded / N/A"`. Under no circumstances may the system invent, infer, or silently substitute attendance values.
 - **Export Extensibility:** Clean HTML structure ensures that server-side PDF generation can be layered on in a future phase if required without altering the data contract.
 
@@ -223,6 +239,13 @@ The v2 implementation explicitly guards against the defects and security vulnera
      - Calculate class and arm rankings.
      - Create `WorkflowAuditLog`.
   2. If any step fails, the entire transaction rolls back completely.
+
+### 4.8 Defect 8: Assessment Component Scope Mismatches (Application-Level Score Integrity)
+- **Legacy Flaw:** In loosely validated legacy endpoints, raw scores could be submitted against an assessment component belonging to a different subject, class cohort, or academic term, creating orphaned and mismatched scores.
+- **v2 Mandatory Contract:**
+  1. While the database schema enforces multi-tenant isolation and composite uniqueness `@@unique([tenantId, schoolId, subjectResultId, assessmentComponentId])`, the application service in Stage 4 must perform strict relational scope validation.
+  2. The service must verify that the target `assessmentComponentId` matches the exact `subjectId`, `classId`, `academicYearId`, `termId`, and applicable `classArmId` (or class-wide `null` arm) of the associated `SubjectResult`.
+  3. Attempting to record a score against a mismatched component must be rejected with HTTP `422 Unprocessable Entity` (`COMPONENT_SCOPE_MISMATCH`).
 
 ---
 
@@ -640,13 +663,14 @@ The authoritative total score for a student in a subject is computed by summing 
 
 $$\text{TotalScore} = \sum_{i \in \text{applicable}} \left( \frac{\text{score}_i}{\text{maxScore}_i} \times \text{weight}_i \right)$$
 
-### 6.2 Component Weight Sum Validation (100% Rule — Approved Decision A)
-Before computing scores, the calculation engine verifies that the active applicable components total 100%:
+### 6.2 Component Weight Sum Validation & Active Configuration Locking (Stage 3 Governance)
+Before computing scores or permitting gradebook submissions, the configuration validation engine verifies that the active applicable components total 100%:
 
-$$\left| \left( \sum_{i=1}^{n} \text{weight}_i \right) - 100.00 \right| \le 0.01$$
+$\left| \left( \sum_{i=1}^{n} \text{weight}_i \right) - 100.00 \right| \le 0.01$
 
-If the sum deviates from 100% by more than 0.01, the calculation engine aborts with `InvalidComponentWeightException` (HTTP `409 Conflict`), stating:
-`"Applicable assessment components must sum to 100.00%. Current sum: ${totalWeight}%"`.
+- **Concurrency-Safe Validation:** Component weight mutations in Stage 3 must execute within interactive database transactions with cohort-level locking to prevent race conditions where two simultaneous configuration requests produce an invalid aggregate total.
+- **Active Configuration Locking Rule:** Once student scores or gradebook submissions reference an assessment component or grading scale (`scores.length > 0` or `submissions.length > 0`), its weights, maximum scores, and boundary ranges become **read-only / locked**. Direct mutations are rejected with HTTP `409 Conflict` (`CONFIGURATION_LOCKED_ACTIVE_RESULTS`). Modifying locked configurations requires an explicit administrative unlock workflow that audits the action and triggers complete recalculation of dependent results.
+- **Error Response:** If component weights deviate from 100.00% by more than 0.01, the validation engine aborts with `InvalidComponentWeightException` (HTTP `409 Conflict`), stating: `"Applicable assessment components must sum to 100.00%. Current sum: ${totalWeight}%"`.
 
 ### 6.3 Numerical Precision & Decimal Arithmetic
 - Uses Prisma `Decimal(5, 2)` at the database tier and `Decimal.js` in the NestJS service tier to avoid binary floating-point representation errors.
@@ -988,18 +1012,25 @@ stateDiagram-v2
    - Visual banners for `SUBMITTED`, `REJECTED` (with reviewer reason), `APPROVED`, and `PUBLISHED`.
    - Primary Teacher "Submit Gradebook" button with checklist modal.
 
-### 11.2 Print-Ready Terminal Report Card (`/dashboard/results/print/[studentId]`)
+### 11.2 Print-Ready Terminal Report Card (`/dashboard/results/print/[studentId]`) — Stage 7 Specification
 - **Print Stylesheet (`@media print`):**
-  - Hides navigation bars, sidebars, buttons, and dark background fills.
+  - Hides navigation bars, sidebars, action buttons, modals, and dark background fills.
   - Page size pinned to standard A4 portrait with 12mm print margins.
-  - Crisp high-contrast monochrome and color accents.
+  - Screen preview renders school brand color accents; print mode enforces readable, ink-efficient high-contrast monochrome (`#000000` / `#333333`) on crisp white backgrounds.
 - **Visual Report Card Layout:**
-  1. **Header Block:** School Crest, School Name, Address, Term/Session, Campus Station.
-  2. **Student Profile Block:** Student Full Name, Student Number, Class & Arm, Gender, Attendance Summary (strictly conditional: rendered only when authoritative attendance data is available through an existing supported contract; if unavailable, the attendance summary is cleanly omitted or rendered as *"Attendance: Not recorded / N/A"*; synthetic, inferred, or mock attendance is strictly prohibited).
-  3. **Subject Results Matrix:** Table listing Subject, CA1, CA2, Terminal Exam, Total Score, Letter Grade, Remark, Arm Position, and Class Position.
+  1. **Header Block:** School Crest/Logo (with typography & SVG seal fallback), School Name, Address/Station, Academic Year & Term, Campus Station.
+  2. **Student Profile Block:**
+     - Student Full Name, Student Number, Class & Arm, Gender.
+     - **Passport Photograph:** Rendered from \`Student.photoUrl\` if available and school photo toggle is enabled; otherwise renders a professional 35mm $\times$ 45mm initials silhouette avatar fallback.
+     - **Attendance Summary:** Strictly conditional. Rendered only when authoritative attendance data exists from a supported contract; if unavailable, renders *"Attendance: Not recorded / N/A"*.
+  3. **Subject Results Matrix:** Table listing Subject, Component Scores (e.g. CA1, CA2, Exam), Total Score, Letter Grade, Subject Remark (from \`SubjectResult.remark\`), Arm Position, and Class Position.
   4. **Performance Summary Card:** Total Points Earned, Cumulative Weighted Average, Arm Rank (e.g. 1st of 35), Class Rank (e.g. 3rd of 105).
-  5. **Grading Legend:** Table showing Grade Boundaries (A1 = 75-100%, B2 = 70-74%, etc.) and remarks.
-  6. **Comments & Endorsement Block:** Class Teacher's Comment box, Principal's Comment box, Resumption Date, and Official Stamp / Signature Line.
+  5. **Grading Legend:** Table displaying active Grade Boundaries (A1 = 75–100%, etc.), grade points, and remarks.
+  6. **Individualized Comments & Endorsements Block:**
+     - **Class Teacher's Overall Comment:** Holistic qualitative evaluation of student demeanor, academic growth, and conduct.
+     - **Principal's / Head Teacher's Endorsement:** Executive institutional comment and approval stamp.
+     - **Resumption Date & Signature Lines:** Official school resumption date for next term and physical signature lines.
+     - **Comment Governance:** Configurable mandatory requirements, auditability, locked upon publication, and zero AI-generated comments.
 
 ---
 

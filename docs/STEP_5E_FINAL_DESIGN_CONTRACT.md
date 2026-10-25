@@ -177,6 +177,25 @@ The following six product and architectural decisions have been explicitly appro
 ### Decision F: Reusable Question Banks (APPROVED — Future Step 5F Boundary)
 - **Approved Policy:** Question banks are deferred. The initial CBT engine will attach questions directly to an individual `CBTExam`. Centralized departmental question repositories will be evaluated as a post-CBT enhancement.
 
+### 3.4 School-Specific Grading Policy Contract & Historical Preservation Architecture (APPROVED)
+- **Core Product Mandate:** SchoolOS v2 provides a secure academic engine that applies each school's authorized grading configuration rather than forcing one universal grading scale, assessment structure, pass mark, or academic policy.
+- **Strict Roadmap Stage Boundaries:**
+  - **Stage 3 (Configuration Tier — ACCEPTED):** Configurable grading scales, boundaries, grade points, assessment types, and assessment components scoped to school, class, arm, and subject.
+  - **Stage 4 (Teacher Score Entry & Concurrency Controls — AUTHORIZED):** Raw score entry, component-level persistence, input range validation, autosave with visual status, version-based optimistic concurrency (`expectedVersion`), and primary-teacher submission workflow. Stage 4 strictly records raw marks and does NOT perform final score aggregation or letter grade classification.
+  - **Stage 5 (Calculation Engine & Audit Trail — FUTURE):** Resolves the applicable school grading policy, executes authoritative decimal calculation of total scores, assigns letter grades and remarks, and calculates rankings upon publication.
+- **Grading Scale Resolution Hierarchy (Stage 5 Target):**
+  1. *Tier 1 (Subject Override):* Future capability for subjects requiring distinct scales (e.g. Practical, Music, Foreign Language).
+  2. *Tier 2 (Class / Grade Level Binding):* Binding a specific scale to `(schoolId, academicYearId, termId, classId)` (e.g. Primary 4-point vs Senior Secondary WAEC 9-point).
+  3. *Tier 3 (School-Wide Term Default):* `AcademicGradingConfig` matching `(schoolId, academicYearId, termId)`.
+  4. *Tier 4 (School-Wide Default):* `GradingScale` where `isDefault = true`.
+  5. *Safety Abort:* If no grading scale resolves, calculation halts with an explicit actionable error (`NO_APPLICABLE_GRADING_SCALE`) rather than guessing a system default.
+- **Historical Result Protection & Immutability:**
+  - Published results must never be silently altered when a school updates its grading scales or assessment structures for subsequent terms.
+  - `AssessmentScore` snapshots `maxScore Decimal(5, 2)` and `weight Decimal(5, 2)` at score entry time.
+  - `SubjectResult` permanently persists `totalScore`, `letterGrade`, `remark`, and references `gradingScaleId`.
+  - When a school modifies grading boundaries, existing scales referenced by published results remain frozen (`CONFIGURATION_LOCKED_ACTIVE_RESULTS`), requiring administrators to create a new scale version for future sessions.
+  - Recalculation of published results requires an audited, formal **Reopen** action (`WorkflowAuditLog`).
+
 ---
 
 ## 4. Explicit Prevention of Legacy Defects (Mandatory Regression Protections)

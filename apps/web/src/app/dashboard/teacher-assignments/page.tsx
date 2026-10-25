@@ -30,6 +30,13 @@ import {
   Sparkles,
   Info
 } from 'lucide-react';
+import { GradebookScoreMatrix } from '@/components/gradebook/GradebookScoreMatrix';
+
+interface TermItem {
+  id: string;
+  name: string;
+  isCurrent: boolean;
+}
 
 interface AcademicYearItem {
   id: string;
@@ -37,6 +44,7 @@ interface AcademicYearItem {
   code: string;
   isCurrent: boolean;
   status: string;
+  terms?: TermItem[];
 }
 
 interface SubjectItem {
@@ -174,6 +182,10 @@ function TeacherAssignmentsContent() {
   const [targetAssignment, setTargetAssignment] = useState<TeacherAssignmentItem | null>(null);
   const [statusAction, setStatusAction] = useState<'DEACTIVATE' | 'REACTIVATE'>('DEACTIVATE');
   const [statusModalError, setStatusModalError] = useState<string | null>(null);
+
+  // Gradebook Modal State
+  const [activeGradebookAssignment, setActiveGradebookAssignment] = useState<TeacherAssignmentItem | null>(null);
+  const [gradebookTermId, setGradebookTermId] = useState<string>('');
 
   // Discover available schools for current user
   const availableSchools = React.useMemo(() => {
@@ -1081,61 +1093,92 @@ function TeacherAssignmentsContent() {
 
                       {/* Actions */}
                       <td style={{ padding: '0.85rem 1.25rem', textAlign: 'right' }}>
-                        {isAdmin ? (
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                          {a.status === 'ACTIVE' && (
                             <button
+                              id={`open-gradebook-btn-${a.id}`}
                               onClick={() => {
-                                setEditingAssignment(a);
-                                setEditRole(a.role);
-                                setEditNotes(a.notes || '');
-                                setEditError(null);
-                                setIsEditModalOpen(true);
+                                const year = academicYears.find((y) => y.id === a.academicYearId);
+                                const currentTerm = year?.terms?.find((t) => t.isCurrent) || year?.terms?.[0];
+                                setGradebookTermId(currentTerm?.id || '');
+                                setActiveGradebookAssignment(a);
                               }}
                               className="btn-secondary"
-                              style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
-                              title="Edit role / notes"
+                              style={{
+                                padding: '0.35rem 0.65rem',
+                                fontSize: '0.75rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                color: '#34D399',
+                                border: '1px solid rgba(16, 185, 129, 0.4)',
+                                background: 'rgba(16, 185, 129, 0.12)',
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                              }}
+                              title="Open Score Entry Gradebook"
                             >
-                              <Edit2 size={13} />
-                              <span>Edit</span>
+                              <BookOpen size={13} />
+                              <span>Gradebook</span>
                             </button>
+                          )}
 
-                            {a.status === 'ACTIVE' ? (
+                          {isAdmin ? (
+                            <>
                               <button
                                 onClick={() => {
-                                  setTargetAssignment(a);
-                                  setStatusAction('DEACTIVATE');
-                                  setStatusModalError(null);
-                                  setIsStatusModalOpen(true);
+                                  setEditingAssignment(a);
+                                  setEditRole(a.role);
+                                  setEditNotes(a.notes || '');
+                                  setEditError(null);
+                                  setIsEditModalOpen(true);
                                 }}
                                 className="btn-secondary"
-                                style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#FCA5A5' }}
-                                title="Deactivate assignment"
+                                style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                                title="Edit role / notes"
                               >
-                                <PowerOff size={13} />
-                                <span>Deactivate</span>
+                                <Edit2 size={13} />
+                                <span>Edit</span>
                               </button>
-                            ) : (
-                              <button
-                                onClick={() => {
-                                  setTargetAssignment(a);
-                                  setStatusAction('REACTIVATE');
-                                  setStatusModalError(null);
-                                  setIsStatusModalOpen(true);
-                                }}
-                                className="btn-secondary"
-                                style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#6EE7B7' }}
-                                title="Reactivate assignment"
-                              >
-                                <RotateCcw size={13} />
-                                <span>Reactivate</span>
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                            Read-Only
-                          </span>
-                        )}
+
+                              {a.status === 'ACTIVE' ? (
+                                <button
+                                  onClick={() => {
+                                    setTargetAssignment(a);
+                                    setStatusAction('DEACTIVATE');
+                                    setStatusModalError(null);
+                                    setIsStatusModalOpen(true);
+                                  }}
+                                  className="btn-secondary"
+                                  style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#FCA5A5' }}
+                                  title="Deactivate assignment"
+                                >
+                                  <PowerOff size={13} />
+                                  <span>Deactivate</span>
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => {
+                                    setTargetAssignment(a);
+                                    setStatusAction('REACTIVATE');
+                                    setStatusModalError(null);
+                                    setIsStatusModalOpen(true);
+                                  }}
+                                  className="btn-secondary"
+                                  style={{ padding: '0.35rem 0.6rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#6EE7B7' }}
+                                  title="Reactivate assignment"
+                                >
+                                  <RotateCcw size={13} />
+                                  <span>Reactivate</span>
+                                </button>
+                              )}
+                            </>
+                          ) : !a.status || a.status !== 'ACTIVE' ? (
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                              Read-Only
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1677,6 +1720,144 @@ function TeacherAssignmentsContent() {
               >
                 {isSubmitting ? 'Processing...' : statusAction === 'DEACTIVATE' ? 'Deactivate' : 'Reactivate'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* GRADEBOOK SCORE ENTRY MODAL */}
+      {activeGradebookAssignment && (
+        <div
+          id="teacher-gradebook-modal-backdrop"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.85)',
+            backdropFilter: 'blur(6px)',
+            zIndex: 9998,
+            overflowY: 'auto',
+            padding: '2rem 1rem',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+          }}
+        >
+          <div
+            id="teacher-gradebook-modal-content"
+            style={{
+              width: '100%',
+              maxWidth: '1280px',
+              backgroundColor: '#0F172A',
+              borderRadius: '16px',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6)',
+              overflow: 'hidden',
+            }}
+          >
+            {/* Modal Subheader / Term Switcher */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '1rem 1.5rem',
+                backgroundColor: '#1E293B',
+                borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                <div
+                  style={{
+                    padding: '0.5rem',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(20, 184, 166, 0.2)',
+                    color: '#5EEAD4',
+                  }}
+                >
+                  <BookOpen size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#F8FAFC' }}>
+                    Score Entry Gradebook
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '0.8rem', color: '#94A3B8' }}>
+                    {activeGradebookAssignment.subject?.name} • {activeGradebookAssignment.class?.name}
+                    {activeGradebookAssignment.classArm ? ` (${activeGradebookAssignment.classArm.name})` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                {/* Term Selector */}
+                {(() => {
+                  const year = academicYears.find((y) => y.id === activeGradebookAssignment.academicYearId);
+                  const terms = year?.terms || [];
+                  if (terms.length <= 1) return null;
+                  return (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <label htmlFor="gradebook-term-selector" style={{ fontSize: '0.8rem', color: '#CBD5E1', fontWeight: 600 }}>
+                        Term:
+                      </label>
+                      <select
+                        id="gradebook-term-selector"
+                        value={gradebookTermId}
+                        onChange={(e) => setGradebookTermId(e.target.value)}
+                        style={{
+                          backgroundColor: '#0F172A',
+                          color: '#F8FAFC',
+                          border: '1px solid rgba(255, 255, 255, 0.2)',
+                          borderRadius: '6px',
+                          padding: '0.35rem 0.65rem',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {terms.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name} {t.isCurrent ? '(Current)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
+
+                <button
+                  type="button"
+                  id="btn-close-gradebook-modal"
+                  onClick={() => setActiveGradebookAssignment(null)}
+                  style={{
+                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                    border: 'none',
+                    color: '#CBD5E1',
+                    padding: '0.45rem',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                  }}
+                  title="Close Gradebook"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            {/* Matrix Body */}
+            <div style={{ padding: '1.25rem' }}>
+              {gradebookTermId ? (
+                <GradebookScoreMatrix
+                  schoolId={selectedSchoolId}
+                  academicYearId={activeGradebookAssignment.academicYearId}
+                  termId={gradebookTermId}
+                  classId={activeGradebookAssignment.classId}
+                  classArmId={activeGradebookAssignment.classArmId}
+                  subjectId={activeGradebookAssignment.subjectId}
+                  onClose={() => setActiveGradebookAssignment(null)}
+                />
+              ) : (
+                <div style={{ padding: '3rem', textAlign: 'center', color: '#94A3B8' }}>
+                  No active term configured for this academic year. Please select or configure a term.
+                </div>
+              )}
             </div>
           </div>
         </div>

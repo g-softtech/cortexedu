@@ -425,20 +425,24 @@ flowchart TD
 
 ---
 
-### Stage 4: Teacher Score Entry & Concurrency Controls
+### Stage 4: Teacher Score Entry & Concurrency Controls — AUTHORIZED (25 October 2026)
+* **Status:** AUTHORIZED (25 October 2026).
 * **Objective & Explicit Scope:** Implement teacher score entry backend service and frontend interactive score matrix in `apps/web` with two-dimensional composite key mapping (`scores[studentId][assessmentComponentId]`), debounced autosave (800ms), and version-based optimistic concurrency (`expectedVersion`).
+* **Strict Scope Boundaries:**
+  - **In Scope (Stage 4):** Raw score entry, component-level persistence (`AssessmentScore`), range validation (`0 <= score <= maxScore`), absence/exemption flags (`!(isAbsent && isExempt)`), incomplete result flags, primary teacher submission gate, and append-only score audit logs (`ScoreAuditLog`).
+  - **Explicit Exclusions:** Stage 4 strictly records raw marks and does NOT perform total score aggregation, grade classification, pass/fail evaluation, or ranking calculation (all assigned to Stage 5).
 * **Existing Files to Inspect or Extend:**
-  - `apps/api/src/modules/academics/teacher-portal/` (extend existing teacher self-service portal).
-  - `apps/web/src/app/(dashboard)/dashboard/teacher-assignments/` (extend with interactive gradebook entry mode).
+  - `apps/api/src/modules/gradebook-config/services/assessment-component.service.ts` (reuse component resolution).
+  - `apps/web/src/app/dashboard/teacher-assignments/page.tsx` (extend with interactive gradebook entry mode).
 * **Expected Files, Models, APIs & UI Areas:**
-  - Create: `apps/api/src/modules/academics/teacher-gradebook/` (`teacher-gradebook.controller.ts`, `teacher-gradebook.service.ts`, `dto/save-draft-scores.dto.ts`).
+  - Create: `apps/api/src/modules/teacher-gradebook/` (`teacher-gradebook.controller.ts`, `teacher-gradebook.service.ts`, `repositories/teacher-gradebook.repository.ts`, `dto/save-draft-scores.dto.ts`, `teacher-gradebook.module.ts`).
   - Create: `apps/web/src/components/gradebook/` (`GradebookScoreMatrix.tsx`, `GradebookAutosavePill.tsx`, `GradebookConcurrencyModal.tsx`).
   - Create: `apps/api/test/teacher-gradebook.e2e.test.js`.
-  - Create: `apps/web/test/gradebook-matrix.frontend.test.mjs`.
-* **Database Migration & Rollback Considerations:** Pure frontend and backend feature; zero schema alterations. Rollback: revert frontend components and API controller additions.
-* **Authorization & Tenant-Isolation Requirements:** Server-side verification against `TeacherSubjectAssignment`. Class teacher alone rejected (HTTP 403). Mismatched campus station rejected (HTTP 403). Inactive assignment rejected (HTTP 403).
+  - Create: `apps/web/test/teacher-gradebook.frontend.test.mjs`.
+* **Database Migration & Rollback Considerations:** Pure frontend and backend feature; zero schema alterations. All required models (`AssessmentComponent`, `AssessmentScore`, `SubjectResult`, `GradebookSubmission`, `ScoreAuditLog`) are already deployed and verified in `schoolos_v2_test`.
+* **Authorization & Tenant-Isolation Requirements:** Server-side verification against `TeacherSubjectAssignment`. Primary teacher submission gate (`role = 'PRIMARY'` required to submit; Co-teachers and Assistants may only save drafts). Class teacher alone rejected (HTTP 403). Mismatched campus station rejected (HTTP 403). Inactive assignment rejected (HTTP 403).
 * **Score Integrity & Component Scope Matching Obligation:**
-  - Server-side validation must verify that every submitted \`assessmentComponentId\` belongs to the exact same \`subjectId\`, \`classId\`, \`academicYearId\`, \`termId\`, and applicable \`classArmId\` (or class-wide \`null\` arm) as the target \`SubjectResult\`.
+  - Server-side validation must verify that every submitted `assessmentComponentId` belongs to the exact same `subjectId`, `classId`, `academicYearId`, `termId`, and applicable `classArmId` (or class-wide `null` arm) as the target `SubjectResult`.
   - Mismatched component submissions are rejected with HTTP 422 (`COMPONENT_SCOPE_MISMATCH`).
 * **Automated Test Cases & Expected Behavior:**
   - Negative authorization & scope matching tests:

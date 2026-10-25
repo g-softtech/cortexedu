@@ -1,0 +1,767 @@
+import {
+  Injectable,
+  ForbiddenException,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+  UnprocessableEntityException,
+} from "@nestjs/common";
+import {
+  Prisma,
+  AssignmentRole,
+  AssignmentStatus,
+  PlatformRole,
+  WorkflowStatus,
+  ScoreProvenance,
+} from "@schoolos/database";
+import { TeacherGradebookRepository } from "../repositories/teacher-gradebook.repository.js";
+import {
+  GetGradebookMatrixQueryDto,
+  SaveDraftGradebookDto,
+  SubmitGradebookDto,
+} from "../dto/teacher-gradebook.dto.js";
+
+export interface TeacherCohortAuth {
+  tenantId: string;
+  schoolId: string;
+  userId: string;
+  isPrimaryTeacher: boolean;
+  role: string;
+  assignmentId?: string;
+}
+
+@Injectable()
+export class TeacherGradebookService {
+  constructor(private readonly repo: TeacherGradebookRepository) {}
+
+  /**
+   * Authorizes the requesting user against the target class/arm/subject cohort.
+   * Teachers must hold an ACTIVE TeacherSubjectAssignment.
+   * Platform/School Admins have administrative oversight.
+   */
+  async authorizeTeacherAccess(
+    userId: string,
+    schoolId: string,
+    cohort: { academicYearId: string; classId: string; subjectId: string; classArmId?: string | null }
+  ): Promise<TeacherCohortAuth> {
+    const user = await this.repo.client.user.findUnique({
+      where: { id: userId },
+      include: {
+        tenantMemberships: {
+          where: { status: "ACTIVE" },
+          include: {
+            roleAssignments: {
+              include: { role: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user || user.isSuspended || !user.isActive) {
+      throw new ForbiddenException("Authenticated identity not found or suspended.");
+    }
+
+    const school = await this.repo.client.school.findUnique({ where: { id: schoolId } });
+    if (!school) {
+      throw new NotFoundException("School not found.");
+    }
+
+    // 1. Super Admin
+    if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      return {
+        tenantId: school.tenantId,
+        schoolId,
+        userId,
+        isPrimaryTeacher: true,
+        role: "SUPER_ADMIN",
+      };
+    }
+
+    // 2. Tenant / School Admin
+    const membership = user.tenantMemberships.find((m) => m.tenantId === school.tenantId);
+    if (!membership) {
+      throw new ForbiddenException("User does not belong to this organization.");
+    }
+
+    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    if (roleCodes.includes("TENANT_ADMIN") || roleCodes.includes("SCHOOL_ADMIN")) {
+      return {
+        tenantId: school.tenantId,
+        schoolId,
+        userId,
+        isPrimaryTeacher: true,
+        role: "ADMIN",
+      };
+    }
+
+    // 3. Teacher Subject Assignment Gate
+    const assignment = await this.repo.findTeacherAssignment({
+      tenantId: school.tenantId,
+      schoolId,
+      userId,
+      academicYearId: cohort.academicYearId,
+      classId: cohort.classId,
+      subjectId: cohort.subjectId,
+      classArmId: cohort.classArmId,
+    });
+
+    if (!assignment) {
+      throw new ForbiddenException({
+        code: "TEACHER_NOT_ASSIGNED",
+        message: "You are not authorized to access or enter scores for this subject and class cohort.",
+      });
+    }
+
+    const isPrimaryTeacher = assignment.role === AssignmentRole.PRIMARY;
+
+    return {
+      tenantId: school.tenantId,
+      schoolId,
+      userId,
+      isPrimaryTeacher,
+      role: assignment.role,
+      assignmentId: assignment.id,
+    };
+  }
+
+  // -------------------------------------------------------------
+  // 1. GET GRADEBOOK SCORE MATRIX
+  // -------------------------------------------------------------
+
+  async getMatrix(userId: string, query: GetGradebookMatrixQueryDto) {
+    const auth = await this.authorizeTeacherAccess(userId, query.schoolId, {
+      academicYearId: query.academicYearId,
+      classId: query.classId,
+      subjectId: query.subjectId,
+      classArmId: query.classArmId,
+    });
+
+    const targetArmId = query.classArmId || null;
+
+    // Fetch components
+    const components = await this.repo.getApplicableComponents({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: query.academicYearId,
+      termId: query.termId,
+      classId: query.classId,
+      subjectId: query.subjectId,
+      classArmId: targetArmId,
+    });
+
+    // Fetch enrolled students
+    const enrollments = await this.repo.getEnrolledStudents({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: query.academicYearId,
+      classId: query.classId,
+      classArmId: targetArmId,
+    });
+
+    const enrollmentIds = enrollments.map((e) => e.id);
+
+    // Fetch existing subject results and scores
+    const subjectResults = await this.repo.getSubjectResults({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: query.academicYearId,
+      termId: query.termId,
+      enrollmentIds,
+      subjectId: query.subjectId,
+    });
+
+    const resultMap = new Map(subjectResults.map((sr) => [sr.enrollmentId, sr]));
+
+    // Fetch submission status
+    const submission = await this.repo.getSubmission({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: query.academicYearId,
+      termId: query.termId,
+      classId: query.classId,
+      subjectId: query.subjectId,
+      classArmId: targetArmId,
+    });
+
+    const submissionStatus = submission?.status || WorkflowStatus.DRAFT;
+    const isLocked = submissionStatus !== WorkflowStatus.DRAFT;
+
+    // Assemble student rows
+    const students = enrollments.map((enrollment) => {
+      const result = resultMap.get(enrollment.id);
+      const scoresRecord: Record<string, any> = {};
+
+      if (result && result.scores) {
+        for (const s of result.scores) {
+          scoresRecord[s.assessmentComponentId] = {
+            id: s.id,
+            score: s.score !== null ? Number(s.score) : null,
+            maxScore: Number(s.maxScore),
+            weight: Number(s.weight),
+            isAbsent: s.isAbsent,
+            isExempt: s.isExempt,
+            version: s.version,
+          };
+        }
+      }
+
+      return {
+        studentId: enrollment.student.id,
+        enrollmentId: enrollment.id,
+        studentNumber: enrollment.student.studentNumber,
+        firstName: enrollment.student.firstName,
+        lastName: enrollment.student.lastName,
+        middleName: enrollment.student.middleName,
+        photoUrl: enrollment.student.photoUrl,
+        subjectResultId: result?.id || null,
+        expectedVersion: result?.version || 1,
+        scores: scoresRecord,
+        isIncomplete: result ? result.isIncomplete : true,
+      };
+    });
+
+    return {
+      components,
+      students,
+      submission: {
+        id: submission?.id || null,
+        status: submissionStatus,
+        version: submission?.version || 1,
+        submittedBy: submission?.submittedBy || null,
+        submittedAt: submission?.submittedAt || null,
+        canSubmit: !isLocked && auth.isPrimaryTeacher,
+        isPrimaryTeacher: auth.isPrimaryTeacher,
+        assignmentRole: auth.role,
+      },
+      permissions: {
+        role: auth.role,
+        isPrimaryTeacher: auth.isPrimaryTeacher,
+        canEdit: !isLocked,
+        canSubmit: !isLocked && auth.isPrimaryTeacher,
+      },
+    };
+  }
+
+  // -------------------------------------------------------------
+  // 2. SAVE DRAFT SCORES (AUTOSAVE & MANUAL SAVE)
+  // -------------------------------------------------------------
+
+  async saveDraft(userId: string, dto: SaveDraftGradebookDto) {
+    const auth = await this.authorizeTeacherAccess(userId, dto.schoolId, {
+      academicYearId: dto.academicYearId,
+      classId: dto.classId,
+      subjectId: dto.subjectId,
+      classArmId: dto.classArmId,
+    });
+
+    const targetArmId = dto.classArmId || null;
+
+    // Check submission status
+    const submission = await this.repo.getSubmission({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: dto.academicYearId,
+      termId: dto.termId,
+      classId: dto.classId,
+      subjectId: dto.subjectId,
+      classArmId: targetArmId,
+    });
+
+    if (submission && submission.status !== WorkflowStatus.DRAFT) {
+      throw new ConflictException({
+        code: "GRADEBOOK_LOCKED",
+        message: `Cannot edit scores: Gradebook has already been submitted or published (status: ${submission.status}).`,
+      });
+    }
+
+    // Resolve applicable components for scope and bounds validation
+    const applicableComponents = await this.repo.getApplicableComponents({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: dto.academicYearId,
+      termId: dto.termId,
+      classId: dto.classId,
+      subjectId: dto.subjectId,
+      classArmId: targetArmId,
+    });
+
+    const componentMap = new Map(applicableComponents.map((c) => [c.id, c]));
+
+    // Normalize entries: support both grouped entries and flat scores array
+    let entries = dto.entries;
+    if (!entries || entries.length === 0) {
+      if (dto.scores && dto.scores.length > 0) {
+        const enrollments = await this.repo.getEnrolledStudents({
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          academicYearId: dto.academicYearId,
+          classId: dto.classId,
+          classArmId: targetArmId,
+        });
+        const enrollmentMap = new Map(enrollments.map((e) => [e.student.id, e.id]));
+
+        const studentGroups = new Map<string, typeof dto.scores>();
+        for (const sc of dto.scores) {
+          if (!studentGroups.has(sc.studentId)) {
+            studentGroups.set(sc.studentId, []);
+          }
+          studentGroups.get(sc.studentId)!.push(sc);
+        }
+
+        entries = [];
+        for (const [studentId, scList] of studentGroups.entries()) {
+          const enrolId = scList[0].enrollmentId || enrollmentMap.get(studentId);
+          if (!enrolId) {
+            throw new BadRequestException(`Student ${studentId} is not enrolled in this class cohort.`);
+          }
+          const expVer = scList[0].expectedVersion !== undefined ? scList[0].expectedVersion : 1;
+          entries.push({
+            studentId,
+            enrollmentId: enrolId,
+            expectedVersion: expVer,
+            scores: scList.map((s) => ({
+              assessmentComponentId: s.assessmentComponentId,
+              score: s.score,
+              isAbsent: s.isAbsent,
+              isExempt: s.isExempt,
+            })),
+          });
+        }
+      } else {
+        throw new BadRequestException("Either 'entries' or 'scores' must be provided.");
+      }
+    }
+
+    // Validate score ranges, absence/exemption, and component scope matching
+    for (const entry of entries) {
+      for (const s of entry.scores) {
+        const comp = componentMap.get(s.assessmentComponentId);
+        if (!comp) {
+          throw new UnprocessableEntityException({
+            code: "COMPONENT_SCOPE_MISMATCH",
+            message: `Assessment component ${s.assessmentComponentId} does not belong to this class and subject cohort.`,
+          });
+        }
+
+        if (s.isAbsent && s.isExempt) {
+          throw new BadRequestException({
+            code: "SCORE_ABSENT_EXEMPT_CONFLICT",
+            message: `A student cannot be marked as both absent and exempt for component '${comp.title}'.`,
+          });
+        }
+
+        if (s.score !== null && s.score !== undefined) {
+          if (s.score < 0 || s.score > comp.maxScore) {
+            throw new BadRequestException({
+              code: "SCORE_OUT_OF_RANGE",
+              message: `Score ${s.score} for component '${comp.title}' exceeds permitted range [0, ${comp.maxScore}].`,
+            });
+          }
+        }
+      }
+    }
+
+    // Execute atomic save within transaction
+    return this.repo.executeInTransaction(async (tx) => {
+      // 1. Row lock on parent Class to synchronize with configuration mutations
+      await this.repo.lockParentClass(tx, dto.classId);
+
+      const updatedVersions: Record<string, number> = {};
+      const savedScoresList: Array<{ studentId: string; assessmentComponentId: string; version: number }> = [];
+
+      for (const entry of entries) {
+        // Find existing SubjectResult
+        let subjectResult = await tx.subjectResult.findFirst({
+          where: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            academicYearId: dto.academicYearId,
+            termId: dto.termId,
+            enrollmentId: entry.enrollmentId,
+            subjectId: dto.subjectId,
+          },
+          include: {
+            scores: true,
+          },
+        });
+
+        if (subjectResult) {
+          // Optimistic Concurrency Check
+          if (subjectResult.version !== entry.expectedVersion) {
+            throw new ConflictException({
+              code: "STALE_RECORD_CONFLICT",
+              message: `Stale record conflict for student enrollment ${entry.enrollmentId}: expected version ${entry.expectedVersion}, but database has version ${subjectResult.version}. Please reload latest data.`,
+            });
+          }
+        } else {
+          // Create initial SubjectResult
+          subjectResult = await tx.subjectResult.create({
+            data: {
+              tenantId: auth.tenantId,
+              schoolId: auth.schoolId,
+              academicYearId: dto.academicYearId,
+              termId: dto.termId,
+              enrollmentId: entry.enrollmentId,
+              subjectId: dto.subjectId,
+              version: 1,
+              isIncomplete: true,
+            },
+            include: {
+              scores: true,
+            },
+          });
+        }
+
+        const existingScoresMap = new Map(subjectResult.scores.map((s) => [s.assessmentComponentId, s]));
+
+        for (const s of entry.scores) {
+          const comp = componentMap.get(s.assessmentComponentId)!;
+          const existingScore = existingScoresMap.get(s.assessmentComponentId);
+
+          const newScoreVal = s.score !== null && s.score !== undefined ? new Prisma.Decimal(s.score.toString()) : null;
+
+          if (existingScore) {
+            // Check for audit-log-worthy mutations
+            const scoreChanged = (existingScore.score === null && newScoreVal !== null) ||
+              (existingScore.score !== null && newScoreVal === null) ||
+              (existingScore.score !== null && newScoreVal !== null && !existingScore.score.equals(newScoreVal));
+            const absentChanged = existingScore.isAbsent !== s.isAbsent;
+            const exemptChanged = existingScore.isExempt !== s.isExempt;
+
+            if (scoreChanged || absentChanged || exemptChanged) {
+              await tx.scoreAuditLog.create({
+                data: {
+                  tenantId: auth.tenantId,
+                  schoolId: auth.schoolId,
+                  subjectResultId: subjectResult.id,
+                  assessmentScoreId: existingScore.id,
+                  studentId: entry.studentId,
+                  actorUserId: userId,
+                  actorRole: auth.role,
+                  previousScore: existingScore.score,
+                  newScore: newScoreVal,
+                  previousIsAbsent: existingScore.isAbsent,
+                  newIsAbsent: s.isAbsent,
+                  previousIsExempt: existingScore.isExempt,
+                  newIsExempt: s.isExempt,
+                  reason: "Teacher draft score edit",
+                },
+              });
+
+              const nextVersion = existingScore.version + 1;
+              await tx.assessmentScore.update({
+                  where: { id: existingScore.id },
+                  data: {
+                    score: newScoreVal,
+                    isAbsent: s.isAbsent,
+                    isExempt: s.isExempt,
+                    version: nextVersion,
+                  },
+                });
+                savedScoresList.push({
+                  studentId: entry.studentId,
+                  assessmentComponentId: s.assessmentComponentId,
+                  version: nextVersion,
+                });
+              } else {
+                savedScoresList.push({
+                  studentId: entry.studentId,
+                  assessmentComponentId: s.assessmentComponentId,
+                  version: existingScore.version,
+                });
+              }
+            } else {
+              // Create new AssessmentScore
+              const createdScore = await tx.assessmentScore.create({
+                data: {
+                  tenantId: auth.tenantId,
+                  schoolId: auth.schoolId,
+                  subjectResultId: subjectResult.id,
+                  assessmentComponentId: s.assessmentComponentId,
+                  score: newScoreVal,
+                  maxScore: new Prisma.Decimal(comp.maxScore.toString()),
+                  weight: new Prisma.Decimal(comp.weight.toString()),
+                  isAbsent: s.isAbsent,
+                  isExempt: s.isExempt,
+                  provenance: ScoreProvenance.MANUAL,
+                  version: 1,
+                },
+              });
+
+              savedScoresList.push({
+                studentId: entry.studentId,
+                assessmentComponentId: s.assessmentComponentId,
+                version: 1,
+              });
+
+              await tx.scoreAuditLog.create({
+                data: {
+                  tenantId: auth.tenantId,
+                  schoolId: auth.schoolId,
+                  subjectResultId: subjectResult.id,
+                  assessmentScoreId: createdScore.id,
+                  studentId: entry.studentId,
+                  actorUserId: userId,
+                  actorRole: auth.role,
+                  previousScore: null,
+                  newScore: newScoreVal,
+                  previousIsAbsent: false,
+                  newIsAbsent: s.isAbsent,
+                  previousIsExempt: false,
+                  newIsExempt: s.isExempt,
+                  reason: "Initial draft score entry",
+                },
+              });
+            }
+          }
+
+          // Re-check completeness across all applicable components
+          const allScoresForStudent = await tx.assessmentScore.findMany({
+            where: { subjectResultId: subjectResult.id },
+          });
+
+          const studentScoreMap = new Map(allScoresForStudent.map((s) => [s.assessmentComponentId, s]));
+          let isComplete = true;
+
+          for (const comp of applicableComponents) {
+            const sc = studentScoreMap.get(comp.id);
+            if (!sc) {
+              isComplete = false;
+              break;
+            }
+            if (sc.score === null && !sc.isAbsent && !sc.isExempt) {
+              isComplete = false;
+              break;
+            }
+          }
+
+          const newResultVersion = subjectResult.version + 1;
+          await tx.subjectResult.update({
+            where: { id: subjectResult.id },
+            data: {
+              version: newResultVersion,
+              isIncomplete: !isComplete,
+            },
+          });
+
+          updatedVersions[entry.studentId] = newResultVersion;
+        }
+
+        // Ensure GradebookSubmission exists in DRAFT status
+        const existingSubm = await tx.gradebookSubmission.findFirst({
+          where: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            academicYearId: dto.academicYearId,
+            termId: dto.termId,
+            classId: dto.classId,
+            classArmId: targetArmId,
+            subjectId: dto.subjectId,
+          },
+        });
+
+        if (!existingSubm) {
+          await tx.gradebookSubmission.create({
+            data: {
+              tenantId: auth.tenantId,
+              schoolId: auth.schoolId,
+              academicYearId: dto.academicYearId,
+              termId: dto.termId,
+              classId: dto.classId,
+              classArmId: targetArmId,
+              subjectId: dto.subjectId,
+              status: WorkflowStatus.DRAFT,
+              version: 1,
+            },
+          });
+        }
+
+        return {
+          success: true,
+          status: "DRAFT",
+          scores: savedScoresList,
+          updatedVersions,
+        };
+      });
+  }
+
+  // -------------------------------------------------------------
+  // 3. SUBMIT GRADEBOOK (PRIMARY TEACHER GATE)
+  // -------------------------------------------------------------
+
+  async submitGradebook(userId: string, dto: SubmitGradebookDto) {
+    const auth = await this.authorizeTeacherAccess(userId, dto.schoolId, {
+      academicYearId: dto.academicYearId,
+      classId: dto.classId,
+      subjectId: dto.subjectId,
+      classArmId: dto.classArmId,
+    });
+
+    // Primary Teacher Gate
+    if (!auth.isPrimaryTeacher) {
+      throw new ForbiddenException({
+        code: "PRIMARY_TEACHER_REQUIRED",
+        message: "Only the designated primary teacher may submit the gradebook. Co-teachers and assistants may only save drafts.",
+      });
+    }
+
+    const targetArmId = dto.classArmId || null;
+
+    // Check submission state
+    const submission = await this.repo.getSubmission({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: dto.academicYearId,
+      termId: dto.termId,
+      classId: dto.classId,
+      subjectId: dto.subjectId,
+      classArmId: targetArmId,
+    });
+
+    if (submission && submission.status !== WorkflowStatus.DRAFT) {
+      throw new ConflictException({
+        code: "GRADEBOOK_NOT_DRAFT",
+        message: `Gradebook is currently in status '${submission.status}' and cannot be submitted.`,
+      });
+    }
+
+    // Completeness verification across all enrolled students
+    const applicableComponents = await this.repo.getApplicableComponents({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: dto.academicYearId,
+      termId: dto.termId,
+      classId: dto.classId,
+      subjectId: dto.subjectId,
+      classArmId: targetArmId,
+    });
+
+    if (applicableComponents.length === 0) {
+      throw new BadRequestException({
+        code: "NO_COMPONENTS_CONFIGURED",
+        message: "Cannot submit gradebook: No assessment components configured for this cohort.",
+      });
+    }
+
+    const enrollments = await this.repo.getEnrolledStudents({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: dto.academicYearId,
+      classId: dto.classId,
+      classArmId: targetArmId,
+    });
+
+    if (enrollments.length === 0) {
+      throw new BadRequestException({
+        code: "NO_ENROLLED_STUDENTS",
+        message: "Cannot submit gradebook: No active enrolled students found in this class cohort.",
+      });
+    }
+
+    const enrollmentIds = enrollments.map((e) => e.id);
+    const subjectResults = await this.repo.getSubjectResults({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: dto.academicYearId,
+      termId: dto.termId,
+      enrollmentIds,
+      subjectId: dto.subjectId,
+    });
+
+    const resultMap = new Map(subjectResults.map((sr) => [sr.enrollmentId, sr]));
+    const incompleteStudents: string[] = [];
+
+    for (const enrollment of enrollments) {
+      const result = resultMap.get(enrollment.id);
+      if (!result) {
+        incompleteStudents.push(`${enrollment.student.firstName} ${enrollment.student.lastName} (${enrollment.student.studentNumber}): No scores recorded`);
+        continue;
+      }
+
+      const scoreMap = new Map(result.scores.map((s) => [s.assessmentComponentId, s]));
+      for (const comp of applicableComponents) {
+        const sc = scoreMap.get(comp.id);
+        if (!sc || (sc.score === null && !sc.isAbsent && !sc.isExempt)) {
+          incompleteStudents.push(`${enrollment.student.firstName} ${enrollment.student.lastName}: Missing '${comp.title}'`);
+          break;
+        }
+      }
+    }
+
+    if (incompleteStudents.length > 0) {
+      throw new UnprocessableEntityException({
+        code: "INCOMPLETE_GRADEBOOK",
+        message: `Cannot submit gradebook: ${incompleteStudents.length} student(s) have incomplete assessment records. All components must be recorded (scored, absent, or exempt) prior to submission.`,
+        incompleteStudents,
+      });
+    }
+
+    // Submit in transaction
+    return this.repo.executeInTransaction(async (tx) => {
+      await this.repo.lockParentClass(tx, dto.classId);
+
+      const existingSubm = await tx.gradebookSubmission.findFirst({
+        where: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          classId: dto.classId,
+          classArmId: targetArmId,
+          subjectId: dto.subjectId,
+        },
+      });
+
+      let updatedSubm;
+      if (existingSubm) {
+        updatedSubm = await tx.gradebookSubmission.update({
+          where: { id: existingSubm.id },
+          data: {
+            status: WorkflowStatus.SUBMITTED,
+            submittedBy: userId,
+            submittedAt: new Date(),
+            version: { increment: 1 },
+          },
+        });
+      } else {
+        updatedSubm = await tx.gradebookSubmission.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            academicYearId: dto.academicYearId,
+            termId: dto.termId,
+            classId: dto.classId,
+            classArmId: targetArmId,
+            subjectId: dto.subjectId,
+            status: WorkflowStatus.SUBMITTED,
+            submittedBy: userId,
+            submittedAt: new Date(),
+            version: 1,
+          },
+        });
+      }
+
+      // Record WorkflowAuditLog
+      await tx.workflowAuditLog.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          gradebookSubmissionId: updatedSubm.id,
+          actorUserId: userId,
+          actorRole: auth.isPrimaryTeacher ? "PRIMARY_TEACHER" : "ADMIN",
+          fromStatus: WorkflowStatus.DRAFT,
+          toStatus: WorkflowStatus.SUBMITTED,
+          reason: "Teacher submitted gradebook for administrative review",
+        },
+      });
+
+      return {
+        success: true,
+        submissionId: updatedSubm.id,
+        status: WorkflowStatus.SUBMITTED,
+        submittedAt: updatedSubm.submittedAt,
+      };
+    });
+  }
+}

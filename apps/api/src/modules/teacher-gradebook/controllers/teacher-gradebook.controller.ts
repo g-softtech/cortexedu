@@ -1,0 +1,53 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Query,
+  Req,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from "@nestjs/common";
+import { TeacherGradebookService } from "../services/teacher-gradebook.service.js";
+import {
+  GetGradebookMatrixQueryDto,
+  SaveDraftGradebookDto,
+  SubmitGradebookDto,
+} from "../dto/teacher-gradebook.dto.js";
+import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
+
+@Controller("api/v1/academics/teacher-gradebook")
+@UseGuards(JwtAuthGuard)
+export class TeacherGradebookController {
+  constructor(private readonly service: TeacherGradebookService) {}
+
+  @Get("matrix")
+  async getMatrix(
+    @Req() req: any,
+    @Query() query: GetGradebookMatrixQueryDto
+  ) {
+    const data = await this.service.getMatrix(req.user.sub, query);
+    return { success: true, data };
+  }
+
+  @Post("save-draft")
+  @HttpCode(HttpStatus.OK)
+  async saveDraft(
+    @Req() req: any,
+    @Body() dto: SaveDraftGradebookDto
+  ) {
+    const data = await this.service.saveDraft(req.user.sub, dto);
+    return { success: true, data };
+  }
+
+  @Post("submit")
+  @HttpCode(HttpStatus.OK)
+  async submitGradebook(
+    @Req() req: any,
+    @Body() dto: SubmitGradebookDto
+  ) {
+    const data = await this.service.submitGradebook(req.user.sub, dto);
+    return { success: true, data };
+  }
+}

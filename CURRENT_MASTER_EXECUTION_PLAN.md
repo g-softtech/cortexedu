@@ -2047,7 +2047,7 @@ No sub-phase will be marked complete or locked until:
     - Timetable recovery branch: Preserved at `9dfadbc663855a708acf0aeb99bdfd80da344ca0`.
     - Database backup under `scratch/` preserved intact.
   - **Push Status:** Verified zero remote configured (`git remote -v` empty; zero pushes).
-- **Explicit Stage 4 Implementation Authorization Gate:**
+- **Stage 4 Implementation Authorization (25 October 2026):**
   - **Stage 1 (Database Cleanup), Stage 2 (Schema & DB Integrity), and Stage 3 (Gradebook Configuration & Validation) are fully completed, verified, accepted, and locked.**
-  - **Step 5E Stage 4: Teacher Score Entry & Concurrency Controls remains strictly blocked pending explicit owner review and authorization.**
-  - Do not implement score entry grids, autosave mechanisms, or optimistic concurrency locks until authorized.
+  - **Step 5E Stage 4: Teacher Score Entry & Concurrency Controls authorized by owner.**
+  - Reconciled school-specific grading policy review: Stage 4 enforces raw score entry, component-level persistence (`AssessmentScore`), range validation, absence/exemption mutual exclusion, autosave, version-based optimistic concurrency (`expectedVersion`), and primary-teacher submission workflow without hardcoded grading scales. Total score calculation and grade classification remain assigned to Stage 5.

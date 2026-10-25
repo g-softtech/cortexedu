@@ -364,8 +364,125 @@ export class TeacherGradebookService {
 
     // Execute atomic save within transaction
     return this.repo.executeInTransaction(async (tx) => {
-      // 1. Row lock on parent Class to synchronize with configuration mutations
+      // 1. Row lock on parent Class to synchronize with configuration mutations and competing submissions
       await this.repo.lockParentClass(tx, dto.classId);
+
+      // 1b. Re-verify submission status under the class lock (authoritative integrity check)
+      if (targetArmId !== null) {
+        // Arm-specific gradebook save: check exact arm submission
+        const armSubm = await tx.gradebookSubmission.findFirst({
+          where: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            academicYearId: dto.academicYearId,
+            termId: dto.termId,
+            classId: dto.classId,
+            classArmId: targetArmId,
+            subjectId: dto.subjectId,
+          },
+        });
+        if (armSubm && armSubm.status !== WorkflowStatus.DRAFT) {
+          throw new ConflictException({
+            code: "GRADEBOOK_LOCKED",
+            message: `Cannot edit scores: Arm gradebook has already been submitted or locked (status: ${armSubm.status}).`,
+          });
+        }
+
+        // Also check if parent class-wide gradebook was submitted
+        const classWideSubm = await tx.gradebookSubmission.findFirst({
+          where: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            academicYearId: dto.academicYearId,
+            termId: dto.termId,
+            classId: dto.classId,
+            classArmId: null,
+            subjectId: dto.subjectId,
+          },
+        });
+        if (classWideSubm && classWideSubm.status !== WorkflowStatus.DRAFT) {
+          throw new ConflictException({
+            code: "GRADEBOOK_LOCKED",
+            message: `Cannot edit scores: Parent class-wide gradebook has already been submitted or locked (status: ${classWideSubm.status}).`,
+          });
+        }
+      } else {
+        // Class-wide gradebook save: check class-wide submission
+        const classWideSubm = await tx.gradebookSubmission.findFirst({
+          where: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            academicYearId: dto.academicYearId,
+            termId: dto.termId,
+            classId: dto.classId,
+            classArmId: null,
+            subjectId: dto.subjectId,
+          },
+        });
+        if (classWideSubm && classWideSubm.status !== WorkflowStatus.DRAFT) {
+          throw new ConflictException({
+            code: "GRADEBOOK_LOCKED",
+            message: `Cannot edit scores: Class-wide gradebook has already been submitted or locked (status: ${classWideSubm.status}).`,
+          });
+        }
+
+        // Also check if any arm of this class was individually submitted or locked
+        const lockedArmSubmissions = await tx.gradebookSubmission.findMany({
+          where: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            academicYearId: dto.academicYearId,
+            termId: dto.termId,
+            classId: dto.classId,
+            subjectId: dto.subjectId,
+            classArmId: { not: null },
+            status: { not: WorkflowStatus.DRAFT },
+          },
+        });
+        if (lockedArmSubmissions.length > 0) {
+          const lockedArmIds = new Set(lockedArmSubmissions.map((s) => s.classArmId));
+          const entryEnrollmentIds = entries.map((e) => e.enrollmentId);
+          const studentArmEnrollments = await tx.studentEnrollment.findMany({
+            where: { id: { in: entryEnrollmentIds } },
+            select: { id: true, classArmId: true, student: { select: { firstName: true, lastName: true } } },
+          });
+          const conflictingStudent = studentArmEnrollments.find(
+            (se) => se.classArmId && lockedArmIds.has(se.classArmId)
+          );
+          if (conflictingStudent) {
+            throw new ConflictException({
+              code: "GRADEBOOK_LOCKED",
+              message: `Cannot edit scores: Student ${conflictingStudent.student.firstName} ${conflictingStudent.student.lastName} belongs to an arm gradebook that has already been submitted or locked.`,
+            });
+          }
+        }
+      }
+
+      // 1c. Re-verify component applicability under the class lock
+      const usedComponentIds = Array.from(
+        new Set(entries.flatMap((e) => e.scores.map((s) => s.assessmentComponentId)))
+      );
+      const activeComponents = await tx.assessmentComponent.findMany({
+        where: {
+          id: { in: usedComponentIds },
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          classId: dto.classId,
+          subjectId: dto.subjectId,
+          OR: [
+            { classArmId: targetArmId },
+            { classArmId: null },
+          ],
+        },
+      });
+      if (activeComponents.length !== usedComponentIds.length) {
+        throw new UnprocessableEntityException({
+          code: "COMPONENT_SCOPE_MISMATCH",
+          message: "One or more assessment components are no longer active or have been altered.",
+        });
+      }
 
       const updatedVersions: Record<string, number> = {};
       const savedScoresList: Array<{ studentId: string; assessmentComponentId: string; version: number }> = [];
@@ -712,6 +829,34 @@ export class TeacherGradebookService {
           subjectId: dto.subjectId,
         },
       });
+
+      if (existingSubm && existingSubm.status !== WorkflowStatus.DRAFT) {
+        throw new ConflictException({
+          code: "GRADEBOOK_NOT_DRAFT",
+          message: `Gradebook is currently in status '${existingSubm.status}' and cannot be submitted.`,
+        });
+      }
+
+      // If submitting an arm gradebook, ensure parent class-wide is not already submitted/locked
+      if (targetArmId !== null) {
+        const classWideSubm = await tx.gradebookSubmission.findFirst({
+          where: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            academicYearId: dto.academicYearId,
+            termId: dto.termId,
+            classId: dto.classId,
+            classArmId: null,
+            subjectId: dto.subjectId,
+          },
+        });
+        if (classWideSubm && classWideSubm.status !== WorkflowStatus.DRAFT) {
+          throw new ConflictException({
+            code: "GRADEBOOK_NOT_DRAFT",
+            message: `Parent class-wide gradebook is currently in status '${classWideSubm.status}' and cannot be submitted.`,
+          });
+        }
+      }
 
       let updatedSubm;
       if (existingSubm) {

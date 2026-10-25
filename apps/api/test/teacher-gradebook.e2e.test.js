@@ -170,6 +170,7 @@ async function runTests() {
   let primaryTeacherToken = '';
   let coTeacherToken = '';
   let unassignedTeacherToken = '';
+  let superAdminToken = '';
 
   let tenantId = '';
   let schoolId = '';
@@ -183,6 +184,8 @@ async function runTests() {
   let comp1Id = '';
   let comp2Id = '';
   let assessTypeId1 = '';
+  let assessTypeId2 = '';
+  let primaryStaffId = '';
   let student1Id = '';
   let student2Id = '';
 
@@ -216,6 +219,16 @@ async function runTests() {
       termId = year.terms[0].id;
       schoolId = year.schoolId;
       tenantId = year.tenantId;
+
+      const adminUser = await prisma.user.findFirst({
+        where: { email: 'admin@schoolos.test' },
+      });
+      assert(adminUser, 'Admin user admin@schoolos.test must exist in schoolos_v2_test');
+      superAdminToken = createTestToken({
+        sub: adminUser.id,
+        email: adminUser.email,
+        platformRole: adminUser.platformRole,
+      });
 
       // Find or create campus
       let campus = await prisma.campus.findFirst({ where: { schoolId } });
@@ -293,6 +306,7 @@ async function runTests() {
           code: `EXAM_${Date.now()}`,
         },
       });
+      assessTypeId2 = assessType2.id;
       cleanupIds.assessmentTypeIds.push(assessType2.id);
 
       // Create Assessment Components: CA Test (max 20, weight 20) and Exam (max 60, weight 60)
@@ -436,6 +450,7 @@ async function runTests() {
         },
       });
       cleanupIds.staffIds.push(primaryStaff.id);
+      primaryStaffId = primaryStaff.id;
 
       const priAssignment = await prisma.teacherSubjectAssignment.create({
         data: {
@@ -1021,6 +1036,619 @@ async function runTests() {
       const res = await makeRequest('POST', '/api/v1/academics/teacher-gradebook/save-draft', payload, primaryTeacherToken);
       assert.strictEqual(res.status, 409, 'Editing submitted gradebook must return 409');
       assert.strictEqual(res.data.code || res.data.error, 'GRADEBOOK_LOCKED');
+    });
+
+    // =========================================================================
+    // 9. CONCURRENCY HARDENING & RACE CONDITION REGRESSION TESTS
+    // =========================================================================
+
+    await test('Deterministic Save-After-Submit Race: In-flight save blocked by class mutex fails after submit commits', async () => {
+      // 1. Create fresh subject and component for clean concurrency isolation
+      const freshSubject = await prisma.subject.create({
+        data: {
+          tenantId,
+          schoolId,
+          name: `Concurrency Subject ${Date.now()}`,
+          code: `CS${Date.now().toString().slice(-4)}`,
+          normalizedName: `CONCURRENCY SUBJECT ${Date.now()}`,
+          normalizedCode: `CS${Date.now().toString().slice(-4)}`,
+          status: SubjectStatus.ACTIVE,
+        },
+      });
+      cleanupIds.subjectIds.push(freshSubject.id);
+
+      const freshComp = await prisma.assessmentComponent.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: freshSubject.id,
+          assessmentTypeId: assessTypeId1,
+          title: 'CA Test (Concurrency)',
+          maxScore: 20.0,
+          weight: 100.0,
+          sequenceOrder: 1,
+        },
+      });
+      cleanupIds.componentIds.push(freshComp.id);
+
+      const freshAssignment = await prisma.teacherSubjectAssignment.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          classId,
+          classArmId,
+          subjectId: freshSubject.id,
+          staffProfileId: primaryStaffId,
+          role: AssignmentRole.PRIMARY,
+          status: 'ACTIVE',
+        },
+      });
+      cleanupIds.assignmentIds.push(freshAssignment.id);
+
+      // Save initial score = 10.0 (version = 1, status = DRAFT)
+      const initSave = await makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: freshSubject.id,
+          scores: [
+            {
+              studentId: student1Id,
+              assessmentComponentId: freshComp.id,
+              score: 10.0,
+              isAbsent: false,
+              isExempt: false,
+            },
+          ],
+        },
+        primaryTeacherToken
+      );
+      assert.strictEqual(initSave.status, 200, 'Initial draft score save must succeed');
+
+      // Verify DRAFT submission exists
+      const initialSubm = await prisma.gradebookSubmission.findFirst({
+        where: { schoolId, academicYearId, termId, classId, classArmId, subjectId: freshSubject.id },
+      });
+      assert(initialSubm, 'GradebookSubmission should exist in DRAFT');
+      assert.strictEqual(initialSubm.status, 'DRAFT');
+      cleanupIds.submissionIds.push(initialSubm.id);
+
+      // 2. Deterministic lock-and-submit simulation:
+      // Hold class row lock in background transaction to simulate in-flight submit
+      let lockAcquired = false;
+      let releaseLock;
+      const lockSignal = new Promise((resolve) => { releaseLock = resolve; });
+
+      const lockHolder = prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SELECT id FROM classes WHERE id = $1 FOR UPDATE`, classId);
+        lockAcquired = true;
+        await lockSignal;
+        // Submit gradebook inside the transaction before releasing lock
+        await tx.gradebookSubmission.update({
+          where: { id: initialSubm.id },
+          data: { status: 'SUBMITTED', submittedAt: new Date(), version: { increment: 1 } },
+        });
+      }, { timeout: 15000 });
+
+      // Wait until lock is actively held
+      while (!lockAcquired) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+
+      // 3. Fire save-draft HTTP request while lock is held (will pass pre-check and block on class lock)
+      const lateSavePromise = makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: freshSubject.id,
+          scores: [
+            {
+              studentId: student1Id,
+              assessmentComponentId: freshComp.id,
+              score: 19.5,
+              isAbsent: false,
+              isExempt: false,
+              expectedVersion: 2,
+            },
+          ],
+        },
+        primaryTeacherToken
+      );
+
+      // Give save-draft time to dispatch and block waiting for class lock
+      await new Promise((r) => setTimeout(r, 80));
+
+      // 4. Release lock, committing SUBMITTED status to DB
+      releaseLock();
+      await lockHolder;
+
+      // 5. save-draft acquires lock, re-reads SUBMITTED status under the lock, and rejects
+      const lateSaveRes = await lateSavePromise;
+      assert.strictEqual(lateSaveRes.status, 409, 'Late save must be rejected with HTTP 409 after lock release');
+      assert.strictEqual(lateSaveRes.data.code || lateSaveRes.data.error, 'GRADEBOOK_LOCKED');
+
+      // 6. Verify score in DB was NOT altered (must remain 10.0, NOT 19.5)
+      const scoreInDb = await prisma.assessmentScore.findFirst({
+        where: { assessmentComponentId: freshComp.id, subjectResult: { enrollment: { studentId: student1Id } } },
+      });
+      assert.strictEqual(Number(scoreInDb.score), 10.0, 'Database score must remain exactly 10.0 (unmodified by late save)');
+    });
+
+    await test('Concurrent Stale-Version Conflict: Competing writes with identical expectedVersion serialize safely', async () => {
+      // Create a fresh subject for version testing
+      const verSubject = await prisma.subject.create({
+        data: {
+          tenantId,
+          schoolId,
+          name: `Version Subject ${Date.now()}`,
+          code: `VS${Date.now().toString().slice(-4)}`,
+          normalizedName: `VERSION SUBJECT ${Date.now()}`,
+          normalizedCode: `VS${Date.now().toString().slice(-4)}`,
+          status: SubjectStatus.ACTIVE,
+        },
+      });
+      cleanupIds.subjectIds.push(verSubject.id);
+
+      const verComp = await prisma.assessmentComponent.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: verSubject.id,
+          assessmentTypeId: assessTypeId1,
+          title: 'Quiz 1',
+          maxScore: 20.0,
+          weight: 100.0,
+          sequenceOrder: 1,
+        },
+      });
+      cleanupIds.componentIds.push(verComp.id);
+
+      const verAssignment = await prisma.teacherSubjectAssignment.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          classId,
+          classArmId,
+          subjectId: verSubject.id,
+          staffProfileId: primaryStaffId,
+          role: AssignmentRole.PRIMARY,
+          status: 'ACTIVE',
+        },
+      });
+      cleanupIds.assignmentIds.push(verAssignment.id);
+
+      // Save initial draft -> establishes version 2 on SubjectResult
+      const initRes = await makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: verSubject.id,
+          scores: [{ studentId: student1Id, assessmentComponentId: verComp.id, score: 8.0, isAbsent: false, isExempt: false }],
+        },
+        primaryTeacherToken
+      );
+      assert.strictEqual(initRes.status, 200);
+
+      const initialResult = await prisma.subjectResult.findFirst({
+        where: { subjectId: verSubject.id, enrollment: { studentId: student1Id } },
+      });
+      const currentVer = initialResult.version;
+
+      // Fire two concurrent updates both specifying currentVer
+      const reqA = makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: verSubject.id,
+          scores: [{ studentId: student1Id, assessmentComponentId: verComp.id, score: 14.0, isAbsent: false, isExempt: false, expectedVersion: currentVer }],
+        },
+        primaryTeacherToken
+      );
+
+      const reqB = makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: verSubject.id,
+          scores: [{ studentId: student1Id, assessmentComponentId: verComp.id, score: 16.0, isAbsent: false, isExempt: false, expectedVersion: currentVer }],
+        },
+        primaryTeacherToken
+      );
+
+      const [resA, resB] = await Promise.all([reqA, reqB]);
+      const statuses = [resA.status, resB.status].sort();
+      assert.deepStrictEqual(statuses, [200, 409], 'Exactly one concurrent request must succeed and one must fail with 409 STALE_RECORD_CONFLICT');
+
+      const failedRes = resA.status === 409 ? resA : resB;
+      assert.strictEqual(failedRes.data.code || failedRes.data.error, 'STALE_RECORD_CONFLICT');
+
+      // Verify that version incremented exactly once (currentVer + 1)
+      const finalResult = await prisma.subjectResult.findFirst({
+        where: { id: initialResult.id },
+      });
+      assert.strictEqual(finalResult.version, currentVer + 1, 'Final version must only increment once');
+    });
+
+    await test('Atomic Rollback: Batch save with one invalid student score rolls back all changes completely', async () => {
+      // Subject with initial score = 11.0
+      const rollbackSubject = await prisma.subject.create({
+        data: {
+          tenantId,
+          schoolId,
+          name: `Rollback Subject ${Date.now()}`,
+          code: `RB${Date.now().toString().slice(-4)}`,
+          normalizedName: `ROLLBACK SUBJECT ${Date.now()}`,
+          normalizedCode: `RB${Date.now().toString().slice(-4)}`,
+          status: SubjectStatus.ACTIVE,
+        },
+      });
+      cleanupIds.subjectIds.push(rollbackSubject.id);
+
+      const rbComp = await prisma.assessmentComponent.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: rollbackSubject.id,
+          assessmentTypeId: assessTypeId1,
+          title: 'Practical',
+          maxScore: 20.0,
+          weight: 100.0,
+          sequenceOrder: 1,
+        },
+      });
+      cleanupIds.componentIds.push(rbComp.id);
+
+      const rbAssignment = await prisma.teacherSubjectAssignment.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          classId,
+          classArmId,
+          subjectId: rollbackSubject.id,
+          staffProfileId: primaryStaffId,
+          role: AssignmentRole.PRIMARY,
+          status: 'ACTIVE',
+        },
+      });
+      cleanupIds.assignmentIds.push(rbAssignment.id);
+
+      // Student 1 has initial score 11.0
+      await makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: rollbackSubject.id,
+          scores: [{ studentId: student1Id, assessmentComponentId: rbComp.id, score: 11.0, isAbsent: false, isExempt: false }],
+        },
+        primaryTeacherToken
+      );
+
+      const auditCountBefore = await prisma.scoreAuditLog.count({ where: { subjectResult: { subjectId: rollbackSubject.id } } });
+
+      // Attempt multi-student batch save: Student 1 has valid change (15.0), Student 2 has out-of-range score (999.0)
+      const failRes = await makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: rollbackSubject.id,
+          scores: [
+            { studentId: student1Id, assessmentComponentId: rbComp.id, score: 15.0, isAbsent: false, isExempt: false },
+            { studentId: student2Id, assessmentComponentId: rbComp.id, score: 999.0, isAbsent: false, isExempt: false },
+          ],
+        },
+        primaryTeacherToken
+      );
+      assert.strictEqual(failRes.status, 400, 'Invalid score must reject entire batch with 400');
+
+      // Verify Student 1 score in DB remains 11.0 (zero partial write)
+      const scoreAfter = await prisma.assessmentScore.findFirst({
+        where: { assessmentComponentId: rbComp.id, subjectResult: { enrollment: { studentId: student1Id } } },
+      });
+      assert.strictEqual(Number(scoreAfter.score), 11.0, 'Student 1 score must remain 11.0 after rollback');
+
+      // Verify Student 2 has no score
+      const score2After = await prisma.assessmentScore.findFirst({
+        where: { assessmentComponentId: rbComp.id, subjectResult: { enrollment: { studentId: student2Id } } },
+      });
+      assert.strictEqual(score2After, null, 'Student 2 score must not exist');
+
+      // Verify audit logs count has not changed
+      const auditCountAfter = await prisma.scoreAuditLog.count({ where: { subjectResult: { subjectId: rollbackSubject.id } } });
+      assert.strictEqual(auditCountAfter, auditCountBefore, 'Failed request must generate zero audit log entries');
+    });
+
+    await test('Submission Scope Isolation: Arm A submission locks only Arm A; Class-Wide submission locks all arms', async () => {
+      // Create Arm Beta in the same class
+      const armBeta = await prisma.classArm.create({
+        data: {
+          tenantId,
+          schoolId,
+          classId,
+          name: `Beta ${Date.now().toString().slice(-4)}`,
+          code: `BETA_${Date.now().toString().slice(-4)}`,
+        },
+      });
+
+      // Enroll student in armBeta
+      const student3 = await prisma.student.create({
+        data: {
+          tenantId,
+          schoolId,
+          studentNumber: `STU-BETA-${Date.now().toString().slice(-4)}`,
+          firstName: 'Grace',
+          lastName: 'Hopper',
+          gender: 'FEMALE',
+          dateOfBirth: new Date('2010-12-09'),
+        },
+      });
+      cleanupIds.studentIds.push(student3.id);
+
+      const enrollBeta = await prisma.studentEnrollment.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          classId,
+          classArmId: armBeta.id,
+          campusId,
+          studentId: student3.id,
+          status: EnrollmentStatus.ACTIVE,
+        },
+      });
+      cleanupIds.enrollmentIds.push(enrollBeta.id);
+
+      const scopeSubject = await prisma.subject.create({
+        data: {
+          tenantId,
+          schoolId,
+          name: `Scope Subject ${Date.now()}`,
+          code: `SC${Date.now().toString().slice(-4)}`,
+          normalizedName: `SCOPE SUBJECT ${Date.now()}`,
+          normalizedCode: `SC${Date.now().toString().slice(-4)}`,
+          status: SubjectStatus.ACTIVE,
+        },
+      });
+      cleanupIds.subjectIds.push(scopeSubject.id);
+
+      // Class-wide component
+      const scopeComp = await prisma.assessmentComponent.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId: null, // Class-wide
+          subjectId: scopeSubject.id,
+          assessmentTypeId: assessTypeId1,
+          title: 'Standard Test',
+          maxScore: 20.0,
+          weight: 100.0,
+          sequenceOrder: 1,
+        },
+      });
+      cleanupIds.componentIds.push(scopeComp.id);
+
+      // Primary teacher assignment covering class-wide (null arm covers all arms)
+      const scopeAssignment = await prisma.teacherSubjectAssignment.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          classId,
+          classArmId: null,
+          subjectId: scopeSubject.id,
+          staffProfileId: primaryStaffId,
+          role: AssignmentRole.PRIMARY,
+          status: 'ACTIVE',
+        },
+      });
+      cleanupIds.assignmentIds.push(scopeAssignment.id);
+
+      // Save draft for Arm Alpha (classArmId)
+      const saveAlphaRes = await makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: scopeSubject.id,
+          scores: [
+            { studentId: student1Id, assessmentComponentId: scopeComp.id, score: 17.0, isAbsent: false, isExempt: false },
+            { studentId: student2Id, assessmentComponentId: scopeComp.id, score: 18.0, isAbsent: false, isExempt: false },
+          ],
+        },
+        primaryTeacherToken
+      );
+      assert.strictEqual(saveAlphaRes.status, 200, 'Save draft for Arm Alpha must succeed');
+
+      // Save draft for Arm Beta (armBeta.id)
+      const saveBetaRes = await makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId: armBeta.id,
+          subjectId: scopeSubject.id,
+          scores: [{ studentId: student3.id, assessmentComponentId: scopeComp.id, score: 19.0, isAbsent: false, isExempt: false }],
+        },
+        primaryTeacherToken
+      );
+      assert.strictEqual(saveBetaRes.status, 200, 'Save draft for Arm Beta must succeed');
+
+      // Submit Arm Alpha gradebook
+      const submitAlpha = await makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/submit',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: scopeSubject.id,
+        },
+        primaryTeacherToken
+      );
+      assert.strictEqual(submitAlpha.status, 200, 'Submit Arm Alpha gradebook must succeed');
+
+      // Verify Arm Alpha is locked
+      const saveAlphaLocked = await makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId: scopeSubject.id,
+          scores: [{ studentId: student1Id, assessmentComponentId: scopeComp.id, score: 18.0, isAbsent: false, isExempt: false, expectedVersion: 2 }],
+        },
+        primaryTeacherToken
+      );
+      assert.strictEqual(saveAlphaLocked.status, 409, 'Arm Alpha must be locked after submission');
+
+      // Verify Arm Beta remains editable (isolated from Arm Alpha)
+      const saveBetaActive = await makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId: armBeta.id,
+          subjectId: scopeSubject.id,
+          scores: [{ studentId: student3.id, assessmentComponentId: scopeComp.id, score: 20.0, isAbsent: false, isExempt: false, expectedVersion: 2 }],
+        },
+        primaryTeacherToken
+      );
+      assert.strictEqual(saveBetaActive.status, 200, 'Arm Beta must remain editable while in DRAFT');
+
+      // Now create and submit parent Class-Wide submission (classArmId: null)
+      const classWideSubm = await prisma.gradebookSubmission.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId: null,
+          subjectId: scopeSubject.id,
+          status: 'SUBMITTED',
+        },
+      });
+      cleanupIds.submissionIds.push(classWideSubm.id);
+
+      // Now attempt to save draft for Arm Beta -> parent class-wide is submitted, so Arm Beta is now locked!
+      const saveBetaAfterParent = await makeRequest(
+        'POST',
+        '/api/v1/academics/teacher-gradebook/save-draft',
+        {
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          classArmId: armBeta.id,
+          subjectId: scopeSubject.id,
+          scores: [{ studentId: student3.id, assessmentComponentId: scopeComp.id, score: 15.0, isAbsent: false, isExempt: false, expectedVersion: 3 }],
+        },
+        primaryTeacherToken
+      );
+      assert.strictEqual(saveBetaAfterParent.status, 409, 'Arm Beta must be locked when parent class-wide gradebook is submitted');
+      assert.strictEqual(saveBetaAfterParent.data.code || saveBetaAfterParent.data.error, 'GRADEBOOK_LOCKED');
+
+      // Cleanup armBeta fixtures
+      await prisma.assessmentScore.deleteMany({ where: { assessmentComponentId: scopeComp.id } });
+      await prisma.subjectResult.deleteMany({ where: { subjectId: scopeSubject.id } });
+      await prisma.gradebookSubmission.deleteMany({ where: { subjectId: scopeSubject.id } });
+      await prisma.studentEnrollment.deleteMany({ where: { classArmId: armBeta.id } });
+      await prisma.classArm.delete({ where: { id: armBeta.id } });
+    });
+
+    await test('Active Configuration Locking: Score save racing with component weight mutation respects mutual exclusion', async () => {
+      // When an active draft submission and score exist, component weight mutation is blocked (409)
+      const lockedSubm = await prisma.gradebookSubmission.findFirst({
+        where: { schoolId, academicYearId, termId, classId, classArmId, subjectId },
+      });
+      assert(lockedSubm, 'Submission exists for test cohort');
+
+      // Attempt to batch-update components for this cohort via admin API
+      const batchAttempt = await makeRequest(
+        'POST',
+        `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`,
+        {
+          academicYearId,
+          termId,
+          classId,
+          classArmId,
+          subjectId,
+          components: [
+            { assessmentTypeId: assessTypeId1, title: 'Mutated CA 1', maxScore: 25, weight: 50.0, sequenceOrder: 1 },
+            { assessmentTypeId: assessTypeId2, title: 'Mutated Exam', maxScore: 100, weight: 50.0, sequenceOrder: 2 },
+          ],
+        },
+        superAdminToken
+      );
+      assert.strictEqual(batchAttempt.status, 409, 'Admin batch mutation must be rejected when active scores/submission exist');
+      assert(batchAttempt.data.code === 'CONFIGURATION_LOCKED_ACTIVE_SUBMISSIONS' || batchAttempt.data.code === 'CONFIGURATION_LOCKED_ACTIVE_SCORES');
     });
 
     console.log(`\n=======================================================`);

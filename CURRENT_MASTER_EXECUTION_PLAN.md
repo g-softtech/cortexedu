@@ -2002,7 +2002,7 @@ No sub-phase will be marked complete or locked until:
     - Documented active configuration locking rule and concurrency-safe weight validation for Stage 3.
     - Documented component scope matching validation for Stage 4.
     - Documented transactional status synchronization and mandatory reopening reasons for Stage 6.
-    - Checkpoint Commit: d3903e6 (docs(academics): reconcile report card requirements and configuration integrity contracts).
+    - Checkpoint Commit: 42d5f3a (docs(academics): reconcile report card requirements and configuration integrity contracts).
     - Push Status: Verified zero remote configured (git remote -v empty; zero pushes).
     - Working-Tree State: Clean (untracked scratch/ safely preserves pre-cleanup database backup).
     - Next Roadmap Position: Step 5E Stage 3 (Gradebook Configuration & Validation) authorized and executed.
@@ -2041,13 +2041,53 @@ No sub-phase will be marked complete or locked until:
     - Total Stage 3 tests: **55 / 55 tests passed (100%)**.
     - API Build: `pnpm --filter @schoolos/api build` passed cleanly (exit code 0; `tsc`).
     - Web Build: `pnpm --filter @schoolos/web build` passed cleanly (exit code 0; Turbopack).
+  - **Checkpoints:** Initial implementation commit `f29a294`; finalization and acceptance gate commit `45011aa`.
   - **Reconciliation & Safeguards:**
     - `schoolos_v2_test`: Verified safe, zero drift, zero timetable pollution.
     - `schoolos_v2_dev`: Untouched and frozen (21 tables, 5 migrations).
     - Timetable recovery branch: Preserved at `9dfadbc663855a708acf0aeb99bdfd80da344ca0`.
     - Database backup under `scratch/` preserved intact.
   - **Push Status:** Verified zero remote configured (`git remote -v` empty; zero pushes).
-- **Stage 4 Implementation Authorization (25 October 2026):**
-  - **Stage 1 (Database Cleanup), Stage 2 (Schema & DB Integrity), and Stage 3 (Gradebook Configuration & Validation) are fully completed, verified, accepted, and locked.**
-  - **Step 5E Stage 4: Teacher Score Entry & Concurrency Controls authorized by owner.**
-  - Reconciled school-specific grading policy review: Stage 4 enforces raw score entry, component-level persistence (`AssessmentScore`), range validation, absence/exemption mutual exclusion, autosave, version-based optimistic concurrency (`expectedVersion`), and primary-teacher submission workflow without hardcoded grading scales. Total score calculation and grade classification remain assigned to Stage 5.
+- **Step 5E Stage 4: Teacher Score Entry & Concurrency Controls Execution & Hardening Ledger (25 October 2026):**
+  - **Authorization:** Stage 4 implementation and subsequent bounded concurrency correction authorized by owner.
+  - **Defect Addressed (TOCTOU Race Condition):**
+    - Audit identified a Time-of-Check to Time-of-Use (TOCTOU) race condition in `TeacherGradebookService.saveDraft`: gradebook submission status was validated before the interactive transaction, allowing an in-flight save request to acquire the class lock *after* a competing `submitGradebook` operation had already committed a `SUBMITTED` state, resulting in unauthorized score modifications on submitted gradebooks.
+  - **Bounded Correction & Lock Protocol:**
+    - **Uniform Lock Order Barrier:** All competing write operations (`batchSaveComponents`, `saveDraft`, `submitGradebook`) share the identical locking primitive: `SELECT id FROM classes WHERE id = $1 FOR UPDATE`. Because each operation locks the parent class row *first* as its initial statement inside the transaction, lock acquisition order is strictly uniform, eliminating deadlocks and lock inversions.
+    - **In-Transaction Re-Read & Authoritative Validation:**
+      - In `saveDraft`, after acquiring the parent class row mutex, re-reads the authoritative `GradebookSubmission` state under the lock.
+      - **Arm-Specific Scoping:** If saving an arm-specific gradebook (`classArmId != null`), verifies that neither the target arm submission nor the parent class-wide submission (`classArmId: null`) is in a submitted/locked state (`status != 'DRAFT'`).
+      - **Class-Wide Scoping:** If saving a class-wide gradebook (`classArmId == null`), verifies class-wide submission status AND verifies that no student in the batch belongs to an arm whose individual gradebook has already been submitted or locked.
+      - **Component Scope Applicability:** Re-verifies component applicability under the class lock to reject concurrent component deletion/alteration (`COMPONENT_SCOPE_MISMATCH`).
+      - **Optimistic Concurrency & Atomic Writes:** Validates `expectedVersion` per `SubjectResult`. Increments version, writes `AssessmentScore` records, and atomically appends `ScoreAuditLog` records within the same transaction.
+    - In `submitGradebook`, after acquiring the parent class row mutex, re-verifies that `status === 'DRAFT'` and that parent class-wide submission is not already submitted, preventing concurrent double-submissions or duplicate workflow logs.
+  - **Files Modified / Extended:**
+    - Backend: `apps/api/src/modules/teacher-gradebook/services/teacher-gradebook.service.ts` (in-transaction re-read, class mutex, arm/class-wide submission isolation).
+    - Tests: `apps/api/test/teacher-gradebook.e2e.test.js` (extended with tests 18–22 covering deterministic save-after-submit race, concurrent stale-version serialization, atomic rollback, submission scope isolation, and active configuration locking).
+  - **Automated Verification Results (97 / 97 Tests Passing):**
+    - Teacher Gradebook API E2E Suite (`apps/api/test/teacher-gradebook.e2e.test.js`): **22 / 22 PASSED (100%)** against `schoolos_v2_test` on dedicated port 3016.
+      - Test 18 (Deterministic Save-After-Submit Race): Confirmed late save blocked by class mutex fails with HTTP 409 `GRADEBOOK_LOCKED`; database score verified unchanged.
+      - Test 19 (Concurrent Stale-Version Conflict): Confirmed competing writes with identical `expectedVersion` serialize safely (1 success, 1 conflict, version increments exactly once).
+      - Test 20 (Atomic Rollback): Confirmed invalid student score rolls back entire batch (0 partial writes, 0 version increments, 0 audit log entries).
+      - Test 21 (Submission Scope Isolation): Confirmed Arm A submission locks Arm A while Arm B remains editable; parent class-wide submission locks all arms.
+      - Test 22 (Active Configuration Locking): Confirmed component weight mutation is blocked (HTTP 409) while active scores/submission exist.
+    - Teacher Gradebook Frontend Suite (`apps/web/test/teacher-gradebook.frontend.test.mjs`): **6 / 6 PASSED (100%)**.
+    - Gradebook Config E2E Suite (`apps/api/test/gradebook-config.e2e.test.js`): **39 / 39 PASSED (100%)**.
+    - Grading Scale & Decimal Tolerance Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12 / 12 PASSED (100%)**.
+    - Gradebook Config Frontend Suite (`apps/web/test/gradebook-config.frontend.test.mjs`): **4 / 4 PASSED (100%)**.
+    - Database Gradebook Storage Integrity Suite (`packages/database/test/gradebook.integrity.test.js`): **14 / 14 PASSED (100%)** against `schoolos_v2_test`.
+    - Production Monorepo Builds:
+      - `@schoolos/api`: Passed (`tsc` clean, 0 errors).
+      - `@schoolos/web`: Passed (`next build` with Turbopack, 13 static pages, 0 errors).
+  - **Audit Trail Immutability Status:**
+    - `ScoreAuditLog` and `WorkflowAuditLog` records are committed atomically with score and workflow state transitions.
+    - Immutability is currently application-enforced (append-only repository write methods; zero update or delete endpoints).
+  - **Safety & Isolation Guardrails:**
+    - `schoolos_v2_test`: Verified disposable test target.
+    - `schoolos_v2_dev`: Untouched and frozen at migration 5 baseline.
+    - Legacy SchoolOS on port 3000 untouched.
+    - Timetable recovery branch: Preserved at `9dfadbc663855a708acf0aeb99bdfd80da344ca0`.
+    - Database backup under `scratch/` safely preserved.
+  - **Push Status:** Verified zero Git remote configured (`git remote -v` empty; zero pushes).
+  - **Roadmap Position:** Step 5E Stage 4 corrected, verified, and locked. Step 5E Stage 5 (Calculation Engine, Aggregation & Rankings) remains **STRICTLY BLOCKED & NOT AUTHORIZED** pending owner manual browser acceptance and explicit authorization.
+

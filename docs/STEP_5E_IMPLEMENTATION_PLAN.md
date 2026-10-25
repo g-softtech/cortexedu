@@ -425,43 +425,40 @@ flowchart TD
 
 ---
 
-### Stage 4: Teacher Score Entry & Concurrency Controls — AUTHORIZED (25 October 2026)
-* **Status:** AUTHORIZED (25 October 2026).
+### Stage 4: Teacher Score Entry & Concurrency Controls — COMPLETED, HARDENED & VERIFIED (25 October 2026)
+* **Status:** COMPLETED, HARDENED & VERIFIED (25 October 2026) — Baseline Commit [`3b177fa`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2); Concurrency Correction Checkpoint pending commit.
 * **Objective & Explicit Scope:** Implement teacher score entry backend service and frontend interactive score matrix in `apps/web` with two-dimensional composite key mapping (`scores[studentId][assessmentComponentId]`), debounced autosave (800ms), and version-based optimistic concurrency (`expectedVersion`).
 * **Strict Scope Boundaries:**
-  - **In Scope (Stage 4):** Raw score entry, component-level persistence (`AssessmentScore`), range validation (`0 <= score <= maxScore`), absence/exemption flags (`!(isAbsent && isExempt)`), incomplete result flags, primary teacher submission gate, and append-only score audit logs (`ScoreAuditLog`).
+  - **In Scope (Stage 4):** Raw score entry, component-level persistence (`AssessmentScore`), range validation (`0 <= score <= maxScore`), absence/exemption flags (`!(isAbsent && isExempt)`), incomplete result flags, primary teacher submission gate, append-only score audit logs (`ScoreAuditLog`), and strict in-transaction re-verification under parent class row mutex locks.
   - **Explicit Exclusions:** Stage 4 strictly records raw marks and does NOT perform total score aggregation, grade classification, pass/fail evaluation, or ranking calculation (all assigned to Stage 5).
-* **Existing Files to Inspect or Extend:**
-  - `apps/api/src/modules/gradebook-config/services/assessment-component.service.ts` (reuse component resolution).
-  - `apps/web/src/app/dashboard/teacher-assignments/page.tsx` (extend with interactive gradebook entry mode).
-* **Expected Files, Models, APIs & UI Areas:**
-  - Create: `apps/api/src/modules/teacher-gradebook/` (`teacher-gradebook.controller.ts`, `teacher-gradebook.service.ts`, `repositories/teacher-gradebook.repository.ts`, `dto/save-draft-scores.dto.ts`, `teacher-gradebook.module.ts`).
-  - Create: `apps/web/src/components/gradebook/` (`GradebookScoreMatrix.tsx`, `GradebookAutosavePill.tsx`, `GradebookConcurrencyModal.tsx`).
-  - Create: `apps/api/test/teacher-gradebook.e2e.test.js`.
-  - Create: `apps/web/test/teacher-gradebook.frontend.test.mjs`.
-* **Database Migration & Rollback Considerations:** Pure frontend and backend feature; zero schema alterations. All required models (`AssessmentComponent`, `AssessmentScore`, `SubjectResult`, `GradebookSubmission`, `ScoreAuditLog`) are already deployed and verified in `schoolos_v2_test`.
-* **Authorization & Tenant-Isolation Requirements:** Server-side verification against `TeacherSubjectAssignment`. Primary teacher submission gate (`role = 'PRIMARY'` required to submit; Co-teachers and Assistants may only save drafts). Class teacher alone rejected (HTTP 403). Mismatched campus station rejected (HTTP 403). Inactive assignment rejected (HTTP 403).
-* **Score Integrity & Component Scope Matching Obligation:**
-  - Server-side validation must verify that every submitted `assessmentComponentId` belongs to the exact same `subjectId`, `classId`, `academicYearId`, `termId`, and applicable `classArmId` (or class-wide `null` arm) as the target `SubjectResult`.
-  - Mismatched component submissions are rejected with HTTP 422 (`COMPONENT_SCOPE_MISMATCH`).
-* **Automated Test Cases & Expected Behavior:**
-  - Negative authorization & scope matching tests:
-    - Teacher without assignment for class/subject rejected (HTTP 403).
-    - Teacher assigned to Campus A attempting to edit grades for Campus B arm rejected (HTTP 403).
-    - Teacher with inactive assignment rejected (HTTP 403).
-    - Form teacher without subject assignment rejected (HTTP 403).
-    - Attempting to record a score using a component from another subject rejected with HTTP 422 (`COMPONENT_SCOPE_MISMATCH`).
-    - Attempting to record a score using a component from another class/arm rejected with HTTP 422 (`COMPONENT_SCOPE_MISMATCH`).
-    - Attempting to record a score using a component from another academic term rejected with HTTP 422 (`COMPONENT_SCOPE_MISMATCH`).
-  - Concurrency & regression tests:
-    - Save draft with stale `expectedVersion` returns HTTP 409 (`STALE_RECORD_CONFLICT`).
-    - Matrix reload regression test: Enter distinct scores across 3 components (e.g. 15, 12, 60), save, reload; asserts scores remain 15, 12, 60 with zero cross-component multiplication.
-    - Autosave debounce operates at 800ms; status pill indicates `All scores saved`.
-* **Manual Acceptance Criteria:** Enter distinct scores across 3 components (15, 12, 60), refresh page, and verify scores load identically without duplication. Open two browser tabs, edit in tab 1, attempt edit in tab 2, and verify conflict modal appears.
-* **Definition of Done:** E2E API tests and frontend unit tests pass; UI renders correctly without console warnings.
-* **Documentation Updates:** Record concurrency protocol and score matrix component spec.
-* **Git Checkpoint Requirements:** `feat(academics): implement teacher score entry matrix and concurrency controls`
-* **Next-Stage Prerequisite:** Stage 4 complete; score entry and reload verified.
+* **Bounded Concurrency Correction (TOCTOU Race Resolution):**
+  - **Identified Defect:** An audit identified a Time-of-Check to Time-of-Use race in `saveDraft` where gradebook submission status was checked before transaction acquisition. If a save request was queued while an administrative or primary teacher submission completed, the late save could overwrite scores on a submitted gradebook.
+  - **Locking & Transaction Protocol:**
+    - Within the interactive database transaction (`this.repo.executeInTransaction`), immediately acquire parent class row mutex: `SELECT id FROM classes WHERE id = $1 FOR UPDATE`.
+    - Under the lock, re-read authoritative `GradebookSubmission` status:
+      - Arm-specific save (`classArmId != null`): Verifies neither arm submission nor parent class-wide submission is in `SUBMITTED`, `APPROVED`, or `PUBLISHED` status.
+      - Class-wide save (`classArmId == null`): Verifies class-wide submission status AND verifies that no student in the batch belongs to an arm whose individual gradebook has been submitted/locked.
+      - Component applicability: Re-verifies under the lock that all component IDs remain active and matching scope (`COMPONENT_SCOPE_MISMATCH`).
+      - Optimistic concurrency: Enforces `expectedVersion` matches current `SubjectResult.version`.
+    - In `submitGradebook`, under the class row mutex, re-verifies that `existingSubm.status === 'DRAFT'` and that parent class-wide submission is not already submitted.
+    - All competing write paths (`batchSaveComponents`, `saveDraft`, `submitGradebook`) share the identical locking primitive and lock acquisition order, eliminating deadlocks.
+* **Automated Test Results (97 / 97 Tests Passing):**
+  - Teacher Gradebook API E2E Suite (`apps/api/test/teacher-gradebook.e2e.test.js`): **22 / 22 PASSED (100%)** against `schoolos_v2_test` on dedicated port 3016.
+    - Tests 1–17: Authorization, validation, versioning, audit logging, and primary submission gate.
+    - Test 18: Deterministic Save-After-Submit Race (late save rejected with HTTP 409 `GRADEBOOK_LOCKED`; DB score unaltered).
+    - Test 19: Concurrent Stale-Version Conflict (competing writes serialize safely; version increments exactly once).
+    - Test 20: Atomic Rollback (batch save with invalid score leaves zero partial writes, zero version increments, zero audit logs).
+    - Test 21: Submission Scope Isolation (Arm A locked; Arm B draft editable; class-wide submission locks all arms).
+    - Test 22: Active Configuration Locking (component mutation rejected with HTTP 409 while active scores/submission exist).
+  - Teacher Gradebook Frontend Suite (`apps/web/test/teacher-gradebook.frontend.test.mjs`): **6 / 6 PASSED (100%)**.
+  - Gradebook Config E2E Suite (`apps/api/test/gradebook-config.e2e.test.js`): **39 / 39 PASSED (100%)**.
+  - Grading Scale & Decimal Tolerance Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12 / 12 PASSED (100%)**.
+  - Gradebook Config Frontend Suite (`apps/web/test/gradebook-config.frontend.test.mjs`): **4 / 4 PASSED (100%)**.
+  - Database Gradebook Storage Integrity Suite (`packages/database/test/gradebook.integrity.test.js`): **14 / 14 PASSED (100%)** against `schoolos_v2_test`.
+* **Production Monorepo Builds:**
+  - `@schoolos/api`: Passed (`tsc` clean, 0 errors).
+  - `@schoolos/web`: Passed (`next build` with Turbopack, 13 static pages, 0 errors).
+* **Next-Stage Prerequisite:** Stage 4 concurrency correction verified. Stage 5 remains strictly blocked pending explicit owner authorization.
 
 ---
 

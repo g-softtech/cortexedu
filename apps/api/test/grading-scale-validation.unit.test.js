@@ -201,7 +201,58 @@ function runUnitTests() {
   assert.throws(() => service.classifyScore(validated, 101));
   console.log("  ✓ Scores < 0 and > 100 correctly rejected");
 
-  console.log("\nALL 11 GRADING SCALE BOUNDARY VALIDATION TESTS PASSED!\n");
+  // Test 12: Decimal Arithmetic Weight Tolerance Matrix
+  console.log("\nTest 12: Decimal Arithmetic Weight Tolerance Matrix [99.98, 99.99, 100.00, 100.01, 100.02]");
+  const { Prisma } = require('@schoolos/database');
+  const target = new Prisma.Decimal("100.00");
+  const maxDiff = new Prisma.Decimal("0.01");
+
+  function validateWeightDecimal(weights) {
+    let total = new Prisma.Decimal(0);
+    for (const w of weights) {
+      total = total.plus(new Prisma.Decimal(w.toFixed(2)));
+    }
+    const diff = total.minus(target).abs();
+    return { total: total.toString(), isValid: diff.lte(maxDiff), diff: diff.toString() };
+  }
+
+  // 99.98% -> Invalid (diff 0.02)
+  const r9998 = validateWeightDecimal([33.32, 33.33, 33.33]);
+  assert.strictEqual(r9998.total, "99.98");
+  assert.strictEqual(r9998.isValid, false);
+  assert.strictEqual(r9998.diff, "0.02");
+
+  // 99.99% -> Valid (diff 0.01)
+  const r9999 = validateWeightDecimal([33.33, 33.33, 33.33]);
+  assert.strictEqual(r9999.total, "99.99");
+  assert.strictEqual(r9999.isValid, true);
+  assert.strictEqual(r9999.diff, "0.01");
+
+  // 100.00% -> Valid (diff 0.00)
+  const r10000 = validateWeightDecimal([15.00, 15.00, 70.00]);
+  assert.strictEqual(r10000.total, "100");
+  assert.strictEqual(r10000.isValid, true);
+  assert.strictEqual(r10000.diff, "0");
+
+  // 100.01% -> Valid (diff 0.01)
+  const r10001 = validateWeightDecimal([33.34, 33.34, 33.33]);
+  assert.strictEqual(r10001.total, "100.01");
+  assert.strictEqual(r10001.isValid, true);
+  assert.strictEqual(r10001.diff, "0.01");
+
+  // 100.02% -> Invalid (diff 0.02)
+  const r10002 = validateWeightDecimal([33.34, 33.34, 33.34]);
+  assert.strictEqual(r10002.total, "100.02");
+  assert.strictEqual(r10002.isValid, false);
+  assert.strictEqual(r10002.diff, "0.02");
+
+  console.log("  ✓ 99.98% rejected (diff: 0.02)");
+  console.log("  ✓ 99.99% accepted (diff: 0.01)");
+  console.log("  ✓ 100.00% accepted (diff: 0.00)");
+  console.log("  ✓ 100.01% accepted (diff: 0.01)");
+  console.log("  ✓ 100.02% rejected (diff: 0.02)");
+
+  console.log("\nALL 12 GRADING SCALE & DECIMAL TOLERANCE UNIT TESTS PASSED!\n");
 }
 
 runUnitTests();

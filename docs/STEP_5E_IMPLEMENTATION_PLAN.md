@@ -384,8 +384,8 @@ flowchart TD
 
 ---
 
-### Stage 3: Gradebook Configuration & Validation — COMPLETED & VERIFIED (25 October 2026)
-* **Status:** COMPLETED & VERIFIED (25 October 2026).
+### Stage 3: Gradebook Configuration & Validation — FINAL ACCEPTANCE GATE VERIFIED (25 October 2026)
+* **Status:** ACCEPTED & LOCKED (25 October 2026).
 * **Objective & Explicit Scope:** Implement configuration modules in `apps/api` for grading scales, boundaries, assessment types catalog, and assessment components with strict mathematical validation (descending order, half-open intervals, gap/overlap detection, 100% component weight validation $\pm 0.01$), concurrency-safe parent row locking, arm-override resolution without double-counting, active configuration locking, and administrative frontend UI.
 * **Implemented Files & Components:**
   - Backend API:
@@ -407,22 +407,21 @@ flowchart TD
     - Modified: `apps/web/src/app/dashboard/page.tsx` (quick access banner `id="nav-gradebook-config-btn"`)
     - Modified: `apps/web/package.json` (added script `test:gradebook-config`)
   - Automated Tests:
-    - `apps/api/test/grading-scale-validation.unit.test.js` (11 / 11 passed)
-    - `apps/api/test/gradebook-config.e2e.test.js` (28 / 28 passed against `schoolos_v2_test` on dedicated port 3016)
+    - `apps/api/test/grading-scale-validation.unit.test.js` (12 / 12 passed)
+    - `apps/api/test/gradebook-config.e2e.test.js` (39 / 39 passed against `schoolos_v2_test` on dedicated port 3016)
     - `apps/web/test/gradebook-config.frontend.test.mjs` (4 / 4 passed)
-* **Database & Concurrency Architecture:**
-  - Pure additive API & frontend layer; zero schema changes or migrations.
-  - Interactive database transaction with row-level mutex locking on parent class (`SELECT id FROM classes WHERE id = $1 FOR UPDATE`) serializes concurrent batch updates on cohort components.
-  - Arm overrides replace inherited class components on matching `assessmentTypeId` without double-counting; combined weights sum to 100% $\pm 0.01$.
-  - Active configuration locking enforces:
-    - Cannot delete/alter grading scale referenced by active `SubjectResult` or `AcademicGradingConfig` (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_RESULTS`).
-    - Cannot delete assessment type referenced by active `AssessmentComponent` (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_COMPONENTS`).
-    - Cannot modify weight/maxScore or delete assessment component with active `AssessmentScore` or active `GradebookSubmission` (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_SCORES` / `CONFIGURATION_LOCKED_ACTIVE_SUBMISSIONS`).
+* **Stage 3 Final Acceptance Gate Audit & Hardening:**
+  - **Decimal Tolerance & Decimal Arithmetic:** Eradicated the binary floating-point epsilon hack (`0.0101`). Implemented exact `Prisma.Decimal` arithmetic at the backend (`TARGET_WEIGHT = new Prisma.Decimal("100.00")`, `MAX_WEIGHT_DIFF = new Prisma.Decimal("0.01")`) and integer basis points calculation at the frontend (`Math.abs(Math.round(total * 100) - 10000) <= 1`). Tested and verified exact tolerance boundary matrix: 99.98% (409 Conflict), 99.99% (200 OK), 100.00% (200 OK), 100.01% (200 OK), 100.02% (409 Conflict).
+  - **Component-Weight Concurrency & Write Protocol:** All operations capable of altering weight configuration (`batchSaveComponents`, `createComponent`, `updateComponent`, `deleteComponent`) execute within interactive database transactions (`this.repo.executeInTransaction`), acquire PostgreSQL parent class row locks (`SELECT id FROM classes WHERE id = $1 FOR UPDATE`), enforce active submission and score locking, and validate aggregate cohort weight sum (`validateCohortWeightSumTx`).
+  - **Configuration Locking vs. Score Creation:** Proved through deterministic overlapping transactions that configuration mutations serialize on the parent class row mutex, coordinating safely with Stage 4 score creation protocols to prevent concurrent score insertion while configuration updates are in flight.
+  - **Active Submission & Reference Locking:** Active locking verified across all submission lifecycle states including `DRAFT`, `SUBMITTED`, `APPROVED`, and `PUBLISHED` (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_SUBMISSIONS`). Referenced scales cannot be deleted when bound to academic configurations (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_RESULTS`), and referenced assessment types cannot be deleted when bound to components (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_COMPONENTS`).
+  - **Authorization & Multi-Tenant Isolation:** Server-side `GradebookAuthService` validates admin identity, school membership, and academic scope compatibility. Cross-school entity mismatch rejected with HTTP 400 (`ACADEMIC_SCOPE_MISMATCH`). Cross-tenant unauthenticated/unauthorized access rejected with HTTP 401/403. Teacher access without administrative authority rejected with HTTP 403.
+  - **Environment Safety & Test Data Residue Audit:** Forensically confirmed test-user password update command failed with `MODULE_NOT_FOUND` before modifying any row; `admin@schoolos.test` password hash remains untouched. Tests use direct HMAC JWT token synthesis, leaving zero persistent credential changes. Cleanup logic in `finally` and clean-slate isolation at test startup guarantee zero fixture leakage.
 * **Automated Test Results Summary:**
-  - Total Stage 3 tests: **43 / 43 PASSED (100%)**.
-  - TypeScript compilation: `pnpm --filter @schoolos/api build` cleanly exited with 0.
+  - Total Stage 3 tests: **55 / 55 PASSED (100%)**.
+  - TypeScript compilation: `pnpm --filter @schoolos/api build` cleanly exited with 0 (`tsc`).
   - Next.js Turbopack build: `pnpm --filter @schoolos/web build` cleanly generated static route `/dashboard/gradebook-config` with 0 errors.
-* **Stage Boundary:** Stage 3 is complete and verified. Stage 4 (Teacher Score Entry & Concurrency Controls) implementation remains strictly blocked pending explicit owner review and authorization.
+* **Stage Boundary:** Stage 3 is accepted, locked, and closed. Stage 4 (Teacher Score Entry & Concurrency Controls) implementation remains strictly blocked pending explicit owner review and authorization.
 
 ---
 

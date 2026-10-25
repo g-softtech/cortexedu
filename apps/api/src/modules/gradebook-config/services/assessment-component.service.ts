@@ -4,7 +4,7 @@ import {
   ConflictException,
   BadRequestException,
 } from "@nestjs/common";
-import { db } from "@schoolos/database";
+import { db, Prisma } from "@schoolos/database";
 import { GradebookConfigRepository } from "../repositories/gradebook-config.repository.js";
 import { GradebookAuthService } from "./gradebook-auth.service.js";
 import {
@@ -29,7 +29,9 @@ export interface ResolvedComponent {
 
 @Injectable()
 export class AssessmentComponentService {
-  private readonly WEIGHT_TOLERANCE = 0.0101; // 0.01 ± IEEE-754 float tolerance
+  // Canonical decimal tolerance: exactly 100.00% ± 0.01%
+  private readonly TARGET_WEIGHT = new Prisma.Decimal("100.00");
+  private readonly MAX_WEIGHT_DIFF = new Prisma.Decimal("0.01");
 
   constructor(
     private readonly repo: GradebookConfigRepository,
@@ -81,6 +83,91 @@ export class AssessmentComponentService {
     }
   }
 
+  /**
+   * Helper to validate cohort weight sum within a transaction after an edit.
+   */
+  private async validateCohortWeightSumTx(
+    tx: any,
+    tenantId: string,
+    schoolId: string,
+    scope: {
+      academicYearId: string;
+      termId: string;
+      classId: string;
+      classArmId: string | null;
+      subjectId: string;
+    }
+  ) {
+    if (!scope.classArmId) {
+      const components = await tx.assessmentComponent.findMany({
+        where: {
+          tenantId,
+          schoolId,
+          academicYearId: scope.academicYearId,
+          termId: scope.termId,
+          classId: scope.classId,
+          subjectId: scope.subjectId,
+          classArmId: null,
+        },
+      });
+      const totalDecimal = components.reduce(
+        (acc: any, c: any) => acc.plus(new Prisma.Decimal(c.weight.toString())),
+        new Prisma.Decimal(0)
+      );
+      const diff = totalDecimal.minus(this.TARGET_WEIGHT).abs();
+      if (diff.greaterThan(this.MAX_WEIGHT_DIFF)) {
+        throw new ConflictException({
+          code: "INVALID_COMPONENT_WEIGHT_SUM",
+          message: `Assessment components weight total must equal 100% (within ±0.01 tolerance). Received ${totalDecimal.toFixed(2)}%.`,
+        });
+      }
+    } else {
+      // Arm-specific: combine with non-overridden class components
+      const [armComps, classComps] = await Promise.all([
+        tx.assessmentComponent.findMany({
+          where: {
+            tenantId,
+            schoolId,
+            academicYearId: scope.academicYearId,
+            termId: scope.termId,
+            classId: scope.classId,
+            subjectId: scope.subjectId,
+            classArmId: scope.classArmId,
+          },
+        }),
+        tx.assessmentComponent.findMany({
+          where: {
+            tenantId,
+            schoolId,
+            academicYearId: scope.academicYearId,
+            termId: scope.termId,
+            classId: scope.classId,
+            subjectId: scope.subjectId,
+            classArmId: null,
+          },
+        }),
+      ]);
+
+      const armTypeIds = new Set(armComps.map((a: any) => a.assessmentTypeId));
+      let totalDecimal = armComps.reduce(
+        (acc: any, c: any) => acc.plus(new Prisma.Decimal(c.weight.toString())),
+        new Prisma.Decimal(0)
+      );
+      for (const cw of classComps) {
+        if (!armTypeIds.has(cw.assessmentTypeId)) {
+          totalDecimal = totalDecimal.plus(new Prisma.Decimal(cw.weight.toString()));
+        }
+      }
+      const diff = totalDecimal.minus(this.TARGET_WEIGHT).abs();
+      if (diff.greaterThan(this.MAX_WEIGHT_DIFF)) {
+        throw new ConflictException({
+          code: "INVALID_COMPONENT_WEIGHT_SUM",
+          message: `Arm-specific components combined with non-overridden class components must total 100% (within ±0.01 tolerance). Received ${totalDecimal.toFixed(2)}%.`,
+        });
+      }
+    }
+  }
+
   // -------------------------------------------------------------
   // RESOLVE APPLICABLE COMPONENTS (Arm Override Rule)
   // -------------------------------------------------------------
@@ -124,10 +211,18 @@ export class AssessmentComponentService {
         isArmOverride: false,
       }));
 
-      const totalWeight = Number(components.reduce((acc, c) => acc + c.weight, 0).toFixed(2));
-      const isValidWeightSum = Math.abs(totalWeight - 100.0) <= this.WEIGHT_TOLERANCE;
+      const totalWeightDecimal = classWideComponents.reduce(
+        (sum, c) => sum.plus(new Prisma.Decimal(c.weight.toString())),
+        new Prisma.Decimal(0)
+      );
+      const diff = totalWeightDecimal.minus(this.TARGET_WEIGHT).abs();
+      const isValidWeightSum = diff.lte(this.MAX_WEIGHT_DIFF);
 
-      return { components, totalWeight, isValidWeightSum };
+      return {
+        components,
+        totalWeight: Number(totalWeightDecimal.toFixed(2)),
+        isValidWeightSum,
+      };
     }
 
     // Fetch arm-specific components
@@ -183,10 +278,18 @@ export class AssessmentComponentService {
     // Sort by sequenceOrder, then title
     combined.sort((a, b) => a.sequenceOrder - b.sequenceOrder || a.title.localeCompare(b.title));
 
-    const totalWeight = Number(combined.reduce((acc, c) => acc + c.weight, 0).toFixed(2));
-    const isValidWeightSum = Math.abs(totalWeight - 100.0) <= this.WEIGHT_TOLERANCE;
+    const totalWeightDecimal = combined.reduce(
+      (sum, c) => sum.plus(new Prisma.Decimal(c.weight.toFixed(2))),
+      new Prisma.Decimal(0)
+    );
+    const diff = totalWeightDecimal.minus(this.TARGET_WEIGHT).abs();
+    const isValidWeightSum = diff.lte(this.MAX_WEIGHT_DIFF);
 
-    return { components: combined, totalWeight, isValidWeightSum };
+    return {
+      components: combined,
+      totalWeight: Number(totalWeightDecimal.toFixed(2)),
+      isValidWeightSum,
+    };
   }
 
   // -------------------------------------------------------------
@@ -195,8 +298,8 @@ export class AssessmentComponentService {
 
   /**
    * Concurrency-safe batch configuration of assessment components.
-   * Acquires a row lock on the class row to prevent concurrent configuration race conditions,
-   * enforces 100% ±0.01 aggregate weight sum, and verifies configuration locking rules.
+   * Acquires a row lock on the parent class row to prevent concurrent configuration race conditions,
+   * enforces 100% ±0.01 aggregate weight sum using exact Decimal arithmetic, and verifies active locking rules.
    */
   async batchSaveComponents(
     userId: string,
@@ -215,7 +318,7 @@ export class AssessmentComponentService {
         dto.classId
       );
 
-      // 2. Check Active Submissions Locking
+      // 2. Check Active Submissions Locking: ANY existing gradebook submission referencing this cohort locks configuration
       const activeSubmissions = await tx.gradebookSubmission.count({
         where: {
           tenantId,
@@ -224,7 +327,7 @@ export class AssessmentComponentService {
           termId: dto.termId,
           classId: dto.classId,
           subjectId: dto.subjectId,
-          status: { in: ["SUBMITTED", "APPROVED", "PUBLISHED"] },
+          status: { in: ["DRAFT", "SUBMITTED", "APPROVED", "PUBLISHED"] },
           ...(targetArmId ? { classArmId: targetArmId } : {}),
         },
       });
@@ -232,7 +335,7 @@ export class AssessmentComponentService {
       if (activeSubmissions > 0) {
         throw new ConflictException({
           code: "CONFIGURATION_LOCKED_ACTIVE_SUBMISSIONS",
-          message: `Cannot modify assessment components: There are ${activeSubmissions} active gradebook submissions in SUBMITTED, APPROVED, or PUBLISHED status for this cohort.`,
+          message: `Cannot modify assessment components: There are active gradebook submissions referencing this cohort (status: DRAFT, SUBMITTED, APPROVED, or PUBLISHED).`,
         });
       }
 
@@ -264,10 +367,12 @@ export class AssessmentComponentService {
               message: `Cannot delete assessment component '${ec.title}': It has recorded student scores.`,
             });
           }
-          if (
-            Math.abs(Number(ec.weight) - incoming.weight) > 0.001 ||
-            Math.abs(Number(ec.maxScore) - incoming.maxScore) > 0.001
-          ) {
+          const ecWeight = new Prisma.Decimal(ec.weight.toString());
+          const inWeight = new Prisma.Decimal(incoming.weight.toFixed(2));
+          const ecMax = new Prisma.Decimal(ec.maxScore.toString());
+          const inMax = new Prisma.Decimal(incoming.maxScore.toFixed(2));
+
+          if (!ecWeight.equals(inWeight) || !ecMax.equals(inMax)) {
             throw new ConflictException({
               code: "CONFIGURATION_LOCKED_ACTIVE_SCORES",
               message: `Cannot modify weight or maxScore of component '${ec.title}': It has recorded student scores that depend on these values.`,
@@ -296,14 +401,18 @@ export class AssessmentComponentService {
         }
       }
 
-      // 5. Enforce 100% ±0.01 Weight Sum Rule
+      // 5. Enforce 100% ±0.01 Weight Sum Rule using exact Decimal arithmetic
       if (!targetArmId) {
         // Class-wide: Sum of provided components must equal 100% ±0.01
-        const total = dto.components.reduce((sum, c) => sum + c.weight, 0);
-        if (Math.abs(total - 100.0) > this.WEIGHT_TOLERANCE) {
+        let totalDecimal = new Prisma.Decimal(0);
+        for (const c of dto.components) {
+          totalDecimal = totalDecimal.plus(new Prisma.Decimal(Number(c.weight).toFixed(2)));
+        }
+        const diff = totalDecimal.minus(this.TARGET_WEIGHT).abs();
+        if (diff.greaterThan(this.MAX_WEIGHT_DIFF)) {
           throw new ConflictException({
             code: "INVALID_COMPONENT_WEIGHT_SUM",
-            message: `Assessment components weight total must equal 100% (within ±0.01 tolerance). Received ${total.toFixed(2)}%.`,
+            message: `Assessment components weight total must equal 100% (within ±0.01 tolerance). Received ${totalDecimal.toFixed(2)}%.`,
           });
         }
       } else {
@@ -320,17 +429,21 @@ export class AssessmentComponentService {
           },
         });
 
-        let armTotal = dto.components.reduce((sum, c) => sum + c.weight, 0);
+        let armTotalDecimal = new Prisma.Decimal(0);
+        for (const c of dto.components) {
+          armTotalDecimal = armTotalDecimal.plus(new Prisma.Decimal(Number(c.weight).toFixed(2)));
+        }
         for (const cw of classWide) {
           if (!incomingTypeIds.has(cw.assessmentTypeId)) {
-            armTotal += Number(cw.weight);
+            armTotalDecimal = armTotalDecimal.plus(new Prisma.Decimal(cw.weight.toString()));
           }
         }
 
-        if (Math.abs(armTotal - 100.0) > this.WEIGHT_TOLERANCE) {
+        const diff = armTotalDecimal.minus(this.TARGET_WEIGHT).abs();
+        if (diff.greaterThan(this.MAX_WEIGHT_DIFF)) {
           throw new ConflictException({
             code: "INVALID_COMPONENT_WEIGHT_SUM",
-            message: `Arm-specific components combined with non-overridden class components must total 100% (within ±0.01 tolerance). Received ${armTotal.toFixed(2)}%.`,
+            message: `Arm-specific components combined with non-overridden class components must total 100% (within ±0.01 tolerance). Received ${armTotalDecimal.toFixed(2)}%.`,
           });
         }
       }
@@ -404,7 +517,7 @@ export class AssessmentComponentService {
   }
 
   // -------------------------------------------------------------
-  // SINGLE COMPONENT CRUD OPERATIONS
+  // SINGLE COMPONENT CRUD OPERATIONS (Concurrency & Integrity Protected)
   // -------------------------------------------------------------
 
   async createComponent(
@@ -417,53 +530,89 @@ export class AssessmentComponentService {
 
     const targetArmId = dto.classArmId ? dto.classArmId : null;
 
-    // Verify assessment type exists
-    const at = await db.assessmentType.findFirst({
-      where: { id: dto.assessmentTypeId, tenantId, schoolId, isActive: true },
-    });
-    if (!at) {
-      throw new BadRequestException("Assessment type not found or inactive.");
-    }
+    return this.repo.executeInTransaction(async (tx) => {
+      // Acquire parent class row mutex lock
+      await tx.$executeRawUnsafe(`SELECT id FROM classes WHERE id = $1 FOR UPDATE`, dto.classId);
 
-    // Check duplicate component of same type in same scope
-    const existing = await db.assessmentComponent.findFirst({
-      where: {
-        tenantId,
-        schoolId,
-        academicYearId: dto.academicYearId,
-        termId: dto.termId,
-        classId: dto.classId,
-        classArmId: targetArmId,
-        subjectId: dto.subjectId,
-        assessmentTypeId: dto.assessmentTypeId,
-      },
-    });
-
-    if (existing) {
-      throw new ConflictException({
-        code: "DUPLICATE_ASSESSMENT_COMPONENT_SCOPE",
-        message: `An assessment component for type '${at.name}' already exists in this scope.`,
+      // Verify active submissions
+      const activeSubmissions = await tx.gradebookSubmission.count({
+        where: {
+          tenantId,
+          schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          classId: dto.classId,
+          subjectId: dto.subjectId,
+          status: { in: ["DRAFT", "SUBMITTED", "APPROVED", "PUBLISHED"] },
+          ...(targetArmId ? { classArmId: targetArmId } : {}),
+        },
       });
-    }
+      if (activeSubmissions > 0) {
+        throw new ConflictException({
+          code: "CONFIGURATION_LOCKED_ACTIVE_SUBMISSIONS",
+          message: `Cannot add assessment component: There are active gradebook submissions referencing this cohort.`,
+        });
+      }
 
-    const title = (dto.title || dto.name || at.name).trim();
+      // Verify assessment type exists
+      const at = await tx.assessmentType.findFirst({
+        where: { id: dto.assessmentTypeId, tenantId, schoolId, isActive: true },
+      });
+      if (!at) {
+        throw new BadRequestException("Assessment type not found or inactive.");
+      }
 
-    return db.assessmentComponent.create({
-      data: {
-        tenantId,
-        schoolId,
+      // Check duplicate component of same type in same scope
+      const existing = await tx.assessmentComponent.findFirst({
+        where: {
+          tenantId,
+          schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          classId: dto.classId,
+          classArmId: targetArmId,
+          subjectId: dto.subjectId,
+          assessmentTypeId: dto.assessmentTypeId,
+        },
+      });
+
+      if (existing) {
+        throw new ConflictException({
+          code: "DUPLICATE_ASSESSMENT_COMPONENT_SCOPE",
+          message: `An assessment component for type '${at.name}' already exists in this scope.`,
+        });
+      }
+
+      const title = (dto.title || dto.name || at.name).trim();
+
+      const created = await tx.assessmentComponent.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          classId: dto.classId,
+          classArmId: targetArmId,
+          subjectId: dto.subjectId,
+          assessmentTypeId: dto.assessmentTypeId,
+          title,
+          maxScore: dto.maxScore,
+          weight: dto.weight,
+          sequenceOrder: dto.sequenceOrder ?? 0,
+        },
+        include: { assessmentType: true, class: true, arm: true, subject: true },
+      });
+
+      // Validate that adding this component maintains the 100% ±0.01 rule
+      await this.validateCohortWeightSumTx(tx, tenantId, schoolId, {
         academicYearId: dto.academicYearId,
         termId: dto.termId,
         classId: dto.classId,
         classArmId: targetArmId,
         subjectId: dto.subjectId,
-        assessmentTypeId: dto.assessmentTypeId,
-        title,
-        maxScore: dto.maxScore,
-        weight: dto.weight,
-        sequenceOrder: dto.sequenceOrder ?? 0,
-      },
-      include: { assessmentType: true, class: true, arm: true, subject: true },
+      });
+
+      return created;
     });
   }
 
@@ -475,53 +624,131 @@ export class AssessmentComponentService {
   ) {
     const { tenantId } = await this.authService.authorizeAdminAccess(userId, schoolId);
 
-    const component = await this.repo.getComponentById(tenantId, schoolId, id);
-    if (!component) {
-      throw new NotFoundException(`Assessment component with ID '${id}' not found`);
-    }
+    return this.repo.executeInTransaction(async (tx) => {
+      const component = await tx.assessmentComponent.findFirst({
+        where: { id, tenantId, schoolId },
+      });
+      if (!component) {
+        throw new NotFoundException(`Assessment component with ID '${id}' not found`);
+      }
 
-    // Check locking if weight or maxScore is modified
-    if (dto.weight !== undefined || dto.maxScore !== undefined) {
-      const scoreCount = await this.repo.countComponentScores(tenantId, schoolId, id);
-      if (scoreCount > 0) {
-        throw new ConflictException({
-          code: "CONFIGURATION_LOCKED_ACTIVE_SCORES",
-          message: `Cannot modify weight or maxScore of component '${component.title}': It has ${scoreCount} recorded student scores.`,
+      // Acquire parent class row mutex lock
+      await tx.$executeRawUnsafe(`SELECT id FROM classes WHERE id = $1 FOR UPDATE`, component.classId);
+
+      // Check active submissions if altering weight or maxScore
+      if (dto.weight !== undefined || dto.maxScore !== undefined) {
+        const activeSubmissions = await tx.gradebookSubmission.count({
+          where: {
+            tenantId,
+            schoolId,
+            academicYearId: component.academicYearId,
+            termId: component.termId,
+            classId: component.classId,
+            subjectId: component.subjectId,
+            status: { in: ["DRAFT", "SUBMITTED", "APPROVED", "PUBLISHED"] },
+            ...(component.classArmId ? { classArmId: component.classArmId } : {}),
+          },
+        });
+        if (activeSubmissions > 0) {
+          throw new ConflictException({
+            code: "CONFIGURATION_LOCKED_ACTIVE_SUBMISSIONS",
+            message: `Cannot modify weight or maxScore of component '${component.title}': There are active gradebook submissions referencing this cohort.`,
+          });
+        }
+
+        // Check active scores
+        const scoreCount = await tx.assessmentScore.count({
+          where: { tenantId, schoolId, assessmentComponentId: id },
+        });
+        if (scoreCount > 0) {
+          throw new ConflictException({
+            code: "CONFIGURATION_LOCKED_ACTIVE_SCORES",
+            message: `Cannot modify weight or maxScore of component '${component.title}': It has ${scoreCount} recorded student scores.`,
+          });
+        }
+      }
+
+      const title = dto.title || dto.name;
+
+      const updated = await tx.assessmentComponent.update({
+        where: { id },
+        data: {
+          ...(title ? { title: title.trim() } : {}),
+          ...(dto.maxScore !== undefined ? { maxScore: dto.maxScore } : {}),
+          ...(dto.weight !== undefined ? { weight: dto.weight } : {}),
+          ...(dto.sequenceOrder !== undefined ? { sequenceOrder: dto.sequenceOrder } : {}),
+        },
+        include: { assessmentType: true, class: true, arm: true, subject: true },
+      });
+
+      if (dto.weight !== undefined) {
+        await this.validateCohortWeightSumTx(tx, tenantId, schoolId, {
+          academicYearId: component.academicYearId,
+          termId: component.termId,
+          classId: component.classId,
+          classArmId: component.classArmId,
+          subjectId: component.subjectId,
         });
       }
-    }
 
-    const title = dto.title || dto.name;
-
-    return db.assessmentComponent.update({
-      where: { id },
-      data: {
-        ...(title ? { title: title.trim() } : {}),
-        ...(dto.maxScore !== undefined ? { maxScore: dto.maxScore } : {}),
-        ...(dto.weight !== undefined ? { weight: dto.weight } : {}),
-        ...(dto.sequenceOrder !== undefined ? { sequenceOrder: dto.sequenceOrder } : {}),
-      },
-      include: { assessmentType: true, class: true, arm: true, subject: true },
+      return updated;
     });
   }
 
   async deleteComponent(userId: string, schoolId: string, id: string) {
     const { tenantId } = await this.authService.authorizeAdminAccess(userId, schoolId);
 
-    const component = await this.repo.getComponentById(tenantId, schoolId, id);
-    if (!component) {
-      throw new NotFoundException(`Assessment component with ID '${id}' not found`);
-    }
-
-    const scoreCount = await this.repo.countComponentScores(tenantId, schoolId, id);
-    if (scoreCount > 0) {
-      throw new ConflictException({
-        code: "CONFIGURATION_LOCKED_ACTIVE_SCORES",
-        message: `Cannot delete assessment component '${component.title}': It has ${scoreCount} recorded student scores.`,
+    return this.repo.executeInTransaction(async (tx) => {
+      const component = await tx.assessmentComponent.findFirst({
+        where: { id, tenantId, schoolId },
       });
-    }
+      if (!component) {
+        throw new NotFoundException(`Assessment component with ID '${id}' not found`);
+      }
 
-    await db.assessmentComponent.delete({ where: { id } });
-    return { success: true, message: `Assessment component '${component.title}' deleted successfully.` };
+      // Acquire parent class row mutex lock
+      await tx.$executeRawUnsafe(`SELECT id FROM classes WHERE id = $1 FOR UPDATE`, component.classId);
+
+      const activeSubmissions = await tx.gradebookSubmission.count({
+        where: {
+          tenantId,
+          schoolId,
+          academicYearId: component.academicYearId,
+          termId: component.termId,
+          classId: component.classId,
+          subjectId: component.subjectId,
+          status: { in: ["DRAFT", "SUBMITTED", "APPROVED", "PUBLISHED"] },
+          ...(component.classArmId ? { classArmId: component.classArmId } : {}),
+        },
+      });
+      if (activeSubmissions > 0) {
+        throw new ConflictException({
+          code: "CONFIGURATION_LOCKED_ACTIVE_SUBMISSIONS",
+          message: `Cannot delete assessment component '${component.title}': There are active gradebook submissions referencing this cohort.`,
+        });
+      }
+
+      const scoreCount = await tx.assessmentScore.count({
+        where: { tenantId, schoolId, assessmentComponentId: id },
+      });
+      if (scoreCount > 0) {
+        throw new ConflictException({
+          code: "CONFIGURATION_LOCKED_ACTIVE_SCORES",
+          message: `Cannot delete assessment component '${component.title}': It has ${scoreCount} recorded student scores.`,
+        });
+      }
+
+      await tx.assessmentComponent.delete({ where: { id } });
+
+      await this.validateCohortWeightSumTx(tx, tenantId, schoolId, {
+        academicYearId: component.academicYearId,
+        termId: component.termId,
+        classId: component.classId,
+        classArmId: component.classArmId,
+        subjectId: component.subjectId,
+      });
+
+      return { success: true, message: `Assessment component '${component.title}' deleted successfully.` };
+    });
   }
 }

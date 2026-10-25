@@ -92,29 +92,50 @@ test('Gradebook Frontend: Live boundary partition validation enforces contiguous
 test('Gradebook Frontend: Component weight calculation enforces 100% ±0.01 tolerance', () => {
   function checkWeightSum(components) {
     const total = Number(components.reduce((sum, c) => sum + (Number(c.weight) || 0), 0).toFixed(2));
-    const isValid = Math.abs(total - 100.0) <= 0.0101;
+    // Exact canonical tolerance using integer cents (basis points)
+    const isValid = Math.abs(Math.round(total * 100) - 10000) <= 1;
     const diff = Number((total - 100.0).toFixed(2));
     return { total, isValid, diff };
   }
 
-  // Exactly 100%
-  const perfect = checkWeightSum([{ weight: 15 }, { weight: 15 }, { weight: 70 }]);
-  assert.strictEqual(perfect.total, 100.0);
-  assert.strictEqual(perfect.isValid, true);
-  assert.strictEqual(perfect.diff, 0.0);
+  // Exact 100% boundary testing matrix (99.98%, 99.99%, 100.00%, 100.01%, 100.02%)
+  // 1. 99.98% -> REJECTED (diff: -0.02)
+  const t9998 = checkWeightSum([{ weight: 33.32 }, { weight: 33.33 }, { weight: 33.33 }]);
+  assert.strictEqual(t9998.total, 99.98);
+  assert.strictEqual(t9998.isValid, false);
+  assert.strictEqual(t9998.diff, -0.02);
 
-  // Within 0.01 tolerance (e.g. 99.99%)
-  const withinTolerance = checkWeightSum([{ weight: 33.33 }, { weight: 33.33 }, { weight: 33.33 }]);
-  assert.strictEqual(withinTolerance.total, 99.99);
-  assert.strictEqual(withinTolerance.isValid, true);
+  // 2. 99.99% -> ACCEPTED (diff: -0.01)
+  const t9999 = checkWeightSum([{ weight: 33.33 }, { weight: 33.33 }, { weight: 33.33 }]);
+  assert.strictEqual(t9999.total, 99.99);
+  assert.strictEqual(t9999.isValid, true);
+  assert.strictEqual(t9999.diff, -0.01);
 
-  // Under-allocated (90%)
+  // 3. 100.00% -> ACCEPTED (diff: 0.00)
+  const t10000 = checkWeightSum([{ weight: 15.00 }, { weight: 15.00 }, { weight: 70.00 }]);
+  assert.strictEqual(t10000.total, 100.00);
+  assert.strictEqual(t10000.isValid, true);
+  assert.strictEqual(t10000.diff, 0.00);
+
+  // 4. 100.01% -> ACCEPTED (diff: +0.01)
+  const t10001 = checkWeightSum([{ weight: 33.34 }, { weight: 33.34 }, { weight: 33.33 }]);
+  assert.strictEqual(t10001.total, 100.01);
+  assert.strictEqual(t10001.isValid, true);
+  assert.strictEqual(t10001.diff, 0.01);
+
+  // 5. 100.02% -> REJECTED (diff: +0.02)
+  const t10002 = checkWeightSum([{ weight: 33.34 }, { weight: 33.34 }, { weight: 33.34 }]);
+  assert.strictEqual(t10002.total, 100.02);
+  assert.strictEqual(t10002.isValid, false);
+  assert.strictEqual(t10002.diff, 0.02);
+
+  // Broad under-allocated (90%)
   const under = checkWeightSum([{ weight: 15 }, { weight: 15 }, { weight: 60 }]);
   assert.strictEqual(under.total, 90.0);
   assert.strictEqual(under.isValid, false);
   assert.strictEqual(under.diff, -10.0);
 
-  // Over-allocated (105%)
+  // Broad over-allocated (105%)
   const over = checkWeightSum([{ weight: 20 }, { weight: 20 }, { weight: 65 }]);
   assert.strictEqual(over.total, 105.0);
   assert.strictEqual(over.isValid, false);

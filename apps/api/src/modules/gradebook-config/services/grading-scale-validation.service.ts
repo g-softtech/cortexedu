@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException } from "@nestjs/common";
+import { Prisma } from "@schoolos/database";
 import { CreateGradeBoundaryDto } from "../dto/grading-scale.dto.js";
 
 export interface ValidatedBoundary {
@@ -141,32 +142,28 @@ export class GradingScaleValidationService {
       });
     }
 
-    // Convert Decimals/numbers to float
-    const normalized = boundaries.map(b => ({
-      ...b,
-      min: Number(b.minScore),
-      max: Number(b.maxScore),
-    }));
+    const scoreDec = new Prisma.Decimal(score.toString()).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    const oneHundred = new Prisma.Decimal("100.00");
+    const zero = new Prisma.Decimal("0.00");
 
-    // Round score to 2 decimal places for classification
-    const roundedScore = Math.round(score * 100) / 100;
+    for (let i = 0; i < boundaries.length; i++) {
+      const b = boundaries[i];
+      const min = new Prisma.Decimal(b.minScore.toString());
+      const max = new Prisma.Decimal(b.maxScore.toString());
 
-    for (let i = 0; i < normalized.length; i++) {
-      const b = normalized[i];
-      if (roundedScore === 100) {
-        if (roundedScore >= b.min && roundedScore <= b.max) {
+      if (scoreDec.equals(oneHundred)) {
+        if (scoreDec.gte(min) && scoreDec.lte(max)) {
           return b;
         }
       } else {
-        if (roundedScore >= b.min && roundedScore < b.max) {
+        if (scoreDec.gte(min) && scoreDec.lt(max)) {
           return b;
         }
       }
     }
 
-    // Fallback: If floating point precision at boundary edge (e.g. 0.00)
-    if (roundedScore === 0) {
-      return normalized[normalized.length - 1];
+    if (scoreDec.equals(zero)) {
+      return boundaries[boundaries.length - 1];
     }
 
     throw new BadRequestException({

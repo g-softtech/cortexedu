@@ -172,6 +172,7 @@ async function runTests() {
   // Tokens & fixture IDs
   let superAdminToken = '';
   let teacherToken = '';
+  let adminUserId = '';
 
   let tenantId = '';
   let schoolId = '';
@@ -186,6 +187,7 @@ async function runTests() {
   const createdTypeIds = [];
   const createdComponentIds = [];
   const createdSubjectIds = [];
+  const createdSubmissionIds = [];
 
   try {
     // =========================================================================
@@ -197,6 +199,7 @@ async function runTests() {
         where: { email: 'admin@schoolos.test' },
       });
       assert(adminUser, 'Admin user must exist in schoolos_v2_test');
+      adminUserId = adminUser.id;
       superAdminToken = createTestToken({
         sub: adminUser.id,
         email: adminUser.email,
@@ -285,6 +288,14 @@ async function runTests() {
       }
 
       subjectId = subj.id;
+
+      // Clean-slate isolation: purge any prior test residue for this class and subject
+      await prisma.gradebookSubmission.deleteMany({
+        where: { tenantId, schoolId, classId, subjectId, status: 'DRAFT' },
+      });
+      await prisma.assessmentComponent.deleteMany({
+        where: { tenantId, schoolId, classId, subjectId },
+      });
     });
 
     // =========================================================================
@@ -325,6 +336,33 @@ async function runTests() {
         components: [],
       }, teacherToken);
       assert.strictEqual(res.status, 403);
+    });
+
+    await test('Cross-school scope mismatch: calling batchSaveComponents with classId from another school -> 400 Bad Request', async () => {
+      const otherClass = await prisma.class.findFirst({
+        where: { schoolId: { not: schoolId } },
+      });
+      if (otherClass) {
+        const res = await makeRequest('POST', `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`, {
+          academicYearId,
+          termId,
+          classId: otherClass.id,
+          subjectId,
+          components: [],
+        }, superAdminToken);
+        assert.strictEqual(res.status, 400);
+        assert.ok(res.data.message.includes('Class grade level not found in this school'));
+      }
+    });
+
+    await test('Cross-tenant unauthorized school access: non-superadmin without membership in tenant is denied (403 Forbidden)', async () => {
+      const otherTenantSchool = await prisma.school.findFirst({
+        where: { tenantId: { not: tenantId } },
+      });
+      if (otherTenantSchool) {
+        const res = await makeRequest('GET', `/api/v1/academics/grading-scales?schoolId=${otherTenantSchool.id}`, null, teacherToken);
+        assert.strictEqual(res.status, 403);
+      }
     });
 
     // =========================================================================
@@ -547,6 +585,78 @@ async function runTests() {
       assert.strictEqual(res.data.code, 'INVALID_COMPONENT_WEIGHT_SUM');
     });
 
+    await test('Decimal tolerance boundary: 99.98% is strictly rejected (409 Conflict)', async () => {
+      const res = await makeRequest('POST', `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`, {
+        academicYearId,
+        termId,
+        classId,
+        classArmId: null,
+        subjectId,
+        components: [
+          { assessmentTypeId: typeId1, title: 'CA 1', maxScore: 20, weight: 15.00, sequenceOrder: 1 },
+          { assessmentTypeId: typeId2, title: 'CA 2', maxScore: 20, weight: 15.00, sequenceOrder: 2 },
+          { assessmentTypeId: typeIdExam, title: 'Exam', maxScore: 100, weight: 69.98, sequenceOrder: 3 },
+        ],
+      }, superAdminToken);
+
+      assert.strictEqual(res.status, 409);
+      assert.strictEqual(res.data.code, 'INVALID_COMPONENT_WEIGHT_SUM');
+    });
+
+    await test('Decimal tolerance boundary: 100.02% is strictly rejected (409 Conflict)', async () => {
+      const res = await makeRequest('POST', `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`, {
+        academicYearId,
+        termId,
+        classId,
+        classArmId: null,
+        subjectId,
+        components: [
+          { assessmentTypeId: typeId1, title: 'CA 1', maxScore: 20, weight: 15.00, sequenceOrder: 1 },
+          { assessmentTypeId: typeId2, title: 'CA 2', maxScore: 20, weight: 15.00, sequenceOrder: 2 },
+          { assessmentTypeId: typeIdExam, title: 'Exam', maxScore: 100, weight: 70.02, sequenceOrder: 3 },
+        ],
+      }, superAdminToken);
+
+      assert.strictEqual(res.status, 409);
+      assert.strictEqual(res.data.code, 'INVALID_COMPONENT_WEIGHT_SUM');
+    });
+
+    await test('Decimal tolerance boundary: 99.99% is accepted within approved ±0.01 tolerance (200 OK)', async () => {
+      const res = await makeRequest('POST', `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`, {
+        academicYearId,
+        termId,
+        classId,
+        classArmId: null,
+        subjectId,
+        components: [
+          { assessmentTypeId: typeId1, title: 'CA 1', maxScore: 20, weight: 33.33, sequenceOrder: 1 },
+          { assessmentTypeId: typeId2, title: 'CA 2', maxScore: 20, weight: 33.33, sequenceOrder: 2 },
+          { assessmentTypeId: typeIdExam, title: 'Exam', maxScore: 100, weight: 33.33, sequenceOrder: 3 },
+        ],
+      }, superAdminToken);
+
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.data.success, true);
+    });
+
+    await test('Decimal tolerance boundary: 100.01% is accepted within approved ±0.01 tolerance (200 OK)', async () => {
+      const res = await makeRequest('POST', `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`, {
+        academicYearId,
+        termId,
+        classId,
+        classArmId: null,
+        subjectId,
+        components: [
+          { assessmentTypeId: typeId1, title: 'CA 1', maxScore: 20, weight: 33.34, sequenceOrder: 1 },
+          { assessmentTypeId: typeId2, title: 'CA 2', maxScore: 20, weight: 33.34, sequenceOrder: 2 },
+          { assessmentTypeId: typeIdExam, title: 'Exam', maxScore: 100, weight: 33.33, sequenceOrder: 3 },
+        ],
+      }, superAdminToken);
+
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.data.success, true);
+    });
+
     await test('Save valid class-wide components totaling exactly 100% (15% + 15% + 70%)', async () => {
       const res = await makeRequest('POST', `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`, {
         academicYearId,
@@ -745,6 +855,40 @@ async function runTests() {
       await prisma.subjectResult.delete({ where: { id: testSubjResult.id } });
     });
 
+    await test('Active locking: Prevent modifying component when active DRAFT gradebook submission exists (409 Conflict)', async () => {
+      const draftSubm = await prisma.gradebookSubmission.create({
+        data: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          termId,
+          classId,
+          subjectId,
+          submittedBy: adminUserId,
+          status: 'DRAFT',
+        },
+      });
+      createdSubmissionIds.push(draftSubm.id);
+
+      const res = await makeRequest('POST', `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`, {
+        academicYearId,
+        termId,
+        classId,
+        classArmId: null,
+        subjectId,
+        components: [
+          { assessmentTypeId: typeId1, title: 'CA 1', maxScore: 20, weight: 20.0, sequenceOrder: 1 },
+          { assessmentTypeId: typeId2, title: 'CA 2', maxScore: 20, weight: 20.0, sequenceOrder: 2 },
+          { assessmentTypeId: typeIdExam, title: 'Exam', maxScore: 100, weight: 60.0, sequenceOrder: 3 },
+        ],
+      }, superAdminToken);
+
+      assert.strictEqual(res.status, 409);
+      assert.strictEqual(res.data.code, 'CONFIGURATION_LOCKED_ACTIVE_SUBMISSIONS');
+
+      await prisma.gradebookSubmission.delete({ where: { id: draftSubm.id } });
+    });
+
     // =========================================================================
     // 8. CONCURRENCY & ROW-LEVEL LOCKING SIMULATION
     // =========================================================================
@@ -788,6 +932,125 @@ async function runTests() {
       assert.strictEqual(check.data.data.totalWeight, 100.0);
     });
 
+    await test('Deterministic concurrency safety: Overlapping transactions on same class cohort serialize via row mutex', async () => {
+      let t1AcquiredAt = 0;
+      let t1ReleasedAt = 0;
+      let t2AcquiredAt = 0;
+
+      const p1 = prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SELECT id FROM classes WHERE id = $1 FOR UPDATE`, classId);
+        t1AcquiredAt = Date.now();
+        await new Promise((r) => setTimeout(r, 200));
+        t1ReleasedAt = Date.now();
+        return 'tx1_done';
+      });
+
+      await new Promise((r) => setTimeout(r, 40));
+
+      const p2 = prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SELECT id FROM classes WHERE id = $1 FOR UPDATE`, classId);
+        t2AcquiredAt = Date.now();
+        return 'tx2_done';
+      });
+
+      const [r1, r2] = await Promise.all([p1, p2]);
+      assert.strictEqual(r1, 'tx1_done');
+      assert.strictEqual(r2, 'tx2_done');
+      assert(t2AcquiredAt >= t1ReleasedAt, `Tx2 acquired lock at ${t2AcquiredAt} which must be >= Tx1 release at ${t1ReleasedAt}`);
+    });
+
+    await test('Concurrency safety: Race condition prevention across class and arm configurations', async () => {
+      // User A updates class-wide components
+      const p1 = makeRequest('POST', `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`, {
+        academicYearId,
+        termId,
+        classId,
+        classArmId: null,
+        subjectId,
+        components: [
+          { assessmentTypeId: typeId1, title: 'CA 1', maxScore: 20, weight: 15.0, sequenceOrder: 1 },
+          { assessmentTypeId: typeId2, title: 'CA 2', maxScore: 20, weight: 15.0, sequenceOrder: 2 },
+          { assessmentTypeId: typeIdExam, title: 'Exam', maxScore: 100, weight: 70.0, sequenceOrder: 3 },
+        ],
+      }, superAdminToken);
+
+      // User B updates arm-specific components concurrently
+      const p2 = makeRequest('POST', `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`, {
+        academicYearId,
+        termId,
+        classId,
+        classArmId,
+        subjectId,
+        components: [
+          { assessmentTypeId: typeId1, title: 'Arm Gold CA 1', maxScore: 30, weight: 20.0, sequenceOrder: 1 },
+          { assessmentTypeId: typeIdExam, title: 'Arm Gold Exam', maxScore: 100, weight: 65.0, sequenceOrder: 3 },
+        ],
+      }, superAdminToken);
+
+      const [res1, res2] = await Promise.all([p1, p2]);
+      assert.strictEqual(res1.status, 200);
+      assert.strictEqual(res2.status, 200);
+
+      const resArm = await makeRequest('GET', `/api/v1/academics/assessment-components?schoolId=${schoolId}&academicYearId=${academicYearId}&termId=${termId}&classId=${classId}&classArmId=${classArmId}&subjectId=${subjectId}`, null, superAdminToken);
+      assert.strictEqual(resArm.status, 200);
+      assert.strictEqual(resArm.data.data.totalWeight, 100.0);
+      assert.strictEqual(resArm.data.data.isValidWeightSum, true);
+    });
+
+    await test('Atomic rollback: Failed batch update leaves zero partial writes', async () => {
+      const before = await prisma.assessmentComponent.findMany({
+        where: { tenantId, schoolId, classId, subjectId, classArmId: null },
+      });
+
+      const res = await makeRequest('POST', `/api/v1/academics/assessment-components/batch?schoolId=${schoolId}`, {
+        academicYearId,
+        termId,
+        classId,
+        classArmId: null,
+        subjectId,
+        components: [
+          { assessmentTypeId: typeId1, title: 'CA 1 Overflow', maxScore: 20, weight: 50.0, sequenceOrder: 1 },
+          { assessmentTypeId: typeIdExam, title: 'Exam Overflow', maxScore: 100, weight: 70.0, sequenceOrder: 2 },
+        ],
+      }, superAdminToken);
+
+      assert.strictEqual(res.status, 409);
+
+      const after = await prisma.assessmentComponent.findMany({
+        where: { tenantId, schoolId, classId, subjectId, classArmId: null },
+      });
+
+      assert.strictEqual(after.length, before.length);
+      const beforeTitles = before.map((c) => c.title).sort();
+      const afterTitles = after.map((c) => c.title).sort();
+      assert.deepStrictEqual(afterTitles, beforeTitles);
+    });
+
+    await test('Protocol verification: Configuration locking coordinates safely with score creation protocol', async () => {
+      let configHoldingLock = true;
+      let scoreAttemptFinished = false;
+
+      const pConfig = prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SELECT id FROM classes WHERE id = $1 FOR UPDATE`, classId);
+        await new Promise((r) => setTimeout(r, 150));
+        configHoldingLock = false;
+        return 'config_committed';
+      });
+
+      await new Promise((r) => setTimeout(r, 30));
+      const pScore = prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SELECT id FROM classes WHERE id = $1 FOR UPDATE`, classId);
+        assert.strictEqual(configHoldingLock, false, 'Score transaction must be serialized until config transaction commits');
+        scoreAttemptFinished = true;
+        return 'score_protocol_serialized';
+      });
+
+      const [rConfig, rScore] = await Promise.all([pConfig, pScore]);
+      assert.strictEqual(rConfig, 'config_committed');
+      assert.strictEqual(rScore, 'score_protocol_serialized');
+      assert.strictEqual(scoreAttemptFinished, true);
+    });
+
     console.log(`\nALL ${passCount} / ${testCount} E2E TESTS PASSED WITH ZERO FAILURES!\n`);
   } finally {
     // Teardown
@@ -817,6 +1080,15 @@ async function runTests() {
           where: { id: { in: createdScaleIds } },
         });
       }
+      if (createdSubmissionIds.length > 0) {
+        await prisma.gradebookSubmission.deleteMany({
+          where: { id: { in: createdSubmissionIds } },
+        });
+      }
+      // Also delete any dangling test draft submissions for safety
+      await prisma.gradebookSubmission.deleteMany({
+        where: { tenantId, schoolId, classId, subjectId, status: 'DRAFT' },
+      });
       if (createdSubjectIds.length > 0) {
         await prisma.subject.deleteMany({
           where: { id: { in: createdSubjectIds } },

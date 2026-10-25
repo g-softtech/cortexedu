@@ -379,6 +379,8 @@ function GradebookConfigContent() {
   const currentEditingTotal = Number(
     editingComponents.reduce((sum, c) => sum + (Number(c.weight) || 0), 0).toFixed(2)
   );
+  // Canonical tolerance check: exactly 100.00 ± 0.01 using integer cents to prevent binary float inaccuracies
+  const isWeightValid = (total: number) => Math.abs(Math.round(total * 100) - 10000) <= 1;
 
   const handleSaveBatchComponents = async () => {
     setErrorMessage(null);
@@ -881,7 +883,7 @@ function GradebookConfigContent() {
                 style={{
                   fontSize: '1.1rem',
                   fontWeight: 800,
-                  color: Math.abs(currentEditingTotal - 100) <= 0.01 ? '#039771' : '#EF4444',
+                  color: isWeightValid(currentEditingTotal) ? '#039771' : '#EF4444',
                 }}
               >
                 {currentEditingTotal.toFixed(2)}% / 100.00%
@@ -893,13 +895,13 @@ function GradebookConfigContent() {
                 style={{
                   height: '100%',
                   width: `${Math.min(currentEditingTotal, 100)}%`,
-                  background: Math.abs(currentEditingTotal - 100) <= 0.01 ? '#039771' : currentEditingTotal > 100 ? '#EF4444' : '#D2AD36',
+                  background: isWeightValid(currentEditingTotal) ? '#039771' : currentEditingTotal > 100 ? '#EF4444' : '#D2AD36',
                   transition: 'all 0.3s ease',
                 }}
               />
             </div>
 
-            {Math.abs(currentEditingTotal - 100) > 0.01 && (
+            {!isWeightValid(currentEditingTotal) && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#FCA5A5', fontSize: '0.85rem' }}>
                 <AlertTriangle size={16} />
                 <span>
@@ -1027,15 +1029,15 @@ function GradebookConfigContent() {
               <button
                 id="save-components-batch-btn"
                 onClick={handleSaveBatchComponents}
-                disabled={Math.abs(currentEditingTotal - 100) > 0.01}
+                disabled={!isWeightValid(currentEditingTotal)}
                 className="btn-primary"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.5rem',
                   padding: '0.65rem 1.5rem',
-                  opacity: Math.abs(currentEditingTotal - 100) > 0.01 ? 0.5 : 1,
-                  cursor: Math.abs(currentEditingTotal - 100) > 0.01 ? 'not-allowed' : 'pointer',
+                  opacity: !isWeightValid(currentEditingTotal) ? 0.5 : 1,
+                  cursor: !isWeightValid(currentEditingTotal) ? 'not-allowed' : 'pointer',
                 }}
               >
                 <Check size={16} />

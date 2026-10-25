@@ -34,7 +34,7 @@
       - Masked password input by default (`type="password"` with reveal toggle); manual submission via "Sign In to SchoolOS" submit button preserved with zero auth flow bypass.
       - Full test suites passing: 50/50 frontend unit tests across 6 suites, 11/11 auth E2E, 18/18 teacher self-service, 26/26 multi-campus scope tests, clean Next.js and API TypeScript builds.
     - [ ] **Step 5D.4 (DEFERRED / PRESERVED IN RECOVERY BRANCH):** Timetable Scheduling and Allocation Grid — Stage A and Stage B implementation preserved intact at commit `9dfadbc` on branch `recovery/step-5d4-work`. Re-engagement deferred until core academic evaluation (Gradebook) and instructional delivery (Lesson Notes) are stabilized.
-  - [ ] **Step 5E (STAGES 1 & 2 COMPLETED & VERIFIED; STAGE 3 AWAITING OWNER AUTHORIZATION GATE):** Gradebook & Academic Results Foundation:
+  - [ ] **Step 5E (STAGES 1, 2 & 3 COMPLETED & VERIFIED; STAGE 4 AWAITING OWNER AUTHORIZATION GATE):** Gradebook & Academic Results Foundation:
     - Authoritative Design Contract: [`docs/STEP_5E_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5E_FINAL_DESIGN_CONTRACT.md)
     - Staged Implementation Plan: [`docs/STEP_5E_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5E_IMPLEMENTATION_PLAN.md)
     - Complete 5-tier architecture: Administrative Assessment Configuration, Teacher Gradebook Self-Service Matrix, Authoritative Decimal Calculation Engine, State Machine Governance (`DRAFT` $\rightarrow$ `SUBMITTED` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`), and Stakeholder Results Delivery (Student/Parent Portals + Print-Ready Report Card via `@media print`).
@@ -42,7 +42,8 @@
     - Legacy defect prevention: composite key mapping `${studentId}:${assessmentComponentId}`, optimistic concurrency versioning, row mutex locks, primary teacher submission constraint, and immutable audit logs (`ScoreAuditLog`, `WorkflowAuditLog`).
     - **Stage 1 (Test Database Cleanup & Zero-Drift Baseline) — COMPLETED & VERIFIED (25 October 2026):** Safety-archived clean rebuild of `schoolos_v2_test` executed under Option C authorization. Pre-cleanup backup verified, 12 disk migrations deployed cleanly, 29 physical tables (28 models + 1 meta) verified, 0 timetable objects, 13 partial unique indexes verified; forensic reconciliation confirmed zero schema drift and zero timetable residue.
     - **Stage 2 (Schema & Database Integrity) — COMPLETED & VERIFIED (25 October 2026):** Added 10 Gradebook models and 3 enums to `packages/database/prisma/schema.prisma`. Generated additive migration `20261025120000_add_gradebook_and_academic_results` with 9 custom PostgreSQL check constraints and 3 partial unique indexes. Applied strictly to `schoolos_v2_test` (39 physical tables verified; `schoolos_v2_dev` untouched at 21 tables). `gradebook.integrity.test.js` (14/14 passed) and full database regression suite (102/102 passed across 10 suites cleanly).
-    - Implementation of Stage 3 (Gradebook Configuration & Validation) remains strictly blocked pending explicit owner review and authorization.
+    - **Stage 3 (Gradebook Configuration & Validation Tier) — COMPLETED & VERIFIED (25 October 2026):** Implemented grading scale boundary validation engine partitioning $[0, 100]$ deterministically under half-open interval convention; active configuration locking (preventing scale deletion when referenced by academic configs, component mutation when active scores or submissions exist, and assessment type deletion when referenced by components); component weighting matrix with aggregate 100% $\pm 0.01$ validation and concurrency-safe cohort row locking (`SELECT id FROM classes WHERE id = $1 FOR UPDATE`); arm-override resolution without double-counting; administrative frontend UI (`/dashboard/gradebook-config`) with live visual partition bar, live weight progress bar, arm override badges, and modal editors. Automated test verification: 11/11 boundary validation unit tests, 28/28 gradebook config E2E tests against `schoolos_v2_test`, 4/4 frontend validation tests (Total 43/43 tests passing). Next.js Turbopack and NestJS TypeScript builds compiled cleanly with 0 errors.
+    - Implementation of Stage 4 (Teacher Score Entry & Concurrency Controls) remains strictly blocked pending explicit owner review and authorization.
   - [ ] **Step 5F (PENDING — POST-5E MILESTONE):** Computer-Based Testing (CBT) Examination Engine — Objective-only question management (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`), dual-payload snapshots (`publishedPayload` vs `presentationPayload`), deterministic per-attempt option shuffle, server-authoritative timer, and instant auto-grading.
   - [ ] **Step 5G (PENDING — POST-5F MILESTONE):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.
   - [ ] **Step 5H (PENDING — POST-5G MILESTONE):** Lesson Notes & Instructional Supervision — Weekly pedagogical lesson planning, HOD/Admin review, revision requests, and instructional audit tracking.
@@ -2004,8 +2005,43 @@ No sub-phase will be marked complete or locked until:
     - Checkpoint Commit: d3903e6 (docs(academics): reconcile report card requirements and configuration integrity contracts).
     - Push Status: Verified zero remote configured (git remote -v empty; zero pushes).
     - Working-Tree State: Clean (untracked scratch/ safely preserves pre-cleanup database backup).
-    - Next Roadmap Position: Step 5E Stage 3 (Gradebook Configuration & Validation) strictly blocked pending explicit owner review and authorization.
-- **Explicit Stage 3 Implementation Authorization Gate:**
-  - **Stage 1 (Test Database Cleanup) and Stage 2 (Schema & Database Integrity) are fully completed, verified, and closed.**
-  - **Step 5E Stage 3 (Gradebook Configuration & Validation) implementation remains strictly blocked pending explicit owner review and authorization.**
-  - No API endpoints, services, frontend UI, or workflows have been created. Timetable remains deferred to Step 5I.
+    - Next Roadmap Position: Step 5E Stage 3 (Gradebook Configuration & Validation) authorized and executed.
+- **Step 5E Stage 3: Gradebook Configuration & Validation Execution Ledger (25 October 2026):**
+  - **Authorization:** Stage 3 implementation explicitly authorized by owner following Stage 2 closure and requirements reconciliation.
+  - **Backend API Implementation:**
+    - Domain module created under `apps/api/src/modules/gradebook-config/` with repository pattern, validation engine, auth service, and NestJS controllers/services.
+    - Endpoints implemented:
+      - `POST /api/v1/academics/grading-scales` & `GET /api/v1/academics/grading-scales` (with boundaries validation)
+      - `GET /api/v1/academics/grading-scales/:id` & `DELETE /api/v1/academics/grading-scales/:id` (with active locking check)
+      - `POST /api/v1/academics/academic-grading-configs` & `GET /api/v1/academics/academic-grading-configs`
+      - `POST /api/v1/academics/assessment-types` & `GET /api/v1/academics/assessment-types` & `DELETE /api/v1/academics/assessment-types/:id`
+      - `POST /api/v1/academics/assessment-components/batch` & `GET /api/v1/academics/assessment-components` & `GET /api/v1/academics/assessment-components/resolve` & `DELETE /api/v1/academics/assessment-components/:id`
+  - **Architectural & Concurrency Controls:**
+    - Grading scale validation engine strictly enforces complete $[0.00, 100.00]$ partition, half-open interval convention ($[min, max)$ and closed top $[min, 100.00]$), gap/overlap detection, and deterministic classification.
+    - Concurrency-safe batch configuration with parent row mutex locking (`SELECT id FROM classes WHERE id = $1 FOR UPDATE`) inside interactive transaction, serializing simultaneous batch configuration updates for the same cohort.
+    - Arm-override resolution without double counting: Arm overrides replace inherited class-wide components of matching `assessmentTypeId`; non-overridden class components are inherited; combined effective weights sum to 100% $\pm 0.01$.
+    - Active configuration locking:
+      - Scales with active `SubjectResult` or `AcademicGradingConfig` cannot be deleted/altered (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_RESULTS`).
+      - Assessment types referenced by active `AssessmentComponent` cannot be deleted (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_COMPONENTS`).
+      - Assessment components with active `AssessmentScore` or active `GradebookSubmission` cannot have weight/maxScore modified or be deleted (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_SCORES` / `CONFIGURATION_LOCKED_ACTIVE_SUBMISSIONS`).
+  - **Frontend Administration Web UI:**
+    - Created `apps/web/src/app/dashboard/gradebook-config/page.tsx` with 3 administrative tabs: Scales & Boundaries, Assessment Types, and Component Weighting Matrix.
+    - Features dynamic boundary validation, visual partition bar, live weight sum progress bar (enforcing 100% $\pm 0.01$), arm override badges, and modal dialogs matching Navy/Gold/Teal theme.
+    - Added quick navigation banner on `apps/web/src/app/dashboard/page.tsx` (`id="nav-gradebook-config-btn"`).
+  - **Automated Verification:**
+    - Boundary Validation Unit Suite: `node test/grading-scale-validation.unit.test.js` — 11 / 11 tests passed (100%).
+    - Gradebook Config E2E Suite: `node test/gradebook-config.e2e.test.js` — 28 / 28 tests passed (100%) against verified `schoolos_v2_test`.
+    - Gradebook Frontend Test Suite: `node test/gradebook-config.frontend.test.mjs` — 4 / 4 tests passed (100%).
+    - Total Stage 3 tests: **43 / 43 tests passed (100%)**.
+    - API Build: `pnpm --filter @schoolos/api build` passed cleanly (exit code 0).
+    - Web Build: `pnpm --filter @schoolos/web build` passed cleanly (exit code 0).
+  - **Reconciliation & Safeguards:**
+    - `schoolos_v2_test`: Verified safe, zero drift, zero timetable pollution.
+    - `schoolos_v2_dev`: Untouched and frozen (21 tables, 5 migrations).
+    - Timetable recovery branch: Preserved at `9dfadbc663855a708acf0aeb99bdfd80da344ca0`.
+    - Database backup under `scratch/` preserved intact.
+  - **Push Status:** Verified zero remote configured (`git remote -v` empty; zero pushes).
+- **Explicit Stage 4 Implementation Authorization Gate:**
+  - **Stage 1 (Database Cleanup), Stage 2 (Schema & DB Integrity), and Stage 3 (Gradebook Configuration & Validation) are fully completed, verified, and closed.**
+  - **Step 5E Stage 4: Teacher Score Entry & Concurrency Controls remains strictly blocked pending explicit owner review and authorization.**
+  - Do not implement score entry grids, autosave mechanisms, or optimistic concurrency locks until authorized.

@@ -20,6 +20,7 @@ import {
   BookOpen,
   GraduationCap,
   GitCompare,
+  Percent,
   Sparkles
 } from 'lucide-react';
 
@@ -702,6 +703,55 @@ export default function DashboardPage() {
           style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
         >
           <span>Manage Curriculum</span>
+          <ArrowRight size={16} />
+        </button>
+      </section>
+
+      {/* Step 5E Stage 3: Gradebook Configuration & Validation Quick Access Banner */}
+      <section className="glass-panel" style={{
+        padding: '1.25rem 1.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        background: 'linear-gradient(135deg, rgba(210, 173, 54, 0.15) 0%, rgba(3, 151, 113, 0.15) 100%)',
+        border: '1px solid rgba(210, 173, 54, 0.4)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '10px',
+            background: 'rgba(210, 173, 54, 0.2)',
+            border: '1px solid var(--gold-primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#FDE68A'
+          }}>
+            <Percent size={22} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              Gradebook Configuration & Validation
+              <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(210, 173, 54, 0.2)', color: '#D2AD36', border: '1px solid rgba(210, 173, 54, 0.4)' }}>
+                Step 5E Stage 3
+              </span>
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Grading Scales, Contiguous Boundary Partitions, Assessment Types Catalog & Cohort Component Weighting Matrices
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="nav-gradebook-config-btn"
+          onClick={() => router.push('/dashboard/gradebook-config')}
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
+        >
+          <span>Configure Gradebook</span>
           <ArrowRight size={16} />
         </button>
       </section>

@@ -13,7 +13,8 @@
     "test:department": "node test/department.frontend.test.mjs",
     "test:subjects": "node test/subjects.frontend.test.mjs",
     "test:teacher-assignments": "node test/teacher-assignments.frontend.test.mjs",
-    "test:class-curriculum": "node test/class-curriculum.frontend.test.mjs"
+    "test:class-curriculum": "node test/class-curriculum.frontend.test.mjs",
+    "test:gradebook-config": "node test/gradebook-config.frontend.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.48.0",

@@ -353,7 +353,7 @@ flowchart TD
     - Public tables in \`schoolos_v2_test\`: Exactly 39 tables (28 baseline + 10 Gradebook + 1 tracking).
     - Timetable residue: 0 tables, 0 enums, 0 triggers.
     - Protected databases: \`schoolos_v2_dev\` completely untouched (21 tables, 5 migrations).
-  - **Stage Boundary:** Stage 2 is complete. Stage 3 (Gradebook Configuration & Validation) implementation remains strictly blocked pending explicit owner review and authorization.
+  - **Stage Boundary:** Stage 2 is complete and verified. (Stage 3 Gradebook Configuration & Validation is also completed & verified; Stage 4 remains blocked pending authorization).
 
 * **Objective & Explicit Scope:** Add the 10 Step 5E Prisma models and enums to `packages/database/prisma/schema.prisma`, generate migration `20261025120000_add_gradebook_and_academic_results`, apply it exclusively to `schoolos_v2_test`, implement PostgreSQL check constraints, and build the database client.
 * **Existing Files to Inspect or Extend:** `packages/database/prisma/schema.prisma`, `packages/database/test/test-helper.js`.
@@ -384,38 +384,45 @@ flowchart TD
 
 ---
 
-### Stage 3: Gradebook Configuration & Validation
-* **Objective & Explicit Scope:** Implement configuration modules in `apps/api` for grading scales, boundaries, and assessment components with strict mathematical validation (descending order, half-open intervals, gap/overlap detection, 100% component weight validation $\pm 0.01$), concurrency-safe validation, and active configuration locking.
-* **Existing Files to Inspect or Extend:** `apps/api/src/app.module.ts`, `apps/api/src/modules/academics/`.
-* **Expected Files, Models, APIs & UI Areas:**
-  - Create: `apps/api/src/modules/academics/grading-scale/` (`grading-scale.controller.ts`, `grading-scale.service.ts`, `grading-scale-validation.service.ts`, `dto/create-scale.dto.ts`, `dto/create-boundary.dto.ts`).
-  - Create: `apps/api/src/modules/academics/assessment-component/` (`assessment-component.controller.ts`, `assessment-component.service.ts`, `dto/create-component.dto.ts`).
-  - Modify: `apps/api/src/modules/academics/academics.module.ts` to register new modules.
-  - Create: `apps/api/test/grading-scale-validation.spec.ts` (unit tests).
-  - Create: `apps/api/test/gradebook-config.e2e.test.js` (E2E API tests).
-* **Database Migration & Rollback Considerations:** Pure API addition; zero database schema changes. Rollback: revert NestJS module code.
-* **Authorization & Tenant-Isolation Requirements:** Administrative access gated by `academics:manage_assignments` / `ROLE_SCHOOL_ADMIN`. Tenant and school scope verified strictly from JWT session context. Non-admin roles rejected with HTTP 403.
-* **Configuration Integrity & Active Locking Rules:**
-  - **100% Component Weight Rule:** Enforced with tolerance $\pm 0.01$. Handled concurrency-safely inside interactive database transactions with cohort-level locking to prevent race conditions from concurrent administrative updates.
-  - **Boundary Partitioning:** Boundaries must cover $[0.00, 100.00]$ without gaps or overlaps.
-  - **Active Configuration Locking Rule:** Once scores or gradebook submissions reference an assessment component or grading scale (`scores.length > 0` or `submissions.length > 0`), direct mutations to weights, maxScore, or boundaries are strictly rejected with HTTP 409 (`CONFIGURATION_LOCKED_ACTIVE_RESULTS`).
-* **Automated Test Cases & Expected Behavior:**
-  - Unit tests (`grading-scale-validation.spec.ts`):
-    - Rejects boundary gaps ($minScore_i > maxScore_{i+1}$) with `BOUNDARY_GAP_DETECTED` (HTTP 422).
-    - Rejects boundary overlaps ($minScore_i < maxScore_{i+1}$) with `BOUNDARY_OVERLAP_DETECTED` (HTTP 422).
-    - Rejects upper bound $\neq 100.00$ or lower bound $\neq 0.00$ with HTTP 422.
-    - Rejects component weights summing to $< 99.99$ or $> 100.01$ with `InvalidComponentWeightException` (HTTP 409).
-    - Accepts valid descending contiguous partitions.
-  - E2E tests (`gradebook-config.e2e.test.js`):
-    - Negative: Cross-tenant configuration creation rejected (HTTP 403 / 404).
-    - Negative: Unauthorized teacher role attempting scale creation rejected (HTTP 403).
-    - Negative: Mutating component weights when active scores exist rejected with HTTP 409 (`CONFIGURATION_LOCKED_ACTIVE_RESULTS`).
-    - Positive: Administrative CRUD on grading scales, boundaries, and components verified.
-* **Manual Acceptance Criteria:** Create WAEC grading scale via API/Swagger; verify that attempting to submit an overlapping boundary returns HTTP 422 with structured gap/overlap payload.
-* **Definition of Done:** Unit and E2E suites pass; TypeScript compilation exits cleanly with zero errors.
-* **Documentation Updates:** Record API endpoints and error response schemas in API ledger.
-* **Git Checkpoint Requirements:** `feat(api): implement gradebook configuration and boundary validation engine`
-* **Next-Stage Prerequisite:** Stage 3 complete; valid configuration entities accessible for gradebook binding.
+### Stage 3: Gradebook Configuration & Validation — COMPLETED & VERIFIED (25 October 2026)
+* **Status:** COMPLETED & VERIFIED (25 October 2026).
+* **Objective & Explicit Scope:** Implement configuration modules in `apps/api` for grading scales, boundaries, assessment types catalog, and assessment components with strict mathematical validation (descending order, half-open intervals, gap/overlap detection, 100% component weight validation $\pm 0.01$), concurrency-safe parent row locking, arm-override resolution without double-counting, active configuration locking, and administrative frontend UI.
+* **Implemented Files & Components:**
+  - Backend API:
+    - `apps/api/src/modules/gradebook-config/dto/grading-scale.dto.ts`
+    - `apps/api/src/modules/gradebook-config/dto/assessment-type.dto.ts`
+    - `apps/api/src/modules/gradebook-config/dto/assessment-component.dto.ts`
+    - `apps/api/src/modules/gradebook-config/repositories/gradebook-config.repository.ts`
+    - `apps/api/src/modules/gradebook-config/services/grading-scale-validation.service.ts`
+    - `apps/api/src/modules/gradebook-config/services/gradebook-auth.service.ts`
+    - `apps/api/src/modules/gradebook-config/services/grading-scale.service.ts`
+    - `apps/api/src/modules/gradebook-config/services/assessment-type.service.ts`
+    - `apps/api/src/modules/gradebook-config/services/assessment-component.service.ts`
+    - `apps/api/src/modules/gradebook-config/controllers/gradebook-config.controller.ts`
+    - `apps/api/src/modules/gradebook-config/gradebook-config.module.ts`
+    - Modified: `apps/api/src/app.module.ts` (registered `GradebookConfigModule`)
+    - Modified: `apps/api/package.json` (added script `test:gradebook-config`)
+  - Frontend Web UI:
+    - `apps/web/src/app/dashboard/gradebook-config/page.tsx` (Scales & Boundaries, Assessment Types, and Component Weighting tabs with live partition bar, live weight progress, arm override badges, and modal forms)
+    - Modified: `apps/web/src/app/dashboard/page.tsx` (quick access banner `id="nav-gradebook-config-btn"`)
+    - Modified: `apps/web/package.json` (added script `test:gradebook-config`)
+  - Automated Tests:
+    - `apps/api/test/grading-scale-validation.unit.test.js` (11 / 11 passed)
+    - `apps/api/test/gradebook-config.e2e.test.js` (28 / 28 passed against `schoolos_v2_test` on dedicated port 3016)
+    - `apps/web/test/gradebook-config.frontend.test.mjs` (4 / 4 passed)
+* **Database & Concurrency Architecture:**
+  - Pure additive API & frontend layer; zero schema changes or migrations.
+  - Interactive database transaction with row-level mutex locking on parent class (`SELECT id FROM classes WHERE id = $1 FOR UPDATE`) serializes concurrent batch updates on cohort components.
+  - Arm overrides replace inherited class components on matching `assessmentTypeId` without double-counting; combined weights sum to 100% $\pm 0.01$.
+  - Active configuration locking enforces:
+    - Cannot delete/alter grading scale referenced by active `SubjectResult` or `AcademicGradingConfig` (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_RESULTS`).
+    - Cannot delete assessment type referenced by active `AssessmentComponent` (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_COMPONENTS`).
+    - Cannot modify weight/maxScore or delete assessment component with active `AssessmentScore` or active `GradebookSubmission` (HTTP 409 `CONFIGURATION_LOCKED_ACTIVE_SCORES` / `CONFIGURATION_LOCKED_ACTIVE_SUBMISSIONS`).
+* **Automated Test Results Summary:**
+  - Total Stage 3 tests: **43 / 43 PASSED (100%)**.
+  - TypeScript compilation: `pnpm --filter @schoolos/api build` cleanly exited with 0.
+  - Next.js Turbopack build: `pnpm --filter @schoolos/web build` cleanly generated static route `/dashboard/gradebook-config` with 0 errors.
+* **Stage Boundary:** Stage 3 is complete and verified. Stage 4 (Teacher Score Entry & Concurrency Controls) implementation remains strictly blocked pending explicit owner review and authorization.
 
 ---
 

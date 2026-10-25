@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5A Complete & Locked (Student Records & Guardian Links Vertical Slice Verified)
+## Status: Step 5D.3 Complete & Locked; Scope Integrity Verified; Step 5E Stage 1 (Test DB Cleanup & Zero-Drift Baseline) Executed & Verified; Step 5E Implementation Stage 2 Awaiting Owner Authorization Gate
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -33,8 +33,20 @@
       - Strict multi-layer production safeguards: server-only Route Handler `/api/dev/test-accounts` rejects with HTTP 404 in production runtime (`NODE_ENV === 'production'`) or when `SCHOOLOS_ENABLE_DEV_TEST_LOGIN === 'false'`. Next.js build-time dead-code elimination completely strips test accounts selector JSX and fetch logic from production client bundles (`.next/static/**`). Verified via zero leakage audit of `.next/static/**`.
       - Masked password input by default (`type="password"` with reveal toggle); manual submission via "Sign In to SchoolOS" submit button preserved with zero auth flow bypass.
       - Full test suites passing: 50/50 frontend unit tests across 6 suites, 11/11 auth E2E, 18/18 teacher self-service, 26/26 multi-campus scope tests, clean Next.js and API TypeScript builds.
-    - [ ] **Step 5D.4 (PENDING AUTHORIZATION):** Timetable Scheduling and Allocation Grid — next phase, awaiting separate explicit authorization.
-    - [ ] **Mandatory Future Roadmap Requirements (Post-5D.3):** Lesson Notes & Scheme of Work awaiting evidence-based legacy-to-v2 workflow analysis and formal phase placement.
+    - [ ] **Step 5D.4 (DEFERRED / PRESERVED IN RECOVERY BRANCH):** Timetable Scheduling and Allocation Grid — Stage A and Stage B implementation preserved intact at commit `9dfadbc` on branch `recovery/step-5d4-work`. Re-engagement deferred until core academic evaluation (Gradebook) and instructional delivery (Lesson Notes) are stabilized.
+  - [ ] **Step 5E (STAGES 1 & 2 COMPLETED & VERIFIED; STAGE 3 AWAITING OWNER AUTHORIZATION GATE):** Gradebook & Academic Results Foundation:
+    - Authoritative Design Contract: [`docs/STEP_5E_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5E_FINAL_DESIGN_CONTRACT.md)
+    - Staged Implementation Plan: [`docs/STEP_5E_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5E_IMPLEMENTATION_PLAN.md)
+    - Complete 5-tier architecture: Administrative Assessment Configuration, Teacher Gradebook Self-Service Matrix, Authoritative Decimal Calculation Engine, State Machine Governance (`DRAFT` $\rightarrow$ `SUBMITTED` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`), and Stakeholder Results Delivery (Student/Parent Portals + Print-Ready Report Card via `@media print`).
+    - All 6 Owner Decisions Approved & Reconciled: Decision A (Configurable components, active sum to 100% $\pm 0.01$), Decision B (Class and Arm rankings using competition ranking $1, 2, 2, 4$), Decision C (Print-ready report card via print-specific CSS with strict attendance fallback), Decision D (Objective-only CBT initial scope), Decision E (Deterministic per-attempt CBT shuffle), Decision F (Exam-specific CBT questions).
+    - Legacy defect prevention: composite key mapping `${studentId}:${assessmentComponentId}`, optimistic concurrency versioning, row mutex locks, primary teacher submission constraint, and immutable audit logs (`ScoreAuditLog`, `WorkflowAuditLog`).
+    - **Stage 1 (Test Database Cleanup & Zero-Drift Baseline) — COMPLETED & VERIFIED (25 October 2026):** Safety-archived clean rebuild of `schoolos_v2_test` executed under Option C authorization. Pre-cleanup backup verified, 12 disk migrations deployed cleanly, 29 physical tables (28 models + 1 meta) verified, 0 timetable objects, 13 partial unique indexes verified; forensic reconciliation confirmed zero schema drift and zero timetable residue.
+    - **Stage 2 (Schema & Database Integrity) — COMPLETED & VERIFIED (25 October 2026):** Added 10 Gradebook models and 3 enums to `packages/database/prisma/schema.prisma`. Generated additive migration `20261025120000_add_gradebook_and_academic_results` with 9 custom PostgreSQL check constraints and 3 partial unique indexes. Applied strictly to `schoolos_v2_test` (39 physical tables verified; `schoolos_v2_dev` untouched at 21 tables). `gradebook.integrity.test.js` (14/14 passed) and full database regression suite (102/102 passed across 10 suites cleanly).
+    - Implementation of Stage 3 (Gradebook Configuration & Validation) remains strictly blocked pending explicit owner review and authorization.
+  - [ ] **Step 5F (PENDING — POST-5E MILESTONE):** Computer-Based Testing (CBT) Examination Engine — Objective-only question management (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`), dual-payload snapshots (`publishedPayload` vs `presentationPayload`), deterministic per-attempt option shuffle, server-authoritative timer, and instant auto-grading.
+  - [ ] **Step 5G (PENDING — POST-5F MILESTONE):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.
+  - [ ] **Step 5H (PENDING — POST-5G MILESTONE):** Lesson Notes & Instructional Supervision — Weekly pedagogical lesson planning, HOD/Admin review, revision requests, and instructional audit tracking.
+  - [ ] **Step 5I (PENDING — POST-5H MILESTONE):** Timetable Scheduling & Allocation Grid (Revisiting Preserved Recovery Material) — Re-engaging timetable grid using simplified allocation algorithms, resolving conflicts, and integrating Step 5D.4 recovery material.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
 
 ---
@@ -1848,5 +1860,183 @@ No sub-phase will be marked complete or locked until:
 4. A dedicated, clean documentation and Git checkpoint commit is created.
 5. Implementation authorization is explicitly closed and locked before advancing to dependent roadmap milestones.
 
+---
 
+## 4. Step 5E Design Reconciliation & Readiness Ledger
 
+### 1. Document & Decision Baseline
+- **Authoritative Contract:** [`docs/STEP_5E_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5E_FINAL_DESIGN_CONTRACT.md)
+- **Staged Implementation Plan:** [`docs/STEP_5E_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5E_IMPLEMENTATION_PLAN.md)
+- **Status:** **DESIGN FINALIZED, REVIEWED & RECONCILED; PREFLIGHT & 10-STAGE PLAN COMPLETE (Awaiting Owner Implementation Authorization Gate)**
+- **All 6 Owner Decisions Approved & Reconciled:**
+  - **Decision A (Assessment Weights):** Configurable per class/arm/subject. Applicable active components must sum to 100.00% ($\pm 0.01$). Structural edits locked on active submissions; published results frozen against subsequent edits.
+  - **Decision B (Class & Arm Rankings):**
+    - Arm Rank is **campus-contained** (active enrollments in `ClassArm` stationed at that campus).
+    - Class Rank is **school-wide** across all eligible arms of that `Class` grade level in the school (uniform academic benchmark across campuses; cross-tenant/cross-school prohibited).
+    - Standard competition ranking (**"1224"** ranking).
+    - Cumulative ranking computed on **weighted percentage average** across completed subjects (fair across differing 8 vs 9 subject loads).
+    - Incomplete results (`isIncomplete = true`) receive `armRank = null` and `classRank = null`.
+    - Computed and visible strictly upon formal Gradebook publication (`status = 'PUBLISHED'`).
+  - **Decision C (Printable Report Card & Strict Attendance Fallback):** Responsive web layout with print-specific CSS (`@media print`). Renders authoritative published results with full school branding, remarks, and signatures without heavy PDF libraries. Attendance summary is strictly conditional: rendered only when authoritative, correctly scoped attendance data is available through an existing supported contract; otherwise cleanly omitted or displayed as *"Attendance: Not recorded / N/A"*. Synthetic or inferred attendance is strictly prohibited.
+  - **Decision D (Initial CBT Question Types — Step 5F):** Objective-only (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`). Subjective essay questions deferred.
+  - **Decision E (CBT Randomization — Step 5F):** Deterministic per-attempt pseudo-randomization (`hash(attemptId, questionId)`). Stable on reconnection. Sanitized presentation payload.
+  - **Decision F (Reusable Question Banks — Post-5F):** Deferred. Initial CBT engine uses exam-specific questions.
+
+### 2. Architecture, Data Integrity & Mathematical Standards
+- **Grade-Boundary Validation Rules:**
+  - Canonical sort order: Strictly descending by `minScore` ($minScore_0 > minScore_1 > \dots > minScore_{n-1}$).
+  - Interval semantics: Top boundary is closed $[minScore_0, 100.00]$; all lower boundaries are half-open $[minScore_k, maxScore_k)$ (inclusive min, exclusive max).
+  - Adjacent boundary contiguity: $minScore_i = maxScore_{i+1}$ for all adjacent boundaries.
+  - Rejection of gaps ($minScore_i > maxScore_{i+1}$) and overlaps ($minScore_i < maxScore_{i+1}$).
+  - Full range coverage: $maxScore_0 = 100.00$ and $minScore_{n-1} = 0.00$, forming an exact partition of $[0.00, 100.00]$.
+  - Exact boundary matching: Scores on a threshold $s = minScore_k$ match boundary $k$ (e.g., $75.00$ matches A1 $[75.00, 100.00]$, $74.99$ matches B2 $[70.00, 75.00)$).
+- **Absence vs Exemption Semantics:**
+  - Absent (`isAbsent: true`): Score = $0.00$, contributes 0 to total, renders `ABS` badge.
+  - Exempt (`isExempt: true`): Score = `null`, excluded from denominator, remaining non-exempt component weights renormalized to 100%.
+  - Fully exempt subjects ($W_{\text{eval}} = 0$): `totalScore = null`, `letterGrade = 'EXM'`, omitted from cumulative term average.
+  - Completeness separation: An absent component provides a $0.00$ score, but does not satisfy completeness if other components are unrecorded (`isIncomplete = true`). Gradebook submission is blocked.
+  - Mutual exclusion: `!(isAbsent && isExempt)` enforced at schema and API levels.
+  - Full auditability: `ScoreAuditLog` records all score, absent, and exempt state changes.
+- **Concurrency & Mutex:** Composite key score mapping `${studentId}:${assessmentComponentId}` prevents reload score duplication. Version-based optimistic concurrency (`expectedVersion`) detects stale writes. Transactional row-level mutex locks (`SELECT ... FOR UPDATE`) prevent workflow races.
+- **Authorization:** Server-side `TeacherSubjectAssignment` gating. Primary Teacher is the sole role authorized to submit gradebooks for review; assistants and co-teachers are restricted to draft saves.
+- **Stakeholder Delivery:** Hardcoded `where: { status: 'PUBLISHED' }` ensures drafts, unapproved scores, and reopened sheets are completely invisible in student and parent portals.
+
+### 3. Reconciled Milestone Phasing
+1. **Step 5E:** Gradebook & Academic Results Foundation (Design Finalized & Validated; Implementation Awaiting Authorization).
+2. **Step 5F:** Computer-Based Testing (CBT) Examination Engine (Objective-only exam authoring, snapshots, student test-taking).
+3. **Step 5G:** CBT-to-Gradebook Ingestion Pipeline (1:1 anchor to `AssessmentComponent`, score ingestion, manual override preservation).
+4. **Step 5H:** Lesson Notes & Instructional Supervision (Weekly pedagogical lesson planning, HOD review, audit logging).
+5. **Step 5I:** Timetable Scheduling & Allocation Grid (Revisiting preserved `recovery/step-5d4-work` with simplified algorithms).
+6. **Step 6:** Phase Locking & Production Readiness Checkpoint.
+
+### 4. Implementation Readiness & Migration Safety Preflight Gate
+- **Source Code Status:** Untouched. Zero implementation code, schema changes, or migrations written.
+- **Development Database (`schoolos_v2_dev`):** Completely untouched; 5 applied baseline migrations, 21 physical tables in `public` schema. Preserved as stable development baseline.
+- **Test Database Forensic Audit (`schoolos_v2_test`):**
+  - Contains 14 migration records in `_prisma_migrations` (12 active migrations matching disk + 2 historical timetable migration records for removed folder `20261022220000_add_timetable_allocation_grid`).
+  - Contains **34 physical tables** in `public` schema: 28 application tables matching `packages/database/prisma/schema.prisma` + 1 `_prisma_migrations` tracking table + 5 orphaned Timetable tables (`bell_schedules`, `classroom_venues`, `timetable_entries`, `timetable_period_slots`, `timetable_schedules`). (Note: `schoolos_v2_dev` has 21 tables because it was frozen at migration 5; migrations 6-12 added 8 models).
+  - **Live Timetable Schema Objects Discovered (100% Accounted For by Recovery Branch):** 5 tables with 28 indexes and 21 foreign key constraints, 7 stored functions/procedures, 10 triggers, and 3 enums (`TimetableScheduleStatus`, `VenueStatus`, `VenueType`).
+  - **Empirical Disposability of Data:** Inspection of all 51 users, 13 tenants, and 16 schools in `schoolos_v2_test` proves that 100% of rows are transient test fixtures generated by previous automated test runs (`packages/database/test/*.test.js`). Zero customer or production data exists. All 9 database test suites dynamically self-seed their required fixtures via `upsert`.
+- **Filesystem Migrations:** Exactly 12 migration folders exist in `packages/database/prisma/migrations`.
+- **Refutation of Unsafe Remediation:** The assumption that deleting the two rows from `_prisma_migrations` produces zero drift has been refuted from first principles. Deleting metadata rows alone leaves 13 orphaned physical schema objects in PostgreSQL, causing silent drift that triggers destructive reset prompts or table collision errors when Step 5I timetable work resumes.
+- **Stage 1 (Test Database Cleanup & Baseline Verification) — COMPLETED & VERIFIED (25 October 2026):**
+  - **Authorization:** Owner authorized Option C (Safety-Archived Clean Rebuild of `schoolos_v2_test` only) subject to mandatory guardrails.
+  - **Pre-Cleanup Backup & Verification:**
+    - Timestamped `pg_dump` custom-format backup created: `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump` (size: 290,582 bytes).
+    - Backup TOC verified via `pg_restore --list` (477 valid entries).
+    - Restored into temporary verification database `schoolos_v2_test_val_1792916118184`, verified all 34 tables restored cleanly, and safely dropped the temporary database.
+  - **Clean Rebuild & Deployed Migrations (Authoritative List):**
+    - Active connections to `schoolos_v2_test` terminated.
+    - Dropped and recreated `schoolos_v2_test` owned by `schoolos`.
+    - Deployed all 12 disk migrations in sequence via `pnpm --filter @schoolos/database prisma migrate deploy` targeting `schoolos_v2_test` explicitly:
+      1. `20261013084102_init`
+      2. `20261014003000_add_campus_hierarchy`
+      3. `20261014020000_add_academic_structure`
+      4. `20261014040000_add_student_guardian_domain`
+      5. `20261015060000_add_student_enrollments`
+      6. `20261017122307_add_staff_profiles_and_allocations`
+      7. `20261017133000_correct_staff_enums_and_tenant_retention`
+      8. `20261019090000_add_departments_and_staff_metadata`
+      9. `20261020130000_add_subjects_and_curriculum_catalog`
+      10. `20261020160000_add_teacher_subject_assignments`
+      11. `20261021170000_add_class_subject_offerings`
+      12. `20261024010000_add_department_dual_scope`
+    - `prisma migrate status` verified: "Database schema is up to date!", exactly 12 applied migrations matching the 12 filesystem folders, 0 pending, 0 failed.
+  - **Physical Schema Parity & Table Name Reconciliation:**
+    - Physical table count: Exactly 29 tables in `public` schema (28 application tables matching `packages/database/prisma/schema.prisma` + 1 `_prisma_migrations` tracking table).
+    - Missing tables: 0. Extra tables: 0.
+    - Table Reconciliation (resolving nomenclature discrepancies in earlier reports):
+      - `security_audit_logs` (verified canonical name; reconciling reported `audit_logs`)
+      - `academic_terms` (verified canonical name; reconciling reported `terms`)
+      - `roles` with `member_role_assignments` as the role-assignment junction table (verified canonical structure; reconciling reported `user_roles`)
+      - `staff_campus_allocations` (verified canonical name; reconciling reported `staff_department_memberships`)
+      - `tenant_memberships` (verified canonical name; reconciling reported `user_tenant_memberships`)
+    - Complete 28 Application Tables Verified: `tenants`, `schools`, `campuses`, `users`, `roles`, `permissions`, `tenant_memberships`, `member_role_assignments`, `user_school_accesses`, `academic_years`, `academic_terms`, `grading_periods`, `classes`, `class_arms`, `student_profiles`, `guardians`, `student_guardians`, `student_academic_enrollments`, `staff_profiles`, `staff_status_histories`, `staff_campus_allocations`, `departments`, `subjects`, `curricula`, `teacher_subject_assignments`, `class_subject_offerings`, `security_audit_logs`, `session_records`.
+    - Schema diff verification via `prisma migrate diff`: Zero table/column drift between `schema.prisma` and PostgreSQL database (only two long foreign key constraint names on `teacher_subject_assignments` truncated to PostgreSQL's 63-character limit).
+    - Partial Unique Indexes verified (13 total): `idx_active_arm_subject_offering`, `idx_active_class_wide_subject_offering`, `departments_campus_name_unique`, `departments_schoolwide_name_unique`, `staff_status_histories_exit_cycle_idx`, `student_enrollments_single_active_idx`, `student_guardians_primary_idx`, `idx_active_primary_arm`, `idx_active_primary_class_wide`, `idx_active_teacher_arm_assignment`, `idx_active_teacher_class_wide_assignment`, `user_school_access_campus_specific_idx`, `user_school_access_school_wide_idx`.
+  - **Timetable Residue Elimination:**
+    - Timetable tables: 0 / 5 remaining (all eliminated).
+    - Timetable enums: 0 / 3 remaining (all eliminated).
+    - Timetable stored procedures/functions: 0 / 7 remaining (all eliminated).
+    - Timetable triggers: 0 / 10 remaining (all eliminated).
+  - **Automated Database Test Suite Status:**
+    - Automated test run reported during Stage 1 cleanup execution: `pnpm --filter @schoolos/database test` targeting `schoolos_v2_test` passed with exit code 0 (88 / 88 tests across all 9 suites: `test/integrity.test.js` 13/13, `test/academics.test.js` 8/8, `test/students.test.js` 10/10, `test/enrollments.test.js` 9/9, `test/staff.test.js` 15/15, `test/departments.integrity.test.js` 10/10, `test/subjects.integrity.test.js` 8/8, `test/teacher-assignments.integrity.test.js` 6/6, `test/class-curriculum.integrity.test.js` 9/9).
+    - *Distinction:* In strict compliance with read-only reconciliation guardrails, test suites were not rerun during the post-cleanup forensic reconciliation.
+  - **Protected Environments & Git Isolation Evidence:**
+    - `schoolos_v2_dev`: Untouched (21 physical tables, 5 applied migrations).
+    - Legacy database and runtime on port 3000: Untouched.
+    - `recovery/step-5d4-work`: Preserved intact at commit `9dfadbc663855a708acf0aeb99bdfd80da344ca0`.
+    - Git branch: `main` at HEAD `9f9b0cfd2d5862ef890e10490b2b77d741a019b1`. Zero commits, zero pushes.
+    - Application code, Prisma schema, and migration files: Completely unmodified.
+  - **Distinction of Verified Evidence vs Reported Results & Limitations:**
+    - *Directly Verified Forensic Findings:* Git repository identity, commit hashes, backup archive file & TOC readability, 12 actual migration directories on disk matching database records 1:1, 29 physical tables matching `schema.prisma`, 0 timetable residue objects, untouched dev DB and legacy port.
+    - *Reported by Cleanup Execution (Not Rerun During Reconciliation):* 88/88 test suite pass reported during cleanup run; not re-executed during read-only investigation.
+    - *Remaining Limitations:* Read-only verification did not perform active database writes or re-execute the test runner; `schoolos_v2_dev` remains frozen at migration 5 until Step 5E implementation.
+- **Preserved Status of Dependent Modules:**
+  - Step 5B Student Academic Enrollments: Automated suites passed 100%; **User Manual Browser Acceptance remains pending**.
+  - Step 5F: Future Computer-Based Testing (CBT) Examination Engine.
+  - Step 5G: Future CBT-to-Gradebook Ingestion Pipeline.
+  - Step 5H: Future Lesson Notes & Instructional Supervision.
+  - Step 5I: Deferred Timetable Scheduling (preserved on `recovery/step-5d4-work`).
+  - Step 6: Future Phase Locking & Production Readiness Checkpoint.
+- **Step 5E Stage 2 Execution & Verification Record (25 October 2026):**
+  - **Authorization:** Stage 2 (Schema & Database Integrity) approved by owner with strict guardrails targeting `schoolos_v2_test` only.
+  - **Prisma Schema Enhancements:**
+    - Added 3 enums to `packages/database/prisma/schema.prisma`: `ResultStatus` (`DRAFT`, `FINALIZED`, `PUBLISHED`), `WorkflowStatus` (`DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`, `PUBLISHED`), and `ScoreProvenance` (`MANUAL`, `CBT`, `CBT_MANUAL_OVERRIDE`).
+    - Added 10 Gradebook models:
+      1. `GradingScale` (`acd_grading_scales`)
+      2. `GradeBoundary` (`acd_grade_boundaries`)
+      3. `AcademicGradingConfig` (`acd_academic_grading_configs`)
+      4. `AssessmentType` (`acd_assessment_types`)
+      5. `AssessmentComponent` (`acd_assessment_components`)
+      6. `AssessmentScore` (`acd_assessment_scores`)
+      7. `SubjectResult` (`acd_subject_results`)
+      8. `GradebookSubmission` (`acd_gradebook_submissions`)
+      9. `ScoreAuditLog` (`acd_score_audit_logs`)
+      10. `WorkflowAuditLog` (`acd_workflow_audit_logs`)
+    - Enforced multi-tenant isolation with composite foreign keys `(tenantId, schoolId)` throughout all models.
+    - Added reciprocal relation fields on existing models: `Tenant`, `School`, `AcademicYear`, `AcademicTerm`, `Class`, `ClassArm`, `Student`, `StudentEnrollment`, `Subject`.
+  - **Migration Generation & Application:**
+    - Migration: `20261025120000_add_gradebook_and_academic_results`
+    - Path: `packages/database/prisma/migrations/20261025120000_add_gradebook_and_academic_results/migration.sql`
+    - Custom PostgreSQL Check Constraints Added (9):
+      1. `chk_assessment_scores_absent_exempt`: `CHECK (NOT ("isAbsent" AND "isExempt"))`
+      2. `chk_assessment_scores_range`: `CHECK ("score" IS NULL OR ("score" >= 0.00 AND "score" <= "maxScore"))`
+      3. `chk_assessment_scores_max`: `CHECK ("maxScore" > 0.00)`
+      4. `chk_assessment_scores_weight`: `CHECK ("weight" >= 0.00 AND "weight" <= 100.00)`
+      5. `chk_assessment_components_max`: `CHECK ("maxScore" > 0.00)`
+      6. `chk_assessment_components_weight`: `CHECK ("weight" >= 0.00 AND "weight" <= 100.00)`
+      7. `chk_grade_boundaries_range`: `CHECK ("minScore" >= 0.00 AND "maxScore" <= 100.00 AND "minScore" <= "maxScore")`
+      8. `chk_grade_boundaries_point`: `CHECK ("gradePoint" >= 0.00)`
+      9. `chk_subject_results_total`: `CHECK ("totalScore" IS NULL OR ("totalScore" >= 0.00 AND "totalScore" <= 100.00))`
+    - Custom Partial Unique Indexes Added (3):
+      1. `idx_active_class_wide_gradebook_submission`: ON `acd_gradebook_submissions ("tenantId", "schoolId", "academicYearId", "termId", "classId", "subjectId") WHERE ("classArmId" IS NULL)`
+      2. `idx_active_class_wide_assessment_component`: ON `acd_assessment_components ("tenantId", "schoolId", "academicYearId", "termId", "classId", "subjectId", "assessmentTypeId") WHERE ("classArmId" IS NULL)`
+      3. `idx_active_arm_assessment_component`: ON `acd_assessment_components ("tenantId", "schoolId", "academicYearId", "termId", "classId", "classArmId", "subjectId", "assessmentTypeId") WHERE ("classArmId" IS NOT NULL)`
+    - Target: Strictly `schoolos_v2_test`. Applied via `prisma migrate deploy`. Status: "Database schema is up to date!", 13 applied migrations.
+  - **Physical Schema Parity & Reconciliation:**
+    - Physical table count: Exactly 39 tables in `schoolos_v2_test.public` (28 baseline + 10 Gradebook + 1 `_prisma_migrations`).
+    - Prisma Client: Generated cleanly via `prisma generate`. Package built via `tsc -b`.
+    - Zero drift verified via `prisma migrate diff` between `schema.prisma` and `schoolos_v2_test` ("No difference detected.").
+    - Zero timetable residue verified (0 timetable tables, 0 timetable enums).
+    - `schoolos_v2_dev` verified completely untouched (21 tables, 5 applied migrations).
+  - **Automated Verification:**
+    - New Suite: `packages/database/test/gradebook.integrity.test.js` — 14 / 14 tests passed (100%).
+      - Positive tests: Valid grading scale & boundaries, academic grading config, assessment components summing to 100%, decimal scores with provenance, audit logging, submissions.
+      - Negative relational tests: Cross-tenant composite FK linkage rejection, duplicate scores rejection, duplicate submission partial index rejection, `onDelete: Restrict` on Subject and AssessmentComponent deletion.
+      - Negative constraint tests: Rejection of simultaneous `isAbsent=true` and `isExempt=true`, score exceeding maxScore, non-positive maxScore, weight > 100%, invalid boundary intervals.
+    - Full Regression Suite: `pnpm --filter @schoolos/database test` — 102 / 102 tests passed across all 10 suites:
+      - `test/integrity.test.js` (13/13)
+      - `test/academics.test.js` (8/8)
+      - `test/students.test.js` (10/10)
+      - `test/enrollments.test.js` (9/9)
+      - `test/staff.test.js` (15/15)
+      - `test/departments.integrity.test.js` (10/10)
+      - `test/subjects.integrity.test.js` (8/8)
+      - `test/teacher-assignments.integrity.test.js` (6/6)
+      - `test/class-curriculum.integrity.test.js` (9/9)
+      - `test/gradebook.integrity.test.js` (14/14)
+- **Explicit Stage 3 Implementation Authorization Gate:**
+  - **Stage 1 (Test Database Cleanup) and Stage 2 (Schema & Database Integrity) are fully completed and verified.**
+  - **Step 5E Stage 3 (Gradebook Configuration & Validation) implementation remains strictly blocked pending explicit owner review and authorization.**
+  - No API endpoints, services, frontend UI, or workflows have been created. Timetable remains deferred to Step 5I.

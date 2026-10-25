@@ -103,6 +103,26 @@ enum OfferingStatus {
   INACTIVE
 }
 
+enum ResultStatus {
+  DRAFT
+  FINALIZED
+  PUBLISHED
+}
+
+enum WorkflowStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  PUBLISHED
+}
+
+enum ScoreProvenance {
+  MANUAL
+  CBT
+  CBT_MANUAL_OVERRIDE
+}
+
 enum AssignmentRole {
   PRIMARY
   CO_TEACHER
@@ -227,6 +247,16 @@ model Tenant {
   teacherSubjectAssignments TeacherSubjectAssignment[]
   subjectGroups             SubjectGroup[]
   classSubjectOfferings     ClassSubjectOffering[]
+  gradingScales             GradingScale[]
+  gradeBoundaries           GradeBoundary[]
+  academicGradingConfigs    AcademicGradingConfig[]
+  assessmentTypes           AssessmentType[]
+  assessmentComponents      AssessmentComponent[]
+  subjectResults            SubjectResult[]
+  assessmentScores          AssessmentScore[]
+  gradebookSubmissions      GradebookSubmission[]
+  scoreAuditLogs            ScoreAuditLog[]
+  workflowAuditLogs         WorkflowAuditLog[]
 
   @@index([slug])
   @@index([status])
@@ -260,6 +290,16 @@ model School {
   teacherSubjectAssignments TeacherSubjectAssignment[]
   subjectGroups             SubjectGroup[]
   classSubjectOfferings     ClassSubjectOffering[]
+  gradingScales             GradingScale[]
+  gradeBoundaries           GradeBoundary[]
+  academicGradingConfigs    AcademicGradingConfig[]
+  assessmentTypes           AssessmentType[]
+  assessmentComponents      AssessmentComponent[]
+  subjectResults            SubjectResult[]
+  assessmentScores          AssessmentScore[]
+  gradebookSubmissions      GradebookSubmission[]
+  scoreAuditLogs            ScoreAuditLog[]
+  workflowAuditLogs         WorkflowAuditLog[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -480,6 +520,10 @@ model AcademicYear {
   enrollments               StudentEnrollment[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
   subjectOfferings          ClassSubjectOffering[]
+  gradingConfigs            AcademicGradingConfig[]
+  assessmentComponents      AssessmentComponent[]
+  subjectResults            SubjectResult[]
+  gradebookSubmissions      GradebookSubmission[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -504,8 +548,12 @@ model AcademicTerm {
   updatedAt      DateTime       @updatedAt
 
   tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school       School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  academicYear AcademicYear @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  school               School                  @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear         AcademicYear            @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  gradingConfigs       AcademicGradingConfig[]
+  assessmentComponents AssessmentComponent[]
+  subjectResults       SubjectResult[]
+  gradebookSubmissions GradebookSubmission[]
 
   @@unique([academicYearId, code])
   @@index([tenantId])
@@ -532,6 +580,8 @@ model Class {
   enrollments               StudentEnrollment[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
   subjectOfferings          ClassSubjectOffering[]     @relation("ClassSubjectOfferings")
+  assessmentComponents      AssessmentComponent[]
+  gradebookSubmissions      GradebookSubmission[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -560,6 +610,8 @@ model ClassArm {
   enrollments               StudentEnrollment[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
   subjectOfferings          ClassSubjectOffering[]     @relation("ClassArmSubjectOfferings")
+  assessmentComponents      AssessmentComponent[]
+  gradebookSubmissions      GradebookSubmission[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([classId, code])
@@ -596,8 +648,9 @@ model Student {
   tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school        School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   currentCampus Campus?             @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
-  guardians     StudentGuardian[]
-  enrollments   StudentEnrollment[]
+  guardians      StudentGuardian[]
+  enrollments    StudentEnrollment[]
+  scoreAuditLogs ScoreAuditLog[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -697,7 +750,8 @@ model StudentEnrollment {
   academicYear AcademicYear @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
   class        Class        @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
   classArm     ClassArm?    @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  campus       Campus       @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  campus         Campus          @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  subjectResults SubjectResult[]
 
   @@unique([tenantId, schoolId, id])
   @@index([tenantId])
@@ -838,6 +892,9 @@ model Subject {
   department                Department?                @relation(fields: [tenantId, schoolId, departmentId], references: [tenantId, schoolId, id], onDelete: Restrict)
   teacherSubjectAssignments TeacherSubjectAssignment[]
   subjectOfferings          ClassSubjectOffering[]     @relation("SubjectOfferings")
+  assessmentComponents      AssessmentComponent[]
+  subjectResults            SubjectResult[]
+  gradebookSubmissions      GradebookSubmission[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, normalizedName])
@@ -960,4 +1017,327 @@ model ClassSubjectOffering {
   @@index([status])
   @@index([tenantId, schoolId, academicYearId, classId, subjectId], map: "class_subject_offerings_cohort_lookup_idx")
   @@map("class_subject_offerings")
+}
+
+// -------------------------------------------------------------
+// GRADEBOOK & ACADEMIC RESULTS (Step 5E)
+// -------------------------------------------------------------
+
+model GradingScale {
+  id          String         @id @default(uuid())
+  tenantId    String
+  schoolId    String
+  name        String
+  code        String
+  description String?
+  isDefault   Boolean        @default(false)
+  status      AcademicStatus @default(ACTIVE)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  tenant     Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school     School                  @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  boundaries GradeBoundary[]
+  configs    AcademicGradingConfig[]
+  results    SubjectResult[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, code])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([status])
+  @@map("acd_grading_scales")
+}
+
+model GradeBoundary {
+  id             String   @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  gradingScaleId String
+  minScore       Decimal  @db.Decimal(5, 2)
+  maxScore       Decimal  @db.Decimal(5, 2)
+  letterGrade    String
+  gradePoint     Decimal  @default(0.0) @db.Decimal(4, 2)
+  remark         String
+  sequenceOrder  Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  gradingScale GradingScale @relation(fields: [tenantId, schoolId, gradingScaleId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, gradingScaleId, letterGrade])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([gradingScaleId])
+  @@map("acd_grade_boundaries")
+}
+
+model AcademicGradingConfig {
+  id             String   @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  academicYearId String
+  termId         String
+  gradingScaleId String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term         AcademicTerm @relation(fields: [termId], references: [id], onDelete: Restrict)
+  gradingScale GradingScale @relation(fields: [tenantId, schoolId, gradingScaleId], references: [tenantId, schoolId, id], onDelete: Restrict)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, academicYearId, termId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([academicYearId])
+  @@index([termId])
+  @@index([gradingScaleId])
+  @@map("acd_academic_grading_configs")
+}
+
+model AssessmentType {
+  id          String   @id @default(uuid())
+  tenantId    String
+  schoolId    String
+  code        String
+  name        String
+  description String?
+  isSystem    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant     Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school     School                @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  components AssessmentComponent[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, code])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([isActive])
+  @@map("acd_assessment_types")
+}
+
+model AssessmentComponent {
+  id               String   @id @default(uuid())
+  tenantId         String
+  schoolId         String
+  academicYearId   String
+  termId           String
+  classId          String
+  classArmId       String?
+  subjectId        String
+  assessmentTypeId String
+  title            String
+  maxScore         Decimal  @db.Decimal(5, 2)
+  weight           Decimal  @db.Decimal(5, 2)
+  sequenceOrder    Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear   AcademicYear   @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term           AcademicTerm   @relation(fields: [termId], references: [id], onDelete: Restrict)
+  class          Class          @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  arm            ClassArm?      @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
+  subject        Subject        @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  assessmentType AssessmentType @relation(fields: [tenantId, schoolId, assessmentTypeId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  scores         AssessmentScore[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([academicYearId])
+  @@index([termId])
+  @@index([classId])
+  @@index([classArmId])
+  @@index([subjectId])
+  @@index([assessmentTypeId])
+  @@index([tenantId, schoolId, academicYearId, termId, classId, subjectId])
+  @@map("acd_assessment_components")
+}
+
+model SubjectResult {
+  id             String       @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  academicYearId String
+  termId         String
+  enrollmentId   String
+  subjectId      String
+  gradingScaleId String?
+  totalScore     Decimal?     @db.Decimal(5, 2)
+  letterGrade    String?
+  remark         String?
+  armRank        Int?
+  classRank      Int?
+  isIncomplete   Boolean      @default(false)
+  status         ResultStatus @default(DRAFT)
+  publishedAt    DateTime?
+  version        Int          @default(1)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School            @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear AcademicYear      @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term         AcademicTerm      @relation(fields: [termId], references: [id], onDelete: Restrict)
+  enrollment   StudentEnrollment @relation(fields: [tenantId, schoolId, enrollmentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  subject      Subject           @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  gradingScale GradingScale?     @relation(fields: [tenantId, schoolId, gradingScaleId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  scores       AssessmentScore[]
+  auditLogs    ScoreAuditLog[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, academicYearId, termId, enrollmentId, subjectId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([enrollmentId])
+  @@index([status])
+  @@index([tenantId, schoolId, status])
+  @@index([enrollmentId, status])
+  @@map("acd_subject_results")
+}
+
+model AssessmentScore {
+  id                    String          @id @default(uuid())
+  tenantId              String
+  schoolId              String
+  subjectResultId       String
+  assessmentComponentId String
+  score                 Decimal?        @db.Decimal(5, 2)
+  maxScore              Decimal         @db.Decimal(5, 2)
+  weight                Decimal         @db.Decimal(5, 2)
+  isAbsent              Boolean         @default(false)
+  isExempt              Boolean         @default(false)
+  provenance            ScoreProvenance @default(MANUAL)
+  version               Int             @default(1)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  tenant              Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school              School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  subjectResult       SubjectResult       @relation(fields: [tenantId, schoolId, subjectResultId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  assessmentComponent AssessmentComponent @relation(fields: [tenantId, schoolId, assessmentComponentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  auditLogs           ScoreAuditLog[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, subjectResultId, assessmentComponentId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([subjectResultId])
+  @@index([assessmentComponentId])
+  @@map("acd_assessment_scores")
+}
+
+model GradebookSubmission {
+  id              String         @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  academicYearId  String
+  termId          String
+  classId         String
+  classArmId      String?
+  subjectId       String
+  status          WorkflowStatus @default(DRAFT)
+  submittedBy     String?
+  submittedAt     DateTime?
+  approvedBy      String?
+  approvedAt      DateTime?
+  rejectedBy      String?
+  rejectedAt      DateTime?
+  rejectionReason String?
+  reopenedBy      String?
+  reopenedAt      DateTime?
+  reopenReason    String?
+  version         Int            @default(1)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear AcademicYear       @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term         AcademicTerm       @relation(fields: [termId], references: [id], onDelete: Restrict)
+  class        Class              @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  arm          ClassArm?          @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
+  subject      Subject            @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  auditLogs    WorkflowAuditLog[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, academicYearId, termId, classId, classArmId, subjectId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([academicYearId])
+  @@index([termId])
+  @@index([classId])
+  @@index([classArmId])
+  @@index([subjectId])
+  @@index([status])
+  @@index([tenantId, schoolId, status])
+  @@map("acd_gradebook_submissions")
+}
+
+model ScoreAuditLog {
+  id                String   @id @default(uuid())
+  tenantId          String
+  schoolId          String
+  subjectResultId   String
+  assessmentScoreId String
+  studentId         String
+  actorUserId       String
+  actorRole         String
+  previousScore     Decimal? @db.Decimal(5, 2)
+  newScore          Decimal? @db.Decimal(5, 2)
+  previousIsAbsent  Boolean  @default(false)
+  newIsAbsent       Boolean  @default(false)
+  previousIsExempt  Boolean  @default(false)
+  newIsExempt       Boolean  @default(false)
+  reason            String?
+  createdAt         DateTime @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school          School          @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  subjectResult   SubjectResult   @relation(fields: [tenantId, schoolId, subjectResultId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  assessmentScore AssessmentScore @relation(fields: [tenantId, schoolId, assessmentScoreId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  student         Student         @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([subjectResultId])
+  @@index([assessmentScoreId])
+  @@index([studentId])
+  @@index([studentId, createdAt])
+  @@map("acd_score_audit_logs")
+}
+
+model WorkflowAuditLog {
+  id                    String         @id @default(uuid())
+  tenantId              String
+  schoolId              String
+  gradebookSubmissionId String
+  actorUserId           String
+  actorRole             String
+  fromStatus            WorkflowStatus
+  toStatus              WorkflowStatus
+  reason                String?
+  createdAt             DateTime       @default(now())
+
+  tenant              Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school              School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  gradebookSubmission GradebookSubmission @relation(fields: [tenantId, schoolId, gradebookSubmissionId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([gradebookSubmissionId])
+  @@map("acd_workflow_audit_logs")
 }

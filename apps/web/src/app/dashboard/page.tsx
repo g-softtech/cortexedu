@@ -745,15 +745,26 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <button
-          id="nav-gradebook-config-btn"
-          onClick={() => router.push('/dashboard/gradebook-config')}
-          className="btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
-        >
-          <span>Configure Gradebook</span>
-          <ArrowRight size={16} />
-        </button>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button
+            id="nav-gradebook-config-btn"
+            onClick={() => router.push('/dashboard/gradebook-config')}
+            className="btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
+          >
+            <span>Configure Gradebook</span>
+            <ArrowRight size={16} />
+          </button>
+          <button
+            id="nav-gradebook-workflow-btn"
+            onClick={() => router.push('/dashboard/gradebook-workflow')}
+            className="btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
+          >
+            <span>Review & Publication</span>
+            <ArrowRight size={16} />
+          </button>
+        </div>
       </section>
       </>
       )}

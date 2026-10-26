@@ -7,6 +7,7 @@ import { GradebookAuthService } from "./services/gradebook-auth.service.js";
 import { GradingScaleService } from "./services/grading-scale.service.js";
 import { AssessmentTypeService } from "./services/assessment-type.service.js";
 import { AssessmentComponentService } from "./services/assessment-component.service.js";
+import { ResultsEngineService } from "./services/results-engine.service.js";
 
 @Module({
   imports: [IdentityModule],
@@ -18,6 +19,7 @@ import { AssessmentComponentService } from "./services/assessment-component.serv
     GradingScaleService,
     AssessmentTypeService,
     AssessmentComponentService,
+    ResultsEngineService,
   ],
   exports: [
     GradebookConfigRepository,
@@ -26,6 +28,7 @@ import { AssessmentComponentService } from "./services/assessment-component.serv
     GradingScaleService,
     AssessmentTypeService,
     AssessmentComponentService,
+    ResultsEngineService,
   ],
 })
 export class GradebookConfigModule {}

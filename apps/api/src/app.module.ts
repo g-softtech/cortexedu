@@ -9,6 +9,7 @@ import { TeacherAssignmentModule } from "./modules/teacher-assignments/teacher-a
 import { ClassCurriculumModule } from "./modules/class-curriculum/class-curriculum.module.js";
 import { GradebookConfigModule } from "./modules/gradebook-config/gradebook-config.module.js";
 import { TeacherGradebookModule } from "./modules/teacher-gradebook/teacher-gradebook.module.js";
+import { GradebookWorkflowModule } from "./modules/gradebook-workflow/gradebook-workflow.module.js";
 import { HealthController } from "./health.controller.js";
 
 @Module({
@@ -23,6 +24,7 @@ import { HealthController } from "./health.controller.js";
     ClassCurriculumModule,
     GradebookConfigModule,
     TeacherGradebookModule,
+    GradebookWorkflowModule,
   ],
   controllers: [HealthController],
 })

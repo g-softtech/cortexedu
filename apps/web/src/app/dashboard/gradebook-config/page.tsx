@@ -117,7 +117,14 @@ function GradebookConfigContent() {
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>('');
 
   // Active Tab
-  const [activeTab, setActiveTab] = useState<'scales' | 'types' | 'components'>('scales');
+  const [activeTab, setActiveTab] = useState<'scales' | 'types' | 'components' | 'policy'>('scales');
+
+  // Tab 4: Term Policy Binding
+  const [gradingConfigs, setGradingConfigs] = useState<any[]>([]);
+  const [policyYearId, setPolicyYearId] = useState<string>('');
+  const [policyTermId, setPolicyTermId] = useState<string>('');
+  const [policyScaleId, setPolicyScaleId] = useState<string>('');
+  const [savingPolicy, setSavingPolicy] = useState<boolean>(false);
 
   // Feedback states
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -243,6 +250,36 @@ function GradebookConfigContent() {
 
         if (typesRes.success && typesRes.data) {
           setAssessmentTypes(typesRes.data);
+        }
+      } else if (activeTab === 'policy') {
+        const [yearsRes, scalesRes, configsRes] = await Promise.all([
+          apiFetch(`/api/v1/academics/years?schoolId=${selectedSchoolId}`),
+          apiFetch(`/api/v1/academics/grading-scales?schoolId=${selectedSchoolId}`),
+          apiFetch(`/api/v1/academics/grading-configs?schoolId=${selectedSchoolId}`),
+        ]);
+
+        if (yearsRes.success && yearsRes.data) {
+          setYears(yearsRes.data);
+          if (!policyYearId && yearsRes.data.length > 0) {
+            const curYear = yearsRes.data.find((y: any) => y.isCurrent) || yearsRes.data[0];
+            setPolicyYearId(curYear.id);
+            if (curYear.terms?.length > 0) {
+              const curTerm = curYear.terms.find((t: any) => t.isCurrent) || curYear.terms[0];
+              setPolicyTermId(curTerm.id);
+            }
+          }
+        }
+
+        if (scalesRes.success && scalesRes.data) {
+          setGradingScales(scalesRes.data);
+          if (!policyScaleId && scalesRes.data.length > 0) {
+            const defScale = scalesRes.data.find((s: any) => s.isDefault) || scalesRes.data[0];
+            setPolicyScaleId(defScale.id);
+          }
+        }
+
+        if (configsRes.success && configsRes.data) {
+          setGradingConfigs(configsRes.data);
         }
       }
     } catch (err: any) {
@@ -432,6 +469,47 @@ function GradebookConfigContent() {
     setEditingComponents(editingComponents.filter((_, i) => i !== index));
   };
 
+  const handleSavePolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSchoolId || !policyYearId || !policyTermId || !policyScaleId) {
+      setErrorMessage('Please select an academic year, term, and grading scale.');
+      return;
+    }
+    setSavingPolicy(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const res = await apiFetch(`/api/v1/academics/grading-configs?schoolId=${selectedSchoolId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolId: selectedSchoolId,
+          academicYearId: policyYearId,
+          termId: policyTermId,
+          gradingScaleId: policyScaleId,
+        }),
+      });
+      if (res.success) {
+        setSuccessMessage('Term grading policy saved successfully.');
+        const configsRes = await apiFetch(`/api/v1/academics/grading-configs?schoolId=${selectedSchoolId}`);
+        if (configsRes.success && configsRes.data) {
+          setGradingConfigs(configsRes.data);
+        }
+      } else {
+        setErrorMessage(res.message || 'Failed to save term grading policy.');
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'An error occurred while saving term grading policy.');
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
+  const selectedPolicyYearObj = years.find((y) => y.id === policyYearId);
+  const availablePolicyTerms = selectedPolicyYearObj?.terms || [];
+  const selectedPolicyScale = gradingScales.find((s) => s.id === policyScaleId);
+
+
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       {/* Navigation Header */}
@@ -458,30 +536,42 @@ function GradebookConfigContent() {
           </div>
         </div>
 
-        {/* School Picker */}
-        {availableSchools.length > 1 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <School size={18} style={{ color: 'var(--teal-primary)' }} />
-            <select
-              value={selectedSchoolId}
-              onChange={(e) => setSelectedSchoolId(e.target.value)}
-              className="select-field"
-              style={{
-                background: 'rgba(10, 25, 46, 0.9)',
-                color: 'white',
-                border: '1px solid rgba(210, 173, 54, 0.3)',
-                padding: '0.5rem 1rem',
-                borderRadius: '8px',
-              }}
-            >
-              {availableSchools.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.code})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+          {/* School Picker */}
+          {availableSchools.length > 1 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <School size={18} style={{ color: 'var(--teal-primary)' }} />
+              <select
+                value={selectedSchoolId}
+                onChange={(e) => setSelectedSchoolId(e.target.value)}
+                className="select-field"
+                style={{
+                  background: 'rgba(10, 25, 46, 0.9)',
+                  color: 'white',
+                  border: '1px solid rgba(210, 173, 54, 0.3)',
+                  padding: '0.5rem 1rem',
+                  borderRadius: '8px',
+                }}
+              >
+                {availableSchools.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <button
+            id="nav-to-workflow-btn"
+            onClick={() => router.push(`/dashboard/gradebook-workflow${selectedSchoolId ? `?schoolId=${selectedSchoolId}` : ''}`)}
+            className="btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.1rem' }}
+          >
+            <Award size={16} />
+            <span>Workflow & Approvals</span>
+          </button>
+        </div>
       </div>
 
       {/* Messages */}
@@ -586,6 +676,28 @@ function GradebookConfigContent() {
         >
           <Percent size={18} />
           <span>Component Weighting Matrix</span>
+        </button>
+
+        <button
+          id="tab-policy-btn"
+          onClick={() => setActiveTab('policy')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.75rem 1.25rem',
+            borderRadius: '8px',
+            border: 'none',
+            cursor: 'pointer',
+            fontWeight: 600,
+            fontSize: '0.95rem',
+            background: activeTab === 'policy' ? 'rgba(99, 102, 241, 0.2)' : 'transparent',
+            color: activeTab === 'policy' ? '#818CF8' : 'var(--text-secondary)',
+            borderBottom: activeTab === 'policy' ? '2px solid #818CF8' : '2px solid transparent',
+          }}
+        >
+          <BookOpen size={18} />
+          <span>Term Grading Policy</span>
         </button>
       </div>
 
@@ -1043,6 +1155,193 @@ function GradebookConfigContent() {
                 <Check size={16} />
                 <span>Save & Validate Weighting</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB 4: TERM GRADING POLICY */}
+      {/* ========================================================================= */}
+      {activeTab === 'policy' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          <div>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Term Grading Policy</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Assign an authoritative grading scale to each academic year and term. The results calculation engine uses this policy to compute letter grades, remarks, and GPA points for all student gradebook records.
+            </p>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem' }}>
+            {/* Configure Form Card */}
+            <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <BookOpen size={18} style={{ color: '#818CF8' }} />
+                <span>Bind Term Grading Scale</span>
+              </h3>
+
+              <form onSubmit={handleSavePolicy} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    Academic Year
+                  </label>
+                  <select
+                    id="policy-year-select"
+                    value={policyYearId}
+                    onChange={(e) => {
+                      const newYearId = e.target.value;
+                      setPolicyYearId(newYearId);
+                      const yr = years.find((y) => y.id === newYearId);
+                      if (yr && yr.terms.length > 0) {
+                        setPolicyTermId(yr.terms[0].id);
+                      } else {
+                        setPolicyTermId('');
+                      }
+                    }}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.6rem', borderRadius: '6px' }}
+                  >
+                    {years.map((y) => (
+                      <option key={y.id} value={y.id}>
+                        {y.name} {y.isCurrent ? '(Current Year)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    Academic Term
+                  </label>
+                  <select
+                    id="policy-term-select"
+                    value={policyTermId}
+                    onChange={(e) => setPolicyTermId(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.6rem', borderRadius: '6px' }}
+                  >
+                    {availablePolicyTerms.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} {t.isCurrent ? '(Current Term)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    Authoritative Grading Scale
+                  </label>
+                  <select
+                    id="policy-scale-select"
+                    value={policyScaleId}
+                    onChange={(e) => setPolicyScaleId(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.6rem', borderRadius: '6px' }}
+                  >
+                    {gradingScales.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.code}) {s.isDefault ? '— [Default Scale]' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {selectedPolicyScale && (
+                  <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px', padding: '0.85rem' }}>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#D2AD36', marginBottom: '0.5rem' }}>
+                      Scale Preview: {selectedPolicyScale.name} ({selectedPolicyScale.boundaries?.length || 0} boundaries)
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      {selectedPolicyScale.boundaries?.map((b, idx) => (
+                        <span
+                          key={idx}
+                          style={{
+                            fontSize: '0.75rem',
+                            padding: '0.2rem 0.5rem',
+                            borderRadius: '4px',
+                            background: 'rgba(210, 173, 54, 0.1)',
+                            border: '1px solid rgba(210, 173, 54, 0.25)',
+                            color: '#F9FAFB',
+                          }}
+                        >
+                          <strong>{b.letterGrade}</strong>: {b.minScore}–{b.maxScore}% ({b.gradePoint} pts)
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  id="save-term-policy-btn"
+                  type="submit"
+                  disabled={savingPolicy}
+                  className="btn-primary"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem',
+                    padding: '0.75rem 1.25rem',
+                    marginTop: '0.5rem',
+                  }}
+                >
+                  <Check size={16} />
+                  <span>{savingPolicy ? 'Saving Policy...' : 'Save Term Grading Policy'}</span>
+                </button>
+              </form>
+            </div>
+
+            {/* Active Bindings List Card */}
+            <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Award size={18} style={{ color: '#D2AD36' }} />
+                <span>Active Term Policy Bindings</span>
+              </h3>
+
+              {gradingConfigs.length === 0 ? (
+                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                  No term grading policies bound yet. When a term has no explicit binding, the school default grading scale is automatically utilized.
+                </div>
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', fontSize: '0.85rem', textAlign: 'left', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                        <th style={{ padding: '0.65rem' }}>Academic Year</th>
+                        <th style={{ padding: '0.65rem' }}>Term</th>
+                        <th style={{ padding: '0.65rem' }}>Grading Scale</th>
+                        <th style={{ padding: '0.65rem' }}>Boundaries</th>
+                        <th style={{ padding: '0.65rem' }}>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {gradingConfigs.map((cfg) => (
+                        <tr key={cfg.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                          <td style={{ padding: '0.65rem', fontWeight: 600 }}>{cfg.academicYear?.name}</td>
+                          <td style={{ padding: '0.65rem' }}>{cfg.term?.name}</td>
+                          <td style={{ padding: '0.65rem', color: '#D2AD36' }}>
+                            {cfg.gradingScale?.name} ({cfg.gradingScale?.code})
+                          </td>
+                          <td style={{ padding: '0.65rem' }}>
+                            {cfg.gradingScale?.boundaries?.length || 0} tiers
+                          </td>
+                          <td style={{ padding: '0.65rem' }}>
+                            <span style={{
+                              padding: '0.2rem 0.6rem',
+                              borderRadius: '9999px',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              background: 'rgba(3, 151, 113, 0.2)',
+                              color: '#5EEAD4',
+                              border: '1px solid rgba(3, 151, 113, 0.4)',
+                            }}>
+                              Active
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         </div>

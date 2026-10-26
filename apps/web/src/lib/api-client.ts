@@ -11,8 +11,18 @@ export function setAccessToken(token: string | null) {
   if (typeof window !== "undefined") {
     if (token) {
       sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+      try {
+        localStorage.setItem(SESSION_TOKEN_KEY, token);
+      } catch {
+        // Ignore quota/private browsing errors
+      }
     } else {
       sessionStorage.removeItem(SESSION_TOKEN_KEY);
+      try {
+        localStorage.removeItem(SESSION_TOKEN_KEY);
+      } catch {
+        // Ignore quota/private browsing errors
+      }
     }
   }
 }
@@ -20,10 +30,20 @@ export function setAccessToken(token: string | null) {
 export function getAccessToken(): string | null {
   if (inMemoryAccessToken) return inMemoryAccessToken;
   if (typeof window !== "undefined") {
-    const stored = sessionStorage.getItem(SESSION_TOKEN_KEY);
-    if (stored) {
-      inMemoryAccessToken = stored;
-      return stored;
+    const sessionStored = sessionStorage.getItem(SESSION_TOKEN_KEY);
+    if (sessionStored) {
+      inMemoryAccessToken = sessionStored;
+      return sessionStored;
+    }
+    try {
+      const localStored = localStorage.getItem(SESSION_TOKEN_KEY);
+      if (localStored) {
+        inMemoryAccessToken = localStored;
+        sessionStorage.setItem(SESSION_TOKEN_KEY, localStored);
+        return localStored;
+      }
+    } catch {
+      // Ignore quota/private browsing errors
     }
   }
   return null;

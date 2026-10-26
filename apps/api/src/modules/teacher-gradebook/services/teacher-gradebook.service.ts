@@ -15,6 +15,7 @@ import {
   ScoreProvenance,
 } from "@schoolos/database";
 import { TeacherGradebookRepository } from "../repositories/teacher-gradebook.repository.js";
+import { ResultsEngineService } from "../../gradebook-config/services/results-engine.service.js";
 import {
   GetGradebookMatrixQueryDto,
   SaveDraftGradebookDto,
@@ -32,7 +33,10 @@ export interface TeacherCohortAuth {
 
 @Injectable()
 export class TeacherGradebookService {
-  constructor(private readonly repo: TeacherGradebookRepository) {}
+  constructor(
+    private readonly repo: TeacherGradebookRepository,
+    private readonly resultsEngine: ResultsEngineService,
+  ) {}
 
   /**
    * Authorizes the requesting user against the target class/arm/subject cohort.
@@ -185,7 +189,7 @@ export class TeacherGradebookService {
     });
 
     const submissionStatus = submission?.status || WorkflowStatus.DRAFT;
-    const isLocked = submissionStatus !== WorkflowStatus.DRAFT;
+    const isLocked = submissionStatus !== WorkflowStatus.DRAFT && submissionStatus !== WorkflowStatus.REJECTED;
 
     // Assemble student rows
     const students = enrollments.map((enrollment) => {
@@ -217,6 +221,9 @@ export class TeacherGradebookService {
         subjectResultId: result?.id || null,
         expectedVersion: result?.version || 1,
         scores: scoresRecord,
+        totalScore: result?.totalScore !== null && result?.totalScore !== undefined ? Number(result.totalScore) : null,
+        letterGrade: result?.letterGrade || null,
+        remark: result?.remark || null,
         isIncomplete: result ? result.isIncomplete : true,
       };
     });
@@ -268,7 +275,7 @@ export class TeacherGradebookService {
       classArmId: targetArmId,
     });
 
-    if (submission && submission.status !== WorkflowStatus.DRAFT) {
+    if (submission && submission.status !== WorkflowStatus.DRAFT && submission.status !== WorkflowStatus.REJECTED) {
       throw new ConflictException({
         code: "GRADEBOOK_LOCKED",
         message: `Cannot edit scores: Gradebook has already been submitted or published (status: ${submission.status}).`,
@@ -381,7 +388,7 @@ export class TeacherGradebookService {
             subjectId: dto.subjectId,
           },
         });
-        if (armSubm && armSubm.status !== WorkflowStatus.DRAFT) {
+        if (armSubm && armSubm.status !== WorkflowStatus.DRAFT && armSubm.status !== WorkflowStatus.REJECTED) {
           throw new ConflictException({
             code: "GRADEBOOK_LOCKED",
             message: `Cannot edit scores: Arm gradebook has already been submitted or locked (status: ${armSubm.status}).`,
@@ -400,7 +407,7 @@ export class TeacherGradebookService {
             subjectId: dto.subjectId,
           },
         });
-        if (classWideSubm && classWideSubm.status !== WorkflowStatus.DRAFT) {
+        if (classWideSubm && classWideSubm.status !== WorkflowStatus.DRAFT && classWideSubm.status !== WorkflowStatus.REJECTED) {
           throw new ConflictException({
             code: "GRADEBOOK_LOCKED",
             message: `Cannot edit scores: Parent class-wide gradebook has already been submitted or locked (status: ${classWideSubm.status}).`,
@@ -419,7 +426,7 @@ export class TeacherGradebookService {
             subjectId: dto.subjectId,
           },
         });
-        if (classWideSubm && classWideSubm.status !== WorkflowStatus.DRAFT) {
+        if (classWideSubm && classWideSubm.status !== WorkflowStatus.DRAFT && classWideSubm.status !== WorkflowStatus.REJECTED) {
           throw new ConflictException({
             code: "GRADEBOOK_LOCKED",
             message: `Cannot edit scores: Class-wide gradebook has already been submitted or locked (status: ${classWideSubm.status}).`,
@@ -633,36 +640,14 @@ export class TeacherGradebookService {
             }
           }
 
-          // Re-check completeness across all applicable components
-          const allScoresForStudent = await tx.assessmentScore.findMany({
-            where: { subjectResultId: subjectResult.id },
+          // Results Engine authoritative calculation
+          const calcResult = await this.resultsEngine.recalculateSubjectResult(tx, {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            subjectResultId: subjectResult.id,
           });
 
-          const studentScoreMap = new Map(allScoresForStudent.map((s) => [s.assessmentComponentId, s]));
-          let isComplete = true;
-
-          for (const comp of applicableComponents) {
-            const sc = studentScoreMap.get(comp.id);
-            if (!sc) {
-              isComplete = false;
-              break;
-            }
-            if (sc.score === null && !sc.isAbsent && !sc.isExempt) {
-              isComplete = false;
-              break;
-            }
-          }
-
-          const newResultVersion = subjectResult.version + 1;
-          await tx.subjectResult.update({
-            where: { id: subjectResult.id },
-            data: {
-              version: newResultVersion,
-              isIncomplete: !isComplete,
-            },
-          });
-
-          updatedVersions[entry.studentId] = newResultVersion;
+          updatedVersions[entry.studentId] = calcResult.subjectResult.version;
         }
 
         // Ensure GradebookSubmission exists in DRAFT status
@@ -736,7 +721,7 @@ export class TeacherGradebookService {
       classArmId: targetArmId,
     });
 
-    if (submission && submission.status !== WorkflowStatus.DRAFT) {
+    if (submission && submission.status !== WorkflowStatus.DRAFT && submission.status !== WorkflowStatus.REJECTED) {
       throw new ConflictException({
         code: "GRADEBOOK_NOT_DRAFT",
         message: `Gradebook is currently in status '${submission.status}' and cannot be submitted.`,
@@ -830,7 +815,7 @@ export class TeacherGradebookService {
         },
       });
 
-      if (existingSubm && existingSubm.status !== WorkflowStatus.DRAFT) {
+      if (existingSubm && existingSubm.status !== WorkflowStatus.DRAFT && existingSubm.status !== WorkflowStatus.REJECTED) {
         throw new ConflictException({
           code: "GRADEBOOK_NOT_DRAFT",
           message: `Gradebook is currently in status '${existingSubm.status}' and cannot be submitted.`,
@@ -895,7 +880,7 @@ export class TeacherGradebookService {
           gradebookSubmissionId: updatedSubm.id,
           actorUserId: userId,
           actorRole: auth.isPrimaryTeacher ? "PRIMARY_TEACHER" : "ADMIN",
-          fromStatus: WorkflowStatus.DRAFT,
+          fromStatus: existingSubm ? existingSubm.status : WorkflowStatus.DRAFT,
           toStatus: WorkflowStatus.SUBMITTED,
           reason: "Teacher submitted gradebook for administrative review",
         },

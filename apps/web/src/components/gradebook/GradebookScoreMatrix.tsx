@@ -21,10 +21,16 @@ import {
 
 export interface AssessmentComponentHeader {
   id: string;
-  name: string;
-  code: string;
+  name?: string;
+  title?: string;
+  code?: string;
+  assessmentTypeName?: string;
+  assessmentTypeCode?: string;
   maxScore: number;
   weight: number;
+  sequenceOrder?: number;
+  classArmId?: string | null;
+  isArmOverride?: boolean;
   assessmentType?: {
     id: string;
     name: string;
@@ -42,12 +48,27 @@ export interface CellScoreState {
 }
 
 export interface StudentRow {
-  id: string;
+  id?: string;
+  studentId?: string;
+  enrollmentId?: string;
+  studentNumber?: string;
+  admissionNumber?: string;
   firstName: string;
   lastName: string;
-  admissionNumber: string;
+  middleName?: string | null;
+  photoUrl?: string | null;
+  subjectResultId?: string | null;
+  expectedVersion?: number;
+  totalScore?: number | null;
+  letterGrade?: string | null;
+  remark?: string | null;
+  isIncomplete?: boolean;
+  isAllExempt?: boolean;
   scores: Record<string, {
+    id?: string;
     score: number | null;
+    maxScore?: number;
+    weight?: number;
     isAbsent: boolean;
     isExempt: boolean;
     version: number;
@@ -55,21 +76,30 @@ export interface StudentRow {
 }
 
 export interface GradebookMatrixData {
-  academicYear: { id: string; name: string };
-  term: { id: string; name: string };
-  class: { id: string; name: string };
+  academicYear?: { id: string; name: string };
+  term?: { id: string; name: string };
+  class?: { id: string; name: string };
   classArm?: { id: string; name: string } | null;
-  subject: { id: string; name: string; code: string };
+  subject?: { id: string; name: string; code?: string };
   components: AssessmentComponentHeader[];
   students: StudentRow[];
   submission: {
-    status: 'DRAFT' | 'SUBMITTED';
+    id?: string | null;
+    status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'PUBLISHED';
+    version?: number;
     submittedAt?: string | null;
+    rejectionReason?: string | null;
     canSubmit: boolean;
     assignmentRole: 'PRIMARY' | 'CO_TEACHER' | 'ASSISTANT' | null;
     isPrimaryTeacher: boolean;
   };
-  totalStudents: number;
+  permissions?: {
+    role: string;
+    isPrimaryTeacher: boolean;
+    canEdit: boolean;
+    canSubmit: boolean;
+  };
+  totalStudents?: number;
 }
 
 interface GradebookScoreMatrixProps {
@@ -79,6 +109,12 @@ interface GradebookScoreMatrixProps {
   classId: string;
   classArmId?: string | null;
   subjectId: string;
+  subjectName?: string;
+  subjectCode?: string;
+  className?: string;
+  classArmName?: string;
+  academicYearName?: string;
+  termName?: string;
   onClose?: () => void;
 }
 
@@ -89,6 +125,12 @@ export function GradebookScoreMatrix({
   classId,
   classArmId,
   subjectId,
+  subjectName,
+  subjectCode,
+  className,
+  classArmName,
+  academicYearName,
+  termName,
   onClose,
 }: GradebookScoreMatrixProps) {
   const [loading, setLoading] = useState<boolean>(true);
@@ -133,16 +175,17 @@ export function GradebookScoreMatrix({
 
         // Build cellMap from server data
         const initialCells: Record<string, CellScoreState> = {};
-        for (const student of data.students) {
-          for (const comp of data.components) {
-            const key = `${student.id}:${comp.id}`;
-            const serverScore = student.scores[comp.id];
+        for (const student of data.students || []) {
+          const sId = student.id || student.studentId;
+          for (const comp of data.components || []) {
+            const key = `${sId}:${comp.id}`;
+            const serverScore = student.scores ? student.scores[comp.id] : undefined;
             if (serverScore) {
               initialCells[key] = {
-                score: serverScore.score !== null ? serverScore.score : '',
-                isAbsent: serverScore.isAbsent,
-                isExempt: serverScore.isExempt,
-                version: serverScore.version,
+                score: serverScore.score !== null && serverScore.score !== undefined ? serverScore.score : '',
+                isAbsent: Boolean(serverScore.isAbsent),
+                isExempt: Boolean(serverScore.isExempt),
+                version: serverScore.version || 1,
                 isDirty: false,
                 error: null,
               };
@@ -236,7 +279,6 @@ export function GradebookScoreMatrix({
           classArmId: classArmId || undefined,
           subjectId,
           scores: payloadScores,
-          clientTimestamp: new Date().toISOString(),
         }),
       });
 
@@ -388,9 +430,10 @@ export function GradebookScoreMatrix({
   const checkCompleteness = () => {
     if (!matrixData) return { isComplete: false, missingCount: 0 };
     let missingCount = 0;
-    for (const student of matrixData.students) {
-      for (const comp of matrixData.components) {
-        const key = `${student.id}:${comp.id}`;
+    for (const student of matrixData.students || []) {
+      const sId = student.id || student.studentId;
+      for (const comp of matrixData.components || []) {
+        const key = `${sId}:${comp.id}`;
         const cell = cellMap[key];
         const isRecorded = cell && ((cell.score !== '' && cell.score !== null) || cell.isAbsent || cell.isExempt);
         if (!isRecorded) {
@@ -504,7 +547,12 @@ export function GradebookScoreMatrix({
     );
   }
 
-  const isLocked = matrixData.submission?.status === 'SUBMITTED';
+  const status = matrixData.submission?.status || 'DRAFT';
+  const isLocked = status === 'SUBMITTED' || status === 'APPROVED' || status === 'PUBLISHED';
+  const isRejected = status === 'REJECTED';
+  const isPublished = status === 'PUBLISHED';
+  const isApproved = status === 'APPROVED';
+  const isSubmitted = status === 'SUBMITTED';
   const isPrimary = matrixData.submission?.isPrimaryTeacher;
   const canSubmit = matrixData.submission?.canSubmit && !isLocked;
   const { isComplete, missingCount } = checkCompleteness();
@@ -538,21 +586,23 @@ export function GradebookScoreMatrix({
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.35rem' }}>
             <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#F8FAFC' }}>
-              {matrixData.subject.name}
+              {matrixData.subject?.name || subjectName || 'Score Entry Gradebook'}
             </h2>
-            <span
-              style={{
-                fontSize: '0.8rem',
-                fontWeight: 700,
-                padding: '2px 8px',
-                borderRadius: '6px',
-                backgroundColor: 'rgba(20, 184, 166, 0.15)',
-                color: '#5EEAD4',
-                border: '1px solid rgba(20, 184, 166, 0.3)',
-              }}
-            >
-              {matrixData.subject.code}
-            </span>
+            {(matrixData.subject?.code || subjectCode) && (
+              <span
+                style={{
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  padding: '2px 8px',
+                  borderRadius: '6px',
+                  backgroundColor: 'rgba(20, 184, 166, 0.15)',
+                  color: '#5EEAD4',
+                  border: '1px solid rgba(20, 184, 166, 0.3)',
+                }}
+              >
+                {matrixData.subject?.code || subjectCode}
+              </span>
+            )}
             {isLocked ? (
               <span
                 id="gradebook-status-badge-submitted"
@@ -593,8 +643,11 @@ export function GradebookScoreMatrix({
             )}
           </div>
           <p style={{ margin: 0, fontSize: '0.85rem', color: '#94A3B8' }}>
-            {matrixData.class.name} {matrixData.classArm ? `• Arm: ${matrixData.classArm.name}` : '• Class-Wide'} |{' '}
-            {matrixData.academicYear.name} • {matrixData.term.name} | Total Students: {matrixData.totalStudents}
+            {matrixData.class?.name || className || 'Class'}{' '}
+            {matrixData.classArm?.name || classArmName ? `• Arm: ${matrixData.classArm?.name || classArmName}` : '• Class-Wide'} |{' '}
+            {matrixData.academicYear?.name || academicYearName || ''}{' '}
+            {matrixData.term?.name || termName ? `• ${matrixData.term?.name || termName}` : ''} | Total Students:{' '}
+            {matrixData.totalStudents ?? matrixData.students?.length ?? 0}
           </p>
         </div>
 
@@ -715,24 +768,98 @@ export function GradebookScoreMatrix({
         </div>
       )}
 
-      {isLocked && (
+      {isRejected && (
+        <div
+          id="gradebook-rejected-banner"
+          style={{
+            padding: '0.75rem 1rem',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(239, 68, 68, 0.3)',
+            color: '#FCA5A5',
+            fontSize: '0.85rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.6rem',
+          }}
+        >
+          <AlertTriangle size={18} color="#EF4444" style={{ flexShrink: 0 }} />
+          <div>
+            <strong>Revision Required:</strong> This gradebook was returned for correction by administration.
+            {matrixData.submission?.rejectionReason && (
+              <div style={{ marginTop: '3px', color: '#FEE2E2', fontSize: '0.8rem' }}>
+                <em>Reason: "{matrixData.submission.rejectionReason}"</em>
+              </div>
+            )}
+            <div style={{ marginTop: '2px', fontSize: '0.75rem', color: '#CBD5E1' }}>
+              Scores are unlocked for editing. Once corrected, click Submit Gradebook to resubmit.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isPublished && (
+        <div
+          id="gradebook-published-banner"
+          style={{
+            padding: '0.65rem 1rem',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(16, 185, 129, 0.12)',
+            border: '1px solid rgba(16, 185, 129, 0.3)',
+            color: '#A7F3D0',
+            fontSize: '0.85rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.6rem',
+          }}
+        >
+          <Lock size={18} color="#10B981" style={{ flexShrink: 0 }} />
+          <span>
+            <strong>Results Officially Published:</strong> Gradebook scores, calculated totals, and student rankings are sealed and published. Routine edits are prohibited.
+          </span>
+        </div>
+      )}
+
+      {isSubmitted && (
         <div
           id="gradebook-locked-banner"
           style={{
             padding: '0.65rem 1rem',
             borderRadius: '8px',
-            backgroundColor: 'rgba(16, 185, 129, 0.1)',
-            border: '1px solid rgba(16, 185, 129, 0.25)',
-            color: '#A7F3D0',
-            fontSize: '0.8rem',
+            backgroundColor: 'rgba(59, 130, 246, 0.12)',
+            border: '1px solid rgba(59, 130, 246, 0.3)',
+            color: '#93C5FD',
+            fontSize: '0.85rem',
             display: 'flex',
             alignItems: 'center',
-            gap: '0.5rem',
+            gap: '0.6rem',
           }}
         >
-          <Lock size={15} color="#10B981" style={{ flexShrink: 0 }} />
+          <Lock size={18} color="#3B82F6" style={{ flexShrink: 0 }} />
           <span>
-            This gradebook was officially submitted by the Primary Teacher. Scores are locked to preserve grading reproducibility and audit integrity.
+            This gradebook was officially submitted by the Primary Teacher. Scores are locked pending administrative review and approval.
+          </span>
+        </div>
+      )}
+
+      {isApproved && (
+        <div
+          id="gradebook-approved-banner"
+          style={{
+            padding: '0.65rem 1rem',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(16, 185, 129, 0.12)',
+            border: '1px solid rgba(16, 185, 129, 0.3)',
+            color: '#A7F3D0',
+            fontSize: '0.85rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.6rem',
+          }}
+        >
+          <CheckCircle2 size={18} color="#10B981" style={{ flexShrink: 0 }} />
+          <span>
+            Gradebook approved by administration. Pending official results publication.
           </span>
         </div>
       )}
@@ -786,54 +913,132 @@ export function GradebookScoreMatrix({
               </th>
 
               {/* DYNAMIC ASSESSMENT COMPONENTS */}
-              {matrixData.components.map((comp) => (
-                <th
-                  key={comp.id}
-                  style={{
-                    padding: '0.85rem 1rem',
-                    minWidth: '180px',
-                    borderBottom: '2px solid rgba(255, 255, 255, 0.1)',
-                    borderRight: '1px solid rgba(255, 255, 255, 0.06)',
-                    textAlign: 'center',
-                  }}
-                >
-                  <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.85rem' }}>
-                    {comp.name}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', marginTop: '3px' }}>
-                    <span
-                      style={{
-                        fontSize: '0.7rem',
-                        fontWeight: 600,
-                        padding: '1px 5px',
-                        borderRadius: '4px',
-                        backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                        color: '#94A3B8',
-                      }}
-                    >
-                      {comp.code}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        color: '#34D399',
-                      }}
-                    >
-                      Max: {comp.maxScore}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '0.72rem',
-                        fontWeight: 600,
-                        color: '#60A5FA',
-                      }}
-                    >
-                      ({comp.weight}%)
-                    </span>
-                  </div>
-                </th>
-              ))}
+              {matrixData.components.map((comp) => {
+                const compTitle = comp.title || comp.name || comp.assessmentTypeName || 'Component';
+                const compCode = comp.code || comp.assessmentTypeCode || '';
+                return (
+                  <th
+                    key={comp.id}
+                    style={{
+                      padding: '0.85rem 1rem',
+                      minWidth: '180px',
+                      borderBottom: '2px solid rgba(255, 255, 255, 0.1)',
+                      borderRight: '1px solid rgba(255, 255, 255, 0.06)',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.85rem' }}>
+                      {compTitle}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', marginTop: '3px' }}>
+                      {compCode && (
+                        <span
+                          style={{
+                            fontSize: '0.7rem',
+                            fontWeight: 600,
+                            padding: '1px 5px',
+                            borderRadius: '4px',
+                            backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                            color: '#94A3B8',
+                          }}
+                        >
+                          {compCode}
+                        </span>
+                      )}
+                      <span
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          color: '#34D399',
+                        }}
+                      >
+                        Max: {comp.maxScore}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
+                          color: '#60A5FA',
+                        }}
+                      >
+                        ({comp.weight}%)
+                      </span>
+                    </div>
+                  </th>
+                );
+              })}
+
+              {/* SUMMARY COLUMNS */}
+              <th
+                style={{
+                  padding: '0.85rem 1rem',
+                  minWidth: '100px',
+                  borderBottom: '2px solid rgba(255, 255, 255, 0.1)',
+                  borderRight: '1px solid rgba(255, 255, 255, 0.06)',
+                  textAlign: 'center',
+                  backgroundColor: '#1E293B',
+                }}
+              >
+                <div style={{ fontWeight: 700, color: '#D2AD36', fontSize: '0.85rem' }}>
+                  Total (100%)
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#94A3B8', marginTop: '3px' }}>
+                  Weighted
+                </div>
+              </th>
+
+              <th
+                style={{
+                  padding: '0.85rem 0.75rem',
+                  minWidth: '80px',
+                  borderBottom: '2px solid rgba(255, 255, 255, 0.1)',
+                  borderRight: '1px solid rgba(255, 255, 255, 0.06)',
+                  textAlign: 'center',
+                  backgroundColor: '#1E293B',
+                }}
+              >
+                <div style={{ fontWeight: 700, color: '#D2AD36', fontSize: '0.85rem' }}>
+                  Grade
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#94A3B8', marginTop: '3px' }}>
+                  Scale
+                </div>
+              </th>
+
+              <th
+                style={{
+                  padding: '0.85rem 1rem',
+                  minWidth: '120px',
+                  borderBottom: '2px solid rgba(255, 255, 255, 0.1)',
+                  borderRight: '1px solid rgba(255, 255, 255, 0.06)',
+                  textAlign: 'center',
+                  backgroundColor: '#1E293B',
+                }}
+              >
+                <div style={{ fontWeight: 700, color: '#D2AD36', fontSize: '0.85rem' }}>
+                  Remark
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#94A3B8', marginTop: '3px' }}>
+                  Evaluation
+                </div>
+              </th>
+
+              <th
+                style={{
+                  padding: '0.85rem 0.75rem',
+                  minWidth: '100px',
+                  borderBottom: '2px solid rgba(255, 255, 255, 0.1)',
+                  textAlign: 'center',
+                  backgroundColor: '#1E293B',
+                }}
+              >
+                <div style={{ fontWeight: 700, color: '#D2AD36', fontSize: '0.85rem' }}>
+                  Status
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#94A3B8', marginTop: '3px' }}>
+                  Completeness
+                </div>
+              </th>
             </tr>
           </thead>
 
@@ -841,7 +1046,7 @@ export function GradebookScoreMatrix({
             {matrixData.students.length === 0 ? (
               <tr>
                 <td
-                  colSpan={matrixData.components.length + 1}
+                  colSpan={matrixData.components.length + 5}
                   style={{
                     padding: '3rem',
                     textAlign: 'center',
@@ -853,9 +1058,11 @@ export function GradebookScoreMatrix({
               </tr>
             ) : (
               matrixData.students.map((student, idx) => {
+                const sId = student.id || student.studentId || '';
+                const sNumber = student.studentNumber || student.admissionNumber || '';
                 return (
                   <tr
-                    key={student.id}
+                    key={sId}
                     style={{
                       backgroundColor: idx % 2 === 0 ? 'rgba(15, 23, 42, 0.4)' : 'rgba(30, 41, 59, 0.4)',
                       transition: 'background 0.15s ease',
@@ -878,13 +1085,13 @@ export function GradebookScoreMatrix({
                         {student.lastName}, {student.firstName}
                       </div>
                       <div style={{ fontSize: '0.72rem', color: '#94A3B8', marginTop: '2px' }}>
-                        {student.admissionNumber}
+                        {sNumber}
                       </div>
                     </td>
 
                     {/* COMPONENT SCORE CELLS */}
                     {matrixData.components.map((comp) => {
-                      const key = `${student.id}:${comp.id}`;
+                      const key = `${sId}:${comp.id}`;
                       const cell = cellMap[key] || {
                         score: '',
                         isAbsent: false,
@@ -918,13 +1125,13 @@ export function GradebookScoreMatrix({
                             {/* NUMERIC SCORE INPUT */}
                             <input
                               type="number"
-                              id={`cell-score-${student.id}-${comp.id}`}
+                              id={`cell-score-${sId}-${comp.id}`}
                               min={0}
                               max={comp.maxScore}
                               step="0.01"
                               disabled={isLocked || cell.isAbsent || cell.isExempt}
                               value={cell.score !== null ? cell.score : ''}
-                              onChange={(e) => handleScoreChange(student.id, comp, e.target.value)}
+                              onChange={(e) => handleScoreChange(sId, comp, e.target.value)}
                               placeholder={cell.isAbsent ? 'ABS' : cell.isExempt ? 'EXM' : '—'}
                               style={{
                                 width: '70px',
@@ -960,9 +1167,9 @@ export function GradebookScoreMatrix({
                             {/* ABSENT TOGGLE BUTTON */}
                             <button
                               type="button"
-                              id={`btn-abs-${student.id}-${comp.id}`}
+                              id={`btn-abs-${sId}-${comp.id}`}
                               disabled={isLocked}
-                              onClick={() => handleToggleAbsent(student.id, comp.id)}
+                              onClick={() => handleToggleAbsent(sId, comp.id)}
                               style={{
                                 padding: '0.35rem 0.45rem',
                                 borderRadius: '4px',
@@ -984,9 +1191,9 @@ export function GradebookScoreMatrix({
                             {/* EXEMPT TOGGLE BUTTON */}
                             <button
                               type="button"
-                              id={`btn-exm-${student.id}-${comp.id}`}
+                              id={`btn-exm-${sId}-${comp.id}`}
                               disabled={isLocked}
-                              onClick={() => handleToggleExempt(student.id, comp.id)}
+                              onClick={() => handleToggleExempt(sId, comp.id)}
                               style={{
                                 padding: '0.35rem 0.45rem',
                                 borderRadius: '4px',
@@ -1022,6 +1229,130 @@ export function GradebookScoreMatrix({
                         </td>
                       );
                     })}
+
+                    {/* TOTAL SCORE CELL */}
+                    <td
+                      style={{
+                        padding: '0.75rem 0.5rem',
+                        textAlign: 'center',
+                        borderRight: '1px solid rgba(255, 255, 255, 0.06)',
+                        fontWeight: 700,
+                        fontSize: '0.95rem',
+                        color: student.totalScore !== null && student.totalScore !== undefined
+                          ? '#F8FAFC'
+                          : '#94A3B8',
+                        backgroundColor: 'rgba(30, 41, 59, 0.25)',
+                      }}
+                    >
+                      {student.totalScore !== null && student.totalScore !== undefined
+                        ? student.totalScore.toFixed(2)
+                        : student.isAllExempt
+                        ? 'EXM'
+                        : '—'}
+                    </td>
+
+                    {/* GRADE CELL */}
+                    <td
+                      style={{
+                        padding: '0.75rem 0.5rem',
+                        textAlign: 'center',
+                        borderRight: '1px solid rgba(255, 255, 255, 0.06)',
+                        backgroundColor: 'rgba(30, 41, 59, 0.25)',
+                      }}
+                    >
+                      {student.letterGrade ? (
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '2px 8px',
+                            borderRadius: '4px',
+                            fontSize: '0.8rem',
+                            fontWeight: 800,
+                            backgroundColor: student.letterGrade.startsWith('A')
+                              ? 'rgba(52, 211, 153, 0.2)'
+                              : student.letterGrade.startsWith('B')
+                              ? 'rgba(96, 165, 250, 0.2)'
+                              : student.letterGrade.startsWith('C')
+                              ? 'rgba(251, 191, 36, 0.2)'
+                              : student.letterGrade === 'EXM'
+                              ? 'rgba(192, 132, 252, 0.2)'
+                              : 'rgba(248, 113, 113, 0.2)',
+                            color: student.letterGrade.startsWith('A')
+                              ? '#34D399'
+                              : student.letterGrade.startsWith('B')
+                              ? '#60A5FA'
+                              : student.letterGrade.startsWith('C')
+                              ? '#FBBF24'
+                              : student.letterGrade === 'EXM'
+                              ? '#C084FC'
+                              : '#F87171',
+                          }}
+                        >
+                          {student.letterGrade}
+                        </span>
+                      ) : (
+                        <span style={{ color: '#64748B' }}>—</span>
+                      )}
+                    </td>
+
+                    {/* REMARK CELL */}
+                    <td
+                      style={{
+                        padding: '0.75rem 0.5rem',
+                        textAlign: 'center',
+                        fontSize: '0.8rem',
+                        color: '#CBD5E1',
+                        borderRight: '1px solid rgba(255, 255, 255, 0.06)',
+                        backgroundColor: 'rgba(30, 41, 59, 0.25)',
+                      }}
+                    >
+                      {student.remark || '—'}
+                    </td>
+
+                    {/* STATUS CELL */}
+                    <td
+                      style={{
+                        padding: '0.75rem 0.5rem',
+                        textAlign: 'center',
+                        backgroundColor: 'rgba(30, 41, 59, 0.25)',
+                      }}
+                    >
+                      {student.isIncomplete ? (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                            color: '#FBBF24',
+                          }}
+                        >
+                          <AlertCircle size={12} />
+                          Incomplete
+                        </span>
+                      ) : (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                            color: '#34D399',
+                          }}
+                        >
+                          <CheckCircle2 size={12} />
+                          Complete
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 );
               })

@@ -28,7 +28,8 @@ import {
   RefreshCw,
   School,
   Sparkles,
-  Info
+  Info,
+  Loader2
 } from 'lucide-react';
 import { GradebookScoreMatrix } from '@/components/gradebook/GradebookScoreMatrix';
 
@@ -135,6 +136,13 @@ function TeacherAssignmentsContent() {
       setSelectedCampusId('ALL');
     }
   }, [activeWorkspace?.campusId]);
+ 
+  // Redirect unauthenticated visitors to login
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      router.push('/login');
+    }
+  }, [isLoading, isAuthenticated, router]);
 
   // Mode: Admin vs Teacher Self-Service
   const [isMyAssignmentsMode, setIsMyAssignmentsMode] = useState<boolean>(isTeacherOnly);
@@ -190,6 +198,20 @@ function TeacherAssignmentsContent() {
   // Discover available schools for current user
   const availableSchools = React.useMemo(() => {
     const list: { id: string; name: string; code: string }[] = [];
+    if (user?.schoolId) {
+      list.push({
+        id: user.schoolId,
+        name: user.schoolName || 'Academic School A',
+        code: (user as any).schoolCode || 'ACAD-A',
+      });
+    }
+    if (activeWorkspace?.schoolId && !list.some((item) => item.id === activeWorkspace.schoolId)) {
+      list.push({
+        id: activeWorkspace.schoolId,
+        name: activeWorkspace.schoolName || 'Academic School A',
+        code: activeWorkspace.schoolCode || 'ACAD-A',
+      });
+    }
     for (const ws of workspaces) {
       if (ws.type === 'TENANT') {
         const tw = ws as TenantWorkspace;
@@ -201,7 +223,7 @@ function TeacherAssignmentsContent() {
       }
     }
     return list;
-  }, [workspaces]);
+  }, [workspaces, user, activeWorkspace]);
 
   // Sync initial school selection
   useEffect(() => {
@@ -211,8 +233,10 @@ function TeacherAssignmentsContent() {
       } else {
         setSelectedSchoolId(availableSchools[0].id);
       }
+    } else if (user?.schoolId && !selectedSchoolId) {
+      setSelectedSchoolId(user.schoolId);
     }
-  }, [availableSchools, querySchoolId, selectedSchoolId]);
+  }, [availableSchools, querySchoolId, selectedSchoolId, user?.schoolId]);
 
   // Debounce search query
   useEffect(() => {
@@ -244,10 +268,12 @@ function TeacherAssignmentsContent() {
           }
         }
 
-        // Fetch Active Subjects
-        const subjectsRes = await apiFetch(`/api/v1/subjects?schoolId=${selectedSchoolId}&status=ACTIVE&limit=100`);
-        if (mounted && subjectsRes.success && subjectsRes.data?.items) {
-          setSubjects(subjectsRes.data.items);
+        // Fetch Active Subjects (Administrators only)
+        if (isAdmin) {
+          const subjectsRes = await apiFetch(`/api/v1/subjects?schoolId=${selectedSchoolId}&status=ACTIVE&limit=100`);
+          if (mounted && subjectsRes.success && subjectsRes.data?.items) {
+            setSubjects(subjectsRes.data.items);
+          }
         }
 
         // Fetch Campuses

@@ -35,3 +35,6 @@ coverage/
 # Next.js auto-generated agent files
 apps/web/AGENTS.md
 apps/web/CLAUDE.md
+
+# Scratch directory
+scratch/

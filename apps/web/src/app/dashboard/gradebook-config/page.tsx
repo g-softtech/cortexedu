@@ -218,11 +218,11 @@ function GradebookConfigContent() {
         const [yearsRes, classesRes, subjectsRes, typesRes] = await Promise.all([
           apiFetch(`/api/v1/academics/years?schoolId=${selectedSchoolId}`),
           apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}`),
-          apiFetch(`/api/v1/subjects?schoolId=${selectedSchoolId}&status=ACTIVE`),
+          apiFetch(`/api/v1/subjects?schoolId=${selectedSchoolId}&status=ACTIVE&limit=100`),
           apiFetch(`/api/v1/academics/assessment-types?schoolId=${selectedSchoolId}`),
         ]);
 
-        if (yearsRes.success && yearsRes.data) {
+        if (yearsRes.success && Array.isArray(yearsRes.data)) {
           setYears(yearsRes.data);
           if (!selectedYearId && yearsRes.data.length > 0) {
             const curYear = yearsRes.data.find((y: any) => y.isCurrent) || yearsRes.data[0];
@@ -234,7 +234,7 @@ function GradebookConfigContent() {
           }
         }
 
-        if (classesRes.success && classesRes.data) {
+        if (classesRes.success && Array.isArray(classesRes.data)) {
           setClasses(classesRes.data);
           if (!selectedClassId && classesRes.data.length > 0) {
             setSelectedClassId(classesRes.data[0].id);
@@ -242,13 +242,16 @@ function GradebookConfigContent() {
         }
 
         if (subjectsRes.success && subjectsRes.data) {
-          setSubjects(subjectsRes.data);
-          if (!selectedSubjectId && subjectsRes.data.length > 0) {
-            setSelectedSubjectId(subjectsRes.data[0].id);
+          const subjectItems: SubjectOption[] = Array.isArray(subjectsRes.data)
+            ? subjectsRes.data
+            : (subjectsRes.data?.items || []);
+          setSubjects(subjectItems);
+          if (!selectedSubjectId && subjectItems.length > 0) {
+            setSelectedSubjectId(subjectItems[0].id);
           }
         }
 
-        if (typesRes.success && typesRes.data) {
+        if (typesRes.success && Array.isArray(typesRes.data)) {
           setAssessmentTypes(typesRes.data);
         }
       } else if (activeTab === 'policy') {
@@ -287,7 +290,7 @@ function GradebookConfigContent() {
     } finally {
       setLoadingData(false);
     }
-  }, [selectedSchoolId, activeTab, selectedYearId, selectedClassId, selectedSubjectId]);
+  }, [selectedSchoolId, activeTab]);
 
   useEffect(() => {
     loadData();
@@ -308,7 +311,7 @@ function GradebookConfigContent() {
         if (res.success && res.data) {
           setComponentsData(res.data);
           setEditingComponents(
-            res.data.components.map((c: ResolvedComponent) => ({
+            (res.data.components || []).map((c: ResolvedComponent) => ({
               id: c.id,
               assessmentTypeId: c.assessmentTypeId,
               title: c.title,
@@ -452,7 +455,10 @@ function GradebookConfigContent() {
   };
 
   const handleAddEditingRow = () => {
-    if (assessmentTypes.length === 0) return;
+    if (assessmentTypes.length === 0) {
+      setErrorMessage('No assessment types exist yet. Please create assessment types in the Assessment Types Catalog tab first.');
+      return;
+    }
     setEditingComponents([
       ...editingComponents,
       {
@@ -509,6 +515,13 @@ function GradebookConfigContent() {
   const availablePolicyTerms = selectedPolicyYearObj?.terms || [];
   const selectedPolicyScale = gradingScales.find((s) => s.id === policyScaleId);
 
+  // Tab 3 Scope Selectors: safe option derivation preventing undefined .map crashes
+  const selectedYearObj = years.find((y) => y.id === selectedYearId);
+  const availableTerms = selectedYearObj?.terms || [];
+  const selectedClassObj = classes.find((c) => c.id === selectedClassId);
+  const availableArms = selectedClassObj?.arms || [];
+  const availableSubjects: SubjectOption[] = Array.isArray(subjects) ? subjects : ((subjects as any)?.items || []);
+
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
@@ -543,7 +556,14 @@ function GradebookConfigContent() {
               <School size={18} style={{ color: 'var(--teal-primary)' }} />
               <select
                 value={selectedSchoolId}
-                onChange={(e) => setSelectedSchoolId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedSchoolId(e.target.value);
+                  setSelectedYearId('');
+                  setSelectedTermId('');
+                  setSelectedClassId('');
+                  setSelectedArmId('');
+                  setSelectedSubjectId('');
+                }}
                 className="select-field"
                 style={{
                   background: 'rgba(10, 25, 46, 0.9)',
@@ -920,7 +940,7 @@ function GradebookConfigContent() {
                 className="select-field"
                 style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.5rem', borderRadius: '6px' }}
               >
-                {years.find((y) => y.id === selectedYearId)?.terms.map((t) => (
+                {availableTerms.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>
@@ -960,7 +980,7 @@ function GradebookConfigContent() {
                 style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.5rem', borderRadius: '6px' }}
               >
                 <option value="">Class-Wide Default (No Arm Override)</option>
-                {classes.find((c) => c.id === selectedClassId)?.arms.map((a) => (
+                {availableArms.map((a) => (
                   <option key={a.id} value={a.id}>
                     Arm: {a.name}
                   </option>
@@ -978,7 +998,7 @@ function GradebookConfigContent() {
                 className="select-field"
                 style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.5rem', borderRadius: '6px' }}
               >
-                {subjects.map((s) => (
+                {availableSubjects.map((s: SubjectOption) => (
                   <option key={s.id} value={s.id}>
                     {s.name} ({s.code})
                   </option>
@@ -1039,7 +1059,14 @@ function GradebookConfigContent() {
                 </tr>
               </thead>
               <tbody>
-                {editingComponents.map((comp, idx) => (
+                {editingComponents.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                      No assessment components configured for this cohort yet. Click &quot;Add Component&quot; below to configure weighting.
+                    </td>
+                  </tr>
+                ) : (
+                  editingComponents.map((comp, idx) => (
                   <tr key={idx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
                     <td style={{ padding: '0.75rem' }}>
                       <select
@@ -1124,7 +1151,7 @@ function GradebookConfigContent() {
                       </button>
                     </td>
                   </tr>
-                ))}
+                )))}
               </tbody>
             </table>
 

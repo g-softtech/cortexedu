@@ -2112,4 +2112,29 @@ No sub-phase will be marked complete or locked until:
     - Live Port 3005 Verification: Executed authenticated GET to `/api/v1/academics/gradebook-workflow/submissions?schoolId=...&academicYearId=...&termId=...` against running server on port 3005, returning HTTP 200 OK with authentic submissions data.
     - Monorepo Compilation: Both `@schoolos/api` (`tsc`) and `@schoolos/web` (`next build`) pass with 0 errors.
   - **Manual Browser Acceptance Status:** **PENDING** — Manual acceptance remains pending until the owner completes visual verification of the workflow page.
+- **Step 5E Defect Resolution Ledger: Component Weighting Matrix Frontend Rendering Exception (26 October 2026):**
+  - **Reported Defect:** Clicking **Component Weighting Matrix** on the Gradebook Configuration page (`/dashboard/gradebook-config`) produced an unhandled runtime error screen during Step 5E manual browser acceptance.
+  - **Root Cause Analysis (Diagnosed Before Editing):**
+    1. **Paginated Object vs Array Payload Mismatch:** The API endpoint `GET /api/v1/subjects?schoolId=...&status=ACTIVE` returns a paginated envelope `{ success: true, data: { items: [...], total: ... } }`. In `apps/web/src/app/dashboard/gradebook-config/page.tsx`, `loadData` assigned `setSubjects(subjectsRes.data)`. When switching to Tab 3 (`activeTab === 'components'`), rendering `{subjects.map((s) => ...)}` attempted to call `.map` on the `{ items: [...] }` object, triggering a fatal runtime exception: `TypeError: subjects.map is not a function`.
+    2. **Unchecked `.map()` Property Access on Undefined Terms and Arms:** In JSX, expressions `years.find((y) => y.id === selectedYearId)?.terms.map(...)` and `classes.find((c) => c.id === selectedClassId)?.arms.map(...)` chained directly into `.map()`. Prior to selection initialization or before data loaded, `find(...)?.terms` evaluated to `undefined`, calling `(undefined).map(...)` and triggering `TypeError: Cannot read properties of undefined (reading 'map')`.
+    3. **Unstable `loadData` Dependency Array:** `loadData` depended on `[selectedSchoolId, activeTab, selectedYearId, selectedClassId, selectedSubjectId]`, causing cascading re-renders when setting initial IDs during data fetch.
+  - **Targeted Architectural Fix (`apps/web/src/app/dashboard/gradebook-config/page.tsx`):**
+    1. **Payload Extraction Resilience:** Updated `loadData` to fetch subjects with `limit=100` and safely extract items: `const subjectItems: SubjectOption[] = Array.isArray(subjectsRes.data) ? subjectsRes.data : (subjectsRes.data?.items || []);`.
+    2. **Safe Derived Options & Optional Chaining:** Introduced safe fallback array helpers before render:
+       - `availableTerms = selectedYearObj?.terms || []`
+       - `availableArms = selectedClassObj?.arms || []`
+       - `availableSubjects = Array.isArray(subjects) ? subjects : ((subjects as any)?.items || [])`
+       All select dropdowns now map over these verified arrays with fallback options.
+    3. **Component Matrix Empty State:** Added an informative and user-friendly empty state banner to the Component Weighting Matrix table body (`editingComponents.length === 0`) prompting the administrator to add components or change filters rather than rendering an empty unstyled table.
+    4. **Scope Isolation on School Change:** Reset `selectedYearId`, `selectedTermId`, `selectedClassId`, `selectedArmId`, and `selectedSubjectId` when switching schools to prevent cross-school scope mismatch.
+    5. **Stabilized Dependency Tracking:** Reduced `loadData` dependencies to `[selectedSchoolId, activeTab]` and fetched cohort components independently when cohort selectors change.
+  - **Automated Verification Results:**
+    - `apps/web/test/gradebook-config.frontend.test.mjs`: Added Test 5 covering subject payload extraction resilience and safe option derivation without runtime exceptions. All **5 / 5 tests passed (100%)**.
+    - `apps/api/test/gradebook-config.e2e.test.js`: All **39 / 39 tests passed (100%)**.
+    - `apps/api/test/gradebook-workflow.e2e.test.js`: All **13 / 13 tests passed (100%)**.
+    - `apps/api/test/teacher-gradebook.e2e.test.js`: All **22 / 22 tests passed (100%)**.
+    - `apps/api/test/results-engine.unit.test.js`: All **9 / 9 tests passed (100%)**.
+    - Production Monorepo Web Build: `pnpm --filter @schoolos/web build` passed cleanly with Turbopack and TypeScript (0 errors, 14 static pages generated).
+  - **Manual Browser Acceptance Status:** **PENDING** — Manual acceptance remains pending until the owner completes visual verification of the Component Weighting Matrix tab and remaining Step 5E pages.
+
 

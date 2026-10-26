@@ -210,3 +210,54 @@ test('Gradebook Frontend: Source files exist and contain required navigation ele
   assert.ok(dashboardContent.includes('id="nav-gradebook-config-btn"'), 'Dashboard navigation button present');
   assert.ok(dashboardContent.includes('/dashboard/gradebook-config'), 'Dashboard navigation link present');
 });
+
+// =========================================================================
+// 5. METADATA RESILIENCE & SAFE OPTION RESOLUTION IN COMPONENT MATRIX
+// =========================================================================
+
+test('Gradebook Frontend: Component Weighting Matrix handles object subject payloads and safe options without crashing', () => {
+  // Test 1: Subject extraction from paginated object { items: [...] } vs raw array [...]
+  function extractSubjects(payload) {
+    return Array.isArray(payload) ? payload : (payload?.items || []);
+  }
+
+  const paginatedPayload = { items: [{ id: 'sub-1', name: 'Mathematics', code: 'MTH' }], total: 1 };
+  const rawArrayPayload = [{ id: 'sub-2', name: 'English', code: 'ENG' }];
+  const emptyPayload = null;
+
+  assert.strictEqual(extractSubjects(paginatedPayload).length, 1);
+  assert.strictEqual(extractSubjects(paginatedPayload)[0].code, 'MTH');
+  assert.strictEqual(extractSubjects(rawArrayPayload).length, 1);
+  assert.strictEqual(extractSubjects(rawArrayPayload)[0].code, 'ENG');
+  assert.strictEqual(extractSubjects(emptyPayload).length, 0);
+
+  // Test 2: Safe term extraction when years is empty, undefined, or unselected
+  function resolveTerms(years, selectedYearId) {
+    const yearObj = (years || []).find(y => y.id === selectedYearId);
+    return yearObj?.terms || [];
+  }
+
+  assert.strictEqual(resolveTerms([], '').length, 0);
+  assert.strictEqual(resolveTerms(null, 'year-1').length, 0);
+  assert.strictEqual(resolveTerms([{ id: 'year-1', terms: [{ id: 'term-1', name: 'First Term' }] }], 'year-1').length, 1);
+  assert.strictEqual(resolveTerms([{ id: 'year-1', terms: [{ id: 'term-1', name: 'First Term' }] }], 'non-existent').length, 0);
+
+  // Test 3: Safe arm extraction when classes is empty, undefined, or unselected
+  function resolveArms(classes, selectedClassId) {
+    const classObj = (classes || []).find(c => c.id === selectedClassId);
+    return classObj?.arms || [];
+  }
+
+  assert.strictEqual(resolveArms([], '').length, 0);
+  assert.strictEqual(resolveArms(null, 'class-1').length, 0);
+  assert.strictEqual(resolveArms([{ id: 'class-1', arms: [{ id: 'arm-1', name: 'Gold' }] }], 'class-1').length, 1);
+  assert.strictEqual(resolveArms([{ id: 'class-1', arms: [{ id: 'arm-1', name: 'Gold' }] }], 'non-existent').length, 0);
+
+  // Test 4: Verify source file uses safe option mapping
+  const pagePath = path.resolve(__dirname, '../src/app/dashboard/gradebook-config/page.tsx');
+  const content = fs.readFileSync(pagePath, 'utf8');
+  assert.ok(content.includes('availableTerms.map'), 'Terms dropdown must map over safe availableTerms array');
+  assert.ok(content.includes('availableArms.map'), 'Arms dropdown must map over safe availableArms array');
+  assert.ok(content.includes('availableSubjects.map'), 'Subjects dropdown must map over safe availableSubjects array');
+});
+

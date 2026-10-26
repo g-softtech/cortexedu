@@ -92,6 +92,170 @@ interface SubjectOption {
   code: string;
 }
 
+interface StarterTemplate {
+  key: string;
+  label: string;
+  name: string;
+  code: string;
+  description: string;
+  boundaries: GradeBoundaryItem[];
+}
+
+export const STARTER_TEMPLATES: Record<string, StarterTemplate> = {
+  academic5: {
+    key: 'academic5',
+    label: '5-Tier Academic (A–F)',
+    name: '5-Tier Academic Scale',
+    code: 'ACAD_5TIER',
+    description: 'Standard 5-tier A-F grading scale',
+    boundaries: [
+      { minScore: 80, maxScore: 100, letterGrade: 'A', gradePoint: 4.0, remark: 'Excellent' },
+      { minScore: 70, maxScore: 80, letterGrade: 'B', gradePoint: 3.0, remark: 'Very Good' },
+      { minScore: 60, maxScore: 70, letterGrade: 'C', gradePoint: 2.0, remark: 'Credit' },
+      { minScore: 50, maxScore: 60, letterGrade: 'D', gradePoint: 1.0, remark: 'Pass' },
+      { minScore: 0, maxScore: 50, letterGrade: 'F', gradePoint: 0.0, remark: 'Fail' },
+    ],
+  },
+  primary4: {
+    key: 'primary4',
+    label: '4-Tier Primary Scale',
+    name: '4-Tier Primary Scale',
+    code: 'PRIM_4TIER',
+    description: 'Descriptive 4-tier grading for primary cohorts',
+    boundaries: [
+      { minScore: 85, maxScore: 100, letterGrade: 'Distinction', gradePoint: 4.0, remark: 'Distinction' },
+      { minScore: 70, maxScore: 85, letterGrade: 'Merit', gradePoint: 3.0, remark: 'Merit' },
+      { minScore: 50, maxScore: 70, letterGrade: 'Pass', gradePoint: 2.0, remark: 'Pass' },
+      { minScore: 0, maxScore: 50, letterGrade: 'Developing', gradePoint: 1.0, remark: 'Developing' },
+    ],
+  },
+  waec9: {
+    key: 'waec9',
+    label: 'WAEC 9-Tier (A1–F9)',
+    name: 'WAEC Standard 9-Tier',
+    code: 'WAEC_9TIER',
+    description: 'West African Senior School Certificate 9-tier scale',
+    boundaries: [
+      { minScore: 75, maxScore: 100, letterGrade: 'A1', gradePoint: 4.0, remark: 'Excellent' },
+      { minScore: 70, maxScore: 75, letterGrade: 'B2', gradePoint: 3.5, remark: 'Very Good' },
+      { minScore: 65, maxScore: 70, letterGrade: 'B3', gradePoint: 3.0, remark: 'Good' },
+      { minScore: 60, maxScore: 65, letterGrade: 'C4', gradePoint: 2.5, remark: 'Credit' },
+      { minScore: 55, maxScore: 60, letterGrade: 'C5', gradePoint: 2.0, remark: 'Credit' },
+      { minScore: 50, maxScore: 55, letterGrade: 'C6', gradePoint: 1.5, remark: 'Credit' },
+      { minScore: 45, maxScore: 50, letterGrade: 'D7', gradePoint: 1.0, remark: 'Pass' },
+      { minScore: 40, maxScore: 45, letterGrade: 'E8', gradePoint: 0.5, remark: 'Pass' },
+      { minScore: 0, maxScore: 40, letterGrade: 'F9', gradePoint: 0.0, remark: 'Fail' },
+    ],
+  },
+  custom2: {
+    key: 'custom2',
+    label: '2-Tier Pass/Fail',
+    name: 'Pass / Fail 2-Tier Scale',
+    code: 'PASS_FAIL',
+    description: 'Binary pass or fail evaluation scale',
+    boundaries: [
+      { minScore: 50, maxScore: 100, letterGrade: 'Pass', gradePoint: 1.0, remark: 'Pass' },
+      { minScore: 0, maxScore: 50, letterGrade: 'Fail', gradePoint: 0.0, remark: 'Fail' },
+    ],
+  },
+};
+
+export interface BoundaryValidationResult {
+  valid: boolean;
+  error: string | null;
+  sorted: GradeBoundaryItem[];
+  affectedIndex?: number;
+}
+
+export function validateBoundaryPartition(boundaries: GradeBoundaryItem[]): BoundaryValidationResult {
+  if (!boundaries || boundaries.length === 0) {
+    return { valid: false, error: 'At least one grade boundary tier is required.', sorted: [] };
+  }
+
+  // 1. Validate fields on each tier
+  const seenLetters = new Set<string>();
+  for (let i = 0; i < boundaries.length; i++) {
+    const b = boundaries[i];
+    const letter = (b.letterGrade || '').trim().toUpperCase();
+
+    if (!letter) {
+      return { valid: false, error: `Tier #${i + 1}: Grade label is required.`, sorted: [], affectedIndex: i };
+    }
+
+    if (seenLetters.has(letter)) {
+      return { valid: false, error: `Duplicate grade label '${letter}' detected. Each grade label must be unique.`, sorted: [], affectedIndex: i };
+    }
+    seenLetters.add(letter);
+
+    const min = Number(b.minScore);
+    const max = Number(b.maxScore);
+
+    if (b.minScore === undefined || b.minScore === null || isNaN(min) || b.maxScore === undefined || b.maxScore === null || isNaN(max)) {
+      return { valid: false, error: `Tier '${letter}': Score boundaries must be valid numbers.`, sorted: [], affectedIndex: i };
+    }
+
+    if (min < 0 || max > 100) {
+      return { valid: false, error: `Tier '${letter}': Bounds [${min}, ${max}] must be within [0, 100].`, sorted: [], affectedIndex: i };
+    }
+
+    if (min >= max) {
+      return { valid: false, error: `Tier '${letter}': Minimum score (${min}) must be strictly less than maximum score (${max}).`, sorted: [], affectedIndex: i };
+    }
+
+    const gp = Number(b.gradePoint);
+    if (isNaN(gp) || gp < 0) {
+      return { valid: false, error: `Tier '${letter}': Grade point must be a non-negative number.`, sorted: [], affectedIndex: i };
+    }
+
+    if (!b.remark || !b.remark.trim()) {
+      return { valid: false, error: `Tier '${letter}': Remark is required.`, sorted: [], affectedIndex: i };
+    }
+  }
+
+  // 2. Sort descending by minScore
+  const sorted = [...boundaries].sort((a, b) => Number(b.minScore) - Number(a.minScore));
+
+  // 3. Highest boundary must end at exactly 100.00
+  const top = sorted[0];
+  if (Math.abs(Number(top.maxScore) - 100) > 0.001) {
+    return { valid: false, error: `Highest tier '${top.letterGrade}' must have max score equal to 100.00 (currently ${top.maxScore}).`, sorted };
+  }
+
+  // 4. Lowest boundary must start at exactly 0.00
+  const bottom = sorted[sorted.length - 1];
+  if (Math.abs(Number(bottom.minScore) - 0) > 0.001) {
+    return { valid: false, error: `Lowest tier '${bottom.letterGrade}' must have min score equal to 0.00 (currently ${bottom.minScore}).`, sorted };
+  }
+
+  // 5. Contiguity check [min, max) with inclusive top [min, 100.00]
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const cur = sorted[i];
+    const next = sorted[i + 1];
+
+    const curMin = Number(cur.minScore);
+    const nextMax = Number(next.maxScore);
+    const diff = Number((curMin - nextMax).toFixed(4));
+
+    if (diff > 0.001) {
+      return {
+        valid: false,
+        error: `Gap of ${diff.toFixed(2)}% detected between '${next.letterGrade}' (max: ${nextMax}) and '${cur.letterGrade}' (min: ${curMin}). Range [${nextMax}, ${curMin}] is unassigned.`,
+        sorted,
+      };
+    }
+
+    if (diff < -0.001) {
+      return {
+        valid: false,
+        error: `Overlap of ${Math.abs(diff).toFixed(2)}% detected between '${next.letterGrade}' (max: ${nextMax}) and '${cur.letterGrade}' (min: ${curMin}).`,
+        sorted,
+      };
+    }
+  }
+
+  return { valid: true, error: null, sorted };
+}
+
 function GradebookConfigContent() {
   const { user, workspaces, activeWorkspace, isLoading, isAuthenticated } = useAuth();
   const router = useRouter();
@@ -131,24 +295,17 @@ function GradebookConfigContent() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loadingData, setLoadingData] = useState<boolean>(false);
 
-  // Tab 1: Scales & Boundaries
+  // Tab 1: Scales & Boundaries (Editable Dynamic Tier State)
   const [gradingScales, setGradingScales] = useState<GradingScaleItem[]>([]);
   const [isScaleModalOpen, setIsScaleModalOpen] = useState(false);
   const [newScaleName, setNewScaleName] = useState('');
   const [newScaleCode, setNewScaleCode] = useState('');
   const [newScaleDesc, setNewScaleDesc] = useState('');
   const [newScaleIsDefault, setNewScaleIsDefault] = useState(false);
-  const [newBoundaries, setNewBoundaries] = useState<GradeBoundaryItem[]>([
-    { minScore: 75, maxScore: 100, letterGrade: 'A1', gradePoint: 4.0, remark: 'Excellent' },
-    { minScore: 70, maxScore: 75, letterGrade: 'B2', gradePoint: 3.5, remark: 'Very Good' },
-    { minScore: 65, maxScore: 70, letterGrade: 'B3', gradePoint: 3.0, remark: 'Good' },
-    { minScore: 60, maxScore: 65, letterGrade: 'C4', gradePoint: 2.5, remark: 'Credit' },
-    { minScore: 55, maxScore: 60, letterGrade: 'C5', gradePoint: 2.0, remark: 'Credit' },
-    { minScore: 50, maxScore: 55, letterGrade: 'C6', gradePoint: 1.5, remark: 'Credit' },
-    { minScore: 45, maxScore: 50, letterGrade: 'D7', gradePoint: 1.0, remark: 'Pass' },
-    { minScore: 40, maxScore: 45, letterGrade: 'E8', gradePoint: 0.5, remark: 'Pass' },
-    { minScore: 0, maxScore: 40, letterGrade: 'F9', gradePoint: 0.0, remark: 'Fail' },
-  ]);
+  const [newBoundaries, setNewBoundaries] = useState<GradeBoundaryItem[]>(() =>
+    STARTER_TEMPLATES.academic5.boundaries.map((b) => ({ ...b }))
+  );
+  const [modalServerErrorMessage, setModalServerErrorMessage] = useState<string | null>(null);
 
   // Tab 2: Assessment Types
   const [assessmentTypes, setAssessmentTypes] = useState<AssessmentTypeItem[]>([]);
@@ -330,40 +487,64 @@ function GradebookConfigContent() {
     }
   }, [selectedSchoolId, selectedYearId, selectedTermId, selectedClassId, selectedArmId, selectedSubjectId, activeTab]);
 
-  // Helper: validate boundary partition live
-  const calculateBoundaryValidation = (boundaries: GradeBoundaryItem[]) => {
-    if (!boundaries || boundaries.length === 0) return { valid: false, error: 'At least one boundary required.' };
-    const sorted = [...boundaries].sort((a, b) => b.minScore - a.minScore);
-    if (Math.abs(sorted[0].maxScore - 100) > 0.001) {
-      return { valid: false, error: `Highest boundary must end at 100.00 (currently ${sorted[0].maxScore})` };
-    }
-    if (Math.abs(sorted[sorted.length - 1].minScore - 0) > 0.001) {
-      return { valid: false, error: `Lowest boundary must start at 0.00 (currently ${sorted[sorted.length - 1].minScore})` };
-    }
-    for (let i = 0; i < sorted.length - 1; i++) {
-      const cur = sorted[i];
-      const next = sorted[i + 1];
-      if (cur.minScore > next.maxScore) {
-        return { valid: false, error: `Gap detected between ${cur.minScore} and ${next.maxScore}` };
-      }
-      if (cur.minScore < next.maxScore) {
-        return { valid: false, error: `Overlap detected between ${cur.minScore} and ${next.maxScore}` };
-      }
-    }
-    return { valid: true, error: null };
+  // Helper: validate boundary partition live using canonical rules
+  const boundaryCheck = validateBoundaryPartition(newBoundaries);
+
+  const applyTemplate = (key: string) => {
+    const tmpl = STARTER_TEMPLATES[key];
+    if (!tmpl) return;
+    setNewBoundaries(tmpl.boundaries.map((b) => ({ ...b })));
+    if (!newScaleName) setNewScaleName(tmpl.name);
+    if (!newScaleCode) setNewScaleCode(tmpl.code);
+    if (!newScaleDesc) setNewScaleDesc(tmpl.description);
+    setModalServerErrorMessage(null);
   };
 
-  const boundaryCheck = calculateBoundaryValidation(newBoundaries);
+  const handleAddTier = () => {
+    // Add an incomplete row that visibly requires user input and marks configuration invalid until completed
+    setNewBoundaries([
+      ...newBoundaries,
+      {
+        minScore: 0,
+        maxScore: 0,
+        letterGrade: '',
+        gradePoint: 0,
+        remark: '',
+      },
+    ]);
+  };
+
+  const handleRemoveTier = (index: number) => {
+    if (newBoundaries.length <= 1) return;
+    setNewBoundaries(newBoundaries.filter((_, i) => i !== index));
+  };
+
+  const handleTierChange = (index: number, field: keyof GradeBoundaryItem, val: any) => {
+    const updated = [...newBoundaries];
+    updated[index] = { ...updated[index], [field]: val };
+    setNewBoundaries(updated);
+  };
 
   // Handle Save Grading Scale
   const handleCreateScale = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalServerErrorMessage(null);
     if (!boundaryCheck.valid) {
       setErrorMessage(boundaryCheck.error);
       return;
     }
     try {
       setErrorMessage(null);
+      // Sort boundaries descending to ensure canonical sequence
+      const payloadBoundaries = boundaryCheck.sorted.map((b, idx) => ({
+        minScore: Number(b.minScore),
+        maxScore: Number(b.maxScore),
+        letterGrade: b.letterGrade.trim(),
+        gradePoint: Number(b.gradePoint),
+        remark: b.remark.trim(),
+        sequenceOrder: idx + 1,
+      }));
+
       const res = await apiFetch(`/api/v1/academics/grading-scales?schoolId=${selectedSchoolId}`, {
         method: 'POST',
         body: JSON.stringify({
@@ -371,7 +552,7 @@ function GradebookConfigContent() {
           code: newScaleCode,
           description: newScaleDesc,
           isDefault: newScaleIsDefault,
-          boundaries: newBoundaries,
+          boundaries: payloadBoundaries,
         }),
       });
       if (res.success) {
@@ -380,10 +561,14 @@ function GradebookConfigContent() {
         setNewScaleName('');
         setNewScaleCode('');
         setNewScaleDesc('');
+        setNewScaleIsDefault(false);
+        setNewBoundaries(STARTER_TEMPLATES.academic5.boundaries.map((b) => ({ ...b })));
+        setModalServerErrorMessage(null);
         loadData();
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to create grading scale.');
+      // Retain the administrator's draft and show server error clearly in the modal
+      setModalServerErrorMessage(err.message || 'Failed to create grading scale.');
     }
   };
 
@@ -563,6 +748,13 @@ function GradebookConfigContent() {
                   setSelectedClassId('');
                   setSelectedArmId('');
                   setSelectedSubjectId('');
+                  setIsScaleModalOpen(false);
+                  setModalServerErrorMessage(null);
+                  setNewBoundaries(STARTER_TEMPLATES.academic5.boundaries.map((b) => ({ ...b })));
+                  setNewScaleName('');
+                  setNewScaleCode('');
+                  setNewScaleDesc('');
+                  setNewScaleIsDefault(false);
                 }}
                 className="select-field"
                 style={{
@@ -1374,47 +1566,61 @@ function GradebookConfigContent() {
         </div>
       )}
 
-      {/* Modal: New Grading Scale */}
+      {/* Modal: New Grading Scale (School-Configurable Dynamic Tier Editor) */}
       {isScaleModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
-          <div className="glass-panel" style={{ width: '100%', maxWidth: '650px', maxHeight: '90vh', overflowY: 'auto', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Create New Grading Scale</h2>
-              <button onClick={() => setIsScaleModalOpen(false)} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer' }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '850px', maxHeight: '92vh', overflowY: 'auto', padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div>
+                <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Create New Grading Scale</h2>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginTop: '0.2rem' }}>
+                  Define a school-specific grading scale with custom tiers, score cutoffs, and grade points covering [0, 100]%.
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setIsScaleModalOpen(false);
+                  setModalServerErrorMessage(null);
+                }}
+                style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', padding: '0.25rem' }}
+              >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateScale} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Scale Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Standard WAEC 9-Tier"
-                  value={newScaleName}
-                  onChange={(e) => setNewScaleName(e.target.value)}
-                  style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
-                />
-              </div>
+            <form onSubmit={handleCreateScale} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              {/* Basic Scale Metadata */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Scale Name</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Standard Primary Scale"
+                    value={newScaleName}
+                    onChange={(e) => setNewScaleName(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
+                  />
+                </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Unique Code</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. WAEC_SENIOR"
-                  value={newScaleCode}
-                  onChange={(e) => setNewScaleCode(e.target.value)}
-                  style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
-                />
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Unique Code</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. PRIM_4TIER"
+                    value={newScaleCode}
+                    onChange={(e) => setNewScaleCode(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
+                  />
+                </div>
               </div>
 
               <div>
                 <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Description</label>
                 <textarea
                   rows={2}
-                  placeholder="Official grading benchmark description"
+                  placeholder="Official grading benchmark description for this scale"
                   value={newScaleDesc}
                   onChange={(e) => setNewScaleDesc(e.target.value)}
                   style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
@@ -1428,10 +1634,82 @@ function GradebookConfigContent() {
                   checked={newScaleIsDefault}
                   onChange={(e) => setNewScaleIsDefault(e.target.checked)}
                 />
-                <label htmlFor="default-scale-checkbox" style={{ fontSize: '0.85rem' }}>Set as School Default Scale</label>
+                <label htmlFor="default-scale-checkbox" style={{ fontSize: '0.85rem', cursor: 'pointer' }}>
+                  Set as School Default Scale (used as fallback when no term policy is bound)
+                </label>
               </div>
 
-              {/* Boundary live validation alert */}
+              {/* Optional Starter Templates */}
+              <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '0.75rem', borderRadius: '6px', border: '1px solid rgba(255, 255, 255, 0.07)' }}>
+                <label style={{ display: 'block', fontSize: '0.82rem', marginBottom: '0.4rem', color: 'var(--text-secondary)' }}>
+                  Optional Starter Templates (Click to pre-fill, then customize all tiers freely):
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  {Object.entries(STARTER_TEMPLATES).map(([key, tmpl]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => applyTemplate(key)}
+                      className="btn-secondary"
+                      style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem', borderRadius: '4px' }}
+                    >
+                      {tmpl.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Visual Partition Preview Bar */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                  <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>Visual Score Partition Preview (0–100%)</span>
+                  <span style={{ fontSize: '0.78rem', color: boundaryCheck.valid ? '#5EEAD4' : '#FCA5A5' }}>
+                    {boundaryCheck.valid ? `${boundaryCheck.sorted.length} Tiers Partitioned` : 'Partition Incomplete / Invalid'}
+                  </span>
+                </div>
+                <div style={{
+                  display: 'flex',
+                  height: '20px',
+                  borderRadius: '4px',
+                  overflow: 'hidden',
+                  background: '#1E293B',
+                  border: `1px solid ${boundaryCheck.valid ? 'rgba(3, 151, 113, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`,
+                }}>
+                  {boundaryCheck.valid ? (
+                    boundaryCheck.sorted.map((b, idx) => {
+                      const width = Number(b.maxScore) - Number(b.minScore);
+                      const hue = (idx * 55 + 160) % 360;
+                      return (
+                        <div
+                          key={idx}
+                          title={`${b.letterGrade}: ${b.minScore}–${b.maxScore}% (${b.remark}, ${b.gradePoint} pts)`}
+                          style={{
+                            width: `${width}%`,
+                            backgroundColor: `hsl(${hue}, 65%, 45%)`,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: '#FFFFFF',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            textShadow: '0 1px 2px rgba(0,0,0,0.8)',
+                            overflow: 'hidden',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {width >= 7 ? b.letterGrade : ''}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div style={{ width: '100%', height: '100%', background: 'rgba(239, 68, 68, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', color: '#FCA5A5' }}>
+                      Partition invalid or incomplete
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Boundary Live Validation Alert */}
               <div style={{
                 background: boundaryCheck.valid ? 'rgba(3, 151, 113, 0.15)' : 'rgba(239, 68, 68, 0.15)',
                 border: `1px solid ${boundaryCheck.valid ? '#039771' : '#EF4444'}`,
@@ -1444,15 +1722,174 @@ function GradebookConfigContent() {
                 color: boundaryCheck.valid ? '#5EEAD4' : '#FCA5A5',
               }}>
                 {boundaryCheck.valid ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
-                <span>{boundaryCheck.valid ? 'Valid partition: [0, 100] completely covered without gaps.' : boundaryCheck.error}</span>
+                <span>
+                  {boundaryCheck.valid
+                    ? 'Valid partition: Interval [0, 100] is completely covered under half-open convention [min, max) with inclusive top boundary.'
+                    : boundaryCheck.error}
+                </span>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '1rem' }}>
-                <button type="button" onClick={() => setIsScaleModalOpen(false)} className="btn-secondary">
+              {/* Server-Side Error Alert (Preserves draft) */}
+              {modalServerErrorMessage && (
+                <div style={{
+                  background: 'rgba(239, 68, 68, 0.2)',
+                  border: '1px solid #EF4444',
+                  padding: '0.75rem',
+                  borderRadius: '6px',
+                  fontSize: '0.85rem',
+                  color: '#FCA5A5',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}>
+                  <AlertCircle size={16} />
+                  <span>{modalServerErrorMessage}</span>
+                </div>
+              )}
+
+              {/* Dynamic Tiers Table */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <label style={{ fontSize: '0.9rem', fontWeight: 600 }}>Grade Tiers & Cutoffs ({newBoundaries.length})</label>
+                  <button
+                    id="add-tier-row-btn"
+                    type="button"
+                    onClick={handleAddTier}
+                    className="btn-secondary"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+                  >
+                    <Plus size={14} />
+                    <span>Add Tier</span>
+                  </button>
+                </div>
+
+                <div style={{ overflowX: 'auto', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '6px' }}>
+                  <table style={{ width: '100%', minWidth: '550px', fontSize: '0.85rem', textAlign: 'left', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ background: 'rgba(255, 255, 255, 0.04)', color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                        <th style={{ padding: '0.5rem' }}>Grade Label</th>
+                        <th style={{ padding: '0.5rem' }}>Min % (Incl.)</th>
+                        <th style={{ padding: '0.5rem' }}>Max %</th>
+                        <th style={{ padding: '0.5rem' }}>Grade Point</th>
+                        <th style={{ padding: '0.5rem' }}>Remark</th>
+                        <th style={{ padding: '0.5rem', textAlign: 'center' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {newBoundaries.map((b, idx) => (
+                        <tr key={idx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                          <td style={{ padding: '0.4rem' }}>
+                            <input
+                              id={`tier-label-${idx}`}
+                              type="text"
+                              required
+                              placeholder="e.g. A or Distinction"
+                              value={b.letterGrade}
+                              onChange={(e) => handleTierChange(idx, 'letterGrade', e.target.value)}
+                              style={{ width: '100px', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.35rem 0.5rem', borderRadius: '4px' }}
+                            />
+                          </td>
+                          <td style={{ padding: '0.4rem' }}>
+                            <input
+                              id={`tier-min-${idx}`}
+                              type="number"
+                              required
+                              step="0.5"
+                              min="0"
+                              max="100"
+                              value={b.minScore}
+                              onChange={(e) => handleTierChange(idx, 'minScore', e.target.value === '' ? '' : Number(e.target.value))}
+                              style={{ width: '75px', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.35rem 0.5rem', borderRadius: '4px' }}
+                            />
+                          </td>
+                          <td style={{ padding: '0.4rem' }}>
+                            <input
+                              id={`tier-max-${idx}`}
+                              type="number"
+                              required
+                              step="0.5"
+                              min="0"
+                              max="100"
+                              value={b.maxScore}
+                              onChange={(e) => handleTierChange(idx, 'maxScore', e.target.value === '' ? '' : Number(e.target.value))}
+                              style={{ width: '75px', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.35rem 0.5rem', borderRadius: '4px' }}
+                            />
+                          </td>
+                          <td style={{ padding: '0.4rem' }}>
+                            <input
+                              id={`tier-gp-${idx}`}
+                              type="number"
+                              required
+                              step="0.1"
+                              min="0"
+                              value={b.gradePoint}
+                              onChange={(e) => handleTierChange(idx, 'gradePoint', e.target.value === '' ? '' : Number(e.target.value))}
+                              style={{ width: '65px', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.35rem 0.5rem', borderRadius: '4px' }}
+                            />
+                          </td>
+                          <td style={{ padding: '0.4rem' }}>
+                            <input
+                              id={`tier-remark-${idx}`}
+                              type="text"
+                              required
+                              placeholder="e.g. Excellent"
+                              value={b.remark}
+                              onChange={(e) => handleTierChange(idx, 'remark', e.target.value)}
+                              style={{ width: '130px', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.35rem 0.5rem', borderRadius: '4px' }}
+                            />
+                          </td>
+                          <td style={{ padding: '0.4rem', textAlign: 'center' }}>
+                            <button
+                              id={`tier-remove-${idx}`}
+                              type="button"
+                              disabled={newBoundaries.length <= 1}
+                              onClick={() => handleRemoveTier(idx)}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                color: newBoundaries.length <= 1 ? '#64748B' : '#EF4444',
+                                cursor: newBoundaries.length <= 1 ? 'not-allowed' : 'pointer',
+                                padding: '0.25rem',
+                              }}
+                              title={newBoundaries.length <= 1 ? 'At least one tier required' : 'Remove Tier'}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Modal Actions */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsScaleModalOpen(false);
+                    setModalServerErrorMessage(null);
+                  }}
+                  className="btn-secondary"
+                >
                   Cancel
                 </button>
-                <button type="submit" disabled={!boundaryCheck.valid} className="btn-primary">
-                  Save Grading Scale
+                <button
+                  id="save-scale-submit-btn"
+                  type="submit"
+                  disabled={!boundaryCheck.valid}
+                  className="btn-primary"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    opacity: boundaryCheck.valid ? 1 : 0.5,
+                    cursor: boundaryCheck.valid ? 'pointer' : 'not-allowed',
+                  }}
+                >
+                  <Check size={16} />
+                  <span>Save Grading Scale ({newBoundaries.length} Tiers)</span>
                 </button>
               </div>
             </form>

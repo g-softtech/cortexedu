@@ -2136,5 +2136,22 @@ No sub-phase will be marked complete or locked until:
     - `apps/api/test/results-engine.unit.test.js`: All **9 / 9 tests passed (100%)**.
     - Production Monorepo Web Build: `pnpm --filter @schoolos/web build` passed cleanly with Turbopack and TypeScript (0 errors, 14 static pages generated).
   - **Manual Browser Acceptance Status:** **PENDING** — Manual acceptance remains pending until the owner completes visual verification of the Component Weighting Matrix tab and remaining Step 5E pages.
-
-
+- **Step 5E Enhancement Ledger: School-Configurable Grading Scales & Dynamic Tier Editor (26 October 2026):**
+  - **Context & Defect Discovery:**
+    - Investigation revealed that while the backend database and API architecture fully support arbitrary, school-specific grading tiers, the frontend modal in `apps/web/src/app/dashboard/gradebook-config/page.tsx` had initialized `newBoundaries` state to a hardcoded 9-tier WAEC template (`A1` to `F9`) and lacked an interactive table to customize, add, or remove tiers. Consequently, saving any scale submitted the hidden 9-tier array.
+  - **Architectural Implementation:**
+    1. **Visible Dynamic Tier Editor:** Replaced the hidden state with a responsive, accessible tier editor table inside the "Create New Grading Scale" modal. Supports configuring arbitrary numbers of tiers (2, 4, 5, 9, or more), cutoffs, letter grades, grade points, and remarks.
+    2. **Canonical Boundary Validation:** Implemented `validateBoundaryPartition` strictly enforcing the backend half-open interval convention (`[min, max)` intermediate tiers, inclusive `[min, 100.00]` top tier, bottom starting at `0.00`, contiguity without gaps or overlaps, unique letter grades, and non-negative grade points).
+    3. **Provisional Incomplete Tier Safety:** Clicking "+ Add Tier" appends an incomplete row that visibly requires user input, disabling the Save button and preventing valid-looking incorrect partitions until resolved.
+    4. **Optional Starter Templates:** Provided 100% editable starter templates: 5-Tier Academic (A–F), 4-Tier Descriptive Primary, WAEC 9-Tier (A1–F9), and 2-Tier Pass/Fail.
+    5. **Visual Score Partition Preview Bar:** Renders proportional color-coded slices for each tier based on its actual configured span `(maxScore - minScore)%`, displaying tier labels and hover tooltips. Shows an invalid/incomplete placeholder when the partition does not cleanly cover $[0, 100]$.
+    6. **Draft Preservation & Server Error Extraction:** If the server returns a validation error, the error is displayed prominently in the modal without closing it or discarding the administrator's draft.
+    7. **School Isolation & Cross-School State Reset:** Switching schools via the top-bar dropdown resets all cohort selectors, closes the modal, clears drafts, and resets to clean starter defaults, preventing cross-school draft contamination.
+  - **Automated Verification Ledger (100 / 100 Tests Passing):**
+    - `apps/web/test/gradebook-config.frontend.test.mjs`: **17 / 17 PASSED (100%)** covering Items 1–16 (custom 2/4/5/9 tiers, adding/removing tiers, editing fields, gap/overlap detection, missing 0/100 bounds, duplicate labels, incomplete rows, exact-boundary convention, disabled save, server error draft retention, scale card/preview rendering, and school switching).
+    - `apps/api/test/gradebook-config.e2e.test.js`: **39 / 39 PASSED (100%)** against `schoolos_v2_test`.
+    - `apps/api/test/gradebook-workflow.e2e.test.js`: **13 / 13 PASSED (100%)**.
+    - `apps/api/test/teacher-gradebook.e2e.test.js`: **22 / 22 PASSED (100%)**.
+    - `apps/api/test/results-engine.unit.test.js`: **9 / 9 PASSED (100%)**.
+    - Production Monorepo Web Build: `pnpm --filter @schoolos/web build` passed cleanly with Turbopack and TypeScript (0 errors, 14 static pages generated).
+  - **Manual Browser Acceptance Status:** **PENDING** — Manual acceptance remains pending until the owner completes visual verification of the dynamic tier editor and remaining Step 5E pages.

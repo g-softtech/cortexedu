@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsString, IsUUID, IsEnum } from "class-validator";
+import { IsNotEmpty, IsOptional, IsString, IsUUID, IsEnum, ValidateIf } from "class-validator";
 import { WorkflowStatus } from "@schoolos/database";
 
 export class WorkflowActionDto {
@@ -33,26 +33,32 @@ export class QuerySubmissionsDto {
   schoolId!: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== "" && v !== undefined && v !== null)
   @IsUUID()
   academicYearId?: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== "" && v !== undefined && v !== null)
   @IsUUID()
   termId?: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== "" && v !== undefined && v !== null)
   @IsUUID()
   classId?: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== "" && v !== undefined && v !== null)
   @IsUUID()
   classArmId?: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== "" && v !== undefined && v !== null)
   @IsUUID()
   subjectId?: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== "" && v !== undefined && v !== null)
   @IsEnum(WorkflowStatus)
   status?: WorkflowStatus;
 }

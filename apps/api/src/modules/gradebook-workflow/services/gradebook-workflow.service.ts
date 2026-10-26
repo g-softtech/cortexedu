@@ -81,6 +81,38 @@ export class GradebookWorkflowService {
   async getSubmissions(userId: string, query: QuerySubmissionsDto) {
     const auth = await this.authorizeAdmin(userId, query.schoolId);
 
+    if (query.academicYearId) {
+      const year = await db.academicYear.findFirst({
+        where: { id: query.academicYearId, tenantId: auth.tenantId, schoolId: auth.schoolId },
+      });
+      if (!year) {
+        throw new BadRequestException("Academic year not found in this school.");
+      }
+    }
+
+    if (query.termId) {
+      const term = await db.academicTerm.findFirst({
+        where: {
+          id: query.termId,
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
+        },
+      });
+      if (!term) {
+        throw new BadRequestException("Academic term not found or does not belong to specified year.");
+      }
+    }
+
+    if (query.classId) {
+      const cls = await db.class.findFirst({
+        where: { id: query.classId, tenantId: auth.tenantId, schoolId: auth.schoolId },
+      });
+      if (!cls) {
+        throw new BadRequestException("Class grade level not found in this school.");
+      }
+    }
+
     const submissions = await db.gradebookSubmission.findMany({
       where: {
         tenantId: auth.tenantId,

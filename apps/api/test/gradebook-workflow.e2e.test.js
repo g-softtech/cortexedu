@@ -497,6 +497,69 @@ async function runTests() {
     assert.strictEqual(subItem.completedResults, 2);
     assert.strictEqual(subItem.incompleteResults, 0);
 
+    // [4A] Exact Query matching frontend gradebook-workflow page:
+    console.log('  ✓ [4A] Admin queries submissions with exact schoolId, academicYearId, and termId');
+    const fullFilterRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/gradebook-workflow/submissions?schoolId=${schoolId}&academicYearId=${academicYearId}&termId=${termId}`,
+      null,
+      adminToken
+    );
+    assert.strictEqual(fullFilterRes.status, 200);
+    assert.ok(Array.isArray(fullFilterRes.data.data));
+    const fullFilteredItem = fullFilterRes.data.data.find((s) => s.id === submissionId);
+    assert.ok(fullFilteredItem, 'Submission must be found with schoolId, academicYearId, and termId');
+
+    // [4B] Query with empty strings in optional query parameters does not fail validation
+    console.log('  ✓ [4B] Submissions query handles empty string parameters gracefully');
+    const emptyParamsRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/gradebook-workflow/submissions?schoolId=${schoolId}&academicYearId=${academicYearId}&termId=${termId}&classId=&classArmId=&subjectId=&status=`,
+      null,
+      adminToken
+    );
+    assert.strictEqual(emptyParamsRes.status, 200, 'Query with empty strings should succeed and filter cleanly');
+
+    // [4C] Cross-school or non-existent academicYearId returns 400
+    console.log('  ✓ [4C] Invalid/cross-school academicYearId is rejected with 400');
+    const fakeYearId = '00000000-0000-0000-0000-000000000099';
+    const invalidYearRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/gradebook-workflow/submissions?schoolId=${schoolId}&academicYearId=${fakeYearId}`,
+      null,
+      adminToken
+    );
+    assert.strictEqual(invalidYearRes.status, 400, 'Invalid or cross-school academicYearId must return 400');
+
+    // [4D] Cross-school or non-existent termId returns 400
+    console.log('  ✓ [4D] Invalid/cross-school termId is rejected with 400');
+    const fakeTermId = '00000000-0000-0000-0000-000000000088';
+    const invalidTermRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/gradebook-workflow/submissions?schoolId=${schoolId}&academicYearId=${academicYearId}&termId=${fakeTermId}`,
+      null,
+      adminToken
+    );
+    assert.strictEqual(invalidTermRes.status, 400, 'Invalid or cross-school termId must return 400');
+
+    // [4E] Unauthenticated request is rejected with 401
+    console.log('  ✓ [4E] Unauthenticated submissions query is rejected with 401');
+    const unauthSubQueryRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/gradebook-workflow/submissions?schoolId=${schoolId}`
+    );
+    assert.strictEqual(unauthSubQueryRes.status, 401, 'Unauthenticated request must return 401');
+
+    // [4F] Teacher (non-admin) querying submissions is rejected with 403
+    console.log('  ✓ [4F] Teacher (non-admin) querying submissions is rejected with 403');
+    const teacherQueryRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/gradebook-workflow/submissions?schoolId=${schoolId}`,
+      null,
+      teacherToken
+    );
+    assert.strictEqual(teacherQueryRes.status, 403, 'Non-admin user querying submissions must return 403');
+
     const detailRes = await makeRequest(
       'GET',
       `/api/v1/academics/gradebook-workflow/submissions/${submissionId}?schoolId=${schoolId}`,

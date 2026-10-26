@@ -246,6 +246,35 @@ export class ResultsEngineService {
   }
 
   /**
+   * Computes standard competition ranking (1, 2, 2, 4) for a list of scored items.
+   * In Standard Competition Ranking, tied scores share the same rank, and the next rank
+   * is incremented by the number of tied individuals (e.g., scores 95, 88, 88, 70 yield ranks 1, 2, 2, 4).
+   * This is strictly distinguished from Dense Ranking (which would produce 1, 2, 2, 3).
+   */
+  computeCompetitionRanks<T extends { id: string; totalScore: Prisma.Decimal | number | null; isIncomplete?: boolean }>(
+    items: T[]
+  ): Map<string, number> {
+    const eligible = items.filter(
+      (item) => !item.isIncomplete && item.totalScore !== null && item.totalScore !== undefined
+    );
+
+    eligible.sort((a, b) => Number(b.totalScore) - Number(a.totalScore));
+
+    const rankMap = new Map<string, number>();
+    let currentRank = 1;
+
+    for (let i = 0; i < eligible.length; i++) {
+      if (i > 0 && Number(eligible[i].totalScore) < Number(eligible[i - 1].totalScore)) {
+        currentRank = i + 1;
+      }
+      rankMap.set(eligible[i].id, currentRank);
+    }
+
+    return rankMap;
+  }
+
+  /**
+
    * Authoritative transaction-level calculation of SubjectResult.
    * Resolves term grading policy, applicable components, validates weight sum,
    * runs computeSubjectTotal, and updates SubjectResult within the provided transaction.

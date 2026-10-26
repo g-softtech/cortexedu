@@ -212,9 +212,66 @@ function runUnitTests() {
     passed++;
   }
 
+  // Test 8: Absence on component A does NOT mark result complete when component B is missing
+  console.log("\nTest 8: Absence on component A does NOT mark result complete when component B is missing");
+  {
+    const components = [
+      { id: "c1", assessmentTypeId: "t1", title: "CA1", maxScore: new Prisma.Decimal(20), weight: new Prisma.Decimal(20), classArmId: null },
+      { id: "c2", assessmentTypeId: "t2", title: "CA2", maxScore: new Prisma.Decimal(20), weight: new Prisma.Decimal(20), classArmId: null },
+      { id: "c3", assessmentTypeId: "t3", title: "Exam", maxScore: new Prisma.Decimal(60), weight: new Prisma.Decimal(60), classArmId: null },
+    ];
+
+    // c1 is Absent (evaluated as 0.00), c2 is scored (15/20), but c3 is completely missing (unentered)
+    const scores = [
+      { assessmentComponentId: "c1", score: null, maxScore: new Prisma.Decimal(20), weight: new Prisma.Decimal(20), isAbsent: true, isExempt: false },
+      { assessmentComponentId: "c2", score: new Prisma.Decimal(15), maxScore: new Prisma.Decimal(20), weight: new Prisma.Decimal(20), isAbsent: false, isExempt: false },
+    ];
+
+    const res = engine.computeSubjectTotal({ components, scores, boundaries: sampleBoundaries });
+
+    assert.strictEqual(res.isIncomplete, true, "Result must be marked incomplete because c3 has no score");
+    assert.strictEqual(res.letterGrade, "INC", "Letter grade must be INC");
+    assert.strictEqual(res.remark, "Incomplete Assessment");
+    assert.strictEqual(res.breakdown[0].isAbsent, true);
+    assert.strictEqual(res.breakdown[0].weightedContribution, 0);
+    assert.strictEqual(res.breakdown[1].weightedContribution, 15);
+    console.log("  ✓ Absence on c1 contributes 0.00 but c3 missing keeps result strictly incomplete (INC)");
+    passed++;
+  }
+
+  // Test 9: Standard competition ranking algorithm verification (1, 2, 2, 4 vs dense 1, 2, 2, 3)
+  console.log("\nTest 9: Standard competition ranking algorithm verification (1, 2, 2, 4 vs dense 1, 2, 2, 3)");
+  {
+    const studentResults = [
+      { id: "student-1", totalScore: 92.5, isIncomplete: false },
+      { id: "student-2", totalScore: 84.0, isIncomplete: false },
+      { id: "student-3", totalScore: 84.0, isIncomplete: false }, // Tie with student-2
+      { id: "student-4", totalScore: 71.0, isIncomplete: false },
+      { id: "student-5", totalScore: 65.5, isIncomplete: false },
+      { id: "student-6", totalScore: null, isIncomplete: true },   // Incomplete - unranked
+    ];
+
+    const ranks = engine.computeCompetitionRanks(studentResults);
+
+    assert.strictEqual(ranks.get("student-1"), 1, "Top score receives rank 1");
+    assert.strictEqual(ranks.get("student-2"), 2, "Tied score receives rank 2");
+    assert.strictEqual(ranks.get("student-3"), 2, "Tied score receives rank 2");
+    assert.strictEqual(
+      ranks.get("student-4"),
+      4,
+      "Standard Competition Ranking must skip to rank 4 after 2-way tie at rank 2 (1, 2, 2, 4; NOT dense 1, 2, 2, 3)"
+    );
+    assert.strictEqual(ranks.get("student-5"), 5, "Fifth student receives rank 5");
+    assert.strictEqual(ranks.has("student-6"), false, "Incomplete student must not be ranked");
+
+    console.log("  ✓ Competition ranking strictly produces 1, 2, 2, 4 (skipping rank 3); incomplete unranked");
+    passed++;
+  }
+
   console.log(`\n=======================================================`);
-  console.log(`ALL RESULTS ENGINE UNIT TESTS PASSED: ${passed} / 7 Passed`);
+  console.log(`ALL RESULTS ENGINE UNIT TESTS PASSED: ${passed} / 9 Passed`);
   console.log(`=======================================================\n`);
 }
 
 runUnitTests();
+

@@ -674,7 +674,6 @@ function GradebookConfigContent() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          schoolId: selectedSchoolId,
           academicYearId: policyYearId,
           termId: policyTermId,
           gradingScaleId: policyScaleId,

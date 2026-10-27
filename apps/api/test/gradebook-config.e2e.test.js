@@ -485,6 +485,18 @@ async function runTests() {
       assert.strictEqual(res.data.data.gradingScaleId, createdScaleId);
     });
 
+    await test('Bind grading scale with optional schoolId in request body succeeds', async () => {
+      const res = await makeRequest('POST', `/api/v1/academics/grading-configs?schoolId=${schoolId}`, {
+        schoolId,
+        academicYearId,
+        termId,
+        gradingScaleId: createdScaleId,
+      }, superAdminToken);
+      assert.strictEqual(res.status, 201);
+      assert.strictEqual(res.data.success, true);
+      assert.strictEqual(res.data.data.gradingScaleId, createdScaleId);
+    });
+
     await test('Retrieve bound academic grading config', async () => {
       const res = await makeRequest('GET', `/api/v1/academics/grading-configs?schoolId=${schoolId}&academicYearId=${academicYearId}&termId=${termId}`, null, superAdminToken);
       assert.strictEqual(res.status, 200);
@@ -915,8 +927,8 @@ async function runTests() {
         classArmId: null,
         subjectId,
         components: [
-          { assessmentTypeId: typeId1, title: 'CA 1 (Batch B)', maxScore: 25, weight: 20.0, sequenceOrder: 1 },
-          { assessmentTypeId: typeId2, title: 'CA 2 (Batch B)', maxScore: 25, weight: 20.0, sequenceOrder: 2 },
+          { assessmentTypeId: typeId1, title: 'CA 1 (Batch B)', maxScore: 25, weight: 25.0, sequenceOrder: 1 },
+          { assessmentTypeId: typeId2, title: 'CA 2 (Batch B)', maxScore: 25, weight: 15.0, sequenceOrder: 2 },
           { assessmentTypeId: typeIdExam, title: 'Exam (Batch B)', maxScore: 100, weight: 60.0, sequenceOrder: 3 },
         ],
       }, superAdminToken);

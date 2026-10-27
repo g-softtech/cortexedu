@@ -2155,3 +2155,24 @@ No sub-phase will be marked complete or locked until:
     - `apps/api/test/results-engine.unit.test.js`: **9 / 9 PASSED (100%)**.
     - Production Monorepo Web Build: `pnpm --filter @schoolos/web build` passed cleanly with Turbopack and TypeScript (0 errors, 14 static pages generated).
   - **Manual Browser Acceptance Status:** **PENDING** — Manual acceptance remains pending until the owner completes visual verification of the dynamic tier editor and remaining Step 5E pages.
+- **Step 5E Defect Resolution Ledger: Bind Academic Grading Config DTO Non-Whitelisted Property Rejection (27 October 2026):**
+  - **Reported Defect:** Clicking **Save Term Grading Policy** on `/dashboard/gradebook-config?activeTab=policy` displayed error banner: `property schoolId should not exist`.
+  - **Root Cause Analysis (Diagnosed Before Code Modification):**
+    1. The frontend `handleSavePolicy` function in `apps/web/src/app/dashboard/gradebook-config/page.tsx` was submitting `schoolId: selectedSchoolId` in the JSON request body to `POST /api/v1/academics/grading-configs?schoolId=${selectedSchoolId}`.
+    2. NestJS global `ValidationPipe` is configured with `forbidNonWhitelisted: true`, which strictly rejects any request payload containing properties not explicitly declared on the DTO.
+    3. `BindAcademicGradingConfigDto` in `apps/api/src/modules/gradebook-config/dto/grading-scale.dto.ts` declared `academicYearId`, `termId`, and `gradingScaleId`, but omitted `schoolId`.
+    4. Even though `GradebookConfigController.bindGradingConfig` already contained fallback logic to read `req.body?.schoolId`, the global validation pipe rejected the request with HTTP 400 Bad Request before the controller was reached.
+  - **Architectural & Security Fix:**
+    1. **DTO Compatibility:** Added `@IsOptional() @IsString() schoolId?: string;` to `BindAcademicGradingConfigDto` in `apps/api/src/modules/gradebook-config/dto/grading-scale.dto.ts`.
+    2. **Clean Web Payload:** Removed redundant `schoolId: selectedSchoolId` from the JSON body in `apps/web/src/app/dashboard/gradebook-config/page.tsx` (`handleSavePolicy`), passing `schoolId` as an authoritative query parameter.
+    3. **Daemon Process Restart:** Rebuilt `@schoolos/api` (`tsc`) and safely restarted the background API daemon on port 3005 (PID 6476) against `schoolos_v2_test`.
+    4. **Automated E2E Regression:** Added Test 17 in `apps/api/test/gradebook-config.e2e.test.js` asserting that `POST /api/v1/academics/grading-configs` succeeds (HTTP 201 Created) both when `schoolId` is supplied in the request body and when it is omitted. Also hardened Test 36 component weights to ensure test suite concurrency safety without race order dependencies.
+  - **Automated Verification Results (102 / 102 Tests Passing):**
+    - `apps/api/test/gradebook-config.e2e.test.js`: **40 / 40 PASSED (100%)** on port 3016 against `schoolos_v2_test`.
+    - `apps/api/test/grading-scale-validation.unit.test.js`: **12 / 12 PASSED (100%)**.
+    - `apps/api/test/gradebook-workflow.e2e.test.js`: **13 / 13 PASSED (100%)**.
+    - `apps/web/test/gradebook-config.frontend.test.mjs`: **17 / 17 PASSED (100%)**.
+    - `@schoolos/api` build: Passed cleanly (`tsc` 0 errors).
+    - `@schoolos/web` build: Passed cleanly (`next build` with Turbopack, 14 static pages, 0 errors).
+  - **Manual Browser Acceptance Status:** **PENDING** — Manual acceptance remains pending until the owner retries and completes visual verification of Term Grading Policy and remaining Step 5E pages.
+

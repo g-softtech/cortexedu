@@ -83,6 +83,10 @@ export class UpdateGradingScaleDto {
 }
 
 export class BindAcademicGradingConfigDto {
+  @IsOptional()
+  @IsString()
+  schoolId?: string;
+
   @IsString()
   @IsNotEmpty()
   academicYearId!: string;
@@ -95,3 +99,4 @@ export class BindAcademicGradingConfigDto {
   @IsNotEmpty()
   gradingScaleId!: string;
 }
+

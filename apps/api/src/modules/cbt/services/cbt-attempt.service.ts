@@ -19,6 +19,7 @@ import { CBTRepository } from "../repositories/cbt.repository.js";
 import { CBTRandomizerService } from "./cbt-randomizer.service.js";
 import { StartAttemptDto } from "../dto/start-attempt.dto.js";
 import { SaveAnswerDto } from "../dto/save-answer.dto.js";
+import * as crypto from "crypto";
 
 const Decimal = Prisma.Decimal;
 
@@ -184,7 +185,7 @@ export class CBTAttemptService {
       }
 
       // Check if active attempt has passed its authoritative deadline
-      if (serverNow > existingAttempt.deadline) {
+      if (serverNow.getTime() >= new Date(existingAttempt.deadline).getTime()) {
         this.logger.warn(`[CBT TIMEOUT] Attempt ${existingAttempt.id} expired. Auto-finalizing as TIMED_OUT.`);
         return this.internalFinalizeTimeout(existingAttempt, exam);
       }
@@ -198,12 +199,14 @@ export class CBTAttemptService {
     const authoritativeDeadline =
       calculatedDeadline < exam.endDateTime ? calculatedDeadline : exam.endDateTime;
 
-    const seed = this.randomizer.deriveQuestionSeed(exam.id, ctx.student.id);
+    const attemptId = crypto.randomUUID();
+    const seed = this.randomizer.deriveQuestionSeed(attemptId, ctx.student.id);
 
     // 6. Atomically Initialize Attempt with Pre-allocated Answer Rows
     let createdAttempt: any;
     try {
       createdAttempt = await this.repo.createAttemptWithPreallocatedAnswers({
+        id: attemptId,
         tenantId: ctx.tenantId,
         schoolId: ctx.schoolId,
         examId: exam.id,
@@ -243,7 +246,7 @@ export class CBTAttemptService {
     }
 
     const serverNow = new Date();
-    if (attempt.status === CBTAttemptStatus.IN_PROGRESS && serverNow > attempt.deadline) {
+    if (attempt.status === CBTAttemptStatus.IN_PROGRESS && serverNow.getTime() >= new Date(attempt.deadline).getTime()) {
       return this.internalFinalizeTimeout(attempt, attempt.exam);
     }
 
@@ -274,7 +277,7 @@ export class CBTAttemptService {
 
     // 2. Server-Authoritative Timer Check (Zero Grace Period)
     const serverNow = new Date();
-    if (serverNow > attempt.deadline) {
+    if (serverNow.getTime() >= new Date(attempt.deadline).getTime()) {
       this.logger.warn(`[CBT TIMEOUT] Save rejected. Attempt ${attemptId} passed deadline ${attempt.deadline.toISOString()}. Finalizing as TIMED_OUT.`);
       await this.internalFinalizeTimeout(attempt, attempt.exam);
       throw new ForbiddenException({
@@ -301,6 +304,13 @@ export class CBTAttemptService {
     });
 
     if (!casResult.success) {
+      const freshAttempt = await this.repo.findAttemptById(attemptId);
+      if (freshAttempt && freshAttempt.status !== CBTAttemptStatus.IN_PROGRESS) {
+        throw new ConflictException({
+          code: "ATTEMPT_ALREADY_FINALIZED",
+          message: `Cannot save answer: Attempt is in '${freshAttempt.status}' status.`,
+        });
+      }
       const current = await this.repo.findCurrentAnswer(attemptId, dto.questionId);
       throw new ConflictException({
         code: "VERSION_CONFLICT",
@@ -355,7 +365,7 @@ export class CBTAttemptService {
 
     // 2. Evaluate Deadline for State (SUBMITTED vs TIMED_OUT)
     const serverNow = new Date();
-    const isLate = serverNow > attempt.deadline;
+    const isLate = serverNow.getTime() >= new Date(attempt.deadline).getTime();
     const targetStatus = isLate ? CBTAttemptStatus.TIMED_OUT : CBTAttemptStatus.SUBMITTED;
     const submittedAt = isLate ? attempt.deadline : serverNow;
 
@@ -395,6 +405,7 @@ export class CBTAttemptService {
       percentage: Number(grading.percentage),
       isPassed: grading.isPassed,
       submittedAt: submittedAt.toISOString(),
+      isFinalized: true,
     };
   }
 
@@ -562,10 +573,10 @@ export class CBTAttemptService {
     const refreshed = await this.repo.findAttemptById(attempt.id);
     return {
       attemptId: attempt.id,
-      status: CBTAttemptStatus.TIMED_OUT,
-      totalScore: Number(grading.totalScore),
-      percentage: Number(grading.percentage),
-      isPassed: grading.isPassed,
+      status: refreshed?.status || CBTAttemptStatus.TIMED_OUT,
+      totalScore: refreshed?.totalScore ? Number(refreshed.totalScore) : Number(grading.totalScore),
+      percentage: refreshed?.percentage ? Number(refreshed.percentage) : Number(grading.percentage),
+      isPassed: refreshed?.isPassed ?? grading.isPassed,
       message: "Examination deadline expired. Saved answers were automatically evaluated.",
     };
   }

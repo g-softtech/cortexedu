@@ -120,7 +120,7 @@ flowchart LR
      - `submitAttempt`: Atomically transitions status `IN_PROGRESS -> SUBMITTED` via atomic CAS. Evaluates objective answers (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`). Enforces exact all-or-nothing matching for `MULTIPLE_CHOICE`. Computes pure `Prisma.Decimal` score and percentage with half-up 2-decimal rounding. Transitions to `GRADED`.
      - `getAttemptResult`: Privacy-guaranteed result inspection. Withholds scores when `showScoreImmediate: false`; never leaks answer keys or question correctness markers.
   3. Registered REST endpoints under `/api/v1/cbt/student` in `CBTStudentController`.
-- **Verification Gate (PASSED):** 30/30 tests passing in `apps/api/test/cbt-attempt.e2e.test.js` with 100% fixture teardown. Full CBT suite passing (55/55 CBT tests). Full database test suite passing (108/108 tests).
+- **Verification Gate (PASSED):** 43/43 tests passing in `apps/api/test/cbt-attempt.e2e.test.js` with 100% fixture teardown. Full CBT API suite passing (68/68 CBT API tests: 25 authoring + 43 attempt, plus 12 CBT database integrity tests = 80 CBT tests total). Full database test suite passing (108/108 tests). Zero compilation errors in `@schoolos/api` (`tsc`) and `@schoolos/database` (`tsc -b`).
 
 ---
 

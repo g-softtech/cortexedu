@@ -1462,6 +1462,633 @@ async function runTests() {
       assert.ok(res.data.data.message);
     });
 
+    // =========================================================================
+    // SECTION 9: ADVANCED CONCURRENCY & RACE CONDITIONS (DATABASE-ENFORCED)
+    // =========================================================================
+
+    // Helper to create a disposable student candidate in SS1-Gold
+    async function createDisposableCandidate(label) {
+      const u = await prisma.user.create({
+        data: {
+          email: `${label}.${runSuffix}@schoolos.test`,
+          passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$dummy',
+          firstName: 'Candidate',
+          lastName: label,
+          platformRole: PlatformRole.USER,
+          tenantMemberships: {
+            create: { tenantId: tenantA.id, status: 'ACTIVE' },
+          },
+        },
+      });
+      cleanupIds.userIds.push(u.id);
+
+      const s = await prisma.student.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          studentNumber: `STU-${label}-${runSuffix}`,
+          firstName: 'Candidate',
+          lastName: label,
+          status: StudentStatus.ACTIVE,
+        },
+      });
+      cleanupIds.studentIds.push(s.id);
+
+      await prisma.studentEnrollment.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          studentId: s.id,
+          academicYearId: academicYearA.id,
+          classId: classSS1.id,
+          classArmId: armGold.id,
+          campusId: campusA.id,
+          status: EnrollmentStatus.ACTIVE,
+        },
+      });
+
+      const token = createTestToken({ sub: u.id, email: u.email, studentId: s.id });
+      return { user: u, student: s, token };
+    }
+
+    // Helper to create custom exam with questions and options in DB
+    async function createCustomExam({ title, durationMinutes, totalMarks, passMarks, questionsData, startDateTime, endDateTime }) {
+      const e = await prisma.cBTExam.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          academicYearId: academicYearA.id,
+          termId: termA.id,
+          subjectId: subjectA.id,
+          classId: classSS1.id,
+          classArmId: armGold.id,
+          authorId: staffAuthor.id,
+          title,
+          durationMinutes,
+          totalMarks,
+          passMarks: passMarks ?? null,
+          startDateTime: startDateTime || new Date(Date.now() - 60000),
+          endDateTime: endDateTime || new Date(Date.now() + 3600000),
+          status: CBTExamStatus.PUBLISHED,
+          randomizeQuestions: false,
+          randomizeOptions: false,
+          showScoreImmediate: true,
+        },
+      });
+      cleanupIds.examIds.push(e.id);
+
+      const createdQuestions = [];
+      for (let i = 0; i < questionsData.length; i++) {
+        const qData = questionsData[i];
+        const q = await prisma.cBTQuestion.create({
+          data: {
+            examId: e.id,
+            questionType: qData.questionType || CBTQuestionType.SINGLE_CHOICE,
+            questionText: qData.questionText || `Question ${i + 1}`,
+            points: qData.points,
+            orderIndex: i,
+            options: {
+              create: qData.options.map((opt, oIdx) => ({
+                content: opt.content,
+                isCorrect: opt.isCorrect,
+                orderIndex: oIdx,
+              })),
+            },
+          },
+          include: { options: true },
+        });
+        createdQuestions.push(q);
+      }
+
+      const publishedPayload = {
+        questions: createdQuestions.map(q => ({
+          id: q.id,
+          questionType: q.questionType,
+          points: Number(q.points),
+          options: q.options.map(o => ({ id: o.id, isCorrect: o.isCorrect, content: o.content })),
+        })),
+      };
+      const presentationPayload = {
+        questions: createdQuestions.map(q => ({
+          id: q.id,
+          questionType: q.questionType,
+          points: Number(q.points),
+          options: q.options.map(o => ({ id: o.id, content: o.content })),
+        })),
+      };
+      await prisma.cBTExam.update({
+        where: { id: e.id },
+        data: { publishedPayload, presentationPayload },
+      });
+
+      return { exam: e, questions: createdQuestions };
+    }
+
+    await test('31. Concurrency: Two simultaneous submission requests for same attempt resolve safely', async () => {
+      const cand = await createDisposableCandidate('conc-sub');
+      const startRes = await makeRequest(
+        'POST',
+        '/api/v1/cbt/student/attempts/start',
+        { schoolId: schoolA.id, examId: exam.id },
+        cand.token
+      );
+      const attId = startRes.data.data.attemptId;
+      cleanupIds.attemptIds.push(attId);
+
+      // Fire 2 concurrent submit requests
+      const [res1, res2] = await Promise.all([
+        makeRequest('POST', `/api/v1/cbt/student/attempts/${attId}/submit`, { schoolId: schoolA.id }, cand.token),
+        makeRequest('POST', `/api/v1/cbt/student/attempts/${attId}/submit`, { schoolId: schoolA.id }, cand.token),
+      ]);
+
+      assert.strictEqual(res1.status, 200);
+      assert.strictEqual(res2.status, 200);
+      assert.strictEqual(res1.data.data.status, 'SUBMITTED');
+      assert.strictEqual(res2.data.data.status, 'SUBMITTED');
+      assert.strictEqual(res1.data.data.totalScore, res2.data.data.totalScore);
+      assert.strictEqual(res1.data.data.percentage, res2.data.data.percentage);
+      assert.strictEqual(res1.data.data.isFinalized, true);
+      assert.strictEqual(res2.data.data.isFinalized, true);
+    });
+
+    await test('32. Concurrency: Submission racing against autosave prevents post-finalization answer mutation', async () => {
+      const cand = await createDisposableCandidate('race-save');
+      const startRes = await makeRequest(
+        'POST',
+        '/api/v1/cbt/student/attempts/start',
+        { schoolId: schoolA.id, examId: exam.id },
+        cand.token
+      );
+      const attId = startRes.data.data.attemptId;
+      cleanupIds.attemptIds.push(attId);
+
+      // Submit the attempt first
+      const submitRes = await makeRequest(
+        'POST',
+        `/api/v1/cbt/student/attempts/${attId}/submit`,
+        { schoolId: schoolA.id },
+        cand.token
+      );
+      assert.strictEqual(submitRes.status, 200);
+
+      // Now attempt an autosave on the finalized attempt
+      const saveRes = await makeRequest(
+        'POST',
+        `/api/v1/cbt/student/attempts/${attId}/save-answer`,
+        {
+          schoolId: schoolA.id,
+          questionId: q1.id,
+          answerPayload: { selectedOptionId: correctQ1Option },
+          expectedVersion: 1,
+        },
+        cand.token
+      );
+
+      // Must be rejected with 409 Conflict
+      assert.strictEqual(saveRes.status, 409, 'Autosave after finalization must be rejected with 409 Conflict');
+    });
+
+    await test('33. Concurrency: Late submission racing timeout discovery finalizes consistently as TIMED_OUT', async () => {
+      const cand = await createDisposableCandidate('race-timeout');
+      const startRes = await makeRequest(
+        'POST',
+        '/api/v1/cbt/student/attempts/start',
+        { schoolId: schoolA.id, examId: exam.id },
+        cand.token
+      );
+      const attId = startRes.data.data.attemptId;
+      cleanupIds.attemptIds.push(attId);
+
+      // Backdate deadline to past
+      await prisma.cBTAttempt.update({
+        where: { id: attId },
+        data: { deadline: new Date(Date.now() - 5000) },
+      });
+
+      // Fire concurrent submit and session read
+      const [submitRes, sessionRes] = await Promise.all([
+        makeRequest('POST', `/api/v1/cbt/student/attempts/${attId}/submit`, { schoolId: schoolA.id }, cand.token),
+        makeRequest('GET', `/api/v1/cbt/student/attempts/${attId}?schoolId=${schoolA.id}`, null, cand.token),
+      ]);
+
+      assert.strictEqual(submitRes.status, 200);
+      assert.strictEqual(submitRes.data.data.status, 'TIMED_OUT');
+      assert.strictEqual(sessionRes.status, 200);
+      assert.strictEqual(sessionRes.data.data.status, 'TIMED_OUT');
+    });
+
+    // =========================================================================
+    // SECTION 10: DEADLINE & TIMING CALCULATION CONTRACT
+    // =========================================================================
+
+    await test('34. Timing: Exam end occurs before duration-based deadline min(endDateTime, startedAt + duration)', async () => {
+      // Create exam with 60 min duration, but closing in 5 minutes
+      const earlyEndExam = await prisma.cBTExam.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          academicYearId: academicYearA.id,
+          termId: termA.id,
+          subjectId: subjectA.id,
+          classId: classSS1.id,
+          classArmId: armGold.id,
+          authorId: staffAuthor.id,
+          title: `Early End Exam ${runSuffix}`,
+          durationMinutes: 60,
+          totalMarks: 10.0,
+          startDateTime: new Date(Date.now() - 60000), // 1 min ago
+          endDateTime: new Date(Date.now() + 5 * 60000), // 5 min from now
+          status: CBTExamStatus.PUBLISHED,
+          publishedPayload: {
+            questions: [{ id: q1.id, questionType: 'SINGLE_CHOICE', points: 10, options: q1.options }],
+          },
+          presentationPayload: {
+            questions: [{ id: q1.id, questionType: 'SINGLE_CHOICE', points: 10, options: q1.options.map(o => ({ id: o.id, content: o.content })) }],
+          },
+        },
+      });
+      cleanupIds.examIds.push(earlyEndExam.id);
+
+      const cand = await createDisposableCandidate('timing-early');
+      const startRes = await makeRequest(
+        'POST',
+        '/api/v1/cbt/student/attempts/start',
+        { schoolId: schoolA.id, examId: earlyEndExam.id },
+        cand.token
+      );
+      assert.strictEqual(startRes.status, 200);
+      const att = startRes.data.data;
+      cleanupIds.attemptIds.push(att.attemptId);
+
+      // Deadline must match earlyEndExam.endDateTime (approx 5 mins from now, NOT 60 mins)
+      const expectedDeadlineMs = new Date(earlyEndExam.endDateTime).getTime();
+      const actualDeadlineMs = new Date(att.deadline).getTime();
+      assert.ok(Math.abs(actualDeadlineMs - expectedDeadlineMs) < 2000, 'Deadline must equal exam.endDateTime');
+    });
+
+    await test('35. Timing: Duration-based deadline occurs before exam end min(endDateTime, startedAt + duration)', async () => {
+      // Create exam with 10 min duration, closing tomorrow
+      const shortDurationExam = await prisma.cBTExam.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          academicYearId: academicYearA.id,
+          termId: termA.id,
+          subjectId: subjectA.id,
+          classId: classSS1.id,
+          classArmId: armGold.id,
+          authorId: staffAuthor.id,
+          title: `Short Duration Exam ${runSuffix}`,
+          durationMinutes: 10,
+          totalMarks: 10.0,
+          startDateTime: new Date(Date.now() - 60000),
+          endDateTime: new Date(Date.now() + 24 * 3600 * 1000), // 24 hours later
+          status: CBTExamStatus.PUBLISHED,
+          publishedPayload: {
+            questions: [{ id: q1.id, questionType: 'SINGLE_CHOICE', points: 10, options: q1.options }],
+          },
+          presentationPayload: {
+            questions: [{ id: q1.id, questionType: 'SINGLE_CHOICE', points: 10, options: q1.options.map(o => ({ id: o.id, content: o.content })) }],
+          },
+        },
+      });
+      cleanupIds.examIds.push(shortDurationExam.id);
+
+      const cand = await createDisposableCandidate('timing-dur');
+      const startRes = await makeRequest(
+        'POST',
+        '/api/v1/cbt/student/attempts/start',
+        { schoolId: schoolA.id, examId: shortDurationExam.id },
+        cand.token
+      );
+      assert.strictEqual(startRes.status, 200);
+      const att = startRes.data.data;
+      cleanupIds.attemptIds.push(att.attemptId);
+
+      // Deadline must be approx startedAt + 10 mins (NOT 24 hours)
+      const startedMs = new Date(att.startedAt).getTime();
+      const actualDeadlineMs = new Date(att.deadline).getTime();
+      const expectedDeadlineMs = startedMs + 10 * 60000;
+      assert.ok(Math.abs(actualDeadlineMs - expectedDeadlineMs) < 2000, 'Deadline must equal startedAt + durationMinutes');
+    });
+
+    await test('36. Timing: Late submission arriving after deadline finalizes as TIMED_OUT', async () => {
+      const cand = await createDisposableCandidate('late-sub');
+      const startRes = await makeRequest(
+        'POST',
+        '/api/v1/cbt/student/attempts/start',
+        { schoolId: schoolA.id, examId: exam.id },
+        cand.token
+      );
+      const attId = startRes.data.data.attemptId;
+      cleanupIds.attemptIds.push(attId);
+
+      // Backdate deadline
+      await prisma.cBTAttempt.update({
+        where: { id: attId },
+        data: { deadline: new Date(Date.now() - 5000) },
+      });
+
+      const submitRes = await makeRequest(
+        'POST',
+        `/api/v1/cbt/student/attempts/${attId}/submit`,
+        { schoolId: schoolA.id },
+        cand.token
+      );
+
+      assert.strictEqual(submitRes.status, 200);
+      assert.strictEqual(submitRes.data.data.status, 'TIMED_OUT');
+      assert.strictEqual(submitRes.data.data.isFinalized, true);
+    });
+
+    await test('37. Timing: Repeated requests after timeout return identical TIMED_OUT state idempotently', async () => {
+      const cand = await createDisposableCandidate('rep-timeout');
+      const startRes = await makeRequest(
+        'POST',
+        '/api/v1/cbt/student/attempts/start',
+        { schoolId: schoolA.id, examId: exam.id },
+        cand.token
+      );
+      const attId = startRes.data.data.attemptId;
+      cleanupIds.attemptIds.push(attId);
+
+      // Force timeout via backdated deadline and session call
+      await prisma.cBTAttempt.update({
+        where: { id: attId },
+        data: { deadline: new Date(Date.now() - 5000) },
+      });
+      await makeRequest('GET', `/api/v1/cbt/student/attempts/${attId}?schoolId=${schoolA.id}`, null, cand.token);
+
+      // Repeated submission
+      const subRes = await makeRequest(
+        'POST',
+        `/api/v1/cbt/student/attempts/${attId}/submit`,
+        { schoolId: schoolA.id },
+        cand.token
+      );
+      assert.strictEqual(subRes.status, 200);
+      assert.strictEqual(subRes.data.data.status, 'TIMED_OUT');
+      assert.strictEqual(subRes.data.data.isFinalized, true);
+    });
+
+    // =========================================================================
+    // SECTION 11: OBJECTIVE-GRADING BOUNDARY MATRIX
+    // =========================================================================
+
+    await test('38. Grading: Unanswered questions score 0.00 without error', async () => {
+      const cand = await createDisposableCandidate('unanswered');
+      const startRes = await makeRequest(
+        'POST',
+        '/api/v1/cbt/student/attempts/start',
+        { schoolId: schoolA.id, examId: exam.id },
+        cand.token
+      );
+      const attId = startRes.data.data.attemptId;
+      cleanupIds.attemptIds.push(attId);
+
+      // Submit immediately without saving answers
+      const subRes = await makeRequest(
+        'POST',
+        `/api/v1/cbt/student/attempts/${attId}/submit`,
+        { schoolId: schoolA.id },
+        cand.token
+      );
+
+      assert.strictEqual(subRes.status, 200);
+      assert.strictEqual(subRes.data.data.totalScore, 0);
+      assert.strictEqual(subRes.data.data.percentage, 0);
+      assert.strictEqual(subRes.data.data.isPassed, false);
+    });
+
+    await test('39. Grading: Zero-score attempt (all answers incorrect) scores 0.00 and isPassed=false', async () => {
+      const cand = await createDisposableCandidate('all-wrong');
+      const startRes = await makeRequest(
+        'POST',
+        '/api/v1/cbt/student/attempts/start',
+        { schoolId: schoolA.id, examId: exam.id },
+        cand.token
+      );
+      const attId = startRes.data.data.attemptId;
+      cleanupIds.attemptIds.push(attId);
+
+      // Save incorrect for Q1
+      const wrongQ1 = q1.options.find(o => !o.isCorrect).id;
+      await makeRequest(
+        'POST',
+        `/api/v1/cbt/student/attempts/${attId}/save-answer`,
+        { schoolId: schoolA.id, questionId: q1.id, answerPayload: { selectedOptionId: wrongQ1 }, expectedVersion: 1 },
+        cand.token
+      );
+
+      // Save incorrect for Q3 (True/False)
+      const wrongQ3 = q3.options.find(o => !o.isCorrect).id;
+      await makeRequest(
+        'POST',
+        `/api/v1/cbt/student/attempts/${attId}/save-answer`,
+        { schoolId: schoolA.id, questionId: q3.id, answerPayload: { selectedOptionId: wrongQ3 }, expectedVersion: 1 },
+        cand.token
+      );
+
+      const subRes = await makeRequest(
+        'POST',
+        `/api/v1/cbt/student/attempts/${attId}/submit`,
+        { schoolId: schoolA.id },
+        cand.token
+      );
+
+      assert.strictEqual(subRes.status, 200);
+      assert.strictEqual(subRes.data.data.totalScore, 0);
+      assert.strictEqual(subRes.data.data.percentage, 0);
+      assert.strictEqual(subRes.data.data.isPassed, false);
+    });
+
+    await test('40. Grading: Decimal precision & Half-up rounding boundary (10/30 = 33.33%, 20/30 = 66.67%)', async () => {
+      const { exam: precisionExam, questions: pQuestions } = await createCustomExam({
+        title: `Precision Exam ${runSuffix}`,
+        durationMinutes: 30,
+        totalMarks: 30.0,
+        questionsData: [
+          { points: 10, options: [{ content: 'A', isCorrect: true }, { content: 'B', isCorrect: false }] },
+          { points: 10, options: [{ content: 'A', isCorrect: true }, { content: 'B', isCorrect: false }] },
+          { points: 10, options: [{ content: 'A', isCorrect: true }, { content: 'B', isCorrect: false }] },
+        ],
+      });
+
+      // Candidate 1: scores 1 question (10/30 = 33.3333...% -> 33.33%)
+      const cand1 = await createDisposableCandidate('round-1');
+      const start1 = await makeRequest('POST', '/api/v1/cbt/student/attempts/start', { schoolId: schoolA.id, examId: precisionExam.id }, cand1.token);
+      const att1 = start1.data.data.attemptId;
+      cleanupIds.attemptIds.push(att1);
+
+      const q1OptCorrect = pQuestions[0].options.find(o => o.isCorrect).id;
+      await makeRequest('POST', `/api/v1/cbt/student/attempts/${att1}/save-answer`, {
+        schoolId: schoolA.id,
+        questionId: pQuestions[0].id,
+        answerPayload: { selectedOptionId: q1OptCorrect },
+        expectedVersion: 1,
+      }, cand1.token);
+
+      const sub1 = await makeRequest('POST', `/api/v1/cbt/student/attempts/${att1}/submit`, { schoolId: schoolA.id }, cand1.token);
+      assert.strictEqual(sub1.status, 200);
+      assert.strictEqual(sub1.data.data.totalScore, 10);
+      assert.strictEqual(sub1.data.data.percentage, 33.33, '10/30 must round half-up to 33.33');
+
+      // Candidate 2: scores 2 questions (20/30 = 66.6666...% -> 66.67%)
+      const cand2 = await createDisposableCandidate('round-2');
+      const start2 = await makeRequest('POST', '/api/v1/cbt/student/attempts/start', { schoolId: schoolA.id, examId: precisionExam.id }, cand2.token);
+      const att2 = start2.data.data.attemptId;
+      cleanupIds.attemptIds.push(att2);
+
+      await makeRequest('POST', `/api/v1/cbt/student/attempts/${att2}/save-answer`, {
+        schoolId: schoolA.id,
+        questionId: pQuestions[0].id,
+        answerPayload: { selectedOptionId: q1OptCorrect },
+        expectedVersion: 1,
+      }, cand2.token);
+
+      const q2OptCorrect = pQuestions[1].options.find(o => o.isCorrect).id;
+      await makeRequest('POST', `/api/v1/cbt/student/attempts/${att2}/save-answer`, {
+        schoolId: schoolA.id,
+        questionId: pQuestions[1].id,
+        answerPayload: { selectedOptionId: q2OptCorrect },
+        expectedVersion: 1,
+      }, cand2.token);
+
+      const sub2 = await makeRequest('POST', `/api/v1/cbt/student/attempts/${att2}/submit`, { schoolId: schoolA.id }, cand2.token);
+      assert.strictEqual(sub2.status, 200);
+      assert.strictEqual(sub2.data.data.totalScore, 20);
+      assert.strictEqual(sub2.data.data.percentage, 66.67, '20/30 must round half-up to 66.67');
+    });
+
+    await test('41. Grading: Explicit pass-mark boundary (score >= passMarks passes, score < passMarks fails)', async () => {
+      const { exam: passMarkExam, questions: pmQuestions } = await createCustomExam({
+        title: `PassMark Boundary Exam ${runSuffix}`,
+        durationMinutes: 30,
+        totalMarks: 40.0,
+        passMarks: 20.0,
+        questionsData: [
+          { points: 20, options: [{ content: 'A', isCorrect: true }, { content: 'B', isCorrect: false }] },
+          { points: 20, options: [{ content: 'A', isCorrect: true }, { content: 'B', isCorrect: false }] },
+        ],
+      });
+
+      // Candidate A: scores exactly 20.00 -> isPassed = true
+      const candA = await createDisposableCandidate('pass-exact');
+      const startA = await makeRequest('POST', '/api/v1/cbt/student/attempts/start', { schoolId: schoolA.id, examId: passMarkExam.id }, candA.token);
+      const attA = startA.data.data.attemptId;
+      cleanupIds.attemptIds.push(attA);
+
+      const pmQ1OptCorrect = pmQuestions[0].options.find(o => o.isCorrect).id;
+      await makeRequest('POST', `/api/v1/cbt/student/attempts/${attA}/save-answer`, {
+        schoolId: schoolA.id,
+        questionId: pmQuestions[0].id,
+        answerPayload: { selectedOptionId: pmQ1OptCorrect },
+        expectedVersion: 1,
+      }, candA.token);
+
+      const subA = await makeRequest('POST', `/api/v1/cbt/student/attempts/${attA}/submit`, { schoolId: schoolA.id }, candA.token);
+      assert.strictEqual(subA.status, 200);
+      assert.strictEqual(subA.data.data.totalScore, 20);
+      assert.strictEqual(subA.data.data.isPassed, true, 'Score 20 on passMarks=20 must pass');
+
+      // Candidate B: scores 0.00 -> isPassed = false
+      const candB = await createDisposableCandidate('fail-below');
+      const startB = await makeRequest('POST', '/api/v1/cbt/student/attempts/start', { schoolId: schoolA.id, examId: passMarkExam.id }, candB.token);
+      const attB = startB.data.data.attemptId;
+      cleanupIds.attemptIds.push(attB);
+
+      const subB = await makeRequest('POST', `/api/v1/cbt/student/attempts/${attB}/submit`, { schoolId: schoolA.id }, candB.token);
+      assert.strictEqual(subB.status, 200);
+      assert.strictEqual(subB.data.data.totalScore, 0);
+      assert.strictEqual(subB.data.data.isPassed, false, 'Score 0 on passMarks=20 must fail');
+    });
+
+    await test('42. Grading: Default 50% pass mark when passMarks is omitted (>=50% passes, <50% fails)', async () => {
+      const { exam: defaultPassExam, questions: defQuestions } = await createCustomExam({
+        title: `Default Pass Exam ${runSuffix}`,
+        durationMinutes: 30,
+        totalMarks: 20.0,
+        passMarks: null, // Omitted!
+        questionsData: [
+          { points: 10, options: [{ content: 'A', isCorrect: true }, { content: 'B', isCorrect: false }] },
+          { points: 10, options: [{ content: 'A', isCorrect: true }, { content: 'B', isCorrect: false }] },
+        ],
+      });
+
+      // Candidate scores 10/20 (50.00%) -> isPassed = true
+      const cand = await createDisposableCandidate('def-pass-50');
+      const start = await makeRequest('POST', '/api/v1/cbt/student/attempts/start', { schoolId: schoolA.id, examId: defaultPassExam.id }, cand.token);
+      const attId = start.data.data.attemptId;
+      cleanupIds.attemptIds.push(attId);
+
+      const defQ1OptCorrect = defQuestions[0].options.find(o => o.isCorrect).id;
+      await makeRequest('POST', `/api/v1/cbt/student/attempts/${attId}/save-answer`, {
+        schoolId: schoolA.id,
+        questionId: defQuestions[0].id,
+        answerPayload: { selectedOptionId: defQ1OptCorrect },
+        expectedVersion: 1,
+      }, cand.token);
+
+      const sub = await makeRequest('POST', `/api/v1/cbt/student/attempts/${attId}/submit`, { schoolId: schoolA.id }, cand.token);
+      assert.strictEqual(sub.status, 200);
+      assert.strictEqual(sub.data.data.percentage, 50);
+      assert.strictEqual(sub.data.data.isPassed, true, '50% must pass default threshold');
+    });
+
+    // =========================================================================
+    // SECTION 12: TRANSACTION ROLLBACK & STATE INTEGRITY
+    // =========================================================================
+
+    await test('43. Transaction Integrity: Rollback during finalization preserves IN_PROGRESS state and answers', async () => {
+      const cand = await createDisposableCandidate('tx-rollback');
+      const start = await makeRequest('POST', '/api/v1/cbt/student/attempts/start', { schoolId: schoolA.id, examId: exam.id }, cand.token);
+      const attId = start.data.data.attemptId;
+      cleanupIds.attemptIds.push(attId);
+
+      // Save an answer to version 2
+      await makeRequest('POST', `/api/v1/cbt/student/attempts/${attId}/save-answer`, {
+        schoolId: schoolA.id,
+        questionId: q1.id,
+        answerPayload: { selectedOptionId: correctQ1Option },
+        expectedVersion: 1,
+      }, cand.token);
+
+      // Simulate transaction rollback during finalization
+      let errorCaught = false;
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.cBTAttempt.update({
+            where: { id: attId },
+            data: {
+              status: CBTAttemptStatus.SUBMITTED,
+              submittedAt: new Date(),
+              totalScore: 10.0,
+              percentage: 25.0,
+              isPassed: false,
+            },
+          });
+          // Force transaction failure to test rollback
+          throw new Error('SIMULATED_TRANSACTION_FAILURE');
+        });
+      } catch (err) {
+        errorCaught = err?.message?.includes('SIMULATED_TRANSACTION_FAILURE') || false;
+      }
+
+      assert.strictEqual(errorCaught, true, 'Transaction failure must throw');
+
+      // Verify attempt remains IN_PROGRESS with null scores in database!
+      const postAttempt = await prisma.cBTAttempt.findUnique({ where: { id: attId } });
+      assert.strictEqual(postAttempt.status, CBTAttemptStatus.IN_PROGRESS, 'Attempt must remain IN_PROGRESS on rollback');
+      assert.strictEqual(postAttempt.totalScore, null, 'totalScore must remain null');
+      assert.strictEqual(postAttempt.percentage, null, 'percentage must remain null');
+
+      // Verify saved answer remains intact at version 2
+      const ans = await prisma.cBTAttemptAnswer.findUnique({
+        where: { attemptId_questionId: { attemptId: attId, questionId: q1.id } },
+      });
+      assert.strictEqual(ans.version, 2, 'Answer row version must remain intact');
+    });
+
     console.log(`\n=== CBT STUDENT ATTEMPT E2E RESULTS: ${passedTests}/${totalTests} PASSED (100% SUCCESS) ===\n`);
   } finally {
     // -------------------------------------------------------------

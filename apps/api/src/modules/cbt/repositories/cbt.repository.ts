@@ -499,6 +499,7 @@ export class CBTRepository {
    * Atomically create attempt and pre-allocate answer records for all exam questions.
    */
   async createAttemptWithPreallocatedAnswers(params: {
+    id?: string;
     tenantId: string;
     schoolId: string;
     examId: string;
@@ -511,6 +512,7 @@ export class CBTRepository {
     return db.$transaction(async (tx) => {
       const attempt = await tx.cBTAttempt.create({
         data: {
+          ...(params.id ? { id: params.id } : {}),
           tenantId: params.tenantId,
           schoolId: params.schoolId,
           examId: params.examId,
@@ -546,7 +548,7 @@ export class CBTRepository {
 
   /**
    * Optimistic Concurrency CAS Answer Update:
-   * Only updates row if version matches expectedVersion.
+   * Only updates row if version matches expectedVersion AND parent attempt is currently IN_PROGRESS.
    * Increments version monotonically.
    */
   async saveAnswerCAS(params: {
@@ -565,6 +567,7 @@ export class CBTRepository {
       WHERE "attemptId" = ${params.attemptId}
         AND "questionId" = ${params.questionId}
         AND "version" = ${params.expectedVersion}
+        AND (SELECT "status" FROM "acd_cbt_attempts" WHERE "id" = ${params.attemptId}) = 'IN_PROGRESS'::"CBTAttemptStatus"
     `;
 
     if (updatedCount === 1) {

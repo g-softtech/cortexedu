@@ -1,7 +1,7 @@
 # SchoolOS v2 — Step 5F: Computer-Based Testing (CBT) Examination Engine — Staged Implementation Plan
 
-> **DOCUMENT STATUS:** **AUTHORITATIVE IMPLEMENTATION PLAN (CORRECTED & SEALED — READY FOR AUTHORIZATION)**  
-> **Preceding Baseline:** Branch `main` at commit [`bd850e4`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2) (`docs(cbt): complete Step 5F legacy parity audit, design contract, and staged implementation plan`)  
+> **DOCUMENT STATUS:** **AUTHORITATIVE IMPLEMENTATION PLAN (STAGE 1 PRE-IMPLEMENTATION CHECKS SEALED)**  
+> **Preceding Baseline:** Branch `main` at commit [`820a9b0`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2) (`docs(cbt): resolve Step 5F design corrections for deterministic shuffle, zero-grace timer, single attempt, and autosave CAS`)  
 > **Authoritative Design Contract:** [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md)  
 > **Legacy CBT Parity Audit:** [`docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md)  
 > **Target Database:** `schoolos_v2_test` (39 tables baseline; additive migration adds 4 CBT tables)  
@@ -28,15 +28,30 @@ flowchart LR
 ### Stage 1: Database Schema & Relational Integrity Tier
 - **Objectives:**
   1. Add 4 Prisma models (`CBTExam`, `CBTQuestion`, `CBTOption`, `CBTAttempt`, `CBTAttemptAnswer`) and 3 enums (`CBTQuestionType`, `CBTExamStatus`, `CBTAttemptStatus`) to `packages/database/prisma/schema.prisma`.
-  2. Enforce the **strict single-attempt rule** via `@@unique([examId, studentId])` on `CBTAttempt`.
+  2. Enforce SchoolOS v2 relational conventions:
+     - Compound foreign keys: `[tenantId, schoolId, ...]`
+     - Field naming: `classArmId` (ClassArm), `termId` (AcademicTerm), `authorId` (StaffProfile).
+     - Strict single attempt rule: `@@unique([examId, studentId])` on `CBTAttempt`.
   3. Generate additive migration `20261028120000_add_cbt_examination_engine` with PostgreSQL check constraints:
      - `chk_cbt_exam_duration`: `duration_minutes > 0`
      - `chk_cbt_exam_marks`: `total_marks > 0 AND (pass_marks IS NULL OR pass_marks <= total_marks)`
      - `chk_cbt_exam_dates`: `start_date_time < end_date_time`
      - `chk_cbt_question_points`: `points > 0`
      - `chk_cbt_attempt_scores`: `total_score IS NULL OR total_score >= 0`
-  4. Apply migration exclusively to `schoolos_v2_test`.
+  4. Migration Execution Protocol & Database Safeguards:
+     - Target database: `schoolos_v2_test` on `localhost:5432`.
+     - Command:
+       ```powershell
+       $env:DATABASE_URL="postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test"
+       pnpm --filter @schoolos/database prisma migrate dev --name add_cbt_examination_engine --create-only
+       # (Inject PostgreSQL check constraints into migration.sql)
+       pnpm --filter @schoolos/database prisma migrate deploy
+       pnpm --filter @schoolos/database prisma generate
+       ```
+     - Verification: Frozen baseline `schoolos_v2_dev` is never targeted and remains at 21 tables.
   5. Author database integrity test suite `packages/database/test/cbt.integrity.test.js`:
+     - Employs `createIsolatedTestClient('schoolos_v2_test')` which enforces fail-closed abort if `DATABASE_URL` is not `schoolos_v2_test`.
+     - Employs `verifyLiveTargetConnection(prisma, 'schoolos_v2_test')` confirming `SELECT current_database()` returns `schoolos_v2_test`.
      - Cascade delete tests: deleting exam removes questions, options, and attempt answers.
      - Single-attempt unique constraint test: second attempt for same `(examId, studentId)` rejected with PostgreSQL code `23505`.
      - Check constraint rejection tests: negative points, duration = 0, invalid dates.
@@ -49,7 +64,7 @@ flowchart LR
   1. Create NestJS module `apps/api/src/modules/cbt/cbt.module.ts`.
   2. Implement `CBTExamService` for exam lifecycle (`createDraft`, `updateExam`, `closeExam`):
      - Multi-campus scoping: verifies `tenantId`, `schoolId`, `campusId`.
-     - Teacher assignment authorization: verifies active `TeacherSubjectAssignment` record; rejects unauthorized teachers.
+     - Teacher assignment authorization: queries active `TeacherSubjectAssignment` record; rejects unauthorized teachers.
   3. Implement `CBTQuestionService` for syncing questions, options, and points.
   4. Implement `CBTPublicationService`:
      - Validates that total question points sum exactly to `exam.totalMarks` and linked `AssessmentComponent.maxScore` ($| \sum \text{points} - \text{maxScore} | \le 0.01$).
@@ -111,7 +126,7 @@ flowchart LR
 ## 3. Strict Guardrails & Safety Protocols
 
 1. **`schoolos_v2_test` Only:** All migrations and tests execute exclusively against `schoolos_v2_test`.
-2. **Frozen `schoolos_v2_dev` Baseline:** Untouched at all times.
+2. **Frozen `schoolos_v2_dev` Baseline:** Untouched at all times (remains at 21 tables, 5 migrations).
 3. **Legacy SchoolOS Project:** Untouched; strictly read-only behavioral reference.
 4. **Step 5G Boundary:** Zero writes to `AssessmentScore` or `GradebookSubmission` during Step 5F.
 5. **No Schema Edits Before Authorization:** Stage 1 will only begin after the owner explicitly approves this implementation plan.

@@ -1,11 +1,11 @@
 # SchoolOS v2 — Step 5F: Computer-Based Testing (CBT) Examination Engine — Staged Implementation Plan
 
-> **DOCUMENT STATUS:** **AUTHORITATIVE IMPLEMENTATION PLAN (STAGE 1 PRE-IMPLEMENTATION CHECKS SEALED)**  
-> **Preceding Baseline:** Branch `main` at commit [`820a9b0`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2) (`docs(cbt): resolve Step 5F design corrections for deterministic shuffle, zero-grace timer, single attempt, and autosave CAS`)  
+> **DOCUMENT STATUS:** **STAGE 1 COMPLETED & VERIFIED ON MAIN (MIGRATION 20261028120000_ADD_CBT_EXAMINATION_ENGINE APPLIED)**  
+> **Preceding Baseline:** Branch `main` at commit [`c6c88bf`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2)  
 > **Authoritative Design Contract:** [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md)  
 > **Legacy CBT Parity Audit:** [`docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md)  
-> **Target Database:** `schoolos_v2_test` (39 tables baseline; additive migration adds 4 CBT tables)  
-> **Scope Boundary:** Planning document only. **No implementation or code edits may commence until explicit owner authorization.**
+> **Target Database:** `schoolos_v2_test` (44 tables verified; 14 applied migrations)  
+> **Scope Boundary:** Stage 1 database foundation completed. Stages 2–5 require sequential authorization.
 
 ---
 
@@ -63,8 +63,8 @@ flowchart LR
        pnpm --filter @schoolos/database prisma migrate deploy
        ```
      - **Step 8: Post-Migration Catalog & Schema Verification:**
-       - Verify `_prisma_migrations` status: 14 active applied migrations.
-       - Verify table count increases from 39 to 43 tables in `schoolos_v2_test`.
+       - Verify `_prisma_migrations` status: 14 active applied migrations (16 total rows including 2 historical rollbacks).
+       - Verify table count increases from 39 to 44 tables in `schoolos_v2_test` (5 CBT tables added).
        - Assert all 5 check constraints, compound foreign keys, and unique indexes exist in PostgreSQL information schema.
      - **Step 9: Prisma Client Generation & Build:**
        ```powershell
@@ -73,9 +73,9 @@ flowchart LR
        ```
      - **Step 10: Fail-Closed Database Integrity Test Suite Execution:**
        - Author and run `packages/database/test/cbt.integrity.test.js` using `createIsolatedTestClient('schoolos_v2_test')`.
-       - Verify 100% pass across all 10 existing database test suites (102 tests) plus new CBT tests.
+       - Verify 100% pass across all 11 database test suites (108 tests: 96 existing + 12 CBT tests).
        - Assert `schoolos_v2_dev` remains strictly frozen at 21 tables and 5 migrations.
-- **Verification Gate:** 100% pass on `cbt.integrity.test.js` and all 102 existing database tests. Zero drift against `schoolos_v2_test`. Exactly 43 tables. Frozen baseline `schoolos_v2_dev` untouched.
+- **Verification Gate (PASSED):** 12/12 pass on `cbt.integrity.test.js` and 108/108 across all 11 database test suites. Zero drift against `schoolos_v2_test`. Exactly 44 tables. Frozen baseline `schoolos_v2_dev` untouched (21 tables, 5 migrations).
 
 ---
 

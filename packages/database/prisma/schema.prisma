@@ -257,6 +257,8 @@ model Tenant {
   gradebookSubmissions      GradebookSubmission[]
   scoreAuditLogs            ScoreAuditLog[]
   workflowAuditLogs         WorkflowAuditLog[]
+  cbtExams                  CBTExam[]
+  cbtAttempts               CBTAttempt[]
 
   @@index([slug])
   @@index([status])
@@ -300,6 +302,8 @@ model School {
   gradebookSubmissions      GradebookSubmission[]
   scoreAuditLogs            ScoreAuditLog[]
   workflowAuditLogs         WorkflowAuditLog[]
+  cbtExams                  CBTExam[]
+  cbtAttempts               CBTAttempt[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -524,6 +528,7 @@ model AcademicYear {
   assessmentComponents      AssessmentComponent[]
   subjectResults            SubjectResult[]
   gradebookSubmissions      GradebookSubmission[]
+  cbtExams                  CBTExam[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -554,6 +559,7 @@ model AcademicTerm {
   assessmentComponents AssessmentComponent[]
   subjectResults       SubjectResult[]
   gradebookSubmissions GradebookSubmission[]
+  cbtExams             CBTExam[]
 
   @@unique([academicYearId, code])
   @@index([tenantId])
@@ -582,6 +588,7 @@ model Class {
   subjectOfferings          ClassSubjectOffering[]     @relation("ClassSubjectOfferings")
   assessmentComponents      AssessmentComponent[]
   gradebookSubmissions      GradebookSubmission[]
+  cbtExams                  CBTExam[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -612,6 +619,7 @@ model ClassArm {
   subjectOfferings          ClassSubjectOffering[]     @relation("ClassArmSubjectOfferings")
   assessmentComponents      AssessmentComponent[]
   gradebookSubmissions      GradebookSubmission[]
+  cbtExams                  CBTExam[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([classId, code])
@@ -651,6 +659,7 @@ model Student {
   guardians      StudentGuardian[]
   enrollments    StudentEnrollment[]
   scoreAuditLogs ScoreAuditLog[]
+  cbtAttempts    CBTAttempt[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -802,6 +811,7 @@ model StaffProfile {
   campusAllocations         StaffCampusAllocation[]
   statusHistories           StaffStatusHistory[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
+  cbtExams                  CBTExam[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, staffNumber])
@@ -895,6 +905,7 @@ model Subject {
   assessmentComponents      AssessmentComponent[]
   subjectResults            SubjectResult[]
   gradebookSubmissions      GradebookSubmission[]
+  cbtExams                  CBTExam[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, normalizedName])
@@ -1151,6 +1162,7 @@ model AssessmentComponent {
   subject        Subject        @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
   assessmentType AssessmentType @relation(fields: [tenantId, schoolId, assessmentTypeId], references: [tenantId, schoolId, id], onDelete: Restrict)
   scores         AssessmentScore[]
+  cbtExam        CBTExam?
 
   @@unique([tenantId, schoolId, id])
   @@index([tenantId])
@@ -1340,4 +1352,167 @@ model WorkflowAuditLog {
   @@index([schoolId])
   @@index([gradebookSubmissionId])
   @@map("acd_workflow_audit_logs")
+}
+
+// -------------------------------------------------------------
+// COMPUTER-BASED TESTING (CBT) ENGINE (Step 5F)
+// -------------------------------------------------------------
+
+enum CBTQuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  SUBJECTIVE
+}
+
+enum CBTExamStatus {
+  DRAFT
+  PUBLISHED
+  ACTIVE
+  CLOSED
+  ARCHIVED
+}
+
+enum CBTAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  TIMED_OUT
+  CANCELLED
+}
+
+model CBTExam {
+  id                    String            @id @default(uuid())
+  tenantId              String
+  schoolId              String
+  academicYearId        String
+  termId                String
+  subjectId             String
+  classId               String?           // Optional class scope
+  classArmId            String?           // Optional arm scope
+  assessmentComponentId String?           // 1:1 anchor to Gradebook Component
+  authorId              String            // FK to StaffProfile
+
+  title                 String
+  instructions          String?
+  durationMinutes       Int
+  totalMarks            Decimal           @db.Decimal(5, 2)
+  passMarks             Decimal?          @db.Decimal(5, 2)
+
+  startDateTime         DateTime
+  endDateTime           DateTime
+  status                CBTExamStatus     @default(DRAFT)
+
+  randomizeQuestions    Boolean           @default(true)
+  randomizeOptions      Boolean           @default(true)
+  allowReview           Boolean           @default(true)
+  showScoreImmediate    Boolean           @default(false)
+
+  publishedPayload      Json?             // Authoritative server-side snapshot with keys
+  presentationPayload   Json?             // Sanitized student-facing presentation snapshot
+
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  tenant              Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school              School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear        AcademicYear        @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term                AcademicTerm        @relation(fields: [termId], references: [id], onDelete: Restrict)
+  subject             Subject             @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  class               Class?              @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  classArm            ClassArm?           @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
+  author              StaffProfile        @relation(fields: [tenantId, schoolId, authorId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  assessmentComponent AssessmentComponent? @relation(fields: [tenantId, schoolId, assessmentComponentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+
+  questions           CBTQuestion[]
+  attempts            CBTAttempt[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, assessmentComponentId])
+  @@index([tenantId, schoolId, status])
+  @@index([subjectId, academicYearId, termId])
+  @@map("acd_cbt_exams")
+}
+
+model CBTQuestion {
+  id                   String             @id @default(uuid())
+  examId               String
+  questionType         CBTQuestionType    @default(SINGLE_CHOICE)
+  questionText         String
+  explanation          String?            // Hidden from student during exam
+  points               Decimal            @default(1.00) @db.Decimal(5, 2)
+  orderIndex           Int                @default(0)
+
+  options              CBTOption[]
+  attemptAnswers       CBTAttemptAnswer[]
+
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  exam                 CBTExam            @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@index([examId, orderIndex])
+  @@map("acd_cbt_questions")
+}
+
+model CBTOption {
+  id                   String             @id @default(uuid())
+  questionId           String
+  content              String
+  isCorrect            Boolean            @default(false)
+  orderIndex           Int                @default(0)
+
+  question             CBTQuestion        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId, orderIndex])
+  @@map("acd_cbt_options")
+}
+
+model CBTAttempt {
+  id                   String             @id @default(uuid())
+  tenantId             String
+  schoolId             String
+  examId               String
+  studentId            String
+  status               CBTAttemptStatus   @default(IN_PROGRESS)
+
+  startedAt            DateTime           @default(now())
+  deadline             DateTime
+  submittedAt          DateTime?
+
+  totalScore           Decimal?           @db.Decimal(5, 2)
+  percentage           Decimal?           @db.Decimal(5, 2)
+  isPassed             Boolean?
+  seed                 String             // Deterministic shuffle seed
+
+  answers              CBTAttemptAnswer[]
+
+  exam                 CBTExam            @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student              Student            @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  tenant               Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school               School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([examId, studentId])          // Strict Single Attempt Rule
+  @@unique([tenantId, schoolId, id])
+  @@index([studentId, status])
+  @@index([tenantId, schoolId, status])
+  @@map("acd_cbt_attempts")
+}
+
+model CBTAttemptAnswer {
+  id                   String             @id @default(uuid())
+  attemptId            String
+  questionId           String
+  answerPayload        Json?              // null on first insert, updated on autosave
+  isCorrect            Boolean?
+  awardedScore         Decimal?           @db.Decimal(5, 2)
+  version              Int                @default(1)
+
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  attempt              CBTAttempt         @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question             CBTQuestion        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@map("acd_cbt_attempt_answers")
 }

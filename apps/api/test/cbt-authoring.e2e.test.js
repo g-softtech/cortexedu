@@ -541,11 +541,50 @@ async function runTests() {
     });
     tracked.membershipIds.push(tenantBMembership.id);
 
+    // User 5: Student User (Non-staff in School A)
+    const studentUser = await prisma.user.create({
+      data: {
+        email: `student-${timestamp}@schoola.com`,
+        phone: `+234805${String(timestamp).slice(-7)}`,
+        passwordHash: 'hash',
+        firstName: 'Student',
+        lastName: 'One',
+        isActive: true,
+        platformRole: 'USER',
+      },
+    });
+    tracked.userIds.push(studentUser.id);
+
+    const studentMembership = await prisma.tenantMembership.create({
+      data: {
+        tenantId: tenantA.id,
+        userId: studentUser.id,
+        status: 'ACTIVE',
+      },
+    });
+    tracked.membershipIds.push(studentMembership.id);
+
+    // User 6: Super Admin User
+    const superAdminUser = await prisma.user.create({
+      data: {
+        email: `superadmin-${timestamp}@platform.com`,
+        phone: `+234806${String(timestamp).slice(-7)}`,
+        passwordHash: 'hash',
+        firstName: 'Super',
+        lastName: 'Admin',
+        isActive: true,
+        platformRole: PlatformRole.SUPER_ADMIN,
+      },
+    });
+    tracked.userIds.push(superAdminUser.id);
+
     // JWT Tokens
     const adminToken = createTestToken({ sub: adminUser.id, email: adminUser.email });
     const primaryTeacherToken = createTestToken({ sub: primaryTeacherUser.id, email: primaryTeacherUser.email });
     const unauthTeacherToken = createTestToken({ sub: unauthTeacherUser.id, email: unauthTeacherUser.email });
     const tenantBToken = createTestToken({ sub: tenantBUser.id, email: tenantBUser.email });
+    const studentToken = createTestToken({ sub: studentUser.id, email: studentUser.email });
+    const superAdminToken = createTestToken({ sub: superAdminUser.id, email: superAdminUser.email });
 
     console.log('[SETUP] All test fixtures and JWT tokens initialized successfully.\n');
 
@@ -986,6 +1025,229 @@ async function runTests() {
       assert.ok(Array.isArray(res.data.data));
       const found = res.data.data.find((e) => e.id === createdExamId);
       assert.ok(found, 'Created exam must appear in admin list');
+    });
+
+    // -----------------------------------------------------------------
+    // TEST GROUP 5: COMPREHENSIVE SECURITY, SECRECY & TENANT ISOLATION
+    // -----------------------------------------------------------------
+    await test('17. Secrecy: Listing endpoint GET /api/v1/cbt/exams excludes publishedPayload and presentationPayload', async () => {
+      const res = await makeRequest(
+        'GET',
+        `/api/v1/cbt/exams?schoolId=${schoolA.id}`,
+        null,
+        adminToken
+      );
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.data.success, true);
+      assert.ok(res.data.data.length > 0);
+      for (const item of res.data.data) {
+        assert.strictEqual(item.publishedPayload, undefined, 'publishedPayload must NOT be exposed in listing');
+        assert.strictEqual(item.presentationPayload, undefined, 'presentationPayload must NOT be exposed in listing');
+      }
+    });
+
+    await test('18. Secrecy: Detail endpoint GET /api/v1/cbt/exams/:id excludes publishedPayload', async () => {
+      const res = await makeRequest(
+        'GET',
+        `/api/v1/cbt/exams/${createdExamId}?schoolId=${schoolA.id}`,
+        null,
+        primaryTeacherToken
+      );
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.data.success, true);
+      assert.strictEqual(res.data.data.publishedPayload, undefined, 'Authoritative publishedPayload must NOT be leaked via HTTP detail');
+    });
+
+    await test('19. Multi-Tenant Isolation: Tenant B user cannot read exam details even with guessed ID', async () => {
+      const resA = await makeRequest(
+        'GET',
+        `/api/v1/cbt/exams/${createdExamId}?schoolId=${schoolA.id}`,
+        null,
+        tenantBToken
+      );
+      assert.strictEqual(resA.status, 403, 'Cross-tenant school query must be rejected with 403 Forbidden');
+
+      const resB = await makeRequest(
+        'GET',
+        `/api/v1/cbt/exams/${createdExamId}?schoolId=${schoolB.id}`,
+        null,
+        tenantBToken
+      );
+      assert.ok([403, 404].includes(resB.status), 'Foreign exam ID under another school must return 403 or 404');
+    });
+
+    await test('20. Multi-Tenant Isolation: Tenant B user cannot update, sync, publish, or close School A exam', async () => {
+      const resUpdate = await makeRequest(
+        'PUT',
+        `/api/v1/cbt/exams/${createdExamId}`,
+        { schoolId: schoolA.id, title: 'Hacked' },
+        tenantBToken
+      );
+      assert.strictEqual(resUpdate.status, 403);
+
+      const resSync = await makeRequest(
+        'PUT',
+        `/api/v1/cbt/exams/${createdExamId}/questions`,
+        { schoolId: schoolA.id, questions: [] },
+        tenantBToken
+      );
+      assert.strictEqual(resSync.status, 403);
+
+      const resPub = await makeRequest(
+        'POST',
+        `/api/v1/cbt/exams/${createdExamId}/publish`,
+        { schoolId: schoolA.id },
+        tenantBToken
+      );
+      assert.strictEqual(resPub.status, 403);
+
+      const resClose = await makeRequest(
+        'POST',
+        `/api/v1/cbt/exams/${createdExamId}/close`,
+        { schoolId: schoolA.id },
+        tenantBToken
+      );
+      assert.strictEqual(resClose.status, 403);
+    });
+
+    await test('21. Role Scoping: Student (non-staff) calling list or details is rejected with 403 Forbidden', async () => {
+      const resList = await makeRequest(
+        'GET',
+        `/api/v1/cbt/exams?schoolId=${schoolA.id}`,
+        null,
+        studentToken
+      );
+      assert.strictEqual(resList.status, 403);
+      assert.strictEqual(resList.data.code, 'STAFF_PROFILE_REQUIRED');
+
+      const resDetail = await makeRequest(
+        'GET',
+        `/api/v1/cbt/exams/${createdExamId}?schoolId=${schoolA.id}`,
+        null,
+        studentToken
+      );
+      assert.strictEqual(resDetail.status, 403);
+      assert.strictEqual(resDetail.data.code, 'STAFF_PROFILE_REQUIRED');
+    });
+
+    await test('22. Teacher Scoping: Teacher without subject/class assignment calling details is rejected with 403', async () => {
+      const resDetail = await makeRequest(
+        'GET',
+        `/api/v1/cbt/exams/${createdExamId}?schoolId=${schoolA.id}`,
+        null,
+        unauthTeacherToken
+      );
+      assert.strictEqual(resDetail.status, 403);
+    });
+
+    await test('23. Assignment Lifecycle: Deactivating primary teacher assignment prevents draft update, question sync, publish, and close', async () => {
+      // 1. Create a second draft exam while teacher is active
+      const resDraft2 = await makeRequest(
+        'POST',
+        '/api/v1/cbt/exams',
+        {
+          schoolId: schoolA.id,
+          academicYearId: academicYear.id,
+          termId: academicTerm.id,
+          subjectId: subject.id,
+          classId: testClass.id,
+          classArmId: testClassArm.id,
+          title: 'Draft Exam 2 for Lifecycle Test',
+          durationMinutes: 45,
+          totalMarks: 30.00,
+          startDateTime: new Date('2026-11-05T08:00:00Z').toISOString(),
+          endDateTime: new Date('2026-11-05T16:00:00Z').toISOString(),
+        },
+        primaryTeacherToken
+      );
+      assert.strictEqual(resDraft2.status, 201);
+      const draftExam2Id = resDraft2.data.data.id;
+      tracked.examIds.push(draftExam2Id);
+
+      // 2. Soft-deactivate the primary teacher assignment
+      await prisma.teacherSubjectAssignment.update({
+        where: { id: primaryAssignment.id },
+        data: { status: AssignmentStatus.INACTIVE },
+      });
+
+      // 3. Attempt update -> 403
+      const resUpdate = await makeRequest(
+        'PUT',
+        `/api/v1/cbt/exams/${draftExam2Id}`,
+        { schoolId: schoolA.id, title: 'Updated Title' },
+        primaryTeacherToken
+      );
+      assert.strictEqual(resUpdate.status, 403);
+      assert.strictEqual(resUpdate.data.code, 'PRIMARY_TEACHER_ASSIGNMENT_REQUIRED');
+
+      // 4. Attempt sync questions -> 403
+      const resSync = await makeRequest(
+        'PUT',
+        `/api/v1/cbt/exams/${draftExam2Id}/questions`,
+        { schoolId: schoolA.id, questions: [] },
+        primaryTeacherToken
+      );
+      assert.strictEqual(resSync.status, 403);
+      assert.strictEqual(resSync.data.code, 'PRIMARY_TEACHER_ASSIGNMENT_REQUIRED');
+
+      // 5. Attempt publish -> 403
+      const resPub = await makeRequest(
+        'POST',
+        `/api/v1/cbt/exams/${draftExam2Id}/publish`,
+        { schoolId: schoolA.id },
+        primaryTeacherToken
+      );
+      assert.strictEqual(resPub.status, 403);
+      assert.strictEqual(resPub.data.code, 'PRIMARY_TEACHER_ASSIGNMENT_REQUIRED');
+
+      // 6. Attempt close -> 403
+      const resClose = await makeRequest(
+        'POST',
+        `/api/v1/cbt/exams/${draftExam2Id}/close`,
+        { schoolId: schoolA.id },
+        primaryTeacherToken
+      );
+      assert.strictEqual(resClose.status, 403);
+      assert.strictEqual(resClose.data.code, 'PRIMARY_TEACHER_ASSIGNMENT_REQUIRED');
+
+      // Reactivate assignment for clean state
+      await prisma.teacherSubjectAssignment.update({
+        where: { id: primaryAssignment.id },
+        data: { status: AssignmentStatus.ACTIVE },
+      });
+    });
+
+    await test('24. Published Integrity: Closing an exam preserves publishedPayload and presentationPayload intact', async () => {
+      const closedExam = await prisma.cBTExam.findUnique({
+        where: { id: createdExamId },
+      });
+      assert.strictEqual(closedExam.status, 'CLOSED');
+      assert.ok(closedExam.publishedPayload, 'publishedPayload must remain populated after closing');
+      assert.ok(closedExam.presentationPayload, 'presentationPayload must remain populated after closing');
+      assert.strictEqual(closedExam.publishedPayload.questions.length, 3);
+      assert.strictEqual(closedExam.presentationPayload.questions.length, 3);
+    });
+
+    await test('25. Platform Authorization: Super Admin can list and view exams across schools without teacher assignment', async () => {
+      const resList = await makeRequest(
+        'GET',
+        `/api/v1/cbt/exams?schoolId=${schoolA.id}`,
+        null,
+        superAdminToken
+      );
+      assert.strictEqual(resList.status, 200);
+      assert.strictEqual(resList.data.success, true);
+      assert.ok(resList.data.data.length > 0);
+
+      const resDetail = await makeRequest(
+        'GET',
+        `/api/v1/cbt/exams/${createdExamId}?schoolId=${schoolA.id}`,
+        null,
+        superAdminToken
+      );
+      assert.strictEqual(resDetail.status, 200);
+      assert.strictEqual(resDetail.data.success, true);
+      assert.strictEqual(resDetail.data.data.id, createdExamId);
     });
 
   } finally {

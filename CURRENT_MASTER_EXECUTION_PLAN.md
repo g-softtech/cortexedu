@@ -76,10 +76,11 @@
       - `POST /api/v1/cbt/exams/:id/close` — Close published exam.
     - Consistency Checks & Architectural Guarantees:
       - Objective-Only Scope: Rejection of `SUBJECTIVE` questions explicitly enforced with 400 Bad Request (`SUBJECTIVE_NOT_SUPPORTED`).
-      - Answer-Key Secrecy: `presentationPayload` completely stripped of all `isCorrect` flags and `explanation` text.
+      - Answer-Key Secrecy: `publishedPayload` and `presentationPayload` strictly omitted from `listExams`; `publishedPayload` stripped from `getExamById`; `presentationPayload` completely stripped of all `isCorrect` flags and `explanation` text.
       - Immutability: Published exams cannot be modified via draft endpoints (rejected with 409 Conflict).
-      - Multi-Tenant & Role Isolation: Cross-tenant access rejected; non-primary teachers rejected with 403 (`PRIMARY_TEACHER_ASSIGNMENT_REQUIRED`).
-    - Verification Ledger: 16/16 tests passing in `apps/api/test/cbt-authoring.e2e.test.js` with 100% fixture teardown. Full regression test suites clean across API (`test:cbt-authoring`, `test:auth`), database (108/108 across 11 suites), and web (`next build` 0 errors).
+      - Multi-Tenant & Role Isolation: Cross-tenant access rejected on every endpoint; students (non-staff) rejected with 403 (`STAFF_PROFILE_REQUIRED`); teachers without cohort assignment rejected with 403.
+      - Dynamic Assignment Lifecycle: Soft deactivation of primary teacher assignment immediately blocks update, question sync, publication, and closure (403 `PRIMARY_TEACHER_ASSIGNMENT_REQUIRED`).
+    - Verification Ledger: 25/25 tests passing in `apps/api/test/cbt-authoring.e2e.test.js` with 100% fixture teardown. Full regression test suites clean across API (`test:cbt-authoring` 25/25, `test:auth` 11/11), database (108/108 across 11 suites), and web (`next build` 0 errors).
   - [ ] **Step 5F Stage 3 (NEXT ROADMAP POSITION — AWAITING AUTHORIZATION):** Student Attempt Session, Randomization & Objective Auto-Grading Engine Tier (`CBTAttemptService`, atomic CAS state transition `UPDATE ... WHERE status = 'IN_PROGRESS'`, autosave CAS, objective auto-grading engine).
   - [ ] **Step 5F Stage 4 (PENDING):** Frontend CBT Runner & Exam Studio UI (`/dashboard/cbt/exams`, `/cbt/runner/[attemptId]`).
   - [ ] **Step 5F Stage 5 (PENDING):** Hardening, End-to-End Audit & Phase Gate Verification.

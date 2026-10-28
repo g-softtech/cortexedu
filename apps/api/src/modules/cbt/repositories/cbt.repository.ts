@@ -243,7 +243,31 @@ export class CBTRepository {
     return db.cBTExam.findMany({
       where,
       orderBy: { createdAt: "desc" },
-      include: {
+      select: {
+        id: true,
+        tenantId: true,
+        schoolId: true,
+        academicYearId: true,
+        termId: true,
+        subjectId: true,
+        classId: true,
+        classArmId: true,
+        assessmentComponentId: true,
+        authorId: true,
+        title: true,
+        instructions: true,
+        durationMinutes: true,
+        totalMarks: true,
+        passMarks: true,
+        startDateTime: true,
+        endDateTime: true,
+        status: true,
+        randomizeQuestions: true,
+        randomizeOptions: true,
+        allowReview: true,
+        showScoreImmediate: true,
+        createdAt: true,
+        updatedAt: true,
         author: {
           select: {
             id: true,

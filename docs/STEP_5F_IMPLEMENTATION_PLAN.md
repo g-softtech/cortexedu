@@ -98,7 +98,7 @@ flowchart LR
      - Atomically transitions status to `PUBLISHED` and records structured audit logs.
   5. Implemented `CBTExamController` exposing REST endpoints under `@Controller("api/v1/cbt/exams")`.
   6. Enforced strict post-publication immutability: editing exam metadata or questions for non-`DRAFT` exams is rejected with 409 Conflict (`CANNOT_EDIT_PUBLISHED_EXAM`).
-- **Verification Gate (PASSED):** 16/16 tests passing in `apps/api/test/cbt-authoring.e2e.test.js` with 100% fixture teardown. Full regression clean across API and database.
+- **Verification Gate (PASSED):** 25/25 tests passing in `apps/api/test/cbt-authoring.e2e.test.js` with 100% fixture teardown. Full regression clean across API and database.
 
 ---
 

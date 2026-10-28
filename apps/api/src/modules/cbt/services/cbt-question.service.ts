@@ -39,9 +39,26 @@ export class CBTQuestionService {
       });
     }
 
-    // 2. Author / Admin Check
-    if (!auth.isAdmin && exam.authorId !== auth.staffProfileId) {
-      throw new ForbiddenException("Only the author or an administrator can modify questions for this exam.");
+    // 2. Author / Admin Check & Active Assignment Re-verification
+    if (!auth.isAdmin) {
+      if (exam.authorId !== auth.staffProfileId) {
+        throw new ForbiddenException("Only the author or an administrator can modify questions for this exam.");
+      }
+      const assignment = await this.repo.findPrimaryTeacherAssignment({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        userId,
+        academicYearId: exam.academicYearId,
+        subjectId: exam.subjectId,
+        classId: exam.classId,
+        classArmId: exam.classArmId,
+      });
+      if (!assignment) {
+        throw new ForbiddenException({
+          code: "PRIMARY_TEACHER_ASSIGNMENT_REQUIRED",
+          message: "You no longer hold an active primary teacher assignment for this cohort.",
+        });
+      }
     }
 
     // 3. Question Validation

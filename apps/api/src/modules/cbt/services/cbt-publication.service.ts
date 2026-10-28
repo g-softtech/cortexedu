@@ -30,9 +30,26 @@ export class CBTPublicationService {
       throw new NotFoundException("CBT exam not found.");
     }
 
-    // 1. Author/Admin check
-    if (!auth.isAdmin && exam.authorId !== auth.staffProfileId) {
-      throw new ForbiddenException("Only the author or an administrator can publish this exam.");
+    // 1. Author/Admin check & Active Assignment Re-verification
+    if (!auth.isAdmin) {
+      if (exam.authorId !== auth.staffProfileId) {
+        throw new ForbiddenException("Only the author or an administrator can publish this exam.");
+      }
+      const assignment = await this.repo.findPrimaryTeacherAssignment({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        userId,
+        academicYearId: exam.academicYearId,
+        subjectId: exam.subjectId,
+        classId: exam.classId,
+        classArmId: exam.classArmId,
+      });
+      if (!assignment) {
+        throw new ForbiddenException({
+          code: "PRIMARY_TEACHER_ASSIGNMENT_REQUIRED",
+          message: "You no longer hold an active primary teacher assignment for this cohort.",
+        });
+      }
     }
 
     // 2. Exam must currently be in DRAFT status

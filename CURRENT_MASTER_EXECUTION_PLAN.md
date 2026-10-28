@@ -59,8 +59,28 @@
     - Prisma Client & Builds: Prisma Client regenerated cleanly; `@schoolos/database` build (`tsc -b`) and `@schoolos/api` build (`tsc`) exit code 0.
     - Test Suite Verification: 12/12 passing in `packages/database/test/cbt.integrity.test.js` with 100% fixture cleanup. Full database suite: 108/108 passing across 11 test suites (0 failed, 0 skipped).
     - Preserved Environments: `schoolos_v2_dev` strictly preserved at 21 tables and 5 migrations; legacy `schoolOS` and port 3000 untouched; test backup preserved; zero shadow DB created.
-  - [ ] **Step 5F Stage 2 (NEXT ROADMAP POSITION — AWAITING AUTHORIZATION):** Teacher CBT Authoring & Publishing Backend Service & API Tier (`CBTExamService`, `CBTQuestionService`, `CBTPublicationService`, `/api/v1/cbt/exams`, E2E test suite).
-  - [ ] **Step 5F Stage 3 (PENDING):** Student Attempt Session, Randomization & Objective Auto-Grading Engine Tier (`CBTAttemptService`, Autosave CAS, autoscore engine).
+  - [x] **Step 5F Stage 2 (COMPLETED & VERIFIED ON MAIN):** Teacher CBT Authoring & Publishing Backend Service & API Tier:
+    - Authoritative Route: `@Controller("api/v1/cbt/exams")` registered in `CBTModule` (`apps/api/src/modules/cbt/`).
+    - Services Implemented:
+      - `CBTExamService`: Draft creation, retrieval, updates, exam closure, and role/assignment authorization.
+      - `CBTQuestionService`: Atomic transactional replacement (`syncQuestions`), question types (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`), point validation, option count & correct-answer validation.
+      - `CBTPublicationService`: Publication integrity validation ($| \sum \text{points} - \text{totalMarks} | \le 0.01$, $| \text{totalMarks} - \text{maxScore} | \le 0.01$), snapshot compilation, and atomic state transition to `PUBLISHED`.
+      - `CBTRepository`: Scoped queries, atomic operations, and transaction management.
+    - Endpoints Implemented:
+      - `POST /api/v1/cbt/exams` — Create draft exam with academic context and duration.
+      - `GET /api/v1/cbt/exams` — List exams with academic context filters and teacher/admin scoping.
+      - `GET /api/v1/cbt/exams/:id` — Retrieve full exam details with author/admin answer key view.
+      - `PUT /api/v1/cbt/exams/:id` — Update draft exam metadata (strict immutability gate: rejected if not `DRAFT`).
+      - `PUT /api/v1/cbt/exams/:id/questions` — Synchronize objective questions and options (strict immutability gate).
+      - `POST /api/v1/cbt/exams/:id/publish` — Validate, compile snapshots, transition status to `PUBLISHED`.
+      - `POST /api/v1/cbt/exams/:id/close` — Close published exam.
+    - Consistency Checks & Architectural Guarantees:
+      - Objective-Only Scope: Rejection of `SUBJECTIVE` questions explicitly enforced with 400 Bad Request (`SUBJECTIVE_NOT_SUPPORTED`).
+      - Answer-Key Secrecy: `presentationPayload` completely stripped of all `isCorrect` flags and `explanation` text.
+      - Immutability: Published exams cannot be modified via draft endpoints (rejected with 409 Conflict).
+      - Multi-Tenant & Role Isolation: Cross-tenant access rejected; non-primary teachers rejected with 403 (`PRIMARY_TEACHER_ASSIGNMENT_REQUIRED`).
+    - Verification Ledger: 16/16 tests passing in `apps/api/test/cbt-authoring.e2e.test.js` with 100% fixture teardown. Full regression test suites clean across API (`test:cbt-authoring`, `test:auth`), database (108/108 across 11 suites), and web (`next build` 0 errors).
+  - [ ] **Step 5F Stage 3 (NEXT ROADMAP POSITION — AWAITING AUTHORIZATION):** Student Attempt Session, Randomization & Objective Auto-Grading Engine Tier (`CBTAttemptService`, atomic CAS state transition `UPDATE ... WHERE status = 'IN_PROGRESS'`, autosave CAS, objective auto-grading engine).
   - [ ] **Step 5F Stage 4 (PENDING):** Frontend CBT Runner & Exam Studio UI (`/dashboard/cbt/exams`, `/cbt/runner/[attemptId]`).
   - [ ] **Step 5F Stage 5 (PENDING):** Hardening, End-to-End Audit & Phase Gate Verification.
   - [ ] **Step 5G (PENDING — POST-5F MILESTONE):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.

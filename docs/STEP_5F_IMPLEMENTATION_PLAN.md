@@ -1,11 +1,11 @@
 # SchoolOS v2 — Step 5F: Computer-Based Testing (CBT) Examination Engine — Staged Implementation Plan
 
-> **DOCUMENT STATUS:** **STAGE 1 COMPLETED & VERIFIED ON MAIN (MIGRATION 20261028120000_ADD_CBT_EXAMINATION_ENGINE APPLIED)**  
-> **Preceding Baseline:** Branch `main` at commit [`c6c88bf`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2)  
+> **DOCUMENT STATUS:** **STAGE 2 COMPLETED & VERIFIED ON MAIN (CBT EXAM AUTHORING, VALIDATION, PUBLICATION & ANSWER-KEY SECRECY VERIFIED)**  
+> **Preceding Baseline:** Branch `main` at commit [`e2437ec`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2)  
 > **Authoritative Design Contract:** [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md)  
 > **Legacy CBT Parity Audit:** [`docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md)  
 > **Target Database:** `schoolos_v2_test` (44 tables verified; 14 applied migrations)  
-> **Scope Boundary:** Stage 1 database foundation completed. Stages 2–5 require sequential authorization.
+> **Scope Boundary:** Stage 1 & Stage 2 completed. Stages 3–5 require sequential authorization.
 
 ---
 
@@ -79,24 +79,30 @@ flowchart LR
 
 ---
 
-### Stage 2: CBT Core Authoring, Validation & Publication Engine Tier
-- **Objectives:**
-  1. Create NestJS module `apps/api/src/modules/cbt/cbt.module.ts`.
-  2. Implement `CBTExamService` for exam lifecycle (`createDraft`, `updateExam`, `closeExam`):
-     - Multi-campus scoping: verifies `tenantId`, `schoolId`, `campusId`.
-     - Teacher assignment authorization: queries active `TeacherSubjectAssignment` record; rejects unauthorized teachers.
-  3. Implement `CBTQuestionService` for syncing questions, options, and points.
-  4. Implement `CBTPublicationService`:
-     - Validates that total question points sum exactly to `exam.totalMarks` and linked `AssessmentComponent.maxScore` ($| \sum \text{points} - \text{maxScore} | \le 0.01$).
+---
+
+### Stage 2: CBT Core Authoring, Validation & Publication Engine Tier (COMPLETED & VERIFIED ON MAIN)
+- **Objectives & Completed Artifacts:**
+  1. Created NestJS module `apps/api/src/modules/cbt/cbt.module.ts`.
+  2. Implemented `CBTExamService` (`createDraftExam`, `updateDraftExam`, `getExamById`, `listExams`, `closeExam`):
+     - Multi-campus & tenant scoping: verifies `tenantId`, `schoolId`, `campusId`.
+     - Teacher assignment authorization: queries active `TeacherSubjectAssignment` record; enforces `PRIMARY` teacher assignment gate; rejects unauthorized teachers with 403 (`PRIMARY_TEACHER_ASSIGNMENT_REQUIRED`).
+  3. Implemented `CBTQuestionService` for atomic transactional syncing of questions, options, and points:
+     - Strict objective-only boundary: `SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`.
+     - Explicit rejection of `SUBJECTIVE` questions with 400 Bad Request (`SUBJECTIVE_NOT_SUPPORTED`).
+     - Enforces positive points and minimum 2 options per question.
+  4. Implemented `CBTPublicationService`:
+     - Validates that total question points sum exactly to `exam.totalMarks` and linked `AssessmentComponent.maxScore` ($| \sum \text{points} - \text{totalMarks} | \le 0.01$).
      - Enforces that all questions have at least 2 options and valid correct answers.
-     - Compiles immutable `publishedPayload` (with answer keys) and `presentationPayload` (answer keys stripped).
-     - Atomically transitions status to `PUBLISHED` and logs immutable audit action.
-  5. Expose REST endpoints under `/api/v1/cbt/exams`.
-- **Verification Gate:** Author `apps/api/test/cbt-authoring.e2e.test.js` (validating draft creation, teacher scope authorization, points mismatch rejection, atomic publication, and payload secrecy).
+     - Compiles immutable `publishedPayload` (with authoritative answer keys for scoring) and `presentationPayload` (student-safe; completely stripped of all `isCorrect` flags and `explanation` text).
+     - Atomically transitions status to `PUBLISHED` and records structured audit logs.
+  5. Implemented `CBTExamController` exposing REST endpoints under `@Controller("api/v1/cbt/exams")`.
+  6. Enforced strict post-publication immutability: editing exam metadata or questions for non-`DRAFT` exams is rejected with 409 Conflict (`CANNOT_EDIT_PUBLISHED_EXAM`).
+- **Verification Gate (PASSED):** 16/16 tests passing in `apps/api/test/cbt-authoring.e2e.test.js` with 100% fixture teardown. Full regression clean across API and database.
 
 ---
 
-### Stage 3: Student Attempt Session, Randomization & Objective Auto-Grading Engine Tier
+### Stage 3: Student Attempt Session, Randomization & Objective Auto-Grading Engine Tier (NEXT ROADMAP POSITION — AWAITING AUTHORIZATION)
 - **Objectives:**
   1. Implement `CBTRandomizerService` (Decision E):
      - Question permutation: deterministic Fisher-Yates shuffle seeded by $\text{HMAC\_SHA256}(\text{attemptId}, \text{studentId})$.
@@ -107,9 +113,18 @@ flowchart LR
      - `startAttempt`: Verifies student enrollment, class/arm scope, and active exam window. Returns sanitized `presentationPayload` and existing `savedAnswers` with integer versions. Enforces single-attempt rule.
      - `saveAnswer`: Computes server deadline $\min(\text{endDateTime}, \text{startedAt} + \text{duration})$. Enforces **zero grace period**; rejects late requests immediately with HTTP 403. Executes atomic CAS:
        `UPDATE acd_cbt_attempt_answers SET answer_payload = $payload, version = version + 1 WHERE id = $id AND version = $expectedVersion`.
-     - `submitAttempt`: Atomically transitions status `IN_PROGRESS -> SUBMITTED`. Evaluates objective answers (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`). Computes pure `Prisma.Decimal` score and percentage. Transitions to `GRADED`.
+     - **Finalization Concurrency Safety Contract (Consistency Check C Backstop):**
+       Finalization MUST NOT rely on read-then-unconditional-update (which is vulnerable to concurrency race conditions between student submit and background timeout worker).
+       Finalization must execute a genuinely atomic conditional state transition or row-level mutex lock:
+       ```sql
+       UPDATE "acd_cbt_attempts"
+       SET "status" = 'SUBMITTED', "submittedAt" = NOW()
+       WHERE "id" = $attemptId AND "status" = 'IN_PROGRESS'
+       ```
+       If 0 rows are updated, the competing finalization request is rejected.
+     - `submitAttempt`: Atomically transitions status `IN_PROGRESS -> SUBMITTED` via atomic CAS. Evaluates objective answers (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`). Computes pure `Prisma.Decimal` score and percentage. Transitions to `GRADED`.
   3. Expose REST endpoints under `/api/v1/cbt/student`.
-- **Verification Gate:** Author unit test suite `apps/api/test/cbt-marking.unit.test.js` (100% objective grading accuracy), `apps/api/test/cbt-randomization.unit.test.js` (reproducibility and secrecy), and `apps/api/test/cbt-attempt.e2e.test.js` (zero-grace-period timer rejection, CAS version increments, atomic race resolution).
+- **Verification Gate:** Author unit test suite `apps/api/test/cbt-marking.unit.test.js` (100% objective grading accuracy), `apps/api/test/cbt-randomization.unit.test.js` (reproducibility and secrecy), and `apps/api/test/cbt-attempt.e2e.test.js` (zero-grace-period timer rejection, CAS version increments, and competing submission/timeout atomic race resolution).
 
 ---
 

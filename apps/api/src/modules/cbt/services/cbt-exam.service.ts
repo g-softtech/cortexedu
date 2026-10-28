@@ -1,0 +1,427 @@
+import {
+  Injectable,
+  ForbiddenException,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+  Logger,
+} from "@nestjs/common";
+import {
+  CBTRepository,
+  TeacherAssignmentLookupParams,
+} from "../repositories/cbt.repository.js";
+import { CreateExamDto } from "../dto/create-exam.dto.js";
+import { UpdateExamDto } from "../dto/update-exam.dto.js";
+import { QueryExamsDto } from "../dto/query-exams.dto.js";
+import {
+  CBTExamStatus,
+  PlatformRole,
+  Prisma,
+} from "@schoolos/database";
+
+export interface CBTAuthContext {
+  tenantId: string;
+  schoolId: string;
+  userId: string;
+  staffProfileId?: string;
+  isAdmin: boolean;
+  isPrimaryTeacher: boolean;
+}
+
+@Injectable()
+export class CBTExamService {
+  private readonly logger = new Logger(CBTExamService.name);
+
+  constructor(private readonly repo: CBTRepository) {}
+
+  /**
+   * Authorizes the user and establishes their administrative or primary teacher scope.
+   */
+  async authorizeUser(
+    userId: string,
+    schoolId: string,
+    cohortCheck?: {
+      academicYearId: string;
+      subjectId: string;
+      classId?: string | null;
+      classArmId?: string | null;
+    }
+  ): Promise<CBTAuthContext> {
+    const user = await this.repo.findUserWithRoles(userId);
+    if (!user || user.isSuspended || !user.isActive) {
+      throw new ForbiddenException("Authenticated identity not found, inactive, or suspended.");
+    }
+
+    const school = await this.repo.findSchool(schoolId);
+    if (!school) {
+      throw new NotFoundException("Target school not found.");
+    }
+
+    // 1. Super Admin
+    if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      const staff = await this.repo.findStaffProfile(userId, school.tenantId, schoolId);
+      return {
+        tenantId: school.tenantId,
+        schoolId,
+        userId,
+        staffProfileId: staff?.id,
+        isAdmin: true,
+        isPrimaryTeacher: true,
+      };
+    }
+
+    // 2. Tenant / School Admin
+    const membership = user.tenantMemberships.find((m) => m.tenantId === school.tenantId);
+    if (!membership) {
+      throw new ForbiddenException("User does not belong to this school organization.");
+    }
+
+    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    const isAdmin = roleCodes.includes("TENANT_ADMIN") || roleCodes.includes("SCHOOL_ADMIN");
+    const staff = await this.repo.findStaffProfile(userId, school.tenantId, schoolId);
+
+    if (isAdmin) {
+      return {
+        tenantId: school.tenantId,
+        schoolId,
+        userId,
+        staffProfileId: staff?.id,
+        isAdmin: true,
+        isPrimaryTeacher: true,
+      };
+    }
+
+    // 3. Teacher Access Gate
+    if (!staff) {
+      throw new ForbiddenException({
+        code: "STAFF_PROFILE_REQUIRED",
+        message: "No active staff profile found for this school.",
+      });
+    }
+
+    let isPrimaryTeacher = false;
+    if (cohortCheck) {
+      const assignment = await this.repo.findPrimaryTeacherAssignment({
+        tenantId: school.tenantId,
+        schoolId,
+        userId,
+        academicYearId: cohortCheck.academicYearId,
+        subjectId: cohortCheck.subjectId,
+        classId: cohortCheck.classId,
+        classArmId: cohortCheck.classArmId,
+      });
+
+      if (!assignment) {
+        throw new ForbiddenException({
+          code: "PRIMARY_TEACHER_ASSIGNMENT_REQUIRED",
+          message: "Only an authorized primary teacher can author or publish examinations for this subject and class cohort.",
+        });
+      }
+      isPrimaryTeacher = true;
+    }
+
+    return {
+      tenantId: school.tenantId,
+      schoolId,
+      userId,
+      staffProfileId: staff.id,
+      isAdmin: false,
+      isPrimaryTeacher,
+    };
+  }
+
+  /**
+   * Create a new CBT Exam draft with strict relational and mathematical validation.
+   */
+  async createDraftExam(userId: string, dto: CreateExamDto) {
+    // 1. Authorize user (enforcing PRIMARY teacher gate if user is not admin)
+    const auth = await this.authorizeUser(userId, dto.schoolId, {
+      academicYearId: dto.academicYearId,
+      subjectId: dto.subjectId,
+      classId: dto.classId,
+      classArmId: dto.classArmId,
+    });
+
+    // 2. Ensure authorId is resolved
+    let authorId = auth.staffProfileId;
+    if (!authorId) {
+      // Admin without staff profile: find any admin staff profile or require one
+      const anyStaff = await this.repo.findStaffProfile(userId, auth.tenantId, auth.schoolId);
+      if (anyStaff) {
+        authorId = anyStaff.id;
+      } else {
+        // Fallback: look for any staff record belonging to this school
+        const fallbackStaff = await this.repo.client.staffProfile.findFirst({
+          where: { tenantId: auth.tenantId, schoolId: auth.schoolId, status: "ACTIVE" },
+        });
+        if (!fallbackStaff) {
+          throw new BadRequestException("An active staff profile is required in this school to assign as author.");
+        }
+        authorId = fallbackStaff.id;
+      }
+    }
+
+    // 3. Validate Availability Dates
+    const start = new Date(dto.startDateTime);
+    const end = new Date(dto.endDateTime);
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      throw new BadRequestException("Invalid date format for startDateTime or endDateTime.");
+    }
+    if (start >= end) {
+      throw new BadRequestException("startDateTime must be strictly earlier than endDateTime.");
+    }
+
+    // 4. Validate Duration and Marks
+    if (dto.durationMinutes <= 0) {
+      throw new BadRequestException("durationMinutes must be greater than zero.");
+    }
+    if (dto.totalMarks <= 0) {
+      throw new BadRequestException("totalMarks must be greater than zero.");
+    }
+    if (dto.passMarks !== undefined && dto.passMarks !== null) {
+      if (dto.passMarks <= 0) {
+        throw new BadRequestException("passMarks must be greater than zero.");
+      }
+      if (dto.passMarks > dto.totalMarks) {
+        throw new BadRequestException("passMarks cannot exceed totalMarks.");
+      }
+    }
+
+    // 5. Verify Academic Context
+    const contextCheck = await this.repo.verifyAcademicContext({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: dto.academicYearId,
+      termId: dto.termId,
+      subjectId: dto.subjectId,
+      classId: dto.classId,
+      classArmId: dto.classArmId,
+    });
+    if (!contextCheck.valid) {
+      throw new BadRequestException(contextCheck.error);
+    }
+
+    // 6. Validate AssessmentComponent if provided
+    if (dto.assessmentComponentId) {
+      const comp = await this.repo.findAssessmentComponent(auth.tenantId, auth.schoolId, dto.assessmentComponentId);
+      if (!comp) {
+        throw new NotFoundException("Specified AssessmentComponent not found in this school.");
+      }
+      if (comp.subjectId !== dto.subjectId || comp.academicYearId !== dto.academicYearId || comp.termId !== dto.termId) {
+        throw new BadRequestException("AssessmentComponent does not match the subject, academic year, or term of this exam.");
+      }
+      if (dto.classId && comp.classId && comp.classId !== dto.classId) {
+        throw new BadRequestException("AssessmentComponent does not match the class of this exam.");
+      }
+      // Check 1:1 binding uniqueness
+      const existingBinding = await this.repo.findExamByAssessmentComponent(
+        auth.tenantId,
+        auth.schoolId,
+        dto.assessmentComponentId
+      );
+      if (existingBinding) {
+        throw new ConflictException({
+          code: "COMPONENT_ALREADY_BOUND",
+          message: "Another CBT exam is already bound to this AssessmentComponent.",
+        });
+      }
+    }
+
+    // 7. Persist Exam Draft
+    const exam = await this.repo.createExam({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: dto.academicYearId,
+      termId: dto.termId,
+      subjectId: dto.subjectId,
+      classId: dto.classId || null,
+      classArmId: dto.classArmId || null,
+      assessmentComponentId: dto.assessmentComponentId || null,
+      authorId: authorId!,
+      title: dto.title.trim(),
+      instructions: dto.instructions?.trim() || null,
+      durationMinutes: dto.durationMinutes,
+      totalMarks: new Prisma.Decimal(dto.totalMarks),
+      passMarks: dto.passMarks !== undefined && dto.passMarks !== null ? new Prisma.Decimal(dto.passMarks) : null,
+      startDateTime: start,
+      endDateTime: end,
+      status: CBTExamStatus.DRAFT,
+      randomizeQuestions: dto.randomizeQuestions ?? true,
+      randomizeOptions: dto.randomizeOptions ?? true,
+      allowReview: dto.allowReview ?? true,
+      showScoreImmediate: dto.showScoreImmediate ?? false,
+    });
+
+    this.logger.log(`[CBT AUDIT] Exam draft created: ${exam.id} by user ${userId} in school ${auth.schoolId}`);
+    return exam;
+  }
+
+  /**
+   * Retrieve full details of an exam.
+   */
+  async getExamById(userId: string, schoolId: string, examId: string) {
+    const auth = await this.authorizeUser(userId, schoolId);
+    const exam = await this.repo.findExamById(examId);
+
+    if (!exam || exam.tenantId !== auth.tenantId || exam.schoolId !== auth.schoolId) {
+      throw new NotFoundException("CBT exam not found.");
+    }
+
+    // Teachers can view exams they authored OR for which they hold an assignment
+    if (!auth.isAdmin && exam.authorId !== auth.staffProfileId) {
+      const assignment = await this.repo.findPrimaryTeacherAssignment({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        userId,
+        academicYearId: exam.academicYearId,
+        subjectId: exam.subjectId,
+        classId: exam.classId,
+        classArmId: exam.classArmId,
+      });
+      if (!assignment) {
+        throw new ForbiddenException("You are not authorized to view this exam.");
+      }
+    }
+
+    return exam;
+  }
+
+  /**
+   * List exams matching criteria with role scoping.
+   */
+  async listExams(userId: string, query: QueryExamsDto) {
+    const auth = await this.authorizeUser(userId, query.schoolId);
+
+    return this.repo.findExams({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: query.academicYearId,
+      termId: query.termId,
+      subjectId: query.subjectId,
+      classId: query.classId,
+      classArmId: query.classArmId,
+      status: query.status as CBTExamStatus,
+      authorStaffId: auth.isAdmin ? undefined : auth.staffProfileId,
+    });
+  }
+
+  /**
+   * Update draft exam metadata. Strictly rejected if not in DRAFT status.
+   */
+  async updateDraftExam(userId: string, examId: string, dto: UpdateExamDto) {
+    const auth = await this.authorizeUser(userId, dto.schoolId);
+    const exam = await this.repo.findExamById(examId);
+
+    if (!exam || exam.tenantId !== auth.tenantId || exam.schoolId !== auth.schoolId) {
+      throw new NotFoundException("CBT exam not found.");
+    }
+
+    // 1. Strict Immutability Gate
+    if (exam.status !== CBTExamStatus.DRAFT) {
+      throw new ConflictException({
+        code: "CANNOT_EDIT_PUBLISHED_EXAM",
+        message: `Cannot edit exam: Exam is in '${exam.status}' status. Content and settings are permanently immutable.`,
+      });
+    }
+
+    // 2. Author/Admin check
+    if (!auth.isAdmin && exam.authorId !== auth.staffProfileId) {
+      throw new ForbiddenException("Only the author or an administrator can update this exam.");
+    }
+
+    // 3. Validate Dates if updated
+    const start = dto.startDateTime ? new Date(dto.startDateTime) : exam.startDateTime;
+    const end = dto.endDateTime ? new Date(dto.endDateTime) : exam.endDateTime;
+    if (start >= end) {
+      throw new BadRequestException("startDateTime must be strictly earlier than endDateTime.");
+    }
+
+    // 4. Validate Duration and Marks if updated
+    const duration = dto.durationMinutes ?? exam.durationMinutes;
+    if (duration <= 0) {
+      throw new BadRequestException("durationMinutes must be greater than zero.");
+    }
+
+    const totalMarks = dto.totalMarks !== undefined ? dto.totalMarks : Number(exam.totalMarks);
+    if (totalMarks <= 0) {
+      throw new BadRequestException("totalMarks must be greater than zero.");
+    }
+
+    const passMarks = dto.passMarks !== undefined ? dto.passMarks : (exam.passMarks ? Number(exam.passMarks) : null);
+    if (passMarks !== null && passMarks !== undefined) {
+      if (passMarks <= 0) {
+        throw new BadRequestException("passMarks must be greater than zero.");
+      }
+      if (passMarks > totalMarks) {
+        throw new BadRequestException("passMarks cannot exceed totalMarks.");
+      }
+    }
+
+    // 5. Validate AssessmentComponent if updating
+    if (dto.assessmentComponentId) {
+      const comp = await this.repo.findAssessmentComponent(auth.tenantId, auth.schoolId, dto.assessmentComponentId);
+      if (!comp) {
+        throw new NotFoundException("Specified AssessmentComponent not found in this school.");
+      }
+      const existingBinding = await this.repo.findExamByAssessmentComponent(
+        auth.tenantId,
+        auth.schoolId,
+        dto.assessmentComponentId,
+        examId
+      );
+      if (existingBinding) {
+        throw new ConflictException({
+          code: "COMPONENT_ALREADY_BOUND",
+          message: "Another CBT exam is already bound to this AssessmentComponent.",
+        });
+      }
+    }
+
+    const updateData: Prisma.CBTExamUncheckedUpdateInput = {};
+    if (dto.title) updateData.title = dto.title.trim();
+    if (dto.instructions !== undefined) updateData.instructions = dto.instructions?.trim() || null;
+    if (dto.durationMinutes !== undefined) updateData.durationMinutes = dto.durationMinutes;
+    if (dto.totalMarks !== undefined) updateData.totalMarks = new Prisma.Decimal(dto.totalMarks);
+    if (dto.passMarks !== undefined) {
+      updateData.passMarks = dto.passMarks !== null ? new Prisma.Decimal(dto.passMarks) : null;
+    }
+    if (dto.startDateTime) updateData.startDateTime = start;
+    if (dto.endDateTime) updateData.endDateTime = end;
+    if (dto.randomizeQuestions !== undefined) updateData.randomizeQuestions = dto.randomizeQuestions;
+    if (dto.randomizeOptions !== undefined) updateData.randomizeOptions = dto.randomizeOptions;
+    if (dto.allowReview !== undefined) updateData.allowReview = dto.allowReview;
+    if (dto.showScoreImmediate !== undefined) updateData.showScoreImmediate = dto.showScoreImmediate;
+    if (dto.assessmentComponentId !== undefined) updateData.assessmentComponentId = dto.assessmentComponentId;
+
+    const updated = await this.repo.updateExam(examId, updateData);
+    this.logger.log(`[CBT AUDIT] Exam draft updated: ${examId} by user ${userId}`);
+    return updated;
+  }
+
+  /**
+   * Transition exam to CLOSED status.
+   */
+  async closeExam(userId: string, schoolId: string, examId: string) {
+    const auth = await this.authorizeUser(userId, schoolId);
+    const exam = await this.repo.findExamById(examId);
+
+    if (!exam || exam.tenantId !== auth.tenantId || exam.schoolId !== auth.schoolId) {
+      throw new NotFoundException("CBT exam not found.");
+    }
+
+    if (!auth.isAdmin && exam.authorId !== auth.staffProfileId) {
+      throw new ForbiddenException("Only the author or an administrator can close this exam.");
+    }
+
+    if (exam.status === CBTExamStatus.CLOSED) {
+      throw new ConflictException("Exam is already closed.");
+    }
+    if (exam.status === CBTExamStatus.DRAFT) {
+      throw new BadRequestException("Cannot close a draft exam. Delete or archive it instead.");
+    }
+
+    const closed = await this.repo.closeExam(examId);
+    this.logger.log(`[CBT AUDIT] Exam closed: ${examId} by user ${userId}`);
+    return closed;
+  }
+}

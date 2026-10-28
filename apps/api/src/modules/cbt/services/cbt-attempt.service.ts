@@ -1,0 +1,646 @@
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+  ConflictException,
+  Logger,
+} from "@nestjs/common";
+import {
+  Prisma,
+  CBTExamStatus,
+  CBTAttemptStatus,
+  CBTQuestionType,
+  StudentStatus,
+  EnrollmentStatus,
+  PlatformRole,
+} from "@schoolos/database";
+import { CBTRepository } from "../repositories/cbt.repository.js";
+import { CBTRandomizerService } from "./cbt-randomizer.service.js";
+import { StartAttemptDto } from "../dto/start-attempt.dto.js";
+import { SaveAnswerDto } from "../dto/save-answer.dto.js";
+
+const Decimal = Prisma.Decimal;
+
+@Injectable()
+export class CBTAttemptService {
+  private readonly logger = new Logger(CBTAttemptService.name);
+
+  constructor(
+    private readonly repo: CBTRepository,
+    private readonly randomizer: CBTRandomizerService
+  ) {}
+
+  /**
+   * Resolves authoritative student identity and school access.
+   * Fail-closed against cross-tenant or mismatched student access.
+   */
+  async resolveStudentContext(
+    authUser: any,
+    schoolId: string,
+    requestedStudentId?: string
+  ) {
+    const userId = typeof authUser === "string" ? authUser : authUser?.sub;
+    const user = await this.repo.findUserWithRoles(userId);
+    if (!user || !user.isActive || user.isSuspended) {
+      throw new ForbiddenException("Authenticated user account is inactive or suspended.");
+    }
+
+    const school = await this.repo.findSchool(schoolId);
+    if (!school) {
+      throw new NotFoundException("Target school not found.");
+    }
+
+    // Tenant Membership Verification
+    if (user.platformRole !== PlatformRole.SUPER_ADMIN) {
+      const membership = user.tenantMemberships.find(
+        (m) => m.tenantId === school.tenantId && m.status === "ACTIVE"
+      );
+      if (!membership) {
+        throw new ForbiddenException("You do not have access to this school organization.");
+      }
+    }
+
+    // Determine target student ID
+    // 1. If studentId is embedded in JWT / user claims (e.g. authUser.studentId)
+    const tokenStudentId = typeof authUser === "object" ? authUser?.studentId : undefined;
+    if (tokenStudentId && requestedStudentId && tokenStudentId !== requestedStudentId) {
+      throw new ForbiddenException({
+        code: "STUDENT_ID_MISMATCH",
+        message: "You cannot perform attempt operations for a different student identifier.",
+      });
+    }
+
+    const targetStudentId = tokenStudentId || requestedStudentId || userId;
+
+    // Authoritative Student Profile Lookup
+    const student = await this.repo.findStudentById(targetStudentId, schoolId);
+    if (!student) {
+      throw new ForbiddenException({
+        code: "STUDENT_NOT_FOUND",
+        message: "Student record not found in this school.",
+      });
+    }
+
+    if (student.status !== StudentStatus.ACTIVE) {
+      throw new ForbiddenException({
+        code: "STUDENT_INACTIVE",
+        message: `Student account is in '${student.status}' status and cannot sit for examinations.`,
+      });
+    }
+
+    return {
+      tenantId: school.tenantId,
+      schoolId: school.id,
+      student,
+    };
+  }
+
+  /**
+   * Starts a new examination attempt or idempotently resumes an existing active attempt.
+   */
+  async startAttempt(authUser: any, dto: StartAttemptDto) {
+    const ctx = await this.resolveStudentContext(authUser, dto.schoolId, dto.studentId);
+    const serverNow = new Date();
+
+    // 1. Retrieve Exam
+    const exam = await this.repo.findExamForAttempt(dto.examId, dto.schoolId);
+    if (!exam || exam.tenantId !== ctx.tenantId || exam.schoolId !== ctx.schoolId) {
+      throw new NotFoundException("CBT examination not found in this school.");
+    }
+
+    // 2. Exam Availability & Status
+    if (exam.status !== CBTExamStatus.PUBLISHED && (exam.status as string) !== "ACTIVE") {
+      throw new BadRequestException({
+        code: "EXAM_NOT_AVAILABLE",
+        message: `Examination is currently in '${exam.status}' status and cannot be started.`,
+      });
+    }
+
+    if (serverNow < exam.startDateTime) {
+      throw new BadRequestException({
+        code: "EXAM_NOT_STARTED",
+        message: `Examination is not yet open. It begins at ${exam.startDateTime.toISOString()}.`,
+      });
+    }
+
+    if (serverNow >= exam.endDateTime) {
+      throw new BadRequestException({
+        code: "EXAM_EXPIRED",
+        message: `Examination has ended. Closing time was ${exam.endDateTime.toISOString()}.`,
+      });
+    }
+
+    // 3. Student Enrollment & Cohort Eligibility
+    const enrollment = await this.repo.findActiveEnrollment(ctx.student.id, exam.academicYearId);
+    if (!enrollment) {
+      throw new ForbiddenException({
+        code: "NO_ACTIVE_ENROLLMENT",
+        message: "Student does not hold an active enrollment for this academic session.",
+      });
+    }
+
+    if (enrollment.classId !== exam.classId) {
+      throw new ForbiddenException({
+        code: "WRONG_CLASS_COHORT",
+        message: "Student is enrolled in a different grade/class level than this examination.",
+      });
+    }
+
+    if (exam.classArmId && enrollment.classArmId !== exam.classArmId) {
+      throw new ForbiddenException({
+        code: "WRONG_ARM_COHORT",
+        message: "Student is not enrolled in the specific class arm targeted by this examination.",
+      });
+    }
+
+    if (exam.classArmId && exam.classArm?.campusId && enrollment.campusId !== exam.classArm.campusId) {
+      throw new ForbiddenException({
+        code: "WRONG_CAMPUS_COHORT",
+        message: "Student is not located on the campus site targeted by this examination.",
+      });
+    }
+
+    // 4. Single Attempt Enforcement & Existing Attempt Resolution
+    const existingAttempt = await this.repo.findAttemptByExamAndStudent(exam.id, ctx.student.id);
+
+    if (existingAttempt) {
+      // If already submitted or timed out: strictly reject second attempt
+      if (
+        existingAttempt.status === CBTAttemptStatus.SUBMITTED ||
+        existingAttempt.status === CBTAttemptStatus.TIMED_OUT
+      ) {
+        throw new ConflictException({
+          code: "ATTEMPT_ALREADY_COMPLETED",
+          message: `Examination has already been finalized in '${existingAttempt.status}' status. Multiple attempts are strictly prohibited.`,
+        });
+      }
+
+      if (existingAttempt.status === CBTAttemptStatus.CANCELLED) {
+        throw new ConflictException({
+          code: "ATTEMPT_CANCELLED",
+          message: "Your examination attempt has been cancelled by an administrator.",
+        });
+      }
+
+      // Check if active attempt has passed its authoritative deadline
+      if (serverNow > existingAttempt.deadline) {
+        this.logger.warn(`[CBT TIMEOUT] Attempt ${existingAttempt.id} expired. Auto-finalizing as TIMED_OUT.`);
+        return this.internalFinalizeTimeout(existingAttempt, exam);
+      }
+
+      // Idempotent resume of valid in-progress attempt
+      return this.buildAttemptSessionResponse(existingAttempt, exam, ctx.student.id);
+    }
+
+    // 5. Calculate Authoritative Deadline
+    const calculatedDeadline = new Date(serverNow.getTime() + exam.durationMinutes * 60000);
+    const authoritativeDeadline =
+      calculatedDeadline < exam.endDateTime ? calculatedDeadline : exam.endDateTime;
+
+    const seed = this.randomizer.deriveQuestionSeed(exam.id, ctx.student.id);
+
+    // 6. Atomically Initialize Attempt with Pre-allocated Answer Rows
+    let createdAttempt: any;
+    try {
+      createdAttempt = await this.repo.createAttemptWithPreallocatedAnswers({
+        tenantId: ctx.tenantId,
+        schoolId: ctx.schoolId,
+        examId: exam.id,
+        studentId: ctx.student.id,
+        startedAt: serverNow,
+        deadline: authoritativeDeadline,
+        seed,
+        questions: exam.questions,
+      });
+    } catch (err: any) {
+      // Catch race condition: another concurrent request created the attempt
+      if (err?.code === "P2002") {
+        const racedAttempt = await this.repo.findAttemptByExamAndStudent(exam.id, ctx.student.id);
+        if (racedAttempt) {
+          return this.buildAttemptSessionResponse(racedAttempt, exam, ctx.student.id);
+        }
+      }
+      throw err;
+    }
+
+    this.logger.log(`[CBT AUDIT] Attempt started: ${createdAttempt.id} for student ${ctx.student.id} on exam ${exam.id}`);
+    return this.buildAttemptSessionResponse(createdAttempt, exam, ctx.student.id);
+  }
+
+  /**
+   * Retrieves active attempt session.
+   */
+  async getAttemptSession(authUser: any, schoolId: string, attemptId: string) {
+    const attempt = await this.repo.findAttemptById(attemptId);
+    if (!attempt || attempt.schoolId !== schoolId) {
+      throw new NotFoundException("Attempt not found in this school.");
+    }
+
+    const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId);
+    if (attempt.studentId !== ctx.student.id) {
+      throw new ForbiddenException("You are not authorized to view another student's attempt.");
+    }
+
+    const serverNow = new Date();
+    if (attempt.status === CBTAttemptStatus.IN_PROGRESS && serverNow > attempt.deadline) {
+      return this.internalFinalizeTimeout(attempt, attempt.exam);
+    }
+
+    return this.buildAttemptSessionResponse(attempt, attempt.exam, ctx.student.id);
+  }
+
+  /**
+   * Autosaves candidate answer with database-enforced optimistic concurrency (CAS).
+   */
+  async saveAnswer(authUser: any, attemptId: string, dto: SaveAnswerDto) {
+    const attempt = await this.repo.findAttemptById(attemptId);
+    if (!attempt || attempt.schoolId !== dto.schoolId) {
+      throw new NotFoundException("Attempt not found in this school.");
+    }
+
+    const ctx = await this.resolveStudentContext(authUser, dto.schoolId, attempt.studentId);
+    if (attempt.studentId !== ctx.student.id) {
+      throw new ForbiddenException("You cannot modify another student's attempt answers.");
+    }
+
+    // 1. Status Check
+    if (attempt.status !== CBTAttemptStatus.IN_PROGRESS) {
+      throw new ConflictException({
+        code: "ATTEMPT_NOT_IN_PROGRESS",
+        message: `Cannot save answer: Attempt is in '${attempt.status}' status.`,
+      });
+    }
+
+    // 2. Server-Authoritative Timer Check (Zero Grace Period)
+    const serverNow = new Date();
+    if (serverNow > attempt.deadline) {
+      this.logger.warn(`[CBT TIMEOUT] Save rejected. Attempt ${attemptId} passed deadline ${attempt.deadline.toISOString()}. Finalizing as TIMED_OUT.`);
+      await this.internalFinalizeTimeout(attempt, attempt.exam);
+      throw new ForbiddenException({
+        code: "EXAM_DEADLINE_EXPIRED",
+        message: "Examination deadline has expired. This attempt has been closed and submitted.",
+      });
+    }
+
+    // 3. Question Validation
+    const question = attempt.exam.questions.find((q) => q.id === dto.questionId);
+    if (!question) {
+      throw new BadRequestException("Specified question does not belong to this examination.");
+    }
+
+    // 4. Validate Answer Payload Format
+    this.validateAnswerPayload(question, dto.answerPayload);
+
+    // 5. Optimistic Concurrency CAS Execution
+    const casResult = await this.repo.saveAnswerCAS({
+      attemptId,
+      questionId: dto.questionId,
+      answerPayload: dto.answerPayload,
+      expectedVersion: dto.expectedVersion,
+    });
+
+    if (!casResult.success) {
+      const current = await this.repo.findCurrentAnswer(attemptId, dto.questionId);
+      throw new ConflictException({
+        code: "VERSION_CONFLICT",
+        message: "Concurrent modification conflict. Your answer was not saved because a newer version exists.",
+        currentVersion: current?.version || dto.expectedVersion,
+        currentPayload: current?.answerPayload || null,
+      });
+    }
+
+    return {
+      success: true,
+      questionId: dto.questionId,
+      newVersion: casResult.newVersion,
+    };
+  }
+
+  /**
+   * Finalizes candidate attempt with objective auto-grading and atomic CAS transition.
+   */
+  async submitAttempt(authUser: any, schoolId: string, attemptId: string) {
+    const attempt = await this.repo.findAttemptById(attemptId);
+    if (!attempt || attempt.schoolId !== schoolId) {
+      throw new NotFoundException("Attempt not found in this school.");
+    }
+
+    const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId);
+    if (attempt.studentId !== ctx.student.id) {
+      throw new ForbiddenException("You cannot submit another student's attempt.");
+    }
+
+    // 1. Idempotency: If already finalized, return stored result without re-grading
+    if (
+      attempt.status === CBTAttemptStatus.SUBMITTED ||
+      attempt.status === CBTAttemptStatus.TIMED_OUT
+    ) {
+      return {
+        success: true,
+        status: attempt.status,
+        totalScore: Number(attempt.totalScore),
+        percentage: Number(attempt.percentage),
+        isPassed: attempt.isPassed,
+        isFinalized: true,
+      };
+    }
+
+    if (attempt.status === CBTAttemptStatus.CANCELLED) {
+      throw new ConflictException({
+        code: "ATTEMPT_CANCELLED",
+        message: "This examination attempt was cancelled by an administrator.",
+      });
+    }
+
+    // 2. Evaluate Deadline for State (SUBMITTED vs TIMED_OUT)
+    const serverNow = new Date();
+    const isLate = serverNow > attempt.deadline;
+    const targetStatus = isLate ? CBTAttemptStatus.TIMED_OUT : CBTAttemptStatus.SUBMITTED;
+    const submittedAt = isLate ? attempt.deadline : serverNow;
+
+    // 3. Objective Auto-Grading Engine
+    const grading = this.gradeAttempt(attempt);
+
+    // 4. Atomic Compare-And-Swap Finalization
+    const casResult = await this.repo.finalizeAttemptCAS({
+      attemptId,
+      targetStatus,
+      submittedAt,
+      totalScore: grading.totalScore,
+      percentage: grading.percentage,
+      isPassed: grading.isPassed,
+      questionScores: grading.questionScores,
+    });
+
+    if (!casResult.won) {
+      // A competing submission or timeout won: reread committed attempt
+      const finalized = await this.repo.findAttemptById(attemptId);
+      return {
+        success: true,
+        status: finalized?.status || targetStatus,
+        totalScore: finalized?.totalScore ? Number(finalized.totalScore) : Number(grading.totalScore),
+        percentage: finalized?.percentage ? Number(finalized.percentage) : Number(grading.percentage),
+        isPassed: finalized?.isPassed ?? grading.isPassed,
+        isFinalized: true,
+      };
+    }
+
+    this.logger.log(`[CBT AUDIT] Attempt finalized: ${attemptId} (${targetStatus}) with totalScore=${grading.totalScore.toFixed(2)}, percentage=${grading.percentage.toFixed(2)}%`);
+
+    return {
+      success: true,
+      status: targetStatus,
+      totalScore: Number(grading.totalScore),
+      percentage: Number(grading.percentage),
+      isPassed: grading.isPassed,
+      submittedAt: submittedAt.toISOString(),
+    };
+  }
+
+  /**
+   * Retrieves attempt result for student with strict privacy restrictions.
+   */
+  async getAttemptResult(authUser: any, schoolId: string, attemptId: string) {
+    const attempt = await this.repo.findAttemptById(attemptId);
+    if (!attempt || attempt.schoolId !== schoolId) {
+      throw new NotFoundException("Attempt not found in this school.");
+    }
+
+    const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId);
+    if (attempt.studentId !== ctx.student.id) {
+      throw new ForbiddenException("You cannot view another student's attempt results.");
+    }
+
+    if (attempt.status === CBTAttemptStatus.IN_PROGRESS) {
+      throw new BadRequestException("Examination is still in progress. Submit your exam to view results.");
+    }
+
+    if (attempt.status === CBTAttemptStatus.CANCELLED) {
+      return {
+        attemptId: attempt.id,
+        status: attempt.status,
+        message: "This examination attempt was cancelled by an administrator.",
+      };
+    }
+
+    const exam = attempt.exam;
+
+    // Privacy Guard: If immediate scoring is suppressed
+    if (!exam.showScoreImmediate) {
+      return {
+        attemptId: attempt.id,
+        examTitle: exam.title,
+        status: attempt.status,
+        submittedAt: attempt.submittedAt?.toISOString() || null,
+        message: "Your exam has been submitted successfully. Scores will be released by your instructor.",
+      };
+    }
+
+    return {
+      attemptId: attempt.id,
+      examTitle: exam.title,
+      status: attempt.status,
+      startedAt: attempt.startedAt.toISOString(),
+      submittedAt: attempt.submittedAt?.toISOString() || null,
+      totalMarks: Number(exam.totalMarks),
+      passMarks: exam.passMarks ? Number(exam.passMarks) : null,
+      totalScore: attempt.totalScore ? Number(attempt.totalScore) : 0,
+      percentage: attempt.percentage ? Number(attempt.percentage) : 0,
+      isPassed: attempt.isPassed,
+    };
+  }
+
+  // -------------------------------------------------------------
+  // INTERNAL HELPERS
+  // -------------------------------------------------------------
+
+  /**
+   * Grades all objective questions against authoritative publishedPayload snapshot.
+   */
+  private gradeAttempt(attempt: any) {
+    const published = attempt.exam.publishedPayload as any;
+    if (!published || !Array.isArray(published.questions)) {
+      throw new BadRequestException("Authoritative published examination payload is missing or corrupted.");
+    }
+
+    let runningTotal = new Decimal(0);
+    const questionScores: Array<{
+      questionId: string;
+      awardedScore: Prisma.Decimal;
+      isCorrect: boolean;
+    }> = [];
+
+    const answersMap = new Map<string, any>();
+    for (const ans of attempt.answers || []) {
+      answersMap.set(ans.questionId, ans.answerPayload);
+    }
+
+    for (const q of published.questions) {
+      const payload = answersMap.get(q.id);
+      const points = new Decimal(q.points || 0);
+      let awarded = new Decimal(0);
+      let isCorrect = false;
+
+      if (payload) {
+        if (q.questionType === CBTQuestionType.SINGLE_CHOICE || q.questionType === CBTQuestionType.TRUE_FALSE) {
+          const selectedId = payload.selectedOptionId;
+          const correctOpt = (q.options || []).find((o: any) => o.isCorrect === true);
+          if (correctOpt && selectedId === correctOpt.id) {
+            awarded = points;
+            isCorrect = true;
+          }
+        } else if (q.questionType === CBTQuestionType.MULTIPLE_CHOICE) {
+          // All-or-nothing matching
+          const selectedIds = Array.isArray(payload.selectedOptionIds)
+            ? [...new Set(payload.selectedOptionIds)].sort()
+            : [];
+          const correctIds = (q.options || [])
+            .filter((o: any) => o.isCorrect === true)
+            .map((o: any) => o.id)
+            .sort();
+
+          if (
+            selectedIds.length === correctIds.length &&
+            selectedIds.every((id, idx) => id === correctIds[idx])
+          ) {
+            awarded = points;
+            isCorrect = true;
+          }
+        }
+      }
+
+      runningTotal = runningTotal.plus(awarded);
+      questionScores.push({
+        questionId: q.id,
+        awardedScore: new Prisma.Decimal(awarded.toFixed(2)),
+        isCorrect,
+      });
+    }
+
+    // Percentage Calculation: (totalScore / totalMarks) * 100 with Decimal ROUND_HALF_UP (2 places)
+    const totalMarks = new Decimal(attempt.exam.totalMarks);
+    let percentage = runningTotal.dividedBy(totalMarks).times(100);
+    percentage = percentage.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+
+    // Clamp percentage to [0, 100]
+    if (percentage.greaterThan(100)) percentage = new Decimal(100);
+    if (percentage.lessThan(0)) percentage = new Decimal(0);
+
+    // Pass Determination
+    let isPassed = false;
+    if (attempt.exam.passMarks !== null && attempt.exam.passMarks !== undefined) {
+      isPassed = runningTotal.greaterThanOrEqualTo(new Decimal(attempt.exam.passMarks));
+    } else {
+      isPassed = percentage.greaterThanOrEqualTo(new Decimal(50.00));
+    }
+
+    return {
+      totalScore: new Prisma.Decimal(runningTotal.toFixed(2)),
+      percentage: new Prisma.Decimal(percentage.toFixed(2)),
+      isPassed,
+      questionScores,
+    };
+  }
+
+  /**
+   * Internal timeout finalization when deadline has expired.
+   */
+  private async internalFinalizeTimeout(attempt: any, exam: any) {
+    const grading = this.gradeAttempt(attempt);
+
+    await this.repo.finalizeAttemptCAS({
+      attemptId: attempt.id,
+      targetStatus: CBTAttemptStatus.TIMED_OUT,
+      submittedAt: attempt.deadline,
+      totalScore: grading.totalScore,
+      percentage: grading.percentage,
+      isPassed: grading.isPassed,
+      questionScores: grading.questionScores,
+    });
+
+    const refreshed = await this.repo.findAttemptById(attempt.id);
+    return {
+      attemptId: attempt.id,
+      status: CBTAttemptStatus.TIMED_OUT,
+      totalScore: Number(grading.totalScore),
+      percentage: Number(grading.percentage),
+      isPassed: grading.isPassed,
+      message: "Examination deadline expired. Saved answers were automatically evaluated.",
+    };
+  }
+
+  /**
+   * Validates structure of candidate answer payload for objective question type.
+   */
+  private validateAnswerPayload(question: any, payload: any) {
+    if (!payload || typeof payload !== "object") {
+      throw new BadRequestException("answerPayload must be a valid JSON object.");
+    }
+
+    const validOptionIds = new Set(question.options.map((o: any) => o.id));
+
+    if (question.questionType === CBTQuestionType.SINGLE_CHOICE || question.questionType === CBTQuestionType.TRUE_FALSE) {
+      if (!payload.selectedOptionId || typeof payload.selectedOptionId !== "string") {
+        throw new BadRequestException("answerPayload for single choice or true/false must contain 'selectedOptionId'.");
+      }
+      if (!validOptionIds.has(payload.selectedOptionId)) {
+        throw new BadRequestException("selectedOptionId is not a valid option for this question.");
+      }
+    } else if (question.questionType === CBTQuestionType.MULTIPLE_CHOICE) {
+      if (!Array.isArray(payload.selectedOptionIds)) {
+        throw new BadRequestException("answerPayload for multiple choice must contain 'selectedOptionIds' array.");
+      }
+      for (const id of payload.selectedOptionIds) {
+        if (!validOptionIds.has(id)) {
+          throw new BadRequestException(`Option id '${id}' is not a valid option for this question.`);
+        }
+      }
+    }
+  }
+
+  /**
+   * Compiles student presentation payload with deterministic shuffle and defensive secrecy sanitization.
+   */
+  private buildAttemptSessionResponse(attempt: any, exam: any, studentId: string) {
+    const serverNow = new Date();
+    const remainingSeconds = Math.max(
+      0,
+      Math.floor((new Date(attempt.deadline).getTime() - serverNow.getTime()) / 1000)
+    );
+
+    // Randomize and sanitize presentation questions
+    const presentationQuestions = this.randomizer.randomizePresentationQuestions(
+      exam.questions,
+      attempt.id,
+      studentId,
+      {
+        randomizeQuestions: exam.randomizeQuestions,
+        randomizeOptions: exam.randomizeOptions,
+      }
+    );
+
+    // Format current saved answers
+    const savedAnswers = (attempt.answers || []).map((ans: any) => ({
+      questionId: ans.questionId,
+      answerPayload: ans.answerPayload,
+      version: ans.version,
+    }));
+
+    return {
+      attemptId: attempt.id,
+      examId: exam.id,
+      examTitle: exam.title,
+      instructions: exam.instructions,
+      status: attempt.status,
+      startedAt: attempt.startedAt.toISOString(),
+      deadline: attempt.deadline.toISOString(),
+      remainingSeconds,
+      durationMinutes: exam.durationMinutes,
+      totalMarks: Number(exam.totalMarks),
+      allowReview: exam.allowReview,
+      questions: presentationQuestions,
+      savedAnswers,
+    };
+  }
+}

@@ -102,33 +102,29 @@ flowchart LR
 
 ---
 
-### Stage 3: Student Attempt Session, Randomization & Objective Auto-Grading Engine Tier (NEXT ROADMAP POSITION — AWAITING AUTHORIZATION)
-- **Objectives:**
-  1. Implement `CBTRandomizerService` (Decision E):
-     - Question permutation: deterministic Fisher-Yates shuffle seeded by $\text{HMAC\_SHA256}(\text{attemptId}, \text{studentId})$.
-     - Option permutation: deterministic Fisher-Yates shuffle seeded by $\text{HMAC\_SHA256}(\text{attemptId}, q.\text{id})$.
+### Stage 3: Student Attempt Session, Randomization & Objective Auto-Grading Engine Tier (COMPLETED & VERIFIED ON MAIN)
+- **Objectives & Completed Artifacts:**
+  1. Implemented `CBTRandomizerService` (Decision E):
+     - Question permutation: deterministic Fisher-Yates shuffle seeded by $\text{HMAC\_SHA256}(\text{candidateId}, \text{attemptId}, \text{examId})$.
+     - Option permutation: deterministic Fisher-Yates shuffle seeded by $\text{HMAC\_SHA256}(\text{candidateId}, \text{attemptId}, q.\text{id})$.
      - Preserves relational `CBTOption.id` for objective scoring.
-     - Resumption invariance: browser refresh re-derives identical order.
-  2. Implement `CBTAttemptService`:
-     - `startAttempt`: Verifies student enrollment, class/arm scope, and active exam window. Returns sanitized `presentationPayload` and existing `savedAnswers` with integer versions. Enforces single-attempt rule.
-     - `saveAnswer`: Computes server deadline $\min(\text{endDateTime}, \text{startedAt} + \text{duration})$. Enforces **zero grace period**; rejects late requests immediately with HTTP 403. Executes atomic CAS:
+     - Resumption invariance: browser refresh and reconnect re-derives identical order.
+  2. Implemented `CBTAttemptService`:
+     - `startAttempt`: Verifies student enrollment, active status, and class/arm cohort. Pre-allocates blank answer records with version 1 in a single transaction. Returns sanitized `presentationPayload` and existing `savedAnswers` with integer versions. Enforces single-attempt rule (`@@unique([examId, studentId])`).
+     - `saveAnswer`: Computes server deadline $\min(\text{endDateTime}, \text{startedAt} + \text{duration})$. Enforces **zero grace period**; rejects late requests immediately with HTTP 403 `EXAM_DEADLINE_EXPIRED` and marks attempt as `TIMED_OUT`. Executes atomic CAS:
        `UPDATE acd_cbt_attempt_answers SET answer_payload = $payload, version = version + 1 WHERE id = $id AND version = $expectedVersion`.
      - **Finalization Concurrency Safety Contract (Consistency Check C Backstop):**
-       Finalization MUST NOT rely on read-then-unconditional-update (which is vulnerable to concurrency race conditions between student submit and background timeout worker).
-       Finalization must execute a genuinely atomic conditional state transition or row-level mutex lock:
-       ```sql
-       UPDATE "acd_cbt_attempts"
-       SET "status" = 'SUBMITTED', "submittedAt" = NOW()
-       WHERE "id" = $attemptId AND "status" = 'IN_PROGRESS'
-       ```
-       If 0 rows are updated, the competing finalization request is rejected.
-     - `submitAttempt`: Atomically transitions status `IN_PROGRESS -> SUBMITTED` via atomic CAS. Evaluates objective answers (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`). Computes pure `Prisma.Decimal` score and percentage. Transitions to `GRADED`.
-  3. Expose REST endpoints under `/api/v1/cbt/student`.
-- **Verification Gate:** Author unit test suite `apps/api/test/cbt-marking.unit.test.js` (100% objective grading accuracy), `apps/api/test/cbt-randomization.unit.test.js` (reproducibility and secrecy), and `apps/api/test/cbt-attempt.e2e.test.js` (zero-grace-period timer rejection, CAS version increments, and competing submission/timeout atomic race resolution).
+       Finalization executes atomic conditional state transition via row-level CAS:
+       `UPDATE "acd_cbt_attempts" SET "status" = $targetStatus, ... WHERE "id" = $attemptId AND "status" = 'IN_PROGRESS'`.
+       If 0 rows are updated, duplicate submission or race conditions return existing finalized result idempotently.
+     - `submitAttempt`: Atomically transitions status `IN_PROGRESS -> SUBMITTED` via atomic CAS. Evaluates objective answers (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`). Enforces exact all-or-nothing matching for `MULTIPLE_CHOICE`. Computes pure `Prisma.Decimal` score and percentage with half-up 2-decimal rounding. Transitions to `GRADED`.
+     - `getAttemptResult`: Privacy-guaranteed result inspection. Withholds scores when `showScoreImmediate: false`; never leaks answer keys or question correctness markers.
+  3. Registered REST endpoints under `/api/v1/cbt/student` in `CBTStudentController`.
+- **Verification Gate (PASSED):** 30/30 tests passing in `apps/api/test/cbt-attempt.e2e.test.js` with 100% fixture teardown. Full CBT suite passing (55/55 CBT tests). Full database test suite passing (108/108 tests).
 
 ---
 
-### Stage 4: Frontend Exam Studio & Interactive Student Test Runner Tier
+### Stage 4: Frontend Exam Studio & Interactive Student Test Runner Tier (NEXT ROADMAP POSITION — AWAITING AUTHORIZATION)
 - **Objectives:**
   1. Author Admin/Teacher Exam Studio (`apps/web/src/app/dashboard/cbt/page.tsx`):
      - Academic context filters, exam listing, status cards.

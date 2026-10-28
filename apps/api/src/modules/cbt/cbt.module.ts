@@ -1,25 +1,32 @@
 import { Module } from "@nestjs/common";
 import { IdentityModule } from "../identity/identity.module.js";
 import { CBTExamController } from "./controllers/cbt-exam.controller.js";
+import { CBTStudentController } from "./controllers/cbt-student.controller.js";
 import { CBTRepository } from "./repositories/cbt.repository.js";
 import { CBTExamService } from "./services/cbt-exam.service.js";
 import { CBTQuestionService } from "./services/cbt-question.service.js";
 import { CBTPublicationService } from "./services/cbt-publication.service.js";
+import { CBTAttemptService } from "./services/cbt-attempt.service.js";
+import { CBTRandomizerService } from "./services/cbt-randomizer.service.js";
 
 @Module({
   imports: [IdentityModule],
-  controllers: [CBTExamController],
+  controllers: [CBTExamController, CBTStudentController],
   providers: [
     CBTRepository,
     CBTExamService,
     CBTQuestionService,
     CBTPublicationService,
+    CBTAttemptService,
+    CBTRandomizerService,
   ],
   exports: [
     CBTRepository,
     CBTExamService,
     CBTQuestionService,
     CBTPublicationService,
+    CBTAttemptService,
+    CBTRandomizerService,
   ],
 })
 export class CBTModule {}

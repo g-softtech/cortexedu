@@ -3,7 +3,10 @@ import {
   db,
   Prisma,
   CBTExamStatus,
+  CBTAttemptStatus,
   CBTQuestionType,
+  StudentStatus,
+  EnrollmentStatus,
   AssignmentRole,
   AssignmentStatus,
   PlatformRole,
@@ -399,4 +402,241 @@ export class CBTRepository {
       },
     });
   }
+
+  // -------------------------------------------------------------
+  // STUDENT ATTEMPT & SITTING METHODS (STAGE 3)
+  // -------------------------------------------------------------
+
+  async findStudentById(studentId: string, schoolId: string) {
+    return db.student.findFirst({
+      where: {
+        id: studentId,
+        schoolId,
+      },
+      include: {
+        currentCampus: true,
+      },
+    });
+  }
+
+  async findActiveEnrollment(studentId: string, academicYearId: string) {
+    return db.studentEnrollment.findFirst({
+      where: {
+        studentId,
+        academicYearId,
+        status: EnrollmentStatus.ACTIVE,
+      },
+      include: {
+        class: true,
+        classArm: true,
+        campus: true,
+      },
+    });
+  }
+
+  async findExamForAttempt(examId: string, schoolId: string) {
+    return db.cBTExam.findFirst({
+      where: {
+        id: examId,
+        schoolId,
+      },
+      include: {
+        classArm: true,
+        questions: {
+          include: {
+            options: {
+              orderBy: { orderIndex: "asc" },
+            },
+          },
+          orderBy: { orderIndex: "asc" },
+        },
+      },
+    });
+  }
+
+  async findAttemptByExamAndStudent(examId: string, studentId: string) {
+    return db.cBTAttempt.findUnique({
+      where: {
+        examId_studentId: {
+          examId,
+          studentId,
+        },
+      },
+      include: {
+        answers: {
+          orderBy: { createdAt: "asc" },
+        },
+      },
+    });
+  }
+
+  async findAttemptById(attemptId: string) {
+    return db.cBTAttempt.findUnique({
+      where: { id: attemptId },
+      include: {
+        exam: {
+          include: {
+            classArm: true,
+            questions: {
+              include: {
+                options: {
+                  orderBy: { orderIndex: "asc" },
+                },
+              },
+              orderBy: { orderIndex: "asc" },
+            },
+          },
+        },
+        answers: {
+          orderBy: { createdAt: "asc" },
+        },
+        student: true,
+      },
+    });
+  }
+
+  /**
+   * Atomically create attempt and pre-allocate answer records for all exam questions.
+   */
+  async createAttemptWithPreallocatedAnswers(params: {
+    tenantId: string;
+    schoolId: string;
+    examId: string;
+    studentId: string;
+    startedAt: Date;
+    deadline: Date;
+    seed: string;
+    questions: Array<{ id: string }>;
+  }) {
+    return db.$transaction(async (tx) => {
+      const attempt = await tx.cBTAttempt.create({
+        data: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          examId: params.examId,
+          studentId: params.studentId,
+          status: CBTAttemptStatus.IN_PROGRESS,
+          startedAt: params.startedAt,
+          deadline: params.deadline,
+          seed: params.seed,
+        },
+      });
+
+      if (params.questions.length > 0) {
+        await tx.cBTAttemptAnswer.createMany({
+          data: params.questions.map((q) => ({
+            attemptId: attempt.id,
+            questionId: q.id,
+            answerPayload: Prisma.DbNull,
+            version: 1,
+          })),
+        });
+      }
+
+      return tx.cBTAttempt.findUnique({
+        where: { id: attempt.id },
+        include: {
+          answers: {
+            orderBy: { createdAt: "asc" },
+          },
+        },
+      });
+    });
+  }
+
+  /**
+   * Optimistic Concurrency CAS Answer Update:
+   * Only updates row if version matches expectedVersion.
+   * Increments version monotonically.
+   */
+  async saveAnswerCAS(params: {
+    attemptId: string;
+    questionId: string;
+    answerPayload: any;
+    expectedVersion: number;
+  }): Promise<{ success: boolean; newVersion?: number }> {
+    const rawPayload = JSON.stringify(params.answerPayload);
+
+    const updatedCount = await db.$executeRaw`
+      UPDATE "acd_cbt_attempt_answers"
+      SET "answerPayload" = ${rawPayload}::jsonb,
+          "version" = "version" + 1,
+          "updatedAt" = NOW()
+      WHERE "attemptId" = ${params.attemptId}
+        AND "questionId" = ${params.questionId}
+        AND "version" = ${params.expectedVersion}
+    `;
+
+    if (updatedCount === 1) {
+      return { success: true, newVersion: params.expectedVersion + 1 };
+    }
+    return { success: false };
+  }
+
+  async findCurrentAnswer(attemptId: string, questionId: string) {
+    return db.cBTAttemptAnswer.findUnique({
+      where: {
+        attemptId_questionId: {
+          attemptId,
+          questionId,
+        },
+      },
+    });
+  }
+
+  /**
+   * Atomic CAS Submission / Timeout Finalization:
+   * Only updates if status is currently IN_PROGRESS.
+   * Atomically sets terminal status, scores, and updates question answer records.
+   */
+  async finalizeAttemptCAS(params: {
+    attemptId: string;
+    targetStatus: CBTAttemptStatus;
+    submittedAt: Date;
+    totalScore: Prisma.Decimal;
+    percentage: Prisma.Decimal;
+    isPassed: boolean;
+    questionScores: Array<{
+      questionId: string;
+      awardedScore: Prisma.Decimal;
+      isCorrect: boolean;
+    }>;
+  }): Promise<{ won: boolean }> {
+    return db.$transaction(async (tx) => {
+      // 1. Atomic compare-and-swap on attempt status
+      const updatedCount = await tx.$executeRaw`
+        UPDATE "acd_cbt_attempts"
+        SET "status" = ${params.targetStatus}::"CBTAttemptStatus",
+            "submittedAt" = ${params.submittedAt},
+            "totalScore" = ${params.totalScore},
+            "percentage" = ${params.percentage},
+            "isPassed" = ${params.isPassed}
+        WHERE "id" = ${params.attemptId}
+          AND "status" = 'IN_PROGRESS'::"CBTAttemptStatus"
+      `;
+
+      if (updatedCount !== 1) {
+        return { won: false };
+      }
+
+      // 2. Persist awardedScore and isCorrect for each answer
+      for (const qs of params.questionScores) {
+        await tx.cBTAttemptAnswer.update({
+          where: {
+            attemptId_questionId: {
+              attemptId: params.attemptId,
+              questionId: qs.questionId,
+            },
+          },
+          data: {
+            awardedScore: qs.awardedScore,
+            isCorrect: qs.isCorrect,
+          },
+        });
+      }
+
+      return { won: true };
+    });
+  }
 }
+

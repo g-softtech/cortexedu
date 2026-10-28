@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5D.3 Complete & Locked; Scope Integrity Verified; Step 5E Stage 1 (Test DB Cleanup & Zero-Drift Baseline) Executed & Verified; Step 5E Implementation Stage 2 Awaiting Owner Authorization Gate
+## Status: Step 5E Complete, Hardened & Formally Accepted by Owner (28 October 2026); Step 5F (CBT Examination Engine) Readiness & Proposal Stage
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -34,7 +34,7 @@
       - Masked password input by default (`type="password"` with reveal toggle); manual submission via "Sign In to SchoolOS" submit button preserved with zero auth flow bypass.
       - Full test suites passing: 50/50 frontend unit tests across 6 suites, 11/11 auth E2E, 18/18 teacher self-service, 26/26 multi-campus scope tests, clean Next.js and API TypeScript builds.
     - [ ] **Step 5D.4 (DEFERRED / PRESERVED IN RECOVERY BRANCH):** Timetable Scheduling and Allocation Grid — Stage A and Stage B implementation preserved intact at commit `9dfadbc` on branch `recovery/step-5d4-work`. Re-engagement deferred until core academic evaluation (Gradebook) and instructional delivery (Lesson Notes) are stabilized.
-  - [ ] **Step 5E (IMPLEMENTATION & AUTOMATED VERIFICATION COMPLETE; MANUAL BROWSER ACCEPTANCE PENDING):** Gradebook & Academic Results Foundation:
+  - [x] **Step 5E (COMPLETE, HARDENED & OWNER ACCEPTANCE RECONCILED — 28 OCTOBER 2026):** Gradebook & Academic Results Foundation:
     - Authoritative Design Contract: [`docs/STEP_5E_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5E_FINAL_DESIGN_CONTRACT.md)
     - Staged Implementation Plan: [`docs/STEP_5E_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5E_IMPLEMENTATION_PLAN.md)
     - Complete 5-tier architecture: Administrative Assessment Configuration, Teacher Gradebook Self-Service Matrix, Authoritative Decimal Calculation Engine, State Machine Governance (`DRAFT` $\rightarrow$ `SUBMITTED` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`), and Stakeholder Results Delivery (Student/Parent Portals + Print-Ready Report Card via `@media print`).
@@ -42,13 +42,13 @@
     - Legacy defect prevention: composite key mapping `${studentId}:${assessmentComponentId}`, optimistic concurrency versioning, row mutex locks, primary teacher submission constraint, and immutable audit logs (`ScoreAuditLog`, `WorkflowAuditLog`).
     - **Stage 1 (Test Database Cleanup & Zero-Drift Baseline) — COMPLETED & VERIFIED:** Safety-archived clean rebuild of `schoolos_v2_test`. Pre-cleanup backup verified, forensic reconciliation confirmed zero schema drift.
     - **Stage 2 (Schema & Database Integrity) — COMPLETED & VERIFIED:** Added 10 Gradebook models and 3 enums to `packages/database/prisma/schema.prisma`. Generated additive migration `20261025120000_add_gradebook_and_academic_results` with 9 custom PostgreSQL check constraints and 3 partial unique indexes. Applied strictly to `schoolos_v2_test`. `gradebook.integrity.test.js` (14/14 passed) and full database regression suite (102/102 passed).
-    - **Stage 3 (Gradebook Configuration & Validation Tier) — COMPLETED & VERIFIED:** Grading scale boundary validation engine partitioning $[0, 100]$ deterministically under half-open interval convention; active configuration locking; component weighting matrix with exact decimal arithmetic (`Prisma.Decimal`) enforcing 100% $\pm 0.01$; concurrency-safe cohort row locking; arm-override resolution without double-counting; administrative frontend UI (`/dashboard/gradebook-config`) with Tab 1 Scales, Tab 2 Types, Tab 3 Components, and Tab 4 Term Grading Policy. Automated test verification: 12/12 boundary & decimal validation unit tests, 39/39 gradebook config E2E tests, 4/4 frontend validation tests.
+    - **Stage 3 (Gradebook Configuration & Validation Tier) — COMPLETED & VERIFIED:** Grading scale boundary validation engine partitioning $[0, 100]$ deterministically under half-open interval convention; active configuration locking; component weighting matrix with exact decimal arithmetic (`Prisma.Decimal`) enforcing 100% $\pm 0.01$; concurrency-safe cohort row locking; arm-override resolution without double-counting; administrative frontend UI (`/dashboard/gradebook-config`) with Tab 1 Scales, Tab 2 Types, Tab 3 Components, and Tab 4 Term Grading Policy. Dynamic tier editor added for arbitrary school-configurable tiers (2, 4, 5, 9, or more), cutoffs, letter grades, and grade points with live visual partition bar.
     - **Stage 4 & Stage B/C/D (Teacher Score Entry, Concurrency Controls & Administrative Workflow Governance) — COMPLETED & VERIFIED:**
       - **Results Calculation Engine (`ResultsEngineService`):** Decimal-precision calculation, half-up rounding to 2 decimal places, absent = 0.00 contribution (evaluated without falsifying completeness when peer components are missing); exemption = weight renormalization, all-exempt returns `null` score and `'EXM'` letter grade, half-open interval boundary transitions. Verified via 9/9 unit tests.
       - **Teacher Gradebook Self-Service Matrix:** Dynamic score recalculation, composite key mapping `${studentId}:${componentId}`, optimistic concurrency versioning (`expectedVersion`), row mutex locking on parent class, primary teacher submission constraint, completeness validation. Verified via 22/22 E2E tests and 6/6 frontend tests.
       - **Administrative Workflow Governance (`GradebookWorkflowService` & `GradebookWorkflowController`):** Deterministic state machine (`DRAFT` $\rightarrow$ `SUBMITTED` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`), mandatory audit reasons for rejections (`REJECTED`) and unsealing (`REOPENED`), standard competition ranking calculation ($1, 2, 2, 4$ for `classRank` and `armRank`), student published results visibility, historical published record immutability. Verified via 13/13 E2E tests.
       - **Administrative Review & Publication UI (`/dashboard/gradebook-workflow`):** Multi-school/academic context filters, status breakdown metrics, full score inspection modal with student rankings and audit history, inline and modal approval/rejection/publication/reopening actions.
-      - **Total Verification Ledger:** 89/89 automated tests passing across 5 suites (9 unit + 22 teacher E2E + 39 config E2E + 13 workflow E2E + 6 frontend). Zero compilation errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`next build`). Manual browser acceptance remains explicitly pending final walkthrough.
+      - **Total Verification Ledger:** 133 / 133 automated tests passing across 8 suites (12 boundary validation unit + 9 results engine unit + 40 config E2E + 22 teacher gradebook E2E + 13 workflow E2E + 17 config frontend + 6 teacher frontend + 14 storage integrity). Zero compilation errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`next build`). Manual browser acceptance completed and confirmed PASSED by owner on 28 October 2026.
   - [ ] **Step 5F (PENDING — POST-5E MILESTONE):** Computer-Based Testing (CBT) Examination Engine — Objective-only question management (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`), dual-payload snapshots (`publishedPayload` vs `presentationPayload`), deterministic per-attempt option shuffle, server-authoritative timer, and instant auto-grading.
   - [ ] **Step 5G (PENDING — POST-5F MILESTONE):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.
   - [ ] **Step 5H (PENDING — POST-5G MILESTONE):** Lesson Notes & Instructional Supervision — Weekly pedagogical lesson planning, HOD/Admin review, revision requests, and instructional audit tracking.
@@ -2174,5 +2174,52 @@ No sub-phase will be marked complete or locked until:
     - `apps/web/test/gradebook-config.frontend.test.mjs`: **17 / 17 PASSED (100%)**.
     - `@schoolos/api` build: Passed cleanly (`tsc` 0 errors).
     - `@schoolos/web` build: Passed cleanly (`next build` with Turbopack, 14 static pages, 0 errors).
-  - **Manual Browser Acceptance Status:** **PENDING** — Manual acceptance remains pending until the owner retries and completes visual verification of Term Grading Policy and remaining Step 5E pages.
+  - **Manual Browser Acceptance Status:** **ACCEPTED & VERIFIED** — Manual browser acceptance successfully completed and confirmed passed by owner on 28 October 2026.
+
+---
+
+### 7. Step 5E Formal Acceptance Reconciliation & Closure (Completed 28 October 2026)
+
+The owner completed manual browser verification of SchoolOS v2 Step 5E (Gradebook & Academic Results) against verified target `schoolos_v2_test`:
+- [x] 1. **Term Grading Policy Binding:** PASS — Term grading policy binds authoritative grading scale to Academic Year and Term cleanly without `property schoolId should not exist` error; active bindings reflect immediately in right-side panel.
+- [x] 2. **School-Configurable Dynamic Tier Editor:** PASS — Administrators can create custom grading scales with an arbitrary number of tiers (2, 4, 5, 9, or more), edit labels, cutoffs, grade points, and remarks; visual score partition bar accurately reflects `[0, 100]` coverage vs gaps/overlaps.
+- [x] 3. **Starter Templates & Incomplete Row Safety:** PASS — Starter templates (5-Tier Academic A–F, 4-Tier Descriptive Primary, WAEC 9-Tier, 2-Tier Pass/Fail) load cleanly; "+ Add Tier" requires complete user entry before enabling save.
+- [x] 4. **Assessment Types Catalog:** PASS — Administrators can create, edit, activate/deactivate formative and summative assessment types cleanly.
+- [x] 5. **Component Weighting Matrix:** PASS — Component weights strictly enforce 100.00% total weight constraint ($\pm 0.01$ tolerance); arm-level overrides replace class components without double-counting; safe option derivation prevents runtime errors.
+- [x] 6. **Teacher Gradebook Entry Grid:** PASS — Cell-key mapping `${studentId}:${componentId}` prevents cross-cell collisions; optimistic concurrency versioning protects concurrent edits; primary teacher submission gate blocks unauthorized submissions.
+- [x] 7. **Authoritative Calculation Engine:** PASS — Weighted totals computed with pure decimal precision ($\sum \frac{\text{score}}{\text{maxScore}} \times \text{weight}$), rounded half-up to 2 decimal places; absence treated as evaluated with 0.00 contribution; exemption renormalizes weights.
+- [x] 8. **Administrative Workflow Governance:** PASS — Four-stage state machine (`DRAFT` $\rightarrow$ `SUBMITTED` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`) transitions smoothly; mandatory audit reason enforced on rejection and unsealing/reopening.
+- [x] 9. **Standard Competition Rankings:** PASS — Class and arm rankings computed on publication using competition ranking ($1, 2, 2, 4$); strictly hidden during draft state.
+- [x] 10. **Stakeholder Results Delivery & Terminal Report Card:** PASS — Student published results visibility verified; responsive terminal report card styled with `@media print` CSS.
+- [x] 11. **Immutable Audit Trails:** PASS — `ScoreAuditLog` and `WorkflowAuditLog` capture actor, timestamps, previous/new values, and mandatory reasons atomically with state transitions.
+- [x] 12. **Supporting Academic & Staff Pages:** PASS — Subject Catalog, Department Management, Teacher Assignments, and Class Curriculum pages load cleanly without database or routing errors.
+
+### 8. Git Checkpoint & Roadmap Transition to Step 5F
+
+- **Branch:** `main`
+- **Phase Status:** **COMPLETE, HARDENED & FORMALLY ACCEPTED (28 OCTOBER 2026)**
+- **Scope Completed:** Step 5E Gradebook & Academic Results (Tiers 1–5 complete across `apps/api`, `apps/web`, and `packages/database`).
+- **Manual Acceptance:** All 12 manual browser acceptance checks confirmed PASSED by owner.
+- **Automated Verification:** **133 / 133 automated tests passed (100%)** across 8 test suites:
+  - `apps/api/test/grading-scale-validation.unit.test.js` (12 / 12 passed)
+  - `apps/api/test/results-engine.unit.test.js` (9 / 9 passed)
+  - `apps/api/test/gradebook-config.e2e.test.js` (40 / 40 passed)
+  - `apps/api/test/teacher-gradebook.e2e.test.js` (22 / 22 passed)
+  - `apps/api/test/gradebook-workflow.e2e.test.js` (13 / 13 passed)
+  - `apps/web/test/gradebook-config.frontend.test.mjs` (17 / 17 passed)
+  - `apps/web/test/teacher-gradebook.frontend.test.mjs` (6 / 6 passed)
+  - `packages/database/test/gradebook.integrity.test.js` (14 / 14 passed)
+  - Monorepo production builds: `@schoolos/api` (`tsc`) and `@schoolos/web` (`next build` with Turbopack, 14 routes) exit code 0.
+- **Outstanding Limitations & Explicit Deferred Items:**
+  - Dedicated Teacher Portal login and self-service provisioning workflow remains deferred to the standalone Teacher Portal phase.
+  - Full subjective/essay questions and centralized question banks are explicitly deferred beyond initial CBT scope (reserved for future post-5F milestones).
+  - Terminal report card print styling verified via browser print preview (`@media print`); heavy external PDF compilation library generation deferred.
+- **Safeguards Preserved:**
+  - `schoolos_v2_test`: Verified safe target containing 39 tables and 13 migrations. Pre-cleanup backup preserved under `scratch/backups/`.
+  - `schoolos_v2_dev`: Untouched, frozen at migration 5 baseline.
+  - Legacy SchoolOS on port 3000 untouched.
+  - Timetable recovery branch: Preserved at `9dfadbc663855a708acf0aeb99bdfd80da344ca0`.
+- **Next Roadmap Position:** **Step 5F — Computer-Based Testing (CBT) Examination Engine**.
+- **Hard Authorization Gate:** Step 5F readiness proposal submitted. Zero implementation, schema edits, or migrations permitted until explicit owner authorization.
+
 

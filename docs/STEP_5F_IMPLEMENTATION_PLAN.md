@@ -38,24 +38,42 @@ flowchart LR
      - `chk_cbt_exam_dates`: `start_date_time < end_date_time`
      - `chk_cbt_question_points`: `points > 0`
      - `chk_cbt_attempt_scores`: `total_score IS NULL OR total_score >= 0`
-  4. Migration Execution Protocol & Database Safeguards:
-     - Target database: `schoolos_v2_test` on `localhost:5432`.
-     - Command:
+  4. Stage 1 Migration Safety Verification & Datasource Analysis:
+     - **Datasource Selection Mechanism:** Prisma resolves its datasource from `packages/database/prisma/schema.prisma` via `env("DATABASE_URL")`. If the process environment does not define `DATABASE_URL`, Prisma automatically loads `packages/database/.env`, which defaults to the **frozen `schoolos_v2_dev` database**.
+     - **Inadvertent Dev Target Prevention:** Every script, migration command, and test suite must explicitly inject `$env:DATABASE_URL="postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test"`. Before any operation, a pre-flight Node script runs `verifyLiveTargetConnection(prisma, 'schoolos_v2_test')` which executes `SELECT current_database()` and halts immediately if the target is anything other than `schoolos_v2_test`.
+     - **Migration Command Assessment (`migrate dev --create-only` vs `migrate diff` + `deploy`):** `prisma migrate dev --create-only` is **not approved** because it requires shadow database generation, can prompt for interactive database resets upon unmanaged drift detection, and is incompatible with non-interactive headless workflows. Instead, the project's verified procedure uses deterministic schema diffing followed by non-interactive deployment.
+  5. **Authoritative 10-Step Stage 1 Execution Runbook:**
+     - **Step 1: Git Working-Tree Verification:** Assert clean Git working tree on branch `main` at the approved documentation checkpoint.
+     - **Step 2: Live Target Database Pre-flight Check:** Execute read-only connection query `SELECT current_database()`.
+     - **Step 3: Fail-Closed Database Name Assertion:** Abort execution immediately (`process.exit(1)`) unless the returned database name is exactly `'schoolos_v2_test'`.
+     - **Step 4: Backup Integrity Confirmation:** Confirm `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump` exists and has size $\ge 290,000$ bytes before any schema edits.
+     - **Step 5: Additive Schema Edit & Migration Generation:**
+       - Append the 4 CBT models and 3 enums to `packages/database/prisma/schema.prisma`.
+       - Create directory `packages/database/prisma/migrations/20261028120000_add_cbt_examination_engine/`.
+       - Generate pure additive SQL without interactive prompts:
+         ```powershell
+         npx prisma migrate diff --from-migrations packages/database/prisma/migrations --to-schema-datamodel packages/database/prisma/schema.prisma --script > packages/database/prisma/migrations/20261028120000_add_cbt_examination_engine/migration.sql
+         ```
+     - **Step 6: SQL Inspection & Constraint Injection:** Inspect the generated SQL file and append the 5 verified PostgreSQL check constraints (`chk_cbt_exam_duration`, `chk_cbt_exam_marks`, `chk_cbt_exam_dates`, `chk_cbt_question_points`, `chk_cbt_attempt_scores`).
+     - **Step 7: Non-Interactive Migration Deployment:** Apply the approved migration strictly to `schoolos_v2_test`:
        ```powershell
        $env:DATABASE_URL="postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test"
-       pnpm --filter @schoolos/database prisma migrate dev --name add_cbt_examination_engine --create-only
-       # (Inject PostgreSQL check constraints into migration.sql)
        pnpm --filter @schoolos/database prisma migrate deploy
-       pnpm --filter @schoolos/database prisma generate
        ```
-     - Verification: Frozen baseline `schoolos_v2_dev` is never targeted and remains at 21 tables.
-  5. Author database integrity test suite `packages/database/test/cbt.integrity.test.js`:
-     - Employs `createIsolatedTestClient('schoolos_v2_test')` which enforces fail-closed abort if `DATABASE_URL` is not `schoolos_v2_test`.
-     - Employs `verifyLiveTargetConnection(prisma, 'schoolos_v2_test')` confirming `SELECT current_database()` returns `schoolos_v2_test`.
-     - Cascade delete tests: deleting exam removes questions, options, and attempt answers.
-     - Single-attempt unique constraint test: second attempt for same `(examId, studentId)` rejected with PostgreSQL code `23505`.
-     - Check constraint rejection tests: negative points, duration = 0, invalid dates.
-- **Verification Gate:** 100% pass on `cbt.integrity.test.js` and all 102 existing database tests. Zero drift against `schoolos_v2_test`.
+     - **Step 8: Post-Migration Catalog & Schema Verification:**
+       - Verify `_prisma_migrations` status: 14 active applied migrations.
+       - Verify table count increases from 39 to 43 tables in `schoolos_v2_test`.
+       - Assert all 5 check constraints, compound foreign keys, and unique indexes exist in PostgreSQL information schema.
+     - **Step 9: Prisma Client Generation & Build:**
+       ```powershell
+       pnpm --filter @schoolos/database prisma generate
+       pnpm --filter @schoolos/database build
+       ```
+     - **Step 10: Fail-Closed Database Integrity Test Suite Execution:**
+       - Author and run `packages/database/test/cbt.integrity.test.js` using `createIsolatedTestClient('schoolos_v2_test')`.
+       - Verify 100% pass across all 10 existing database test suites (102 tests) plus new CBT tests.
+       - Assert `schoolos_v2_dev` remains strictly frozen at 21 tables and 5 migrations.
+- **Verification Gate:** 100% pass on `cbt.integrity.test.js` and all 102 existing database tests. Zero drift against `schoolos_v2_test`. Exactly 43 tables. Frozen baseline `schoolos_v2_dev` untouched.
 
 ---
 

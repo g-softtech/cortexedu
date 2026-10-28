@@ -3,7 +3,7 @@
 > **DOCUMENT STATUS:** **AUTHORITATIVE DESIGN CONTRACT (STAGE 1 PRE-IMPLEMENTATION CHECKS SEALED)**  
 > **Legacy Reference Path:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS` (Audited & Verified, Read-Only)  
 > **Target SchoolOS v2 Path:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2` (Active Workspace)  
-> **Preceding Baseline:** Branch `main` at commit [`820a9b0`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2) (`docs(cbt): resolve Step 5F design corrections for deterministic shuffle, zero-grace timer, single attempt, and autosave CAS`)  
+> **Preceding Baseline:** Branch `main` at commit [`68874d7`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2) (`docs(cbt): seal Step 5F Stage 1 pre-implementation checks, schema alignment, and outcome matrix`)  
 > **Scope Boundary:** Architectural contract and specification only. **No feature implementation, source code edits, Prisma schema alterations, migrations, database writes, or test executions are authorized by this document.**
 
 ---
@@ -21,7 +21,7 @@ In strict adherence to the platform's modular architecture:
 flowchart TD
     subgraph Step5F["Step 5F: CBT Examination Engine (In Scope)"]
         direction TB
-        AUTH[Authoring Studio: Admin / Assigned Teacher] --> EXAM[CBTExam Definition: Single Attempt, Scoped by Class/Arm]
+        AUTH[Authoring Studio: Admin / Primary Assigned Teacher] --> EXAM[CBTExam Definition: Single Attempt, Scoped by Class/Arm]
         EXAM --> QUES[CBTQuestions: SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE]
         QUES --> SNAP[Publication & Snapshot Compiler]
         SNAP -->|Authoritative Snapshot| PUB[publishedPayload: Answer Keys Server-Only]
@@ -30,7 +30,7 @@ flowchart TD
         SEED --> RUNNER[Student Test Runner: Informational Countdown Timer & Drawer]
         RUNNER -->|Autosave Heartbeat| CAS[Atomic CAS Versioned Answer Persistence]
         RUNNER -->|Submit / Strict Deadline| ENGINE[Server-Side Objective Marking Engine]
-        ENGINE --> ATTEMPT[CBTAttempt Sealed: Total Score, Percentage, Status: GRADED / TIMED_OUT]
+        ENGINE --> ATTEMPT[CBTAttempt Sealed: Total Score, Percentage, Status: SUBMITTED / TIMED_OUT]
     end
 
     subgraph Step5G["Step 5G: CBT Ingestion Pipeline (Future Boundary)"]
@@ -39,40 +39,65 @@ flowchart TD
     end
 ```
 
+### 1.2 Migration History Forensic Reconciliation & Database Baselines
+A read-only forensic query of the `_prisma_migrations` catalog across both databases establishes the exact historical baseline:
+
+1. **`schoolos_v2_test` Catalog Reconciliation:**
+   - Physical table count: **39 tables**.
+   - Migration directories on disk (`packages/database/prisma/migrations/`): **exactly 13 directories**.
+   - Total rows in `_prisma_migrations`: **15 records**.
+   - **Audit Reconciliation of Rows 13, 14, and 15:**
+     - Rows 1 through 12: Migrations applied cleanly (`finished_at IS NOT NULL`, `applied_steps_count: 1`, `rolled_back_at: null`).
+     - Row 13: `20261025120000_add_gradebook_and_academic_results` | `finished_at: null` | `rolled_back_at: Sun Oct 25 2026 13:12:08 GMT+0100` | `applied_steps_count: 0`.
+     - Row 14: `20261025120000_add_gradebook_and_academic_results` | `finished_at: null` | `rolled_back_at: Sun Oct 25 2026 13:17:51 GMT+0100` | `applied_steps_count: 0`.
+     - Row 15: `20261025120000_add_gradebook_and_academic_results` | `finished_at: Sun Oct 25 2026 13:19:19 GMT+0100` | `rolled_back_at: null` | `applied_steps_count: 1`.
+   - **Conclusion:** The two additional rows in `_prisma_migrations` represent historical rolled-back attempts of the Gradebook migration recorded by the Prisma CLI during Step 5E development. The number of **active, successfully applied migrations is exactly 13**, matching the 13 migration folders on disk 1:1. Zero database repair or mutation is required.
+2. **`schoolos_v2_dev` Frozen Baseline:**
+   - Physical table count: **21 tables**.
+   - Migration count: **5 migrations** (`finished_at IS NOT NULL`, `rolled_back_at: null`).
+   - Status: Completely untouched and strictly frozen.
+3. **Verified Test Database Backup:**
+   - File path: `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump`
+   - Size: 290,582 bytes (verified present and intact on disk).
+
 ---
 
 ## 2. Core Architectural Policies & Decisions
 
-### 2.1 Multi-Tenant & Multi-Campus Scoping
+### 2.1 Multi-Tenant Scoping & Campus Scope Resolution
 - Every CBT entity (`CBTExam`, `CBTAttempt`) is strictly scoped by compound foreign keys:
   - `tenantId` (Tenant isolation)
   - `schoolId` (School institution)
-  - `campusId` (Physical campus site)
   - `academicYearId` & `termId` (Temporal academic boundary)
   - `subjectId` (Academic subject)
 - **Targeting Boundaries:**
   - `classId`: Limits exam to an entire grade level (e.g. `SS1`).
   - `classArmId`: Limits exam to a specific arm (e.g. `SS1-Gold`).
-  - If both `classId` and `classArmId` are specified, only students actively enrolled in that exact arm are permitted to take the exam.
+- **Campus Scope Resolution (Resolution of `CBTExam.campusId`):**
+  - In SchoolOS v2, `Class` is school-wide. Physical campus sites are modeled via `ClassArm.campusId` and `StudentEnrollment.campusId`.
+  - Neither `AssessmentComponent` nor `GradebookSubmission` stores an independent `campusId` column.
+  - Storing `campusId` on `CBTExam` introduces redundant data that can conflict with `ClassArm.campusId` (e.g., an exam assigned to an arm on Campus A having `exam.campusId` set to Campus B).
+  - **Authoritative Rule:** `CBTExam` does **not** store an independent `campusId` field.
+    - If `classArmId` is specified, campus scope is derived authoritatively from `ClassArm.campusId`.
+    - If `classArmId` is null, the exam is class-wide and eligible across all campuses where arms of that class operate.
+    - Candidate student eligibility is verified through `StudentEnrollment.campusId` matching `ClassArm.campusId`.
 
-### 2.2 Server-Side Authorization & Campus Boundary Specifications (No Client Trust)
+### 2.2 Complete Server-Side Authorization Specifications (Zero Client Trust)
 Under no circumstances does the server trust client-supplied IDs as proof of authority. All checks query authoritative database records:
 
 1. **Authenticated User School & Tenant Context:**
    - Evaluated from verified JWT claims (`user.sub`, `req.workspace.tenantId`, `req.workspace.schoolId`).
    - Cross-referenced against `UserSchoolAccess` and `TenantMembership` to confirm `status = ACTIVE`.
-2. **Exam School & Campus Ownership:**
-   - Exam queries always filter `where: { id: examId, tenantId: req.workspace.tenantId, schoolId: req.workspace.schoolId }`.
-   - If `exam.campusId` is specified, the user must hold valid access to that physical campus.
-3. **Teacher Active Subject Assignment & Campus Allocation:**
-   - Authoritative lookup:
+2. **Teacher Authorization & PRIMARY Role Gate:**
+   - Authoritative staff profile lookup:
      ```typescript
      const staff = await prisma.staffProfile.findFirst({
-       where: { tenantId, schoolId, userId, status: StaffStatus.ACTIVE }
+       where: { tenantId, schoolId, userId, status: StaffStatus.ACTIVE },
+       include: { primaryCampus: true, campusAllocations: true }
      });
      if (!staff) throw new ForbiddenException("Active staff profile not found");
      ```
-   - Assignment lookup matching academic context:
+   - Active subject assignment lookup:
      ```typescript
      const assignment = await prisma.teacherSubjectAssignment.findFirst({
        where: {
@@ -80,23 +105,33 @@ Under no circumstances does the server trust client-supplied IDs as proof of aut
          academicYearId: exam.academicYearId,
          subjectId: exam.subjectId,
          classId: exam.classId,
-         status: AssignmentStatus.ACTIVE
+         status: AssignmentStatus.ACTIVE,
+         OR: [
+           { classArmId: exam.classArmId || null },
+           { classArmId: null }
+         ]
        }
      });
-     if (!assignment) throw new ForbiddenException("Teacher lacks active subject assignment for this class context");
+     if (!assignment) throw new ForbiddenException("Teacher lacks active subject assignment for this cohort");
      ```
-   - Scope resolution:
-     - If `exam.classArmId` is set and `assignment.classArmId` is set, they must match: `assignment.classArmId === exam.classArmId`.
-     - If `assignment.classArmId` is null, the teacher holds a class-wide assignment and is authorized across all arms of that class.
-   - Campus allocation: If `exam.campusId` is set, verified via `staff.primaryCampusId === exam.campusId` or an active `StaffCampusAllocation`.
-4. **Student Active Enrollment, Class/Arm Eligibility & Ownership:**
-   - Authoritative lookup:
+   - **PRIMARY Teacher Role Gate:**
+     - Creating, editing, publishing, or closing an exam is strictly restricted to PRIMARY teachers:
+       `if (assignment.role !== AssignmentRole.PRIMARY) throw new ForbiddenException("Only the primary subject teacher or an administrator may author or publish exams.");`
+     - Assistant teachers (`AssignmentRole.ASSISTANT`) are restricted to read-only viewing of exam drafts and student attempt summaries.
+   - **Campus Allocation Gate:**
+     - If `exam.classArmId` is set, the arm's campus (`ClassArm.campusId`) must match `staff.primaryCampusId` or an active entry in `staff.campusAllocations`.
+   - **Class-Wide Assignment Scope:**
+     - A teacher with `classArmId = null` holds a class-wide assignment. However, this authorizes action only within their allocated campus(es). It does not bypass campus allocation.
+3. **Student Authorization & Enrollment Matching:**
+   - Authoritative student profile lookup:
      ```typescript
      const student = await prisma.student.findFirst({
        where: { tenantId, schoolId, userId, status: StudentStatus.ACTIVE }
      });
      if (!student) throw new ForbiddenException("Active student profile not found");
-     
+     ```
+   - Active enrollment lookup:
+     ```typescript
      const enrollment = await prisma.studentEnrollment.findFirst({
        where: {
          tenantId, schoolId, studentId: student.id,
@@ -104,15 +139,33 @@ Under no circumstances does the server trust client-supplied IDs as proof of aut
          status: EnrollmentStatus.ACTIVE
        }
      });
-     if (!enrollment) throw new ForbiddenException("Student has no active enrollment for this academic year");
+     if (!enrollment) throw new ForbiddenException("Student has no active enrollment for this academic session");
      ```
-   - Eligibility matching:
-     - `enrollment.classId === exam.classId`
-     - If `exam.classArmId` is not null: `enrollment.classArmId === exam.classArmId`
-     - If `exam.campusId` is not null: `enrollment.campusId === exam.campusId`
-   - Attempt ownership: `where: { id: attemptId, studentId: student.id, tenantId, schoolId }`. A student can never read or mutate another student's attempt.
-5. **Administrative Privileges & Scope:**
-   - Users with verified `SUPER_ADMIN` or school-level `ADMIN` roles possess school-wide oversight across all subjects, departments, and arms within their authorized `(tenantId, schoolId)`.
+   - Cohort eligibility matching:
+     - Grade level check: `enrollment.classId === exam.classId`.
+     - Arm check: If `exam.classArmId != null`, `enrollment.classArmId === exam.classArmId`.
+     - Campus check: If `exam.classArmId != null`, `enrollment.campusId === classArm.campusId`.
+   - Exam window availability:
+     - `exam.status IN (CBTExamStatus.PUBLISHED, CBTExamStatus.ACTIVE)`.
+     - `serverNow >= exam.startDateTime && serverNow < exam.endDateTime`.
+   - Attempt ownership:
+     - All attempt reads, answer saves, and submissions strictly filter:
+       `where: { id: attemptId, studentId: student.id, tenantId, schoolId }`.
+     - Client-supplied IDs are selectors only, never authority.
+4. **Administrative Privileges & Boundaries:**
+   - Platform `SUPER_ADMIN`: Possesses cross-tenant administrative authority, but when invoking school-scoped API endpoints, must operate strictly within the target school and tenant (`school.tenantId === requestedTenantId`). Platform role never silently bypasses tenant isolation to cross data between tenants.
+   - `TENANT_ADMIN` & `SCHOOL_ADMIN`: Validated via `TenantMembership` -> `roleAssignments.role.code`. Authorized for all subjects and classes within their organization/school.
+5. **Concrete Authorization Test Suite Matrix:**
+   The automated test suite (`apps/api/test/cbt-authorization.e2e.test.js`) will verify the following 9 test gates:
+   1. *Cross-Tenant Attempt:* Student in Tenant A attempts to start/resume exam in Tenant B $\rightarrow$ HTTP 403 / 404.
+   2. *Cross-School Attempt:* Student in School A attempts exam in School B $\rightarrow$ HTTP 403 / 404.
+   3. *Wrong-Campus Attempt:* Student enrolled on Campus 1 attempts exam targeted to Campus 2 arm $\rightarrow$ HTTP 403 Forbidden.
+   4. *Wrong-Class Attempt:* Student in SS1 attempts SS2 exam $\rightarrow$ HTTP 403 Forbidden.
+   5. *Wrong-Arm Attempt:* Student in SS1-Gold attempts SS1-Diamond exam $\rightarrow$ HTTP 403 Forbidden.
+   6. *Inactive Assignment:* Teacher with `INACTIVE` assignment attempts to create/publish exam $\rightarrow$ HTTP 403 Forbidden.
+   7. *Assistant Teacher Authoring Gate:* Teacher with `ASSISTANT` role attempts to publish exam $\rightarrow$ HTTP 403 Forbidden.
+   8. *Inactive Enrollment:* Student with `WITHDRAWN` or `TRANSFERRED` enrollment attempts to start exam $\rightarrow$ HTTP 403 Forbidden.
+   9. *Cross-Student Attempt Access:* Student B attempts to read or mutate Student A's attempt $\rightarrow$ HTTP 403 / 404.
 
 ### 2.3 Strict Single-Attempt Rule (Approved Parity Scope)
 - Each student is permitted **exactly one attempt per exam**.
@@ -159,48 +212,61 @@ To prevent answer sharing between candidates sitting side-by-side while guarante
   - No 30-second or silent grace period is permitted.
   - The request arrival time is evaluated by the server timestamp at the moment the request enters the database transaction: $\text{serverNow} = \text{new Date()}$.
 
-#### 2.8.1 Deterministic Outcome Matrix for Autosave, Submission, Sweepers, and Races
+#### 2.8.1 Deterministic Outcome Matrix (10 Canonical Concurrency & Lifecycle Scenarios)
 
-| Scenario | Timing Check ($\text{serverNow}$ vs $\text{deadline}$) | Atomic CAS Transition Query | Resulting Attempt Status | Score State | HTTP Response to Client |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Autosave arriving before deadline** | $\text{serverNow} \le \text{deadline}$ | `UPDATE acd_cbt_attempt_answers ... WHERE version = expectedVersion` | `IN_PROGRESS` (unchanged) | In-flight raw answer updated | HTTP 200 `{ success: true, newVersion: version + 1 }` |
-| **Autosave arriving at/after deadline** | $\text{serverNow} > \text{deadline}$ | Rejects update; triggers timeout transition `UPDATE acd_cbt_attempts SET status = 'TIMED_OUT', submit_time = deadline WHERE status = 'IN_PROGRESS'` | `TIMED_OUT` (or already finalized) | Persisted answers scored server-side | HTTP 403 Forbidden `{ error: "EXAM_DEADLINE_EXPIRED", status: "TIMED_OUT", totalScore }` |
-| **Submission arriving before deadline** | $\text{serverNow} \le \text{deadline}$ | `UPDATE acd_cbt_attempts SET status = 'SUBMITTED', submit_time = serverNow WHERE status = 'IN_PROGRESS'` | `GRADED` (objective answers evaluated immediately) | Pure Decimal $\sum \text{points}$, sealed | HTTP 200 `{ success: true, status: "GRADED", totalScore, percentage }` |
-| **Submission arriving after deadline** | $\text{serverNow} > \text{deadline}$ | Rejects late submission; triggers timeout transition `UPDATE acd_cbt_attempts SET status = 'TIMED_OUT', submit_time = deadline WHERE status = 'IN_PROGRESS'` | `TIMED_OUT` (evaluates persisted answers) | Persisted answers scored server-side | HTTP 200 `{ status: "TIMED_OUT", totalScore, percentage, message: "Exam deadline expired. Persisted answers evaluated." }` |
-| **Timeout sweeper racing with student submission** | Concurrency race on `status = 'IN_PROGRESS'` | SQL CAS on `acd_cbt_attempts`: exactly one query obtains row count 1; second receives row count 0 | `GRADED` or `TIMED_OUT` (whichever arrived first) | Scored exactly once by the winning transaction | Winning operation returns sealed result; losing operation fetches and returns the identical sealed result |
-| **Repeated submission / retry (idempotency)** | Already `SUBMITTED`, `GRADED`, or `TIMED_OUT` | Attempt queried by `(examId, studentId)`: already sealed | Status unchanged (`GRADED` or `TIMED_OUT`) | Score unchanged | HTTP 200 `{ success: true, status, totalScore, isFinalized: true }` (zero duplicate scoring) |
-| **Scoring persisted answers after timeout** | Triggered by sweeper or post-deadline request | Iterates all questions in `publishedPayload`; matches against `CBTAttemptAnswer`. Unanswered questions awarded 0.00 | `TIMED_OUT` | Pure Decimal $\sum \text{awardedScore}$ sealed | Guaranteed: Previously saved answers are **never erased**, post-deadline answers are **never admitted**, score is calculated deterministically |
+The engine enforces a single authoritative state machine based on `enum CBTAttemptStatus { IN_PROGRESS, SUBMITTED, TIMED_OUT, CANCELLED }`:
+- **Submission vs Timeout Distinction:** `SUBMITTED` and `TIMED_OUT` are the two definitive terminal scored states. `SUBMITTED` denotes explicit candidate submission before the deadline; `TIMED_OUT` denotes finalization triggered by deadline expiration.
+- **Scored State Verification:** Both terminal states atomically evaluate objective questions, compute `totalScore`, `percentage`, and `isPassed`, and seal the attempt. A separate `GRADED` status is intentionally omitted to prevent ambiguous intermediate states. An attempt is fully graded if and only if `status IN ('SUBMITTED', 'TIMED_OUT') AND totalScore IS NOT NULL`.
+- **Single Winner Rule:** Exactly one database transaction wins the atomic CAS transition `WHERE status = 'IN_PROGRESS'`. Any racing transaction receives row count 0, rolls back any redundant evaluation, rereads the winner's committed row, and returns the identical sealed result.
 
-### 2.9 Autosave & Concurrency Contract (Remediating Legacy Frontend Bug)
-The legacy frontend bug (hardcoded `expectedVersion: 1`) is strictly eliminated by an explicit state machine and contract:
-1. **Initial Version Discovery:**
-   - When an attempt is started or resumed (`POST /attempts/start` or `GET /attempts/:id`), the API returns the current state of all persisted answers:
+| # | Scenario | Pre-Condition & Timing Check | Atomic CAS Execution Query | Resulting Stored Status | Score State | HTTP Response Code & Body |
+| :- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1** | **Start and Resume** | Attempt in `IN_PROGRESS`; $\text{serverNow} \le \text{deadline}$ | Idempotent read / initialization query | `IN_PROGRESS` (unchanged) | Raw answers pre-created at `version: 1, payload: null` | HTTP 200 `{ attemptId, status: "IN_PROGRESS", deadline, presentationPayload, savedAnswers }` |
+| **2** | **First Answer Insertion & Subsequent CAS Updates** | Attempt in `IN_PROGRESS`; $\text{serverNow} \le \text{deadline}$ | `UPDATE acd_cbt_attempt_answers SET answer_payload = $payload, version = version + 1 WHERE attempt_id = $id AND question_id = $qId AND version = $expectedVersion;` | `IN_PROGRESS` (unchanged) | In-flight answer updated; version increments monotonically | HTTP 200 `{ success: true, newVersion: version + 1 }` |
+| **3** | **Concurrent Autosaves for Same Question** | Multiple requests for same $q_1$ with identical `expectedVersion = V` | First query updates row count 1 ($V \rightarrow V+1$); second query receives row count 0 | `IN_PROGRESS` (unchanged) | Winner persists answer; loser does not overwrite | Winner: HTTP 200 `{ success: true, newVersion: V + 1 }`<br>Loser: HTTP 409 Conflict `{ error: "VERSION_CONFLICT", currentVersion: V + 1, currentPayload }` |
+| **4** | **Autosave Arriving At or After Deadline** | Attempt in `IN_PROGRESS`; $\text{serverNow} > \text{deadline}$ | Mutation rejected; triggers atomic timeout: `UPDATE acd_cbt_attempts SET status = 'TIMED_OUT', submitted_at = deadline, total_score = $score, percentage = $pct, is_passed = $pass WHERE id = $id AND status = 'IN_PROGRESS';` | `TIMED_OUT` | Persisted answers evaluated; late answer strictly discarded; missing scored 0.00 | HTTP 403 Forbidden `{ error: "EXAM_DEADLINE_EXPIRED", status: "TIMED_OUT", totalScore, percentage, isPassed }` |
+| **5** | **Submission Arriving Before Deadline** | Attempt in `IN_PROGRESS`; $\text{serverNow} \le \text{deadline}$ | Atomic submit: `UPDATE acd_cbt_attempts SET status = 'SUBMITTED', submitted_at = serverNow, total_score = $score, percentage = $pct, is_passed = $pass WHERE id = $id AND status = 'IN_PROGRESS';` | `SUBMITTED` | Pure Decimal $\sum \text{points}$ scored atomically in transaction; sealed | HTTP 200 `{ success: true, status: "SUBMITTED", totalScore, percentage, isPassed }` |
+| **6** | **Submission Arriving After Deadline** | Attempt in `IN_PROGRESS`; $\text{serverNow} > \text{deadline}$ | Late submit rejected as normal submit; finalized as timeout: `UPDATE acd_cbt_attempts SET status = 'TIMED_OUT', submitted_at = deadline, total_score = $score, percentage = $pct, is_passed = $pass WHERE id = $id AND status = 'IN_PROGRESS';` | `TIMED_OUT` | Persisted answers evaluated; missing scored 0.00; sealed | HTTP 200 `{ status: "TIMED_OUT", totalScore, percentage, isPassed, message: "Deadline expired before submission. Persisted answers evaluated." }` |
+| **7** | **Submission Racing Timeout Worker** | Student `POST /submit` and background worker execute concurrently on `status = 'IN_PROGRESS'` | CAS on `acd_cbt_attempts WHERE status = 'IN_PROGRESS'`: exactly one operation obtains row count 1; second receives row count 0 | `SUBMITTED` (if student wins) or `TIMED_OUT` (if worker wins) | Scored exactly once by winning transaction; losing transaction rereads sealed row | Winning operation returns sealed result; losing operation fetches and returns identical sealed result (zero duplicate scoring) |
+| **8** | **Duplicate Submission / Request Retries (Idempotency)** | Attempt already in `SUBMITTED` or `TIMED_OUT` | CAS `WHERE status = 'IN_PROGRESS'` returns row count 0; triggers read of existing record | Stored status unchanged (`SUBMITTED` or `TIMED_OUT`) | Stored score unchanged (pure read) | HTTP 200 `{ success: true, status, totalScore, percentage, isPassed, isFinalized: true }` |
+| **9** | **Timeout Worker Racing Admin Close / Sweeper** | Multiple background processes or admin actions sweep expired attempts concurrently | CAS `WHERE status = 'IN_PROGRESS'` matches at most one process | `TIMED_OUT` or `CLOSED` | Scored exactly once | Winning process seals attempt; losing sweeper safely no-ops on row count 0 |
+| **10** | **Failed Transaction During Finalization** | Transient database connectivity failure or constraint violation during submit/timeout transaction | Transaction rolls back completely (`ROLLBACK`) | `IN_PROGRESS` (unmodified) | Persisted answers preserved intact at last valid version | HTTP 500 Internal Error / Service Unavailable; attempt remains safely recoverable for immediate retry or next sweeper run |
+
+### 2.9 Autosave & Concurrency Contract (Safe First Insert & Monotonic CAS)
+The legacy frontend bug (hardcoded `expectedVersion: 1`) and first-insert race conditions are completely eliminated:
+
+1. **Safe First Insert via Pre-Creation of Answer Rows:**
+   - When an attempt is started (`POST /attempts/start`), the server generates `CBTAttemptAnswer` records for all questions in the exam within the attempt initialization transaction:
+     `version: 1, answerPayload: null`.
+   - **Benefit:** Every subsequent student autosave is an atomic CAS `UPDATE`, completely eliminating `INSERT` vs `UPDATE` race conditions, compound unique key conflicts (`P2002`), and schema ambiguity.
+2. **Initial Version Discovery & State Loading:**
+   - On start or resume (`POST /attempts/start` or `GET /attempts/:id`), the API returns the full answer state:
      ```json
      {
-       "attempt": { "id": "...", "status": "IN_PROGRESS", "deadline": "..." },
+       "attempt": { "id": "uuid", "status": "IN_PROGRESS", "deadline": "2026-10-28T12:00:00Z" },
        "examPayload": { "questions": [...] },
        "savedAnswers": [
-         { "questionId": "q1", "selectedOptionId": "opt-a", "version": 3 }
+         { "questionId": "q1", "selectedOptionId": "opt-a", "version": 2 },
+         { "questionId": "q2", "selectedOptionId": null, "version": 1 }
        ]
      }
      ```
-   - The frontend stores an in-memory version map: `answerVersions: Map<string, number>`.
-2. **Autosave Dispatch:**
-   - On option selection, the frontend sends:
-     `PUT /api/v1/cbt/student/attempts/:id/answers`
-     Payload: `{ "questionId": "q1", "selectedOptionId": "opt-b", "expectedVersion": 3 }`
-3. **Server Atomic CAS Update:**
+   - Frontend populates an in-memory map: `answerVersions: Map<string, number>`.
+3. **Autosave Dispatch & Sequential Queue:**
+   - When an option is clicked for question $q$, the frontend dispatches:
+     `PUT /api/v1/cbt/student/attempts/:id/answers` with payload `{ "questionId": "q1", "selectedOptionId": "opt-b", "expectedVersion": 2 }`.
+   - Rapid clicks on the same question are buffered in a per-question sequential queue, ensuring requests are sent with strictly monotonic `expectedVersion` values.
+4. **Server Atomic CAS Update:**
    ```sql
    UPDATE acd_cbt_attempt_answers
    SET answer_payload = $payload, version = version + 1, updated_at = NOW()
    WHERE attempt_id = $attemptId AND question_id = $questionId AND version = $expectedVersion;
    ```
-4. **Response & Concurrency Handling:**
-   - **Success (row count == 1):** Server returns `{ "success": true, "newVersion": 4 }`. Frontend updates `answerVersions.set("q1", 4)`.
-   - **Conflict (row count == 0):** Server returns HTTP 409 Conflict with `{ "currentVersion": 4, "currentAnswerPayload": { ... } }`.
-   - **In-Flight Queue:** If a student rapidly toggles options on question $q1$, subsequent clicks are buffered until the in-flight request for $q1$ completes, ensuring requests are dispatched with monotonic `expectedVersion` values.
-5. **Resume & Refresh Safety:**
-   - On page refresh or network reconnect, the client re-fetches `/attempts/:id`, instantly populating the UI with the authoritative persisted selections and current version numbers.
+5. **Response & Concurrency Handling:**
+   - **Success (row count == 1):** Server returns HTTP 200 `{ success: true, newVersion: 3 }`. Client updates `answerVersions.set("q1", 3)`.
+   - **Conflict (row count == 0):** Server returns HTTP 409 Conflict with `{ error: "VERSION_CONFLICT", currentVersion: 3, currentAnswerPayload: { ... } }`. Client updates version map and UI safely.
+6. **Network Reconnect & Resume Safety:**
+   - On page refresh or network reconnect, the client re-fetches `/attempts/:id`, repopulating persisted selections and current versions with zero data loss.
 
 ### 2.10 Assessment Component Lifecycle Boundaries
 
@@ -219,7 +285,7 @@ stateDiagram-v2
    - Component scope matches exam scope `(academicYearId, termId, classId, subjectId, classArmId)`.
    - Total question points equal `AssessmentComponent.maxScore` ($| \sum \text{points} - \text{maxScore} | \le 0.01$).
 3. **Step 3: Publication & Freezing (`PUBLISHED`):** Freezes exam content. Generates immutable `publishedPayload` and sanitized `presentationPayload`. Once published, questions cannot be modified.
-4. **Step 4: Exam Close & Attempt Finalization (`CLOSED`):** Exam window closes. All active attempts are sealed to `GRADED` or `TIMED_OUT`.
+4. **Step 4: Exam Close & Attempt Finalization (`CLOSED`):** Exam window closes. All active attempts are sealed to `SUBMITTED` or `TIMED_OUT`.
 5. **Step 5: Gradebook Compilation (Step 5G Boundary):** Ingestion into `AssessmentScore` is deferred to Step 5G. Zero Gradebook scores are written during Step 5F.
 
 ---
@@ -248,7 +314,6 @@ enum CBTAttemptStatus {
   IN_PROGRESS
   SUBMITTED
   TIMED_OUT
-  GRADED
   CANCELLED
 }
 
@@ -256,7 +321,6 @@ model CBTExam {
   id                    String            @id @default(uuid())
   tenantId              String
   schoolId              String
-  campusId              String?
   academicYearId        String
   termId                String
   subjectId             String
@@ -288,12 +352,11 @@ model CBTExam {
 
   tenant              Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school              School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  campus              Campus?             @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
   academicYear        AcademicYear        @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
   term                AcademicTerm        @relation(fields: [termId], references: [id], onDelete: Restrict)
   subject             Subject             @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
   class               Class?              @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: SetNull)
-  classArm            ClassArm?           @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  classArm            ClassArm?           @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: SetNull)
   author              StaffProfile        @relation(fields: [tenantId, schoolId, authorId], references: [tenantId, schoolId, id], onDelete: Restrict)
   assessmentComponent AssessmentComponent? @relation(fields: [tenantId, schoolId, assessmentComponentId], references: [tenantId, schoolId, id], onDelete: SetNull)
 
@@ -301,7 +364,7 @@ model CBTExam {
   attempts            CBTAttempt[]
 
   @@unique([tenantId, schoolId, id])
-  @@index([tenantId, schoolId, campusId, status])
+  @@index([tenantId, schoolId, status])
   @@index([subjectId, academicYearId, termId])
   @@map("acd_cbt_exams")
 }
@@ -344,7 +407,6 @@ model CBTAttempt {
   id                   String             @id @default(uuid())
   tenantId             String
   schoolId             String
-  campusId             String?
   examId               String
   studentId            String
   status               CBTAttemptStatus   @default(IN_PROGRESS)
@@ -364,7 +426,6 @@ model CBTAttempt {
   student              Student            @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
   tenant               Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school               School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  campus               Campus?            @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
 
   @@unique([examId, studentId])          // Strict Single Attempt Rule
   @@unique([tenantId, schoolId, id])
@@ -377,7 +438,7 @@ model CBTAttemptAnswer {
   id                   String             @id @default(uuid())
   attemptId            String
   questionId           String
-  answerPayload        Json               // e.g. { "selectedOptionId": "..." } or { "selectedOptionIds": ["..."] }
+  answerPayload        Json?              // null on first insert, updated on autosave
   isCorrect            Boolean?
   awardedScore         Decimal?           @db.Decimal(5, 2)
   version              Int                @default(1)

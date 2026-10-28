@@ -49,13 +49,16 @@
       - **Administrative Workflow Governance (`GradebookWorkflowService` & `GradebookWorkflowController`):** Deterministic state machine (`DRAFT` $\rightarrow$ `SUBMITTED` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`), mandatory audit reasons for rejections (`REJECTED`) and unsealing (`REOPENED`), standard competition ranking calculation ($1, 2, 2, 4$ for `classRank` and `armRank`), student published results visibility, historical published record immutability. Verified via 13/13 E2E tests.
       - **Administrative Review & Publication UI (`/dashboard/gradebook-workflow`):** Multi-school/academic context filters, status breakdown metrics, full score inspection modal with student rankings and audit history, inline and modal approval/rejection/publication/reopening actions.
       - **Total Verification Ledger:** 133 / 133 automated tests passing across 8 suites (12 boundary validation unit + 9 results engine unit + 40 config E2E + 22 teacher gradebook E2E + 13 workflow E2E + 17 config frontend + 6 teacher frontend + 14 storage integrity). Zero compilation errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`next build`). Manual browser acceptance completed and confirmed PASSED by owner on 28 October 2026.
-  - [ ] **Step 5F (AUDITED & ARCHITECTED — AWAITING AUTHORIZATION GATE):** Computer-Based Testing (CBT) Examination Engine:
+  - [ ] **Step 5F (AUDITED, CORRECTED & SEALED — AWAITING IMPLEMENTATION AUTHORIZATION):** Computer-Based Testing (CBT) Examination Engine:
     - Legacy CBT Parity Audit: [`docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md) (Inspected & verified at `C:\Users\gbemi\OneDrive\Desktop\schoolOS`)
     - Authoritative Design Contract: [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md)
     - Staged Implementation Plan: [`docs/STEP_5F_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_IMPLEMENTATION_PLAN.md)
-    - Initial Objective Scope: `SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE` (`SUBJECTIVE` reserved in schema enum).
-    - Security & Integrity Architecture: Server-authoritative timer, dual-payload snapshots (`publishedPayload` vs `presentationPayload`), deterministic per-attempt pseudo-randomization (`hash(attemptId, studentId, questionId)`), atomic CAS answer versioning, and pure `Prisma.Decimal` objective scoring.
-    - Gradebook Decoupling: Ingestion pipeline deferred to Step 5G.
+    - Approved Initial Scope: Objective-only (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`; `SUBJECTIVE` reserved in enum).
+    - Single-Attempt Rule: Compound unique constraint `@@unique([examId, studentId])` strictly enforced; retakes/practice modes deferred.
+    - Deterministic Randomization: Questions permuted by `HMAC_SHA256(attemptId, studentId)`; options permuted per question by `HMAC_SHA256(attemptId, questionId)`; relational option IDs preserved for scoring.
+    - Authoritative Timer: Strict deadline `min(availableTo, startedAt + durationMinutes)` with zero grace period; late requests rejected with HTTP 403; atomic CAS race resolution between submit and timeout.
+    - Autosave & CAS Contract: Full version map returned on start/resume; monotonic version increments on save; sequential in-flight client queue preventing stale overwrites; HTTP 409 conflict synchronization.
+    - Gradebook Decoupling: Direct Gradebook writes and score ingestion strictly deferred to Step 5G.
   - [ ] **Step 5G (PENDING — POST-5F MILESTONE):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.
   - [ ] **Step 5H (PENDING — POST-5G MILESTONE):** Lesson Notes & Instructional Supervision — Weekly pedagogical lesson planning, HOD/Admin review, revision requests, and instructional audit tracking.
   - [ ] **Step 5I (PENDING — POST-5H MILESTONE):** Timetable Scheduling & Allocation Grid (Revisiting Preserved Recovery Material) — Re-engaging timetable grid using simplified allocation algorithms, resolving conflicts, and integrating Step 5D.4 recovery material.
@@ -2230,16 +2233,20 @@ The owner completed manual browser verification of SchoolOS v2 Step 5E (Gradeboo
 
 ---
 
-### 9. Step 5F Legacy CBT Audit & Architectural Blueprint Status (Completed 28 October 2026)
+### 9. Step 5F Legacy CBT Audit, Corrections & Implementation Blueprint Status (28 October 2026)
 
 - **Legacy SchoolOS Project Path (Read-Only Reference):** `C:\Users\gbemi\OneDrive\Desktop\schoolOS` (inspected and verified).
 - **SchoolOS v2 Project Path (Target Workspace):** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2` (active workspace).
+- **Design Corrections Resolved & Reconciled:**
+  1. *Deterministic Randomization Contract:* Fully aligned with Step 5E Decision E. Questions shuffled via `HMAC_SHA256(attemptId, studentId)`; options shuffled via `HMAC_SHA256(attemptId, questionId)`; relational UUIDs (`CBTOption.id`) preserved so student payload receives zero answer keys.
+  2. *Authoritative Timer (Zero Grace Period):* Evaluated at server transaction time; requests after deadline are rejected immediately with HTTP 403. Atomic SQL transition resolves timeout vs submit races.
+  3. *Autosave & CAS Concurrency:* Explicit frontend/backend contract tracking integer `version` per question. In-flight client queue prevents stale out-of-order writes; 409 conflict synchronization prevents data loss.
+  4. *Strict Single Attempt Rule:* Enforced via `@@unique([examId, studentId])`. Configurable multi-attempts removed and deferred.
+  5. *Assessment Component Boundary:* Distinct 5-phase lifecycle established (Draft $\rightarrow$ Validation $\rightarrow$ Publication Snapshots $\rightarrow$ Close & Finalization $\rightarrow$ Step 5G Gradebook Compilation). Zero Gradebook writes in Step 5F.
+  6. *Server-Side Authorization:* Full validation of session token, multi-campus scope, student active enrollment, and teacher active assignment. Zero client ID trust.
 - **Artifacts Authored & Sealed:**
-  1. [`docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md) — Comprehensive code-path tracing across legacy controllers, services, database models, frontend portals, and test suites. Complete 15-point parity matrix and defect elimination blueprint.
-  2. [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md) — Complete specification of decoupled CBT examination subsystem, multi-campus scoping, objective question types (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`), dual-payload snapshots, deterministic per-attempt randomization, server-authoritative timer, atomic CAS autosave, pure `Decimal` objective auto-grading, and PostgreSQL constraints.
-  3. [`docs/STEP_5F_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_IMPLEMENTATION_PLAN.md) — 5-stage implementation plan (Stage 1 Schema & Relational Integrity $\rightarrow$ Stage 2 Authoring & Publication $\rightarrow$ Stage 3 Attempt Session & Auto-Grading $\rightarrow$ Stage 4 Frontend Studio & Runner $\rightarrow$ Stage 5 Hardening & Production Build).
-- **Gradebook Boundary Maintained:** Step 5F manages standalone exams, sitting, and grading; Gradebook ingestion remains deferred to Step 5G.
+  1. [`docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md) — Comprehensive code-path tracing, 15-point parity matrix, and legacy defect remediation blueprint.
+  2. [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md) — Authoritative design contract with zero-grace-period timer, deterministic shuffle, atomic CAS autosave, and pure Decimal objective marking.
+  3. [`docs/STEP_5F_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_IMPLEMENTATION_PLAN.md) — 5-stage staged implementation plan with discrete schema, authorization, randomization, concurrency, and scoring verification gates.
 - **Environment & Database Safeguards Confirmed:** Zero schema edits, zero database modifications, zero file changes in legacy project, root `.env` untouched.
-- **Stopping Condition:** Awaiting owner review and authorization of the Step 5F Implementation Plan before starting Stage 1.
-
-
+- **Stopping Condition:** Awaiting owner review and authorization of the corrected Step 5F Implementation Plan before starting Stage 1.

@@ -1,7 +1,7 @@
 # SchoolOS v2 — Step 5F: Computer-Based Testing (CBT) Examination Engine — Staged Implementation Plan
 
-> **DOCUMENT STATUS:** **READY FOR OWNER AUTHORIZATION GATE**  
-> **Preceding Baseline:** Branch `main` at commit [`1093319`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2) (`docs(academics): formally close Step 5E upon owner manual acceptance and record Step 5F readiness`)  
+> **DOCUMENT STATUS:** **AUTHORITATIVE IMPLEMENTATION PLAN (CORRECTED & SEALED — READY FOR AUTHORIZATION)**  
+> **Preceding Baseline:** Branch `main` at commit [`bd850e4`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2) (`docs(cbt): complete Step 5F legacy parity audit, design contract, and staged implementation plan`)  
 > **Authoritative Design Contract:** [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md)  
 > **Legacy CBT Parity Audit:** [`docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md)  
 > **Target Database:** `schoolos_v2_test` (39 tables baseline; additive migration adds 4 CBT tables)  
@@ -28,44 +28,53 @@ flowchart LR
 ### Stage 1: Database Schema & Relational Integrity Tier
 - **Objectives:**
   1. Add 4 Prisma models (`CBTExam`, `CBTQuestion`, `CBTOption`, `CBTAttempt`, `CBTAttemptAnswer`) and 3 enums (`CBTQuestionType`, `CBTExamStatus`, `CBTAttemptStatus`) to `packages/database/prisma/schema.prisma`.
-  2. Generate additive migration `20261028120000_add_cbt_examination_engine` with PostgreSQL check constraints:
+  2. Enforce the **strict single-attempt rule** via `@@unique([examId, studentId])` on `CBTAttempt`.
+  3. Generate additive migration `20261028120000_add_cbt_examination_engine` with PostgreSQL check constraints:
      - `chk_cbt_exam_duration`: `duration_minutes > 0`
      - `chk_cbt_exam_marks`: `total_marks > 0 AND (pass_marks IS NULL OR pass_marks <= total_marks)`
      - `chk_cbt_exam_dates`: `start_date_time < end_date_time`
      - `chk_cbt_question_points`: `points > 0`
      - `chk_cbt_attempt_scores`: `total_score IS NULL OR total_score >= 0`
-  3. Apply migration exclusively to `schoolos_v2_test`.
-  4. Author database integrity test suite `packages/database/test/cbt.integrity.test.js` validating cascade deletes, unique compound indexes, and check constraint rejections.
+  4. Apply migration exclusively to `schoolos_v2_test`.
+  5. Author database integrity test suite `packages/database/test/cbt.integrity.test.js`:
+     - Cascade delete tests: deleting exam removes questions, options, and attempt answers.
+     - Single-attempt unique constraint test: second attempt for same `(examId, studentId)` rejected with PostgreSQL code `23505`.
+     - Check constraint rejection tests: negative points, duration = 0, invalid dates.
 - **Verification Gate:** 100% pass on `cbt.integrity.test.js` and all 102 existing database tests. Zero drift against `schoolos_v2_test`.
 
 ---
 
-### Stage 2: CBT Core Authoring & Publication Engine Tier
+### Stage 2: CBT Core Authoring, Validation & Publication Engine Tier
 - **Objectives:**
   1. Create NestJS module `apps/api/src/modules/cbt/cbt.module.ts`.
-  2. Implement `CBTExamService` for exam lifecycle (`createDraft`, `updateExam`, `closeExam`) with multi-campus scoping and teacher assignment authorization.
+  2. Implement `CBTExamService` for exam lifecycle (`createDraft`, `updateExam`, `closeExam`):
+     - Multi-campus scoping: verifies `tenantId`, `schoolId`, `campusId`.
+     - Teacher assignment authorization: verifies active `TeacherSubjectAssignment` record; rejects unauthorized teachers.
   3. Implement `CBTQuestionService` for syncing questions, options, and points.
   4. Implement `CBTPublicationService`:
-     - Validates that total points sum exactly to `exam.totalMarks` ($\pm 0.01$).
+     - Validates that total question points sum exactly to `exam.totalMarks` and linked `AssessmentComponent.maxScore` ($| \sum \text{points} - \text{maxScore} | \le 0.01$).
      - Enforces that all questions have at least 2 options and valid correct answers.
      - Compiles immutable `publishedPayload` (with answer keys) and `presentationPayload` (answer keys stripped).
      - Atomically transitions status to `PUBLISHED` and logs immutable audit action.
-  5. Expose REST endpoints under `/api/v1/cbt/admin` and `/api/v1/cbt/teacher`.
-- **Verification Gate:** Author `apps/api/test/cbt-authoring.e2e.test.js` (testing draft creation, points mismatch rejection, atomic publication, and payload secrecy).
+  5. Expose REST endpoints under `/api/v1/cbt/exams`.
+- **Verification Gate:** Author `apps/api/test/cbt-authoring.e2e.test.js` (validating draft creation, teacher scope authorization, points mismatch rejection, atomic publication, and payload secrecy).
 
 ---
 
 ### Stage 3: Student Attempt Session, Randomization & Objective Auto-Grading Engine Tier
 - **Objectives:**
-  1. Implement `CBTRandomizerService`:
-     - Deterministic pseudo-random permutation seeded by `hash(attemptId + studentId + questionId)` (Decision E).
-     - Resumption invariance: refresh re-derives the identical question and option order.
+  1. Implement `CBTRandomizerService` (Decision E):
+     - Question permutation: deterministic Fisher-Yates shuffle seeded by $\text{HMAC\_SHA256}(\text{attemptId}, \text{studentId})$.
+     - Option permutation: deterministic Fisher-Yates shuffle seeded by $\text{HMAC\_SHA256}(\text{attemptId}, q.\text{id})$.
+     - Preserves relational `CBTOption.id` for objective scoring.
+     - Resumption invariance: browser refresh re-derives identical order.
   2. Implement `CBTAttemptService`:
-     - `startAttempt`: Verifies student enrollment, class/arm scope, and active exam window. Returns sanitized `presentationPayload`.
-     - `saveAnswer`: Computes server deadline ($\min(\text{endDateTime}, \text{startedAt} + \text{duration}))$. Rejects late saves with 30s grace period. Enforces atomic Compare-And-Swap (CAS) version increments.
-     - `submitAttempt`: Atomically updates status to `SUBMITTED`, evaluates objective answers (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`), computes final `Decimal` score, transitions to `GRADED`.
+     - `startAttempt`: Verifies student enrollment, class/arm scope, and active exam window. Returns sanitized `presentationPayload` and existing `savedAnswers` with integer versions. Enforces single-attempt rule.
+     - `saveAnswer`: Computes server deadline $\min(\text{endDateTime}, \text{startedAt} + \text{duration})$. Enforces **zero grace period**; rejects late requests immediately with HTTP 403. Executes atomic CAS:
+       `UPDATE acd_cbt_attempt_answers SET answer_payload = $payload, version = version + 1 WHERE id = $id AND version = $expectedVersion`.
+     - `submitAttempt`: Atomically transitions status `IN_PROGRESS -> SUBMITTED`. Evaluates objective answers (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`). Computes pure `Prisma.Decimal` score and percentage. Transitions to `GRADED`.
   3. Expose REST endpoints under `/api/v1/cbt/student`.
-- **Verification Gate:** Author unit test suite `apps/api/test/cbt-marking.unit.test.js` (100% objective grading accuracy) and `apps/api/test/cbt-attempt-security.e2e.test.js` (timer expiration, CAS concurrency, student isolation).
+- **Verification Gate:** Author unit test suite `apps/api/test/cbt-marking.unit.test.js` (100% objective grading accuracy), `apps/api/test/cbt-randomization.unit.test.js` (reproducibility and secrecy), and `apps/api/test/cbt-attempt.e2e.test.js` (zero-grace-period timer rejection, CAS version increments, atomic race resolution).
 
 ---
 
@@ -79,7 +88,7 @@ flowchart LR
   2. Author Student Examination Center (`apps/web/src/app/dashboard/cbt/student/page.tsx` or `/student/cbt`):
      - Active exam list with "Start Exam" confirmation modal.
      - Focused examination canvas: fixed top countdown timer with 5m/1m color warnings.
-     - Touch-friendly option cards with instantaneous autosave indicator.
+     - In-flight autosave queue: buffers option selections per question, sending monotonic `expectedVersion` values and resolving 409 conflicts safely.
      - Collapsible question drawer with Answered, Flagged, and Unanswered pills.
      - Safe submission modal with answered questions summary.
      - Offline detection banner with automatic reconnection retries.
@@ -89,7 +98,7 @@ flowchart LR
 
 ---
 
-### Stage 5: Monorepo Production Build & Full Verification Gate
+### Stage 5: Monorepo Production Build & Full Hardening Gate
 - **Objectives:**
   1. Run full automated regression suites across database, API, and web.
   2. Verify production bundle compilation (`tsc` on API, `next build` on web).

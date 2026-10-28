@@ -1,0 +1,108 @@
+# SchoolOS v2 — Step 5F: Computer-Based Testing (CBT) Examination Engine — Staged Implementation Plan
+
+> **DOCUMENT STATUS:** **READY FOR OWNER AUTHORIZATION GATE**  
+> **Preceding Baseline:** Branch `main` at commit [`1093319`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2) (`docs(academics): formally close Step 5E upon owner manual acceptance and record Step 5F readiness`)  
+> **Authoritative Design Contract:** [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md)  
+> **Legacy CBT Parity Audit:** [`docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md)  
+> **Target Database:** `schoolos_v2_test` (39 tables baseline; additive migration adds 4 CBT tables)  
+> **Scope Boundary:** Planning document only. **No implementation or code edits may commence until explicit owner authorization.**
+
+---
+
+## 1. Execution Philosophy & Phased Milestones
+
+Step 5F implements an independent, secure Computer-Based Testing (CBT) examination subsystem in SchoolOS v2. To ensure zero risk to existing accepted features and zero database corruption, implementation is divided into **5 sequential stages**:
+
+```mermaid
+flowchart LR
+    S1[Stage 1: Schema & DB Integrity] --> S2[Stage 2: Authoring & Publication]
+    S2 --> S3[Stage 3: Attempt & Grading Engine]
+    S3 --> S4[Stage 4: Frontend Studio & Runner]
+    S4 --> S5[Stage 5: Full Hardening & Audit]
+```
+
+---
+
+## 2. Detailed Staged Execution Plan
+
+### Stage 1: Database Schema & Relational Integrity Tier
+- **Objectives:**
+  1. Add 4 Prisma models (`CBTExam`, `CBTQuestion`, `CBTOption`, `CBTAttempt`, `CBTAttemptAnswer`) and 3 enums (`CBTQuestionType`, `CBTExamStatus`, `CBTAttemptStatus`) to `packages/database/prisma/schema.prisma`.
+  2. Generate additive migration `20261028120000_add_cbt_examination_engine` with PostgreSQL check constraints:
+     - `chk_cbt_exam_duration`: `duration_minutes > 0`
+     - `chk_cbt_exam_marks`: `total_marks > 0 AND (pass_marks IS NULL OR pass_marks <= total_marks)`
+     - `chk_cbt_exam_dates`: `start_date_time < end_date_time`
+     - `chk_cbt_question_points`: `points > 0`
+     - `chk_cbt_attempt_scores`: `total_score IS NULL OR total_score >= 0`
+  3. Apply migration exclusively to `schoolos_v2_test`.
+  4. Author database integrity test suite `packages/database/test/cbt.integrity.test.js` validating cascade deletes, unique compound indexes, and check constraint rejections.
+- **Verification Gate:** 100% pass on `cbt.integrity.test.js` and all 102 existing database tests. Zero drift against `schoolos_v2_test`.
+
+---
+
+### Stage 2: CBT Core Authoring & Publication Engine Tier
+- **Objectives:**
+  1. Create NestJS module `apps/api/src/modules/cbt/cbt.module.ts`.
+  2. Implement `CBTExamService` for exam lifecycle (`createDraft`, `updateExam`, `closeExam`) with multi-campus scoping and teacher assignment authorization.
+  3. Implement `CBTQuestionService` for syncing questions, options, and points.
+  4. Implement `CBTPublicationService`:
+     - Validates that total points sum exactly to `exam.totalMarks` ($\pm 0.01$).
+     - Enforces that all questions have at least 2 options and valid correct answers.
+     - Compiles immutable `publishedPayload` (with answer keys) and `presentationPayload` (answer keys stripped).
+     - Atomically transitions status to `PUBLISHED` and logs immutable audit action.
+  5. Expose REST endpoints under `/api/v1/cbt/admin` and `/api/v1/cbt/teacher`.
+- **Verification Gate:** Author `apps/api/test/cbt-authoring.e2e.test.js` (testing draft creation, points mismatch rejection, atomic publication, and payload secrecy).
+
+---
+
+### Stage 3: Student Attempt Session, Randomization & Objective Auto-Grading Engine Tier
+- **Objectives:**
+  1. Implement `CBTRandomizerService`:
+     - Deterministic pseudo-random permutation seeded by `hash(attemptId + studentId + questionId)` (Decision E).
+     - Resumption invariance: refresh re-derives the identical question and option order.
+  2. Implement `CBTAttemptService`:
+     - `startAttempt`: Verifies student enrollment, class/arm scope, and active exam window. Returns sanitized `presentationPayload`.
+     - `saveAnswer`: Computes server deadline ($\min(\text{endDateTime}, \text{startedAt} + \text{duration}))$. Rejects late saves with 30s grace period. Enforces atomic Compare-And-Swap (CAS) version increments.
+     - `submitAttempt`: Atomically updates status to `SUBMITTED`, evaluates objective answers (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`), computes final `Decimal` score, transitions to `GRADED`.
+  3. Expose REST endpoints under `/api/v1/cbt/student`.
+- **Verification Gate:** Author unit test suite `apps/api/test/cbt-marking.unit.test.js` (100% objective grading accuracy) and `apps/api/test/cbt-attempt-security.e2e.test.js` (timer expiration, CAS concurrency, student isolation).
+
+---
+
+### Stage 4: Frontend Exam Studio & Interactive Student Test Runner Tier
+- **Objectives:**
+  1. Author Admin/Teacher Exam Studio (`apps/web/src/app/dashboard/cbt/page.tsx`):
+     - Academic context filters, exam listing, status cards.
+     - Multi-step exam creation modal.
+     - Interactive question composer with dynamic options and live point sum validator bar.
+     - Single-click atomic publication with feedback alerts.
+  2. Author Student Examination Center (`apps/web/src/app/dashboard/cbt/student/page.tsx` or `/student/cbt`):
+     - Active exam list with "Start Exam" confirmation modal.
+     - Focused examination canvas: fixed top countdown timer with 5m/1m color warnings.
+     - Touch-friendly option cards with instantaneous autosave indicator.
+     - Collapsible question drawer with Answered, Flagged, and Unanswered pills.
+     - Safe submission modal with answered questions summary.
+     - Offline detection banner with automatic reconnection retries.
+  3. Author Teacher Monitoring UI (`apps/web/src/app/dashboard/cbt/teacher/page.tsx`):
+     - Real-time candidate attempt progress table and score summaries.
+- **Verification Gate:** Author `apps/web/test/cbt-studio.frontend.test.mjs` and `apps/web/test/cbt-runner.frontend.test.mjs`.
+
+---
+
+### Stage 5: Monorepo Production Build & Full Verification Gate
+- **Objectives:**
+  1. Run full automated regression suites across database, API, and web.
+  2. Verify production bundle compilation (`tsc` on API, `next build` on web).
+  3. Prepare comprehensive manual browser testing guide for owner acceptance.
+  4. Create Git checkpoint commit on `main`.
+- **Verification Gate:** Zero errors across all test suites, zero TypeScript compiler errors, clean Next.js build.
+
+---
+
+## 3. Strict Guardrails & Safety Protocols
+
+1. **`schoolos_v2_test` Only:** All migrations and tests execute exclusively against `schoolos_v2_test`.
+2. **Frozen `schoolos_v2_dev` Baseline:** Untouched at all times.
+3. **Legacy SchoolOS Project:** Untouched; strictly read-only behavioral reference.
+4. **Step 5G Boundary:** Zero writes to `AssessmentScore` or `GradebookSubmission` during Step 5F.
+5. **No Schema Edits Before Authorization:** Stage 1 will only begin after the owner explicitly approves this implementation plan.

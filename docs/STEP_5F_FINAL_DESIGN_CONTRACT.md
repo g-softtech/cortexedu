@@ -232,6 +232,84 @@ The engine enforces a single authoritative state machine based on `enum CBTAttem
 | **9** | **Timeout Worker Racing Admin Close / Sweeper** | Multiple background processes or admin actions sweep expired attempts concurrently | CAS `WHERE status = 'IN_PROGRESS'` matches at most one process | `TIMED_OUT` or `CLOSED` | Scored exactly once | Winning process seals attempt; losing sweeper safely no-ops on row count 0 |
 | **10** | **Failed Transaction During Finalization** | Transient database connectivity failure or constraint violation during submit/timeout transaction | Transaction rolls back completely (`ROLLBACK`) | `IN_PROGRESS` (unmodified) | Persisted answers preserved intact at last valid version | HTTP 500 Internal Error / Service Unavailable; attempt remains safely recoverable for immediate retry or next sweeper run |
 
+#### 2.8.2 Authoritative Scoring, Percentage & Pass Determination Formulas
+
+In strict accordance with Step 5E decimal arithmetic conventions:
+1. **Objective Answer Scoring Engine:**
+   - **`SINGLE_CHOICE`:** If `selectedOptionId === question.correctOptionId`, then $\text{awardedScore} = q.\text{points}$; otherwise $0.00$.
+   - **`MULTIPLE_CHOICE`:** All-or-nothing evaluation. If and only if the candidate's selected option IDs set matches the authoritative `correctOptionIds` set exactly ($\text{Selected} = \text{Correct}$), then $\text{awardedScore} = q.\text{points}$; otherwise $0.00$.
+   - **`TRUE_FALSE`:** If `selectedOptionId === question.correctOptionId`, then $\text{awardedScore} = q.\text{points}$; otherwise $0.00$.
+   - **Unanswered / Null Selections:** If an answer row has `answerPayload == null` or an option is unselected, $\text{awardedScore} = 0.00$.
+2. **Total Score Accumulation:**
+   $$\text{totalScore} = \sum_{q \in \text{Questions}} \text{awardedScore}_q$$
+   Stored as `Prisma.Decimal(5, 2)`.
+3. **Percentage Formula (Exact Decimal Half-Up):**
+   $$\text{percentage} = \text{new Decimal}(\text{totalScore}).\text{dividedBy}(\text{exam.totalMarks}).\text{times}(100).\text{toDecimalPlaces}(2, \text{Decimal.ROUND\_HALF\_UP})$$
+   - Division by `exam.totalMarks` is guaranteed mathematically safe and non-zero by PostgreSQL check constraint `chk_cbt_exam_marks (total_marks > 0)`.
+   - Result is clamped to $[0.00, 100.00]$ and stored as `Prisma.Decimal(5, 2)`.
+4. **Pass Determination (`isPassed`):**
+   - If `exam.passMarks` is configured (`exam.passMarks != null`):
+     $$\text{isPassed} = \text{totalScore} \ge \text{exam.passMarks}$$
+   - If `exam.passMarks` is omitted (`exam.passMarks == null`):
+     $$\text{isPassed} = \text{percentage} \ge 50.00 \quad (\text{Standard 50.00\% baseline})$$
+
+#### 2.8.3 State Machine Specification for `CANCELLED` Status
+
+`CBTAttemptStatus.CANCELLED` represents administrative nullification and is governed by strict lifecycle rules:
+1. **Authorized Actor:** Only a School Administrator or Tenant Administrator holding `CBT_EXAM_MANAGE` permissions may cancel an attempt. Teachers and students are strictly barred from transitioning an attempt to `CANCELLED`.
+2. **Permitted Source States:** An attempt may be transitioned to `CANCELLED` from `IN_PROGRESS`, `SUBMITTED`, or `TIMED_OUT`.
+3. **Endpoint & Mandatory Reason:**
+   - Route: `POST /api/v1/cbt/exams/:examId/attempts/:id/cancel`
+   - Payload: `{ "reason": string }` (minimum 5 characters; rejects blank or missing reason with HTTP 400).
+4. **Relational & Downstream Impact:**
+   - Attempt row is updated to `status = 'CANCELLED'`.
+   - Existing score values (`totalScore`, `percentage`) are retained for statutory audit purposes, but the attempt is flagged inactive.
+   - **Step 5G Boundary:** Cancelled attempts are **strictly ignored** by the downstream Step 5G Gradebook compilation pipeline and will never create or overwrite `AssessmentScore` records.
+   - **Single Attempt Invariant:** Cancellation frees the student from active attempt blocking only if explicitly authorized by an administrative reset action; otherwise `@@unique([examId, studentId])` preserves the historical audit trail.
+5. **Immutable Audit Trail:**
+   - The operation writes an audit row to `SecurityAuditLog` recording `actorUserId`, `tenantId`, `schoolId`, `attemptId`, `reason`, and timestamp.
+
+#### 2.8.4 Atomic Finalization Transaction Architecture & Answer Freeze
+
+1. **Single PostgreSQL Transaction:**
+   All scoring, status transition, timestamping, and score persistence execute inside a single transactional block:
+   ```typescript
+   await prisma.$transaction(async (tx) => {
+     // Step A: Atomic CAS lock on attempt
+     const attempt = await tx.cbtAttempt.findFirst({
+       where: { id: attemptId, status: CBTAttemptStatus.IN_PROGRESS }
+     });
+     if (!attempt) return null; // Losing race or already finalized
+     
+     // Step B: Authoritative evaluation against publishedPayload
+     const { totalScore, percentage, isPassed } = evaluateObjectiveAnswers(exam.publishedPayload, attempt.answers);
+     
+     // Step C: Terminal transition & seal
+     return await tx.cbtAttempt.update({
+       where: { id: attemptId },
+       data: {
+         status: targetStatus, // SUBMITTED or TIMED_OUT
+         submittedAt: submitTimestamp,
+         totalScore,
+         percentage,
+         isPassed
+       }
+     });
+   }, { timeout: 10000, maxWait: 5000 });
+   ```
+2. **Transaction Failure & Safe Recovery:**
+   - If a constraint fails or connectivity drops before commit, PostgreSQL rolls back all writes within `tx`.
+   - The attempt remains in `IN_PROGRESS`.
+   - Answers saved in earlier autosave transactions remain completely untouched and uncorrupted.
+   - Zero half-finalized attempts can ever exist.
+3. **Post-Finalization Answer Freeze:**
+   - Once committed to `SUBMITTED`, `TIMED_OUT`, or `CANCELLED`, any subsequent autosave request (`PUT /answers`) is rejected immediately with HTTP 403 Forbidden.
+   - Database update query includes `WHERE attempt_id = $id AND (SELECT status FROM acd_cbt_attempts WHERE id = $id) = 'IN_PROGRESS'`, providing a database-level backstop that returns 0 rows affected even if application checks fail.
+4. **Losing Concurrent Operation Rereads Authoritative Result:**
+   - If student submit races with a timeout sweeper or retry, the losing operation receives `null` from Step A.
+   - It performs an idempotent read: `tx.cbtAttempt.findUnique({ where: { id: attemptId } })`.
+   - It returns the authoritative winner's result with HTTP 200 `{ success: true, status, totalScore, percentage, isPassed, isFinalized: true }`.
+
 ### 2.9 Autosave & Concurrency Contract (Safe First Insert & Monotonic CAS)
 The legacy frontend bug (hardcoded `expectedVersion: 1`) and first-insert race conditions are completely eliminated:
 

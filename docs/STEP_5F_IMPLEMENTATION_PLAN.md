@@ -50,10 +50,12 @@ flowchart LR
      - **Step 5: Additive Schema Edit & Migration Generation:**
        - Append the 4 CBT models and 3 enums to `packages/database/prisma/schema.prisma`.
        - Create directory `packages/database/prisma/migrations/20261028120000_add_cbt_examination_engine/`.
-       - Generate pure additive SQL without interactive prompts:
+       - Generate pure additive SQL without shadow database or interactive prompts:
          ```powershell
-         npx prisma migrate diff --from-migrations packages/database/prisma/migrations --to-schema-datamodel packages/database/prisma/schema.prisma --script > packages/database/prisma/migrations/20261028120000_add_cbt_examination_engine/migration.sql
+         $env:DATABASE_URL="postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test"
+         pnpm --filter @schoolos/database exec prisma migrate diff --from-url "$env:DATABASE_URL" --to-schema-datamodel ./prisma/schema.prisma --script > packages/database/prisma/migrations/20261028120000_add_cbt_examination_engine/migration.sql
          ```
+       - *(Prerequisite Analysis: `prisma migrate diff` with `--from-migrations` strictly requires `--shadow-database-url`. Using `--from-url "$env:DATABASE_URL"` compares the clean 39-table `schoolos_v2_test` catalog directly against `./prisma/schema.prisma` completely read-only, producing the identical additive SQL without creating or requiring a shadow database).*
      - **Step 6: SQL Inspection & Constraint Injection:** Inspect the generated SQL file and append the 5 verified PostgreSQL check constraints (`chk_cbt_exam_duration`, `chk_cbt_exam_marks`, `chk_cbt_exam_dates`, `chk_cbt_question_points`, `chk_cbt_attempt_scores`).
      - **Step 7: Non-Interactive Migration Deployment:** Apply the approved migration strictly to `schoolos_v2_test`:
        ```powershell

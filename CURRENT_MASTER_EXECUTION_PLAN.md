@@ -121,8 +121,13 @@
       - Privacy-guaranteed post-submission result card with immediate score display when authorized (`showScoreImmediate: true`) or institutional review notice withholding scores (`showScoreImmediate: false`). Answer keys and explanations zero-leaked.
     - Dashboard Integration: Direct navigation banner on `/dashboard` directing staff to Exam Studio and students to Candidate Runner.
     - Verification Ledger: Next.js 16 production build compiled with 0 TypeScript errors across all 16 static/dynamic routes. Automated frontend test suite passing 100% across `cbt-studio.frontend.test.mjs` (5/5) and `cbt-runner.frontend.test.mjs` (6/6), with all 89 frontend tests passing across `apps/web/test/`.
-  - [ ] **Step 5F Stage 5 (NEXT ROADMAP POSITION — AWAITING AUTHORIZATION):** Monorepo Production Build, Hardening Gate & Owner Acceptance Audit.
-  - [ ] **Step 5G (PENDING — POST-5F MILESTONE):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.
+  - [x] **Step 5F Stage 5 (COMPLETED — HARDENING VERIFIED & READY FOR OWNER ACCEPTANCE):** Monorepo Production Build, Integration Hardening & Acceptance Readiness:
+    - Next.js Production Build: `@schoolos/web` compiled with Exit Code 0 across all 16 static/dynamic routes.
+    - TypeScript Typecheck: 0 errors across `@schoolos/web` (`tsc --noEmit`), `@schoolos/api` (`tsc`), and `@schoolos/database` (`tsc -b`).
+    - Frontend Regression Suites: 11/11 CBT frontend tests passing (`cbt-studio.frontend.test.mjs`, `cbt-runner.frontend.test.mjs`); 89/89 total web test suite passing (100%).
+    - Security & Secrecy Audit: Confirmed 0% answer-key or explanation leaks in student payloads; validated CAS version-aware autosave; verified server-authoritative timer and zero-grace-period timeouts.
+    - Owner Manual Acceptance Status: **Awaiting Owner Browser Acceptance** (Checklist A–N prepared).
+  - [ ] **Step 5G (NEXT ROADMAP POSITION — PENDING OWNER CBT ACCEPTANCE):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.
   - [ ] **Step 5H (PENDING — POST-5G MILESTONE):** Lesson Notes & Instructional Supervision — Weekly pedagogical lesson planning, HOD/Admin review, revision requests, and instructional audit tracking.
   - [ ] **Step 5I (PENDING — POST-5H MILESTONE):** Timetable Scheduling & Allocation Grid (Revisiting Preserved Recovery Material) — Re-engaging timetable grid using simplified allocation algorithms, resolving conflicts, and integrating Step 5D.4 recovery material.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.

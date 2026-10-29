@@ -1,11 +1,11 @@
 # SchoolOS v2 — Step 5F: Computer-Based Testing (CBT) Examination Engine — Staged Implementation Plan
 
-> **DOCUMENT STATUS:** **STAGE 2 COMPLETED & VERIFIED ON MAIN (CBT EXAM AUTHORING, VALIDATION, PUBLICATION & ANSWER-KEY SECRECY VERIFIED)**  
+> **DOCUMENT STATUS:** **STAGE 4 COMPLETED & VERIFIED ON MAIN (CBT EXAM STUDIO, QUESTION BUILDER, CANDIDATE RUNNER & OPTIMISTIC AUTOSAVE UI VERIFIED)**  
 > **Preceding Baseline:** Branch `main` at commit [`e2437ec`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2)  
 > **Authoritative Design Contract:** [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md)  
 > **Legacy CBT Parity Audit:** [`docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md)  
 > **Target Database:** `schoolos_v2_test` (44 tables verified; 14 applied migrations)  
-> **Scope Boundary:** Stage 1 & Stage 2 completed. Stages 3–5 require sequential authorization.
+> **Scope Boundary:** Stages 1–4 completed. Stage 5 full hardening & audit pending.
 
 ---
 
@@ -124,23 +124,28 @@ flowchart LR
 
 ---
 
-### Stage 4: Frontend Exam Studio & Interactive Student Test Runner Tier (NEXT ROADMAP POSITION — AWAITING AUTHORIZATION)
-- **Objectives:**
-  1. Author Admin/Teacher Exam Studio (`apps/web/src/app/dashboard/cbt/page.tsx`):
-     - Academic context filters, exam listing, status cards.
-     - Multi-step exam creation modal.
-     - Interactive question composer with dynamic options and live point sum validator bar.
-     - Single-click atomic publication with feedback alerts.
-  2. Author Student Examination Center (`apps/web/src/app/dashboard/cbt/student/page.tsx` or `/student/cbt`):
-     - Active exam list with "Start Exam" confirmation modal.
-     - Focused examination canvas: fixed top countdown timer with 5m/1m color warnings.
-     - In-flight autosave queue: buffers option selections per question, sending monotonic `expectedVersion` values and resolving 409 conflicts safely.
-     - Collapsible question drawer with Answered, Flagged, and Unanswered pills.
-     - Safe submission modal with answered questions summary.
-     - Offline detection banner with automatic reconnection retries.
-  3. Author Teacher Monitoring UI (`apps/web/src/app/dashboard/cbt/teacher/page.tsx`):
-     - Real-time candidate attempt progress table and score summaries.
-- **Verification Gate:** Author `apps/web/test/cbt-studio.frontend.test.mjs` and `apps/web/test/cbt-runner.frontend.test.mjs`.
+### Stage 4: Frontend Exam Studio & Interactive Student Test Runner Tier (COMPLETED & VERIFIED ON MAIN)
+- **Delivered Deliverables & Implementation:**
+  1. Author Admin/Teacher Exam Studio (`apps/web/src/app/dashboard/cbt/exams/page.tsx`):
+     - Filterable examination list with status badges (`DRAFT`, `PUBLISHED`, `CLOSED`), time windows, and total/pass marks.
+     - Multi-step draft exam creation modal with academic context bindings (academic year, term, subject, class, arm, assessment component).
+     - Interactive objective question composer supporting `SINGLE_CHOICE`, `MULTIPLE_CHOICE`, and `TRUE_FALSE` with dynamic choice management, option ordering, points allocation, and live total point validation bar.
+     - Strict exclusion of subjective questions per Step 5F scope boundary.
+     - Atomic publication trigger with point-matching validation alerts and confirmation modal.
+     - Exam closure action with preserved snapshot audit retention.
+  2. Author Student Examination Center & Portal (`apps/web/src/app/dashboard/cbt/page.tsx`):
+     - Active published examination catalog with metadata badges, time windows, and start examination trigger.
+     - Pre-flight examination start modal explaining timer rules, continuous autosave, and strict deadline.
+     - Integration with `POST /api/v1/cbt/student/attempts/start` navigating candidates directly to `/cbt/runner/[attemptId]`.
+     - Staff navigation banner with direct access to Teacher Exam Studio.
+  3. Author Student Examination Runner (`apps/web/src/app/cbt/runner/[attemptId]/page.tsx`):
+     - Full-screen focused candidate testing canvas with question navigation palette (answered, current, unanswered pills, flagged for review).
+     - Server-authoritative countdown timer with persistent remaining time calculation, urgent visual warnings (< 5 min amber, < 1 min emergency pulse), and automatic submission on expiration.
+     - Debounced concurrency-safe autosave with CAS optimistic locking (`expectedVersion`), in-flight status indicators (`saving`, `saved`, `conflict`, `error`), pending buffer queue, and automatic retry.
+     - Safe attempt finalization review modal showing completion statistics and unanswered warnings.
+     - Privacy-guaranteed post-submission result card with immediate score display when authorized (`showScoreImmediate: true`) or institutional review notice withholding scores (`showScoreImmediate: false`). Answer keys and explanations zero-leaked.
+  4. Dashboard Integration: Direct navigation banner on `/dashboard` directing staff to Exam Studio and students to Candidate Runner.
+- **Verification Gate (PASSED):** Next.js 16 production build (`pnpm --filter @schoolos/web build`) compiled with 0 TypeScript errors across all 16 static/dynamic routes. Direct frontend test coverage clean across `cbt-studio.frontend.test.mjs` (5/5) and `cbt-runner.frontend.test.mjs` (6/6), with all 89 web frontend tests passing (100%).
 
 ---
 

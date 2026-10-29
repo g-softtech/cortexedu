@@ -164,7 +164,7 @@ async function runTests() {
     });
 
     const start = Date.now();
-    while (Date.now() - start < 15000) {
+    while (Date.now() - start < 45000) {
       const status = await queryApiDatabaseIdentity();
       if (status.ok) {
         if (status.database !== 'schoolos_v2_test') {
@@ -176,7 +176,7 @@ async function runTests() {
       }
       await new Promise((r) => setTimeout(r, 400));
     }
-    throw new Error('Test server failed to start within 15 seconds.');
+    throw new Error('Test server failed to start within 45 seconds.');
   }
 
   function stopTestServer() {

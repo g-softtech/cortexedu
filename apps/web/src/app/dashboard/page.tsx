@@ -21,7 +21,8 @@ import {
   GraduationCap,
   GitCompare,
   Percent,
-  Sparkles
+  Sparkles,
+  Laptop
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -765,6 +766,55 @@ export default function DashboardPage() {
             <ArrowRight size={16} />
           </button>
         </div>
+      </section>
+
+      {/* Step 5F Stage 4: Computer-Based Testing (CBT) Quick Access Banner */}
+      <section className="glass-panel" style={{
+        padding: '1.25rem 1.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.12) 0%, rgba(20, 184, 166, 0.12) 100%)',
+        border: '1px solid rgba(217, 119, 6, 0.35)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '10px',
+            background: 'rgba(217, 119, 6, 0.2)',
+            border: '1px solid var(--gold-primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#FDE68A'
+          }}>
+            <Laptop size={22} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              Computer-Based Testing (CBT) Engine
+              <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(217, 119, 6, 0.2)', color: '#D2AD36', border: '1px solid rgba(217, 119, 6, 0.4)' }}>
+                Step 5F Engine
+              </span>
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Author Objective Exams, Shuffle Options, Enforce Deadlines, and Stream Real-time Graded Candidate Assessments
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="nav-cbt-studio-btn"
+          onClick={() => router.push('/dashboard/cbt/exams')}
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
+        >
+          <span>Open Exam Studio</span>
+          <ArrowRight size={16} />
+        </button>
       </section>
       </>
       )}

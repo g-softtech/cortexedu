@@ -101,9 +101,27 @@
       - Objective Auto-Grading Engine: Exact all-or-nothing matching for `MULTIPLE_CHOICE` (all correct options and zero incorrect options must be selected to earn points; partial selections earn 0.00); binary evaluation for `SINGLE_CHOICE` and `TRUE_FALSE`; unanswered questions score 0.00. Decimal score and percentage calculated with half-up 2-decimal rounding.
       - Server-Authoritative Timer & Zero Grace Period: Effective deadline calculated as $\min(\text{endDateTime}, \text{startedAt} + \text{durationMinutes})$. Late answer saves arriving after deadline are rejected with 403 `EXAM_DEADLINE_EXPIRED` and transition attempt to `TIMED_OUT`. Late submissions finalize as `TIMED_OUT`.
       - Candidate Privacy: Students can only access their own attempts and results. Cross-student reads or writes rejected with 403 Forbidden. Results endpoint withholds scores if `showScoreImmediate: false` and never leaks question-level answers.
-    - Verification Ledger: 43/43 tests passing in `apps/api/test/cbt-attempt.e2e.test.js` with 100% fixture teardown. Full CBT API test suite passing across all tiers (68/68 CBT API tests: 25 authoring + 43 attempt, plus 12 CBT database integrity tests = 80 CBT tests total). Zero compilation errors in `@schoolos/api` (`tsc`) and `@schoolos/database` (`tsc -b`).
-  - [ ] **Step 5F Stage 4 (NEXT ROADMAP POSITION — AWAITING AUTHORIZATION):** Frontend CBT Runner & Exam Studio UI (`/dashboard/cbt/exams`, `/cbt/runner/[attemptId]`).
-  - [ ] **Step 5F Stage 5 (PENDING):** Hardening, End-to-End Audit & Phase Gate Verification.
+  - [x] **Step 5F Stage 4 (COMPLETED & VERIFIED ON MAIN):** Frontend Exam Studio, Interactive Student Test Runner & Concurrency-Safe Autosave UI Tier:
+    - Author Admin/Teacher Exam Studio (`apps/web/src/app/dashboard/cbt/exams/page.tsx`):
+      - Filterable examination list with status badges (`DRAFT`, `PUBLISHED`, `CLOSED`), time windows, and total/pass marks.
+      - Multi-step draft exam creation modal with academic context bindings (year, term, subject, class, arm, assessment component).
+      - Interactive objective question composer (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`) with choice management, option ordering, points allocation, and live total point validation bar.
+      - Atomic publication trigger with point-matching validation alerts and confirmation modal.
+      - Exam closure action with preserved snapshot audit retention.
+    - Author Student Examination Center & Portal (`apps/web/src/app/dashboard/cbt/page.tsx`):
+      - Published examination catalog with metadata badges, time windows, and start examination trigger.
+      - Pre-flight examination start modal explaining timer rules, continuous autosave, and strict deadline.
+      - Integration with `POST /api/v1/cbt/student/attempts/start` navigating candidates directly to `/cbt/runner/[attemptId]`.
+      - Staff navigation banner directing to Teacher Exam Studio.
+    - Author Student Examination Runner (`apps/web/src/app/cbt/runner/[attemptId]/page.tsx`):
+      - Full-screen focused candidate testing canvas with question navigation palette (answered, current, unanswered pills, flagged for review).
+      - Server-authoritative countdown timer with persistent remaining time calculation, urgent visual warnings (< 5 min amber, < 1 min emergency pulse), and automatic submission on expiration.
+      - Debounced concurrency-safe autosave with CAS optimistic locking (`expectedVersion`), in-flight status indicators, pending buffer queue, and automatic retry.
+      - Safe attempt finalization review modal showing completion statistics.
+      - Privacy-guaranteed post-submission result card with immediate score display when authorized (`showScoreImmediate: true`) or institutional review notice withholding scores (`showScoreImmediate: false`). Answer keys and explanations zero-leaked.
+    - Dashboard Integration: Direct navigation banner on `/dashboard` directing staff to Exam Studio and students to Candidate Runner.
+    - Verification Ledger: Next.js 16 production build compiled with 0 TypeScript errors across all 16 static/dynamic routes. Automated frontend test suite passing 100% across `cbt-studio.frontend.test.mjs` (5/5) and `cbt-runner.frontend.test.mjs` (6/6), with all 89 frontend tests passing across `apps/web/test/`.
+  - [ ] **Step 5F Stage 5 (NEXT ROADMAP POSITION — AWAITING AUTHORIZATION):** Monorepo Production Build, Hardening Gate & Owner Acceptance Audit.
   - [ ] **Step 5G (PENDING — POST-5F MILESTONE):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.
   - [ ] **Step 5H (PENDING — POST-5G MILESTONE):** Lesson Notes & Instructional Supervision — Weekly pedagogical lesson planning, HOD/Admin review, revision requests, and instructional audit tracking.
   - [ ] **Step 5I (PENDING — POST-5H MILESTONE):** Timetable Scheduling & Allocation Grid (Revisiting Preserved Recovery Material) — Re-engaging timetable grid using simplified allocation algorithms, resolving conflicts, and integrating Step 5D.4 recovery material.

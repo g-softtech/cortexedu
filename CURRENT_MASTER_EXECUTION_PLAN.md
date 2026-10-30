@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stage 1, Stage 2 & Stage 3 (Examination Lifecycle & Approval Gating Engine) Formally Accepted & Verified — Awaiting Owner Authorization to Begin Stage 4
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1, 2, 3 & 4 (Frontend Studio, Approval Queue & Settings UI) Implemented & Verified — Awaiting Owner Acceptance & Stage 5 Authorization
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -133,15 +133,17 @@
     - Database Safeguards: Target `schoolos_v2_test` verified at 44 tables and 14 migrations; baseline `schoolos_v2_dev` strictly preserved and frozen at 21 tables and 5 migrations.
     - Owner Manual Browser Acceptance: Confirmed PASSED by owner on 30 October 2026 for the CBT assessment-component linking and publishing workflow (linking examination `JSS 3 MID TERM TEST` to Gradebook component `Continuous Assessment 1792964512284`, saving metadata, balancing points, and publishing). No other untested workflows claimed as accepted.
     - Checkpoint: Commit `f30247a` on branch `main` (`working tree clean`). Remote status: No remote configured.
-  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (STAGE 1 COMPLETE & VERIFIED — AWAITING STAGE 2 AUTHORIZATION):**
+  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (STAGES 1, 2, 3 & 4 COMPLETE & VERIFIED — AWAITING STAGE 5 AUTHORIZATION):**
     - Refined Authoritative Design Contract: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)
     - Refined Staged Implementation Plan: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md)
     - Approved Design Decisions: Decision 1 (Strict Separation of Duties: No Administrator Self-Approval), Decision 2 (Separate Approval & Publication Actions with full publication invariant re-validation), Decision 3 (Prominent Teacher CBT Studio Return Alert Banner).
     - Lifecycle State Machine: `DRAFT` $\rightleftharpoons$ `PENDING_APPROVAL` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED` $\rightarrow$ `CLOSED` (with `RETURNED_FOR_CORRECTION` path).
     - Scope & Isolation: School-level policy (`DIRECT_PUBLISH` vs `REQUIRE_APPROVAL`), admin-controlled, multi-tenant audited in `CBTAuditLog`.
-    - Stage 1 Implementation Completed: Additive migration `20261031120000_add_cbt_publishing_policy_and_approval_workflow` deployed cleanly to `schoolos_v2_test`. Table count increased from 44 to 46; migration count from 14 to 15. Added `acd_cbt_school_configs`, `acd_cbt_audit_logs`, enum values (`PENDING_APPROVAL`, `RETURNED_FOR_CORRECTION`, `APPROVED`), `chk_cbt_exam_version`, and 8 metadata columns on `acd_cbt_exams`.
-    - Verification Evidence: 14/14 Stage 1 DB integrity tests passing; 92/92 regression suite passing (12/12 DB, 12/12 Frontend, 25/25 Authoring E2E, 43/43 Attempt E2E); total 106/106 tests passing. Frozen `schoolos_v2_dev` verified untouched at 21 tables and 5 migrations.
-    - Current Status: Stage 1 verified and sealed. Awaiting explicit owner authorization to begin Stage 2 (Backend Policy & Administrative Configuration Tier). Zero application code, service, or UI implementation begun.
+    - Stage 1 Database Tier: 2 tables, 15 migrations, 46 total tables in `schoolos_v2_test` (14/14 DB tests passed).
+    - Stage 2 Policy Tier: School config CRUD & audit logging with dynamic defaults and transactional rollback (26/26 tests passed).
+    - Stage 3 Engine Tier: Atomic submit/approve/return/publish gating, strict separation of duties, and optimistic versioning (12/12 tests passed).
+    - Stage 4 UI Tier: Dedicated Administrative Approval Queue (`/dashboard/cbt/approvals`), School CBT Policy Settings (`/dashboard/cbt/settings`), Teacher Studio content-locking banner and metadata lock (`/dashboard/cbt/exams`), and full hub/dashboard navigation integration (9/9 frontend tests passed; 133/133 regression tests passed; Next.js production build 18/18 static routes passed).
+    - Current Status: Stages 1, 2, 3, and 4 completed and verified. Awaiting explicit owner authorization to begin Stage 5 (End-to-End Hardening, Multi-Tenant Audits & Acceptance Ledger).
   - [ ] **Item 2 — Step 5G: CBT-to-Gradebook Integration (PLANNED — SEQUENCED AFTER ITEM 1):**
     - Authoritative Ingestion Pipeline: 1:1 anchor to `AssessmentComponent` linking finalized candidate attempt scores into the Gradebook.
     - Provenance & Overrides: Record `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE` and preserve teacher-entered scores and manual overrides.
@@ -2459,7 +2461,32 @@ Following the formal closure of Step 5F, two distinct future work items are reco
   - Target Database Safety Verification:
     - `schoolos_v2_dev` frozen baseline strictly preserved at 21 tables / 5 applied migrations.
     - `schoolos_v2_test` target test database strictly preserved at 46 tables / 15 applied migrations.
-- **Current Status:** Stage 1, Stage 2, and Stage 3 formally accepted, verified, and sealed (Implementation commit `acd222c1039980d8984e409e3713f6596fc6705d`; 124 passing assertions verified). Awaiting explicit owner authorization to begin Stage 4 (Frontend Studio, Queue & Settings UI Tier). Zero Stage 4 implementation begun. Zero Step 5G implementation begun.
+- **Stage 4 Implementation Ledger (Frontend Studio, Approval Queue & Settings UI):**
+  - Dedicated Administrative Approval Queue (`apps/web/src/app/dashboard/cbt/approvals/page.tsx`):
+    * Role-gated for administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`).
+    * Stat counters: Total Pending Review, Actionable For You, Self-Authored Blocked, Approved Ready to Publish.
+    * Dual tabs: Pending Review (with Anti-Self-Approval amber badge and disabled Approve button) and Approved & Ready to Publish (with separate student publication trigger).
+    * Inspection drawer with complete candidate instructions, assessment component linkage, and full question bank with answer keys and point tally.
+    * Approve modal with comments, return modal with >= 5 chars reason validation, and CAS conflict reload handling.
+  - Dedicated School CBT Policy Settings (`apps/web/src/app/dashboard/cbt/settings/page.tsx`):
+    * Role-gated for administrators.
+    * Fetches active school policy via `GET /api/v1/cbt/schools/:schoolId/policy`.
+    * Interactive radio cards for `DIRECT_PUBLISH` and `REQUIRE_APPROVAL`.
+    * Explanatory callout documenting policy transition safeguards (no automatic retroactive publishing/unpublishing).
+    * Save button calling `PUT /api/v1/cbt/schools/:schoolId/policy` with dirty change tracking and success feedback.
+  - Teacher CBT Exam Studio Refinements (`apps/web/src/app/dashboard/cbt/exams/page.tsx`):
+    * Added `data-testid="cbt-editor-locked-banner"` in question composer container when `!isEditable`.
+    * Added navigation buttons in header linking to Approvals Hub and Policy Settings for administrators.
+    * Locked Edit Metadata modal when `!isEditable` (`disabled={isSubmittingForm || !isEditable}`).
+  - Hub and Dashboard Navigation Integration:
+    * CBT Hub (`apps/web/src/app/dashboard/cbt/page.tsx`): quick navigation to Approval Queue and Policy Settings.
+    * Main Dashboard (`apps/web/src/app/dashboard/page.tsx`): quick navigation in CBT card and bottom access banner.
+  - Automated Test & Build Verification:
+    * Stage 4 Frontend Test Suite (`apps/web/test/cbt-stage4.frontend.test.mjs`): 9 / 9 passed.
+    * Total Passing Test Suite: 133 / 133 automated tests passing across frontend and backend.
+    * TypeScript check (`tsc --noEmit` on `@schoolos/web`): clean exit code 0.
+    * Next.js production build (`pnpm --filter @schoolos/web build`): 18 / 18 routes statically generated (exit code 0).
+- **Current Status:** Stages 1, 2, 3, and 4 completed and verified (133 passing assertions verified). Awaiting explicit owner authorization to begin Stage 5 (End-to-End Hardening, Multi-Tenant Audits & Acceptance Ledger). Zero Step 5G implementation begun.
 
 #### Item 2 — Step 5G: CBT-to-Gradebook Integration Pipeline (PLANNED — SEQUENCED AFTER ITEM 1)
 - **Scope & Objectives:**

@@ -40,6 +40,7 @@ import {
   Square,
   Radio,
   FileText,
+  Settings,
 } from 'lucide-react';
 
 export type CBTQuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE';
@@ -452,6 +453,10 @@ export default function CBTExamStudioPage() {
   // Open Edit Exam Modal
   const handleOpenEditModal = () => {
     if (!selectedExam) return;
+    if (!isEditable) {
+      setError('Cannot edit examination metadata: exam is locked in current status.');
+      return;
+    }
     setFormData({
       title: selectedExam.title,
       instructions: selectedExam.instructions || '',
@@ -560,6 +565,10 @@ export default function CBTExamStudioPage() {
   const handleUpdateExam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateExamForm() || !currentSchoolId || !selectedExam) return;
+    if (!isEditable) {
+      setModalError('Cannot update examination metadata: exam is locked in current status.');
+      return;
+    }
 
     setIsSubmittingForm(true);
     setError(null);
@@ -1111,6 +1120,33 @@ export default function CBTExamStudioPage() {
                     {approvalQueue.length}
                   </span>
                 )}
+              </button>
+            </div>
+          )}
+
+          {isAdmin && (
+            <div style={{ display: 'flex', gap: '0.4rem' }}>
+              <button
+                id="nav-approvals-page-btn"
+                data-testid="nav-approvals-page-btn"
+                onClick={() => router.push('/dashboard/cbt/approvals')}
+                className="btn-secondary"
+                style={{ fontSize: '0.8rem', padding: '0.5rem 0.85rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                title="Open Dedicated Admin Approval Queue"
+              >
+                <Inbox size={15} color="#D2AD36" />
+                <span>Approvals Hub</span>
+              </button>
+              <button
+                id="nav-settings-page-btn"
+                data-testid="nav-settings-page-btn"
+                onClick={() => router.push('/dashboard/cbt/settings')}
+                className="btn-secondary"
+                style={{ fontSize: '0.8rem', padding: '0.5rem 0.85rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+                title="Open CBT School Policy Settings"
+              >
+                <Settings size={15} color="#D2AD36" />
+                <span>Policy Settings</span>
               </button>
             </div>
           )}
@@ -1937,6 +1973,33 @@ export default function CBTExamStudioPage() {
 
             {/* Questions Composer Container */}
             <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              {!isEditable && (
+                <div
+                  id="cbt-editor-locked-banner"
+                  data-testid="cbt-editor-locked-banner"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    background: 'rgba(239, 68, 68, 0.1)',
+                    border: '1px solid rgba(239, 68, 68, 0.3)',
+                    borderRadius: '8px',
+                    padding: '0.85rem 1.25rem',
+                    color: '#F87171',
+                  }}
+                >
+                  <Lock size={18} color="#EF4444" />
+                  <div>
+                    <h5 style={{ fontWeight: 700, fontSize: '0.9rem', margin: 0 }}>
+                      Examination Content Locked
+                    </h5>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.2rem 0 0 0' }}>
+                      This examination status is <strong>{selectedExam.status}</strong>. Question authoring, scoring adjustments, and metadata edits are strictly locked.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
                 <h3 style={{ fontSize: '1.2rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <FileText size={20} color="#D2AD36" />
@@ -2794,7 +2857,7 @@ export default function CBTExamStudioPage() {
                 <button
                   id="confirm-update-exam-btn"
                   type="submit"
-                  disabled={isSubmittingForm}
+                  disabled={isSubmittingForm || !isEditable}
                   className="btn-primary"
                   style={{ padding: '0.6rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
                 >

@@ -23,6 +23,8 @@ import {
   HelpCircle,
   FileText,
   Lock,
+  Inbox,
+  Settings,
 } from 'lucide-react';
 
 export interface PublishedExamItem {
@@ -76,6 +78,13 @@ export default function CBTHubPage() {
       ['SUPER_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'HOD'].includes(r)
     );
   }, [userRoles]);
+
+  const isAdmin = useMemo(() => {
+    return (
+      user?.platformRole === 'SUPER_ADMIN' ||
+      userRoles.some((r) => ['SUPER_ADMIN', 'ADMIN', 'TENANT_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(r))
+    );
+  }, [user, userRoles]);
 
   const fetchPublishedExams = useCallback(async () => {
     if (!currentSchoolId) return;
@@ -192,7 +201,31 @@ export default function CBTHubPage() {
 
         {/* Staff Quick Action to Teacher Exam Studio */}
         {isStaff && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            {isAdmin && (
+              <>
+                <button
+                  id="open-approval-queue-btn"
+                  data-testid="nav-approval-queue-btn"
+                  onClick={() => router.push('/dashboard/cbt/approvals')}
+                  className="btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.65rem 1rem', fontSize: '0.85rem' }}
+                >
+                  <Inbox size={15} color="#D2AD36" />
+                  <span>Approval Queue</span>
+                </button>
+                <button
+                  id="open-policy-settings-btn"
+                  data-testid="nav-policy-settings-btn"
+                  onClick={() => router.push('/dashboard/cbt/settings')}
+                  className="btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.65rem 1rem', fontSize: '0.85rem' }}
+                >
+                  <Settings size={15} color="#D2AD36" />
+                  <span>Policy Settings</span>
+                </button>
+              </>
+            )}
             <button
               id="open-exam-studio-btn"
               onClick={() => router.push('/dashboard/cbt/exams')}
@@ -228,14 +261,36 @@ export default function CBTHubPage() {
               Create draft tests, author Single Choice, Multiple Choice, and True/False questions, balance points, and lock answer keys.
             </p>
           </div>
-          <button
-            onClick={() => router.push('/dashboard/cbt/exams')}
-            className="btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', fontSize: '0.85rem' }}
-          >
-            <span>Manage Examinations</span>
-            <ArrowRight size={14} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            {isAdmin && (
+              <>
+                <button
+                  onClick={() => router.push('/dashboard/cbt/approvals')}
+                  className="btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}
+                >
+                  <Inbox size={14} />
+                  <span>Approvals</span>
+                </button>
+                <button
+                  onClick={() => router.push('/dashboard/cbt/settings')}
+                  className="btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}
+                >
+                  <Settings size={14} />
+                  <span>Policy</span>
+                </button>
+              </>
+            )}
+            <button
+              onClick={() => router.push('/dashboard/cbt/exams')}
+              className="btn-secondary"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+            >
+              <span>Manage Examinations</span>
+              <ArrowRight size={14} />
+            </button>
+          </div>
         </section>
       )}
 

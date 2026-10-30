@@ -22,7 +22,9 @@ import {
   GitCompare,
   Percent,
   Sparkles,
-  Laptop
+  Laptop,
+  Inbox,
+  Settings,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -419,6 +421,30 @@ export default function DashboardPage() {
                 >
                   <span>Test Center</span>
                 </button>
+                {isAdmin && (
+                  <>
+                    <button
+                      id="nav-admin-cbt-approvals-btn"
+                      onClick={() => router.push('/dashboard/cbt/approvals')}
+                      className="btn-secondary"
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', padding: '0.75rem 1rem' }}
+                      title="Administrative Approval Queue"
+                    >
+                      <Inbox size={15} color="#D2AD36" />
+                      <span>Approvals</span>
+                    </button>
+                    <button
+                      id="nav-admin-cbt-settings-btn"
+                      onClick={() => router.push('/dashboard/cbt/settings')}
+                      className="btn-secondary"
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', padding: '0.75rem 1rem' }}
+                      title="CBT Policy Settings"
+                    >
+                      <Settings size={15} color="#D2AD36" />
+                      <span>Settings</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -866,15 +892,39 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <button
-          id="nav-cbt-studio-btn"
-          onClick={() => router.push('/dashboard/cbt/exams')}
-          className="btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
-        >
-          <span>Open Exam Studio</span>
-          <ArrowRight size={16} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          {isAdmin && (
+            <>
+              <button
+                id="nav-cbt-approvals-btn"
+                onClick={() => router.push('/dashboard/cbt/approvals')}
+                className="btn-secondary"
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.65rem 1rem' }}
+              >
+                <Inbox size={15} color="#D2AD36" />
+                <span>Approval Queue</span>
+              </button>
+              <button
+                id="nav-cbt-settings-btn"
+                onClick={() => router.push('/dashboard/cbt/settings')}
+                className="btn-secondary"
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.65rem 1rem' }}
+              >
+                <Settings size={15} color="#D2AD36" />
+                <span>Policy Settings</span>
+              </button>
+            </>
+          )}
+          <button
+            id="nav-cbt-studio-btn"
+            onClick={() => router.push('/dashboard/cbt/exams')}
+            className="btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
+          >
+            <span>Open Exam Studio</span>
+            <ArrowRight size={16} />
+          </button>
+        </div>
       </section>
       </>
       )}

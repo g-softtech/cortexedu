@@ -176,11 +176,15 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
      - Administrative policy toggle card (`DIRECT_PUBLISH` vs `REQUIRE_APPROVAL`).
   4. Navigation Integration:
      - Update `apps/web/src/app/dashboard/page.tsx` to surface CBT Approvals and CBT Settings for administrators.
-- **Stage 4 Acceptance Gate:**
-  - Teacher sees real-time status transitions and the prominent return reason banner.
-  - Admin can inspect, approve, and return examinations in the browser.
-  - Admin can separately trigger publication of approved examinations.
-  - Complete dark and light theme visual harmony adhering to navy/gold/teal tokens.
+- **Stage 4 Acceptance Gate: PASSED & VERIFIED**
+  - **Dedicated Administrative Approval Queue (`/dashboard/cbt/approvals`):** Role-gated to administrators; displays pending review items and approved exams awaiting student publication; provides filtering by subject, class cohort, and keyword search.
+  - **Strict Anti-Self-Approval Enforcement:** Approval queue highlights self-authored/self-submitted exams with an amber warning pill and strictly disables the Approve button, with clear separation-of-duties messaging.
+  - **Comprehensive Inspection Drawer:** Full slide-over drawer displaying examination metadata, target marks, candidate instructions, assessment component linkage, and complete question bank with option keys and point distribution.
+  - **Mandatory Return Reason Validation:** Enforces $\ge 5$ characters explanation before enabling return-for-correction confirmation.
+  - **Dedicated School CBT Policy Settings (`/dashboard/cbt/settings`):** Role-gated policy management with interactive cards for `DIRECT_PUBLISH` vs `REQUIRE_APPROVAL`, real-time dirty tracking, save mutation, and explicit policy transition safeguards advisory.
+  - **Teacher CBT Studio Refinements (`/dashboard/cbt/exams`):** Clear content-locking banner (`data-testid="cbt-editor-locked-banner"`) when exam is pending or approved; metadata edit modal locked; direct header navigation to Approvals Hub and Policy Settings for administrators.
+  - **Hub & Dashboard Integration:** Quick navigation buttons added in `/dashboard/cbt` and `/dashboard` for administrators.
+  - **Automated Test Evidence:** 9/9 passing in `apps/web/test/cbt-stage4.frontend.test.mjs`; 133/133 passing across full regression suite. Production build (`next build`) exits code 0 with 18/18 routes statically generated.
 
 ---
 

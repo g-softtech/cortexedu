@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Design & Readiness Review Completed — Awaiting Owner Approval & Authorization Gate
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Final Design Gate Sealed (Owner Decisions Incorporated) — Awaiting Owner Authorization to Begin Stage 1 Implementation
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -133,14 +133,13 @@
     - Database Safeguards: Target `schoolos_v2_test` verified at 44 tables and 14 migrations; baseline `schoolos_v2_dev` strictly preserved and frozen at 21 tables and 5 migrations.
     - Owner Manual Browser Acceptance: Confirmed PASSED by owner on 30 October 2026 for the CBT assessment-component linking and publishing workflow (linking examination `JSS 3 MID TERM TEST` to Gradebook component `Continuous Assessment 1792964512284`, saving metadata, balancing points, and publishing). No other untested workflows claimed as accepted.
     - Checkpoint: Commit `f30247a` on branch `main` (`working tree clean`). Remote status: No remote configured.
-  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (DESIGN & READINESS REVIEW COMPLETED — AWAITING OWNER APPROVAL):**
-    - Authoritative Design Contract: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)
-    - Staged Implementation Plan: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md)
-    - School-level configurable policy governing whether teachers can directly publish CBT exams (`DIRECT_PUBLISH`) or whether publication requires mandatory administrative review and approval (`REQUIRE_APPROVAL`).
-    - Administrative control: School Administrator (`SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`) controls and configures the policy via settings UI; teachers cannot grant themselves publishing privileges.
-    - Architecture & Backend Enforcement: Gating on publish and approval endpoints, examination state machine validation (`DRAFT` $\rightarrow$ `PENDING_APPROVAL` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`), tenant isolation, subject/class authorization, and structured audit logs.
-    - Automated Test Coverage: End-to-end tests covering both direct and approval modes, role restrictions, and unauthorized publishing attempts.
-    - Current Status: Design Contract & Readiness Review sealed. Zero code implementation or database changes permitted until owner approval.
+  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (FINAL DESIGN GATE SEALED — AWAITING OWNER AUTHORIZATION FOR STAGE 1):**
+    - Refined Authoritative Design Contract: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)
+    - Refined Staged Implementation Plan: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md)
+    - Approved Design Decisions: Decision 1 (Strict Separation of Duties: No Administrator Self-Approval), Decision 2 (Separate Approval & Publication Actions with full publication invariant re-validation), Decision 3 (Prominent Teacher CBT Studio Return Alert Banner).
+    - Lifecycle State Machine: `DRAFT` $\rightleftharpoons$ `PENDING_APPROVAL` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED` $\rightarrow$ `CLOSED` (with `RETURNED_FOR_CORRECTION` path).
+    - Scope & Isolation: School-level policy (`DIRECT_PUBLISH` vs `REQUIRE_APPROVAL`), admin-controlled, multi-tenant audited in `CBTAuditLog`.
+    - Current Status: Final Design Gate sealed. Zero implementation code, schema edits, or migrations authorized until explicit owner approval to begin Stage 1.
   - [ ] **Item 2 — Step 5G: CBT-to-Gradebook Integration (PLANNED — SEQUENCED AFTER ITEM 1):**
     - Authoritative Ingestion Pipeline: 1:1 anchor to `AssessmentComponent` linking finalized candidate attempt scores into the Gradebook.
     - Provenance & Overrides: Record `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE` and preserve teacher-entered scores and manual overrides.
@@ -2392,18 +2391,20 @@ The owner completed manual browser verification of SchoolOS v2 Step 5E (Gradeboo
 
 Following the formal closure of Step 5F, two distinct future work items are recognized. They must remain separate and not silently merged:
 
-#### Item 1 — CBT Publishing Permissions and Approval Workflow (DESIGN & READINESS REVIEW COMPLETED — AWAITING OWNER APPROVAL)
-- **Authoritative Design Contract:** [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)
-- **Staged Implementation Plan:** [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md)
-- **Scope & Objectives:**
-  - School-level configurable policy governing whether teachers can directly publish CBT examinations (`DIRECT_PUBLISH`) or whether publication requires mandatory administrative review and approval (`REQUIRE_APPROVAL`).
-  - School Administrator controls and configures the policy via settings UI; teachers cannot grant themselves publishing privileges.
-  - Backend enforcement across publish and approval endpoints.
-  - Reuses existing SchoolOS v2 role and permission model (`TEACHER`, `SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
-  - Preserves multi-tenant isolation, class/subject authorization, examination state machine validation (`DRAFT` $\rightarrow$ `PENDING_APPROVAL` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`), and structured audit logging.
-  - Administrative settings UI follows existing application navigation and design system tokens.
-  - Automated test coverage for both direct and approval modes, role boundary checks, and unauthorized actions.
-- **Current Status:** Design & Readiness Review completed. Zero code implementation or database changes permitted until explicit owner authorization.
+#### Item 1 — CBT Publishing Permissions and Approval Workflow (FINAL DESIGN GATE SEALED — AWAITING OWNER AUTHORIZATION FOR STAGE 1)
+- **Refined Authoritative Design Contract:** [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)
+- **Refined Staged Implementation Plan:** [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md)
+- **Approved Owner Decisions Incorporated:**
+  1. *Decision 1 (Strict Separation of Duties):* Administrators can never approve examinations they authored or submitted (`CANNOT_SELF_APPROVE_EXAMINATION`). Single-admin deadlock handled via advisory banner and tenant admin escalation.
+  2. *Decision 2 (Separate Approval and Publication Actions):* `DRAFT` $\rightleftharpoons$ `PENDING_APPROVAL` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED` $\rightarrow$ `CLOSED`. Approved exams remain unpublished and student-inaccessible until separately published. Publication re-validates all 8 Step 5F invariants.
+  3. *Decision 3 (Prominent Teacher Studio Return Alert Banner):* Verbatim return reason banner rendered in Teacher CBT Studio with direct action to reopen and resubmit. Notification bell deferred.
+- **Scope & Governance:**
+  - School-level configurable policy (`DIRECT_PUBLISH` vs `REQUIRE_APPROVAL`).
+  - School Administrator controls policy via settings UI; teachers cannot grant themselves publishing privileges.
+  - Backend enforcement across submit, approve, return, publish, and policy endpoints.
+  - Preserves multi-tenant isolation, class/subject authorization, optimistic concurrency versioning, and transactionally coupled `CBTAuditLog`.
+  - Administrative settings UI and review queue follow existing SchoolOS v2 design system tokens.
+- **Current Status:** Final Design Gate sealed. Zero implementation code, schema alterations, migrations, or database mutations permitted until explicit owner authorization to begin Stage 1.
 
 #### Item 2 — Step 5G: CBT-to-Gradebook Integration Pipeline (PLANNED — SEQUENCED AFTER ITEM 1)
 - **Scope & Objectives:**
@@ -2423,5 +2424,5 @@ Following the formal closure of Step 5F, two distinct future work items are reco
 - **Recommended Sequencing Order:**
   $$\text{Item 1 (CBT Publishing Permissions \& Approval)} \longrightarrow \text{Item 2 (Step 5G: CBT-to-Gradebook Integration)}$$
 - **Current Authorized Milestone:**
-  - Design & Readiness Review for Item 1 is **complete and documented**.
-  - **Hard Gate:** Zero feature code, zero schema edits, and zero migrations are authorized until the design contract is formally reviewed and approved by the owner.
+  - Final Design Gate for Item 1 is **sealed and documented**.
+  - **Hard Gate:** Zero feature code, zero schema edits, and zero migrations are authorized until the owner explicitly authorizes Stage 1 implementation.

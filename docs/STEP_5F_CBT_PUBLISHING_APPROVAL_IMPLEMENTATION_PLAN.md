@@ -1,8 +1,8 @@
 # SchoolOS v2 — CBT Publishing Permissions & Approval Workflow — Staged Implementation Plan
 
-> **DOCUMENT STATUS:** **STAGED IMPLEMENTATION PLAN (READINESS REVIEW COMPLETE — PENDING OWNER APPROVAL)**  
+> **DOCUMENT STATUS:** **REFINED STAGED IMPLEMENTATION PLAN (OWNER DECISIONS SEALED — FINAL DESIGN GATE)**  
 > **Authoritative Design Contract:** [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)  
-> **Preceding Baseline:** Branch `main` at commit [`82999df`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2)  
+> **Preceding Baseline:** Branch `main` at commit [`ca080a8`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2)  
 > **Target Database:** `schoolos_v2_test` (44 tables verified; 14 applied migrations; `schoolos_v2_dev` strictly frozen at 21 tables)  
 > **Scope Boundary:** Planning and execution methodology only. **Zero application code, schema alterations, migrations, database writes, or runtime behavior modifications are authorized by this document.**
 
@@ -10,14 +10,14 @@
 
 ## 1. Execution Philosophy & Phased Milestones
 
-To implement the CBT Publishing Permissions & Approval Workflow without risking the accepted Step 5F baseline or corrupting test database integrity, work is structured into **5 sequential, reviewable stages**:
+To implement the CBT Publishing Permissions & Approval Workflow in strict accordance with the owner's decisions (Decision 1: Strict Separation of Duties; Decision 2: Separate Approval and Publication; Decision 3: Alert Banner Notifications), implementation is divided into **5 sequential, reviewable stages**:
 
 ```mermaid
 flowchart LR
-    S1["Stage 1: Additive Schema & DB Migration"] --> S2["Stage 2: Backend Policy & Admin Config"]
-    S2 --> S3["Stage 3: Examination Lifecycle & Approval Engine"]
-    S3 --> S4["Stage 4: Frontend Studio, Queue & Settings UI"]
-    S4 --> S5["Stage 5: End-to-End Hardening & Acceptance"]
+    S1["Stage 1: Additive Schema & DB Migration Tier"] --> S2["Stage 2: Backend Policy & Admin Configuration Tier"]
+    S2 --> S3["Stage 3: Examination Lifecycle & Approval Engine Tier"]
+    S3 --> S4["Stage 4: Frontend Studio, Queue & Settings UI Tier"]
+    S4 --> S5["Stage 5: End-to-End Hardening & Acceptance Tier"]
 ```
 
 Each stage must satisfy an explicit **Acceptance Gate** before the next stage may commence.
@@ -40,7 +40,8 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
        - `PENDING_APPROVAL`, `RETURNED_FOR_CORRECTION`, `APPROVED`.
      - Extend model `CBTExam`:
        - `submittedAt DateTime?`, `submittedBy String?`, `approvedAt DateTime?`, `approvedBy String?`, `returnedAt DateTime?`, `returnedBy String?`, `returnReason String?`, `version Int @default(1)`.
-     - Add enum `CBTAuditAction` and model `CBTAuditLog` (`acd_cbt_audit_logs`).
+     - Add enum `CBTAuditAction` and model `CBTAuditLog` (`acd_cbt_audit_logs`):
+       - `id`, `tenantId`, `schoolId`, `examId`, `actorUserId`, `actorRole`, `action`, `fromStatus`, `toStatus`, `reason`, `metadata`, `createdAt`.
   2. Migration Directory:
      - `packages/database/prisma/migrations/20261031120000_add_cbt_publishing_policy_and_approval_workflow/migration.sql`.
 - **Database Safety & Pre-flight Protocol:**
@@ -51,7 +52,7 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
   - Re-generate Prisma Client: `pnpm --filter @schoolos/database build`.
 - **Stage 1 Acceptance Gate:**
   - Target database `schoolos_v2_test` contains the 2 new tables (`acd_cbt_school_configs`, `acd_cbt_audit_logs`).
-  - Total table count in `schoolos_v2_test` increases cleanly from 44 to 46.
+  - Total table count in `schoolos_v2_test` increases cleanly from 44 to 46 (estimate confirmed post-migration).
   - Frozen `schoolos_v2_dev` remains untouched at exactly 21 tables.
   - All existing Step 5F automated tests pass without modification.
 
@@ -66,7 +67,7 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
      - `CBTPolicyResponseDto`.
   2. `apps/api/src/modules/cbt/services/cbt-config.service.ts` (New):
      - `getSchoolPolicy(userId, schoolId)`: Resolves active policy; defaults dynamically to `DIRECT_PUBLISH` if no record exists.
-     - `updateSchoolPolicy(userId, schoolId, dto)`: Gated strictly to `SUPER_ADMIN`, `TENANT_ADMIN`, and `SCHOOL_ADMIN`. Emits `CBTAuditLog`.
+     - `updateSchoolPolicy(userId, schoolId, dto)`: Gated strictly to `SUPER_ADMIN`, `TENANT_ADMIN`, and `SCHOOL_ADMIN`. Emits `CBTAuditLog` inside an atomic transaction.
   3. `apps/api/src/modules/cbt/controllers/cbt-config.controller.ts` (New):
      - `GET /api/v1/cbt/schools/:schoolId/policy` (Read access for all school staff).
      - `PUT /api/v1/cbt/schools/:schoolId/policy` (Restricted to school administrators).
@@ -81,65 +82,80 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
 
 ### Stage 3: Examination Lifecycle & Approval Gating Engine
 
-- **Objective:** Enforce the complete approval lifecycle, locking submitted exams, managing admin reviews, and gating direct publication based on active school policy.
+- **Objective:** Enforce the complete approval lifecycle, strict separation of duties (no self-approval), return-for-correction path, separate approval and publication actions, and re-validation of publication invariants.
 - **Files to Modify / Create:**
   1. `apps/api/src/modules/cbt/dto/workflow-actions.dto.ts` (New):
-     - `SubmitExamDto`, `ApproveExamDto`, `ReturnExamDto` (validates mandatory `reason`).
+     - `SubmitExamDto`, `ApproveExamDto`, `ReturnExamDto` (validates mandatory `reason` $\ge 5$ characters).
   2. `apps/api/src/modules/cbt/services/cbt-approval.service.ts` (New):
      - `submitForApproval(userId, schoolId, examId)`:
-       - Checks policy is `REQUIRE_APPROVAL`.
+       - Checks school policy is `REQUIRE_APPROVAL`.
        - Re-verifies author holds active primary teacher assignment.
        - Runs pre-submission validations (question count $\ge 1$, points balanced, component linked).
        - Transitions exam status to `PENDING_APPROVAL` with version CAS check.
-       - Logs audit event.
+       - Records `submittedBy = userId`, `submittedAt = now()`.
+       - Emits `CBTAuditLog`.
      - `getApprovalQueue(userId, schoolId, query)`:
-       - Restricted to admins.
-       - Returns pending exams enriched with cohort, question count, and marks.
+       - Restricted to administrators (`SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
+       - Returns pending exams enriched with author name, cohort, question count, and marks.
      - `approveExam(userId, schoolId, examId, dto)`:
-       - Restricted to admins.
-       - Runs full 8-step publication validations.
-       - If `publishImmediately: true` (default), compiles snapshots and marks `PUBLISHED`. If false, marks `APPROVED`.
-       - Logs audit event.
+       - Restricted to administrators.
+       - **Strict Separation of Duties Check:** Asserts `caller.userId !== author.userId` AND `caller.userId !== exam.submittedBy`. Throws `403 Forbidden` (`CANNOT_SELF_APPROVE_EXAMINATION`) on violation.
+       - Re-verifies that exam is in `PENDING_APPROVAL` status.
+       - **Separate Action Rule:** Transitions status to `APPROVED` (does **not** publish; exam remains unavailable to candidates).
+       - Locks examination against author edits.
+       - Emits `CBTAuditLog`.
      - `returnExamForCorrection(userId, schoolId, examId, dto)`:
-       - Restricted to admins.
+       - Restricted to administrators.
        - Validates non-empty `reason`.
-       - Transitions status to `RETURNED_FOR_CORRECTION` and unlocks exam for teacher editing.
-       - Logs audit event.
+       - Transitions status to `RETURNED_FOR_CORRECTION` and unlocks exam for author editing.
+       - Sets `returnedBy = userId`, `returnedAt = now()`, `returnReason = dto.reason`.
+       - Emits `CBTAuditLog`.
   3. `apps/api/src/modules/cbt/services/cbt-publication.service.ts`:
-     - Update `publishExam`: Check school policy. If `REQUIRE_APPROVAL` and caller is not an administrator, throw `403 Forbidden` (`APPROVAL_REQUIRED_BY_POLICY`).
+     - Update `publishExam`:
+       - Under `REQUIRE_APPROVAL`: Caller must be an administrator, and exam must be in `APPROVED` status.
+       - Under `DIRECT_PUBLISH`: Caller may be author (with active primary assignment) or administrator, and exam must be in `DRAFT` status.
+       - **Authoritative Publication Invariant Re-verification:** Re-runs all 8 Step 5F checks (mathematical mark match, component link, question points, dates, duration, objective questions only) before compiling snapshots.
+       - Atomically compiles snapshots and marks `PUBLISHED`.
+       - Emits `CBTAuditLog`.
   4. `apps/api/src/modules/cbt/services/cbt-exam.service.ts`:
-     - Update `updateDraftExam`: Block edits if status is `PENDING_APPROVAL` (`409 Conflict: CANNOT_EDIT_SUBMITTED_EXAM`). Allow edits if status is `DRAFT` or `RETURNED_FOR_CORRECTION`.
+     - Update `updateDraftExam` & `syncQuestions`:
+       - Strictly block edits if status is `PENDING_APPROVAL` (`409 Conflict: CANNOT_EDIT_SUBMITTED_EXAM`) or `APPROVED` (`409 Conflict: CANNOT_EDIT_APPROVED_EXAM`).
+       - Allow edits if status is `DRAFT` or `RETURNED_FOR_CORRECTION`.
   5. `apps/api/src/modules/cbt/controllers/cbt-exam.controller.ts`:
      - Mount endpoints: `/submit`, `/approve`, `/return`, `/approval-queue`.
 - **Stage 3 Acceptance Gate:**
-  - Automated tests verify both `DIRECT_PUBLISH` and `REQUIRE_APPROVAL` paths.
-  - Teacher cannot directly publish when policy is `REQUIRE_APPROVAL`.
-  - Admin return requires non-empty reason.
-  - Concurrency test proves atomic locking and version increments.
+  - Automated tests verify strict separation of duties (administrator self-approval blocked across all roles: `SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
+  - Approval transitions exam to `APPROVED` without making it active for students.
+  - Separate `/publish` call re-validates all 8 invariants and transitions to `PUBLISHED`.
+  - Return requires non-empty reason; unlocks exam for editing.
+  - Concurrency tests prove atomic locking and version increments.
 
 ---
 
 ### Stage 4: Frontend UI Extensions (Teacher Studio, Queue & Settings)
 
-- **Objective:** Extend Teacher CBT Exam Studio and provide dedicated administrative approval and policy management interfaces.
+- **Objective:** Extend Teacher CBT Exam Studio and provide dedicated administrative approval and policy management interfaces adhering to the established SchoolOS design system.
 - **Files to Modify / Create:**
   1. `apps/web/src/app/dashboard/cbt/exams/page.tsx`:
      - Fetch active school policy upon load.
      - Adapt action button: "Publish Exam" vs "Submit for Approval".
-     - Display status badges (`PENDING_APPROVAL`, `RETURNED_FOR_CORRECTION`).
-     - Render locked banner for submitted exams.
-     - Render red alert banner with administrator return reason for returned exams.
+     - Display status badges (`DRAFT`, `PENDING_APPROVAL`, `RETURNED_FOR_CORRECTION`, `APPROVED`, `PUBLISHED`).
+     - Render locked banner for submitted exams (`PENDING_APPROVAL`) and approved exams (`APPROVED`).
+     - **Decision 3 Alert Banner:** Render prominent red alert banner for `RETURNED_FOR_CORRECTION` displaying reviewer name, timestamp, and verbatim return reason, with "Edit Examination" and "Resubmit for Approval" CTAs.
   2. `apps/web/src/app/dashboard/cbt/approvals/page.tsx` (New):
      - Administrative review queue following `/dashboard/gradebook-workflow` styling.
      - Inspection drawer showing exam questions, options, point balance, and linked component.
-     - Action buttons: "Approve & Publish", "Return for Correction" (with modal prompt for reason).
+     - Action buttons: "Approve Examination" (transitions to `APPROVED`) and "Return for Correction" (opens modal for reason).
+     - For `APPROVED` exams: prominent "Publish Exam to Students" action.
+     - Anti-Self-Approval UI Feedback: If current administrator is the author, approval button is disabled with tooltip: *"You authored this examination. Strict separation of duties requires another administrator to review and approve."*
   3. `apps/web/src/app/dashboard/cbt/settings/page.tsx` (New):
      - Administrative policy toggle card (`DIRECT_PUBLISH` vs `REQUIRE_APPROVAL`).
   4. Navigation Integration:
      - Update `apps/web/src/app/dashboard/page.tsx` to surface CBT Approvals and CBT Settings for administrators.
 - **Stage 4 Acceptance Gate:**
-  - Teacher sees responsive, real-time UI state transitions.
-  - Admin can inspect, approve, and return examinations seamlessly in the browser.
+  - Teacher sees real-time status transitions and the prominent return reason banner.
+  - Admin can inspect, approve, and return examinations in the browser.
+  - Admin can separately trigger publication of approved examinations.
   - Complete dark and light theme visual harmony adhering to navy/gold/teal tokens.
 
 ---
@@ -151,6 +167,9 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
   1. Full automated test suite execution:
      - Policy suite.
      - Lifecycle and approval suite.
+     - Strict separation of duties (self-approval rejection across `SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
+     - Separate approval vs publication verification.
+     - Deadlock advisory verification (single admin author scenario).
      - Multi-tenant boundary penetration tests.
      - Existing Step 5F regression suites (authoring, attempt sitting, scoring, secrecy).
   2. Multi-tenant audit:
@@ -158,7 +177,7 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
   3. Manual Browser Acceptance Run:
      - Test direct publish flow.
      - Switch policy to `REQUIRE_APPROVAL`.
-     - Test teacher submission, locked state, admin return with reason, teacher correction, resubmission, and admin approval & publication.
+     - Test teacher submission, locked state, admin return with reason, teacher correction, resubmission, admin approval, and separate admin publication.
   4. Verification of database table counts and frozen `schoolos_v2_dev`.
 - **Stage 5 Acceptance Gate:**
   - Owner manual browser acceptance confirmed.
@@ -172,9 +191,9 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
 | :--- | :--- | :--- | :--- |
 | **RISK-01** | Accidentally mutating frozen `schoolos_v2_dev` during Prisma migration. | **CRITICAL** | Strict fail-closed pre-flight script asserting `current_database() === 'schoolos_v2_test'`. Explicit `$env:DATABASE_URL` injection on every command. |
 | **RISK-02** | Breaking existing Step 5F browser testing flows for schools already configured. | **HIGH** | Default policy resolves to `DIRECT_PUBLISH` for any school missing a configuration record. Existing Step 5F test scripts continue running unmodified. |
-| **RISK-03** | Race condition: Teacher modifies questions while administrator is reviewing/approving. | **HIGH** | Exam status switches to `PENDING_APPROVAL` atomically upon submission, which strictly forbids question edits. Optimistic locking on `version` detects any concurrent mutation. |
-| **RISK-04** | Administrator approves an examination that lacks an assessment component or has unbalanced points. | **HIGH** | Approval handler re-runs the full 8-step server-authoritative publication validation suite before committing the approval. |
-| **RISK-05** | Unauthorized teacher modifies school policy via raw API calls. | **HIGH** | Policy update endpoint enforced at the service level using `authorizeAdminAccess`, denying non-admin callers regardless of client payload. |
+| **RISK-03** | Administrator attempts to approve an exam they authored to bypass review. | **HIGH** | Backend strictly compares authenticated caller identity against both `authorId` (resolved via `StaffProfile.userId`) and `submittedBy`, returning `403 Forbidden` (`CANNOT_SELF_APPROVE_EXAMINATION`). |
+| **RISK-04** | Examination invariants change between administrative approval and publication. | **HIGH** | Publication endpoint re-runs the entire 8-step server-authoritative validation suite immediately before snapshot compilation. |
+| **RISK-05** | Race condition: Teacher modifies questions while administrator is reviewing/approving. | **HIGH** | Exam status switches to `PENDING_APPROVAL` atomically upon submission, which strictly forbids question edits. Optimistic locking on `version` detects any concurrent mutation. |
 
 ---
 

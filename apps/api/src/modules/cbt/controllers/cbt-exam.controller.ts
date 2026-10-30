@@ -15,10 +15,17 @@ import {
 import { CBTExamService } from "../services/cbt-exam.service.js";
 import { CBTQuestionService } from "../services/cbt-question.service.js";
 import { CBTPublicationService } from "../services/cbt-publication.service.js";
+import { CBTApprovalService } from "../services/cbt-approval.service.js";
 import { CreateExamDto } from "../dto/create-exam.dto.js";
 import { UpdateExamDto } from "../dto/update-exam.dto.js";
 import { SyncQuestionsDto } from "../dto/sync-questions.dto.js";
 import { QueryExamsDto } from "../dto/query-exams.dto.js";
+import {
+  SubmitExamDto,
+  ApproveExamDto,
+  ReturnExamDto,
+  QueryApprovalQueueDto,
+} from "../dto/workflow-actions.dto.js";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 
 @Controller("api/v1/cbt/exams")
@@ -27,7 +34,8 @@ export class CBTExamController {
   constructor(
     private readonly examService: CBTExamService,
     private readonly questionService: CBTQuestionService,
-    private readonly publicationService: CBTPublicationService
+    private readonly publicationService: CBTPublicationService,
+    private readonly approvalService: CBTApprovalService
   ) {}
 
   @Post()
@@ -43,6 +51,19 @@ export class CBTExamController {
       throw new BadRequestException("Query parameter 'schoolId' is required.");
     }
     const data = await this.examService.listExams(req.user.sub, query);
+    return { success: true, data };
+  }
+
+  @Get("approval-queue")
+  async getApprovalQueue(@Req() req: any, @Query() query: QueryApprovalQueueDto) {
+    if (!query.schoolId) {
+      throw new BadRequestException("Query parameter 'schoolId' is required.");
+    }
+    const data = await this.approvalService.getApprovalQueue(
+      req.user.sub,
+      query.schoolId,
+      query
+    );
     return { success: true, data };
   }
 
@@ -79,6 +100,98 @@ export class CBTExamController {
     return { success: true, data };
   }
 
+  @Post(":id/submit")
+  @HttpCode(HttpStatus.OK)
+  async submitExam(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Body() dto: SubmitExamDto,
+    @Query("schoolId") querySchoolId?: string
+  ) {
+    const schoolId = dto?.schoolId || querySchoolId;
+    if (!schoolId) {
+      throw new BadRequestException(
+        "Parameter 'schoolId' is required in request body or query."
+      );
+    }
+    const data = await this.approvalService.submitForApproval(
+      req.user.sub,
+      schoolId,
+      id,
+      dto
+    );
+    return { success: true, data };
+  }
+
+  @Post(":id/resubmit")
+  @HttpCode(HttpStatus.OK)
+  async resubmitExam(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Body() dto: SubmitExamDto,
+    @Query("schoolId") querySchoolId?: string
+  ) {
+    const schoolId = dto?.schoolId || querySchoolId;
+    if (!schoolId) {
+      throw new BadRequestException(
+        "Parameter 'schoolId' is required in request body or query."
+      );
+    }
+    const data = await this.approvalService.submitForApproval(
+      req.user.sub,
+      schoolId,
+      id,
+      dto
+    );
+    return { success: true, data };
+  }
+
+  @Post(":id/approve")
+  @HttpCode(HttpStatus.OK)
+  async approveExam(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Body() dto: ApproveExamDto,
+    @Query("schoolId") querySchoolId?: string
+  ) {
+    const schoolId = dto?.schoolId || querySchoolId;
+    if (!schoolId) {
+      throw new BadRequestException(
+        "Parameter 'schoolId' is required in request body or query."
+      );
+    }
+    const data = await this.approvalService.approveExam(
+      req.user.sub,
+      schoolId,
+      id,
+      dto
+    );
+    return { success: true, data };
+  }
+
+  @Post(":id/return")
+  @HttpCode(HttpStatus.OK)
+  async returnExam(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Body() dto: ReturnExamDto,
+    @Query("schoolId") querySchoolId?: string
+  ) {
+    const schoolId = dto?.schoolId || querySchoolId;
+    if (!schoolId) {
+      throw new BadRequestException(
+        "Parameter 'schoolId' is required in request body or query."
+      );
+    }
+    const data = await this.approvalService.returnExamForCorrection(
+      req.user.sub,
+      schoolId,
+      id,
+      dto
+    );
+    return { success: true, data };
+  }
+
   @Post(":id/publish")
   @HttpCode(HttpStatus.OK)
   async publishExam(
@@ -89,9 +202,15 @@ export class CBTExamController {
   ) {
     const schoolId = body.schoolId || querySchoolId;
     if (!schoolId) {
-      throw new BadRequestException("Parameter 'schoolId' is required in request body or query.");
+      throw new BadRequestException(
+        "Parameter 'schoolId' is required in request body or query."
+      );
     }
-    const data = await this.publicationService.publishExam(req.user.sub, schoolId, id);
+    const data = await this.publicationService.publishExam(
+      req.user.sub,
+      schoolId,
+      id
+    );
     return { success: true, data };
   }
 
@@ -105,7 +224,9 @@ export class CBTExamController {
   ) {
     const schoolId = body.schoolId || querySchoolId;
     if (!schoolId) {
-      throw new BadRequestException("Parameter 'schoolId' is required in request body or query.");
+      throw new BadRequestException(
+        "Parameter 'schoolId' is required in request body or query."
+      );
     }
     const data = await this.examService.closeExam(req.user.sub, schoolId, id);
     return { success: true, data };

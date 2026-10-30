@@ -370,7 +370,7 @@ export class CBTRepository {
           },
         },
       });
-    });
+    }, { timeout: 15000, maxWait: 10000 });
   }
 
   /**
@@ -449,26 +449,362 @@ export class CBTRepository {
   }
 
   /**
+   * Transition examination status to PENDING_APPROVAL and record audit log.
+   */
+  async submitExam(params: {
+    examId: string;
+    actorUserId: string;
+    actorRole: string;
+    expectedVersion?: number;
+    comments?: string;
+  }) {
+    return db.$transaction(async (tx) => {
+      const exam = await tx.cBTExam.findUnique({
+        where: { id: params.examId },
+        select: {
+          id: true,
+          tenantId: true,
+          schoolId: true,
+          status: true,
+          version: true,
+          returnReason: true,
+        },
+      });
+
+      if (!exam) {
+        throw new NotFoundException("CBT exam not found.");
+      }
+
+      if (
+        exam.status !== CBTExamStatus.DRAFT &&
+        exam.status !== CBTExamStatus.RETURNED_FOR_CORRECTION
+      ) {
+        throw new ConflictException({
+          code: "INVALID_LIFECYCLE_TRANSITION",
+          message: `Cannot submit exam for approval: Examination is in '${exam.status}' status (must be DRAFT or RETURNED_FOR_CORRECTION).`,
+        });
+      }
+
+      if (
+        params.expectedVersion !== undefined &&
+        exam.version !== params.expectedVersion
+      ) {
+        throw new ConflictException({
+          code: "CONCURRENT_MUTATION_DETECTED",
+          message:
+            "The examination has been modified by another process. Please reload and try again.",
+        });
+      }
+
+      const fromStatus = exam.status;
+      const isResubmission = fromStatus === CBTExamStatus.RETURNED_FOR_CORRECTION;
+      const action = isResubmission
+        ? CBTAuditAction.EXAM_RESUBMITTED
+        : CBTAuditAction.EXAM_SUBMITTED_FOR_APPROVAL;
+
+      const updated = await tx.cBTExam.update({
+        where: { id: params.examId },
+        data: {
+          status: CBTExamStatus.PENDING_APPROVAL,
+          submittedBy: params.actorUserId,
+          submittedAt: new Date(),
+          returnReason: null,
+          returnedAt: null,
+          returnedBy: null,
+          approvedAt: null,
+          approvedBy: null,
+          version: { increment: 1 },
+        },
+      });
+
+      await tx.cBTAuditLog.create({
+        data: {
+          tenantId: exam.tenantId,
+          schoolId: exam.schoolId,
+          examId: exam.id,
+          actorUserId: params.actorUserId,
+          actorRole: params.actorRole,
+          action,
+          fromStatus,
+          toStatus: CBTExamStatus.PENDING_APPROVAL,
+          reason: params.comments || null,
+          metadata: {
+            version: exam.version + 1,
+            submittedAt: new Date().toISOString(),
+            previousReturnReason: exam.returnReason || null,
+          },
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  /**
+   * Retrieve pending examinations in the approval queue for a school.
+   */
+  async getApprovalQueue(params: {
+    tenantId: string;
+    schoolId: string;
+    subjectId?: string;
+    classId?: string;
+  }) {
+    const where: Prisma.CBTExamWhereInput = {
+      tenantId: params.tenantId,
+      schoolId: params.schoolId,
+      status: CBTExamStatus.PENDING_APPROVAL,
+    };
+    if (params.subjectId) where.subjectId = params.subjectId;
+    if (params.classId) where.classId = params.classId;
+
+    return db.cBTExam.findMany({
+      where,
+      include: {
+        author: {
+          select: {
+            id: true,
+            userId: true,
+            firstName: true,
+            lastName: true,
+            staffNumber: true,
+            email: true,
+          },
+        },
+        class: { select: { id: true, name: true, code: true } },
+        classArm: { select: { id: true, name: true, code: true } },
+        subject: { select: { id: true, name: true, code: true } },
+        academicYear: { select: { id: true, name: true } },
+        term: { select: { id: true, name: true } },
+        assessmentComponent: { select: { id: true, title: true, maxScore: true } },
+        questions: { select: { id: true, points: true, questionType: true } },
+      },
+      orderBy: { submittedAt: "asc" },
+    });
+  }
+
+  /**
+   * Approve a pending examination with strict anti-self-approval and CAS protection.
+   */
+  async approveExam(params: {
+    examId: string;
+    actorUserId: string;
+    actorRole: string;
+    expectedVersion?: number;
+    comments?: string;
+  }) {
+    return db.$transaction(async (tx) => {
+      const exam = await tx.cBTExam.findUnique({
+        where: { id: params.examId },
+        include: {
+          author: { select: { id: true, userId: true } },
+        },
+      });
+
+      if (!exam) {
+        throw new NotFoundException("CBT exam not found.");
+      }
+
+      if (exam.status !== CBTExamStatus.PENDING_APPROVAL) {
+        throw new ConflictException({
+          code: "INVALID_LIFECYCLE_TRANSITION",
+          message: `Cannot approve exam: Examination is in '${exam.status}' status (must be PENDING_APPROVAL).`,
+        });
+      }
+
+      if (
+        params.expectedVersion !== undefined &&
+        exam.version !== params.expectedVersion
+      ) {
+        throw new ConflictException({
+          code: "CONCURRENT_MUTATION_DETECTED",
+          message:
+            "The examination has been modified by another process. Please reload and try again.",
+        });
+      }
+
+      // Strict Anti-Self-Approval Enforcement
+      const authorUserId = exam.author.userId;
+      if (
+        params.actorUserId === authorUserId ||
+        params.actorUserId === exam.submittedBy
+      ) {
+        throw new ForbiddenException({
+          code: "CANNOT_SELF_APPROVE_EXAMINATION",
+          message:
+            "Administrators cannot approve examinations they authored or submitted. A secondary eligible administrator must review and approve this examination.",
+        });
+      }
+
+      const updated = await tx.cBTExam.update({
+        where: { id: params.examId },
+        data: {
+          status: CBTExamStatus.APPROVED,
+          approvedBy: params.actorUserId,
+          approvedAt: new Date(),
+          version: { increment: 1 },
+        },
+      });
+
+      await tx.cBTAuditLog.create({
+        data: {
+          tenantId: exam.tenantId,
+          schoolId: exam.schoolId,
+          examId: exam.id,
+          actorUserId: params.actorUserId,
+          actorRole: params.actorRole,
+          action: CBTAuditAction.EXAM_APPROVED,
+          fromStatus: CBTExamStatus.PENDING_APPROVAL,
+          toStatus: CBTExamStatus.APPROVED,
+          reason: params.comments || null,
+          metadata: {
+            version: exam.version + 1,
+            approvedAt: new Date().toISOString(),
+          },
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  /**
+   * Return a pending examination for correction with mandatory review reason.
+   */
+  async returnExam(params: {
+    examId: string;
+    actorUserId: string;
+    actorRole: string;
+    reason: string;
+    expectedVersion?: number;
+  }) {
+    return db.$transaction(async (tx) => {
+      const exam = await tx.cBTExam.findUnique({
+        where: { id: params.examId },
+        select: {
+          id: true,
+          tenantId: true,
+          schoolId: true,
+          status: true,
+          version: true,
+        },
+      });
+
+      if (!exam) {
+        throw new NotFoundException("CBT exam not found.");
+      }
+
+      if (exam.status !== CBTExamStatus.PENDING_APPROVAL) {
+        throw new ConflictException({
+          code: "INVALID_LIFECYCLE_TRANSITION",
+          message: `Cannot return exam: Examination is in '${exam.status}' status (must be PENDING_APPROVAL).`,
+        });
+      }
+
+      if (
+        params.expectedVersion !== undefined &&
+        exam.version !== params.expectedVersion
+      ) {
+        throw new ConflictException({
+          code: "CONCURRENT_MUTATION_DETECTED",
+          message:
+            "The examination has been modified by another process. Please reload and try again.",
+        });
+      }
+
+      const updated = await tx.cBTExam.update({
+        where: { id: params.examId },
+        data: {
+          status: CBTExamStatus.RETURNED_FOR_CORRECTION,
+          returnedBy: params.actorUserId,
+          returnedAt: new Date(),
+          returnReason: params.reason,
+          version: { increment: 1 },
+        },
+      });
+
+      await tx.cBTAuditLog.create({
+        data: {
+          tenantId: exam.tenantId,
+          schoolId: exam.schoolId,
+          examId: exam.id,
+          actorUserId: params.actorUserId,
+          actorRole: params.actorRole,
+          action: CBTAuditAction.EXAM_RETURNED_FOR_CORRECTION,
+          fromStatus: CBTExamStatus.PENDING_APPROVAL,
+          toStatus: CBTExamStatus.RETURNED_FOR_CORRECTION,
+          reason: params.reason,
+          metadata: {
+            version: exam.version + 1,
+            returnedAt: new Date().toISOString(),
+          },
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  /**
    * Atomically publish the exam with compiled authoritative and student-safe presentation snapshots.
    * Re-verifies effective school publishing policy and status inside the transaction to prevent races.
    */
   async publishExam(
-    examId: string,
-    publishedPayload: Prisma.InputJsonValue,
-    presentationPayload: Prisma.InputJsonValue
+    examIdOrParams:
+      | string
+      | {
+          examId: string;
+          publishedPayload: Prisma.InputJsonValue;
+          presentationPayload: Prisma.InputJsonValue;
+          actorUserId?: string;
+          actorRole?: string;
+          expectedVersion?: number;
+        },
+    legacyPublishedPayload?: Prisma.InputJsonValue,
+    legacyPresentationPayload?: Prisma.InputJsonValue,
+    legacyActorUserId?: string,
+    legacyActorRole?: string
   ) {
+    const isObject = typeof examIdOrParams === "object";
+    const examId = isObject ? examIdOrParams.examId : examIdOrParams;
+    const publishedPayload = isObject
+      ? examIdOrParams.publishedPayload
+      : legacyPublishedPayload!;
+    const presentationPayload = isObject
+      ? examIdOrParams.presentationPayload
+      : legacyPresentationPayload!;
+    const actorUserId = isObject
+      ? examIdOrParams.actorUserId
+      : legacyActorUserId;
+    const actorRole = isObject
+      ? examIdOrParams.actorRole
+      : legacyActorRole;
+    const expectedVersion = isObject
+      ? examIdOrParams.expectedVersion
+      : undefined;
+
     return db.$transaction(async (tx) => {
       const exam = await tx.cBTExam.findUnique({
         where: { id: examId },
-        select: { id: true, tenantId: true, schoolId: true, status: true, version: true },
+        select: {
+          id: true,
+          tenantId: true,
+          schoolId: true,
+          status: true,
+          version: true,
+        },
       });
       if (!exam) {
         throw new NotFoundException("CBT exam not found.");
       }
-      if (exam.status !== CBTExamStatus.DRAFT) {
+
+      if (
+        expectedVersion !== undefined &&
+        exam.version !== expectedVersion
+      ) {
         throw new ConflictException({
-          code: "EXAM_NOT_IN_DRAFT",
-          message: `Cannot publish exam: Exam is already in '${exam.status}' status.`,
+          code: "CONCURRENT_MUTATION_DETECTED",
+          message:
+            "The examination has been modified by another process. Please reload and try again.",
         });
       }
 
@@ -481,15 +817,30 @@ export class CBTRepository {
           },
         },
       });
-      const policy = config?.publishingPolicy ?? CBTPublishingPolicy.DIRECT_PUBLISH;
+      const policy =
+        config?.publishingPolicy ?? CBTPublishingPolicy.DIRECT_PUBLISH;
+
       if (policy === CBTPublishingPolicy.REQUIRE_APPROVAL) {
-        throw new ForbiddenException({
-          code: "APPROVAL_REQUIRED_BY_POLICY",
-          message: "Examination cannot be published directly. School policy requires administrative review and approval prior to publication.",
-        });
+        if (exam.status !== CBTExamStatus.APPROVED) {
+          throw new ConflictException({
+            code: "EXAM_NOT_APPROVED",
+            message: `Cannot publish exam: Examination must be in 'APPROVED' status under school approval policy, but is currently in '${exam.status}'.`,
+          });
+        }
+      } else {
+        if (
+          exam.status !== CBTExamStatus.DRAFT &&
+          exam.status !== CBTExamStatus.APPROVED
+        ) {
+          throw new ConflictException({
+            code: "EXAM_NOT_IN_DRAFT",
+            message: `Cannot publish exam: Exam is already in '${exam.status}' status.`,
+          });
+        }
       }
 
-      return tx.cBTExam.update({
+      const fromStatus = exam.status;
+      const updated = await tx.cBTExam.update({
         where: { id: examId },
         data: {
           status: CBTExamStatus.PUBLISHED,
@@ -505,18 +856,119 @@ export class CBTRepository {
           assessmentComponent: true,
         },
       });
+
+      if (actorUserId) {
+        await tx.cBTAuditLog.create({
+          data: {
+            tenantId: exam.tenantId,
+            schoolId: exam.schoolId,
+            examId: exam.id,
+            actorUserId,
+            actorRole: actorRole || "SCHOOL_ADMIN",
+            action: CBTAuditAction.EXAM_PUBLISHED,
+            fromStatus,
+            toStatus: CBTExamStatus.PUBLISHED,
+            reason: null,
+            metadata: {
+              version: exam.version + 1,
+              publishedAt: new Date().toISOString(),
+            },
+          },
+        });
+      }
+
+      return updated;
     });
   }
 
   /**
-   * Transition exam to CLOSED.
+   * Transition exam to CLOSED with CAS protection and audit logging.
    */
-  async closeExam(examId: string) {
-    return db.cBTExam.update({
-      where: { id: examId },
-      data: {
-        status: CBTExamStatus.CLOSED,
-      },
+  async closeExam(
+    examIdOrParams:
+      | string
+      | {
+          examId: string;
+          actorUserId?: string;
+          actorRole?: string;
+          expectedVersion?: number;
+        },
+    legacyActorUserId?: string,
+    legacyActorRole?: string
+  ) {
+    const isObject = typeof examIdOrParams === "object";
+    const examId = isObject ? examIdOrParams.examId : examIdOrParams;
+    const actorUserId = isObject
+      ? examIdOrParams.actorUserId
+      : legacyActorUserId;
+    const actorRole = isObject ? examIdOrParams.actorRole : legacyActorRole;
+    const expectedVersion = isObject
+      ? examIdOrParams.expectedVersion
+      : undefined;
+
+    return db.$transaction(async (tx) => {
+      const exam = await tx.cBTExam.findUnique({
+        where: { id: examId },
+        select: {
+          id: true,
+          tenantId: true,
+          schoolId: true,
+          status: true,
+          version: true,
+        },
+      });
+
+      if (!exam) {
+        throw new NotFoundException("CBT exam not found.");
+      }
+
+      if (exam.status !== CBTExamStatus.PUBLISHED) {
+        throw new ConflictException({
+          code: "EXAM_NOT_PUBLISHED",
+          message: `Cannot close exam: Examination is in '${exam.status}' status (must be PUBLISHED).`,
+        });
+      }
+
+      if (
+        expectedVersion !== undefined &&
+        exam.version !== expectedVersion
+      ) {
+        throw new ConflictException({
+          code: "CONCURRENT_MUTATION_DETECTED",
+          message:
+            "The examination has been modified by another process. Please reload and try again.",
+        });
+      }
+
+      const updated = await tx.cBTExam.update({
+        where: { id: examId },
+        data: {
+          status: CBTExamStatus.CLOSED,
+          version: { increment: 1 },
+        },
+      });
+
+      if (actorUserId) {
+        await tx.cBTAuditLog.create({
+          data: {
+            tenantId: exam.tenantId,
+            schoolId: exam.schoolId,
+            examId: exam.id,
+            actorUserId,
+            actorRole: actorRole || "SCHOOL_ADMIN",
+            action: CBTAuditAction.EXAM_CLOSED,
+            fromStatus: CBTExamStatus.PUBLISHED,
+            toStatus: CBTExamStatus.CLOSED,
+            reason: null,
+            metadata: {
+              version: exam.version + 1,
+              closedAt: new Date().toISOString(),
+            },
+          },
+        });
+      }
+
+      return updated;
     });
   }
 

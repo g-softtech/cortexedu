@@ -31,8 +31,23 @@ export class CBTQuestionService {
       throw new NotFoundException("CBT exam not found.");
     }
 
-    // 1. Strict Immutability Check
-    if (exam.status !== CBTExamStatus.DRAFT) {
+    // 1. Strict Immutability & Lifecycle Locking Check
+    if (exam.status === CBTExamStatus.PENDING_APPROVAL) {
+      throw new ConflictException({
+        code: "CANNOT_EDIT_SUBMITTED_EXAM",
+        message: "Cannot modify questions: Examination is currently pending approval and locked against edits.",
+      });
+    }
+    if (exam.status === CBTExamStatus.APPROVED) {
+      throw new ConflictException({
+        code: "CANNOT_EDIT_APPROVED_EXAM",
+        message: "Cannot modify questions: Examination has been approved and locked against edits.",
+      });
+    }
+    if (
+      exam.status !== CBTExamStatus.DRAFT &&
+      exam.status !== CBTExamStatus.RETURNED_FOR_CORRECTION
+    ) {
       throw new ConflictException({
         code: "CANNOT_EDIT_PUBLISHED_EXAM",
         message: `Cannot modify questions: Exam is in '${exam.status}' status. Questions are permanently immutable.`,

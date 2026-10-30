@@ -11,6 +11,10 @@ import {
   Edit3,
   Trash2,
   CheckCircle2,
+  CheckCircle,
+  MessageSquare,
+  AlertOctagon,
+  Inbox,
   AlertCircle,
   AlertTriangle,
   Send,
@@ -39,7 +43,49 @@ import {
 } from 'lucide-react';
 
 export type CBTQuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE';
-export type CBTExamStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED' | 'ARCHIVED';
+export type CBTExamStatus =
+  | 'DRAFT'
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'RETURNED_FOR_CORRECTION'
+  | 'PUBLISHED'
+  | 'CLOSED'
+  | 'ARCHIVED';
+
+export type CBTPublishingPolicy = 'REQUIRE_APPROVAL' | 'DIRECT_PUBLISH';
+
+export interface CBTApprovalQueueItem {
+  id: string;
+  title: string;
+  instructions: string | null;
+  status: CBTExamStatus;
+  durationMinutes: number;
+  totalMarks: number;
+  passMarks: number | null;
+  startDateTime: string;
+  endDateTime: string;
+  version: number;
+  submittedBy: string | null;
+  submittedAt: string | null;
+  author: {
+    id: string;
+    userId: string;
+    firstName: string;
+    lastName: string;
+    staffNumber: string | null;
+    email?: string | null;
+  };
+  class: { id: string; name: string; code: string } | null;
+  classArm: { id: string; name: string; code: string } | null;
+  subject: { id: string; name: string; code: string };
+  academicYear: { id: string; name: string };
+  term: { id: string; name: string };
+  assessmentComponent: { id: string; title: string; maxScore: number } | null;
+  questions: Array<{ id: string; points: number; questionType: string }>;
+  canApprove: boolean;
+  selfReviewBlocked: boolean;
+  selfReviewReason: string | null;
+}
 
 export interface CBTOptionItem {
   id?: string;
@@ -72,6 +118,14 @@ export interface CBTExamListItem {
   randomizeOptions: boolean;
   allowReview: boolean;
   showScoreImmediate: boolean;
+  version?: number;
+  submittedBy?: string | null;
+  submittedAt?: string | null;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  returnedBy?: string | null;
+  returnedAt?: string | null;
+  returnReason?: string | null;
   academicYearId: string;
   termId: string;
   subjectId: string;
@@ -157,6 +211,26 @@ export default function CBTExamStudioPage() {
   const [examQuestions, setExamQuestions] = useState<CBTQuestionItem[]>([]);
   const [isSavingQuestions, setIsSavingQuestions] = useState(false);
 
+  // CBT Publishing Policy & Tab View
+  const [schoolPolicy, setSchoolPolicy] = useState<CBTPublishingPolicy>('REQUIRE_APPROVAL');
+  const [activeTab, setActiveTab] = useState<'STUDIO' | 'QUEUE'>('STUDIO');
+  const [approvalQueue, setApprovalQueue] = useState<CBTApprovalQueueItem[]>([]);
+  const [loadingQueue, setLoadingQueue] = useState(false);
+
+  // Workflow Action Modals
+  const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
+  const [submitComments, setSubmitComments] = useState('');
+  const [isResubmitAction, setIsResubmitAction] = useState(false);
+
+  const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
+  const [approvingExam, setApprovingExam] = useState<CBTApprovalQueueItem | null>(null);
+  const [approveComments, setApproveComments] = useState('');
+
+  const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
+  const [returningExam, setReturningExam] = useState<CBTApprovalQueueItem | null>(null);
+  const [returnReason, setReturnReason] = useState('');
+  const [returnReasonError, setReturnReasonError] = useState<string | null>(null);
+
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -182,6 +256,33 @@ export default function CBTExamStudioPage() {
   const currentSchoolId = useMemo(() => {
     return activeWorkspace?.schoolId || user?.schoolId || null;
   }, [activeWorkspace, user]);
+
+  const userRoles = useMemo(() => user?.roles || [], [user]);
+  const isAdmin = useMemo(() => {
+    return (
+      userRoles.some((r) =>
+        ['SUPER_ADMIN', 'TENANT_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(r)
+      )
+    );
+  }, [user, userRoles]);
+
+
+  const loadApprovalQueue = useCallback(async () => {
+    if (!currentSchoolId) return;
+    setLoadingQueue(true);
+    try {
+      const res = await apiFetch<CBTApprovalQueueItem[]>(
+        `api/v1/cbt/exams/approval-queue?schoolId=${currentSchoolId}`
+      );
+      if (res?.data) {
+        setApprovalQueue(res.data);
+      }
+    } catch (err: any) {
+      console.warn('Failed to load approval queue:', err?.message);
+    } finally {
+      setLoadingQueue(false);
+    }
+  }, [currentSchoolId]);
 
   // Load Metadata
   const loadMetadata = useCallback(async () => {
@@ -211,6 +312,18 @@ export default function CBTExamStudioPage() {
         const loadedTerms = Array.isArray(termsRes?.data) ? termsRes.data : (termsRes?.data as any)?.items || [];
         if (loadedTerms.length > 0) setTerms(loadedTerms);
       }
+
+      // Fetch School CBT Publishing Policy
+      apiFetch(`api/v1/cbt/schools/${currentSchoolId}/policy`)
+        .then((pRes: any) => {
+          if (pRes?.data?.publishingPolicy) {
+            setSchoolPolicy(pRes.data.publishingPolicy);
+          }
+        })
+        .catch(() => {});
+
+      // Fetch Approval Queue if administrator
+      loadApprovalQueue();
     } catch (err: any) {
       console.warn('Metadata loading warning:', err?.message);
     }
@@ -731,6 +844,153 @@ export default function CBTExamStudioPage() {
     }
   };
 
+
+  // Submit / Resubmit Exam for Approval
+  const handleOpenSubmitModal = (isResubmit: boolean = false) => {
+    setIsResubmitAction(isResubmit);
+    setSubmitComments('');
+    setModalError(null);
+    setIsSubmitModalOpen(true);
+  };
+
+  const handleSubmitExam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentSchoolId || !selectedExam) return;
+
+    setIsSubmittingForm(true);
+    setError(null);
+    setModalError(null);
+    try {
+      const endpoint = isResubmitAction
+        ? `api/v1/cbt/exams/${selectedExam.id}/resubmit`
+        : `api/v1/cbt/exams/${selectedExam.id}/submit`;
+
+      const res = await apiFetch<any>(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({
+          schoolId: currentSchoolId,
+          comments: submitComments.trim() || undefined,
+          expectedVersion: selectedExam.version,
+        }),
+      });
+
+      if (res?.data) {
+        setSuccessMessage(
+          isResubmitAction
+            ? `Examination "${res.data.title}" has been resubmitted for administrative approval!`
+            : `Examination "${res.data.title}" submitted for approval successfully!`
+        );
+        setIsSubmitModalOpen(false);
+        await loadExams();
+        await loadApprovalQueue();
+        handleSelectExam(res.data);
+      }
+    } catch (err: any) {
+      const errMsg = err?.message || 'Submission failed';
+      setError(errMsg);
+      setModalError(errMsg);
+    } finally {
+      setIsSubmittingForm(false);
+    }
+  };
+
+  // Approve Exam (Admin Action)
+  const handleOpenApproveModal = (exam: CBTApprovalQueueItem) => {
+    setApprovingExam(exam);
+    setApproveComments('');
+    setModalError(null);
+    setIsApproveModalOpen(true);
+  };
+
+  const handleApproveExam = async () => {
+    if (!currentSchoolId || !approvingExam) return;
+
+    setIsSubmittingForm(true);
+    setError(null);
+    setModalError(null);
+    try {
+      const res = await apiFetch<any>(`api/v1/cbt/exams/${approvingExam.id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({
+          schoolId: currentSchoolId,
+          comments: approveComments.trim() || undefined,
+          expectedVersion: approvingExam.version,
+        }),
+      });
+
+      if (res?.data) {
+        setSuccessMessage(
+          `Examination "${approvingExam.title}" approved successfully! It is now ready for explicit publication.`
+        );
+        setIsApproveModalOpen(false);
+        setApprovingExam(null);
+        await loadApprovalQueue();
+        await loadExams();
+        if (selectedExam?.id === approvingExam.id) {
+          handleSelectExam(res.data);
+        }
+      }
+    } catch (err: any) {
+      const errMsg = err?.message || 'Approval failed';
+      setError(errMsg);
+      setModalError(errMsg);
+    } finally {
+      setIsSubmittingForm(false);
+    }
+  };
+
+  // Return Exam for Correction (Admin Action)
+  const handleOpenReturnModal = (exam: CBTApprovalQueueItem) => {
+    setReturningExam(exam);
+    setReturnReason('');
+    setReturnReasonError(null);
+    setModalError(null);
+    setIsReturnModalOpen(true);
+  };
+
+  const handleReturnExam = async () => {
+    if (!currentSchoolId || !returningExam) return;
+
+    const trimmedReason = returnReason.trim();
+    if (trimmedReason.length < 5) {
+      setReturnReasonError('A return reason of at least 5 characters is mandatory.');
+      return;
+    }
+
+    setIsSubmittingForm(true);
+    setError(null);
+    setModalError(null);
+    try {
+      const res = await apiFetch<any>(`api/v1/cbt/exams/${returningExam.id}/return`, {
+        method: 'POST',
+        body: JSON.stringify({
+          schoolId: currentSchoolId,
+          reason: trimmedReason,
+          expectedVersion: returningExam.version,
+        }),
+      });
+
+      if (res?.data) {
+        setSuccessMessage(
+          `Examination "${returningExam.title}" returned for teacher correction with feedback.`
+        );
+        setIsReturnModalOpen(false);
+        setReturningExam(null);
+        await loadApprovalQueue();
+        await loadExams();
+        if (selectedExam?.id === returningExam.id) {
+          handleSelectExam(res.data);
+        }
+      }
+    } catch (err: any) {
+      const errMsg = err?.message || 'Return action failed';
+      setError(errMsg);
+      setModalError(errMsg);
+    } finally {
+      setIsSubmittingForm(false);
+    }
+  };
+
   // Filtered Exams
   const filteredExams = useMemo(() => {
     return exams.filter((e) => {
@@ -760,6 +1020,12 @@ export default function CBTExamStudioPage() {
   }
 
   const isDraft = selectedExam?.status === 'DRAFT';
+  const isPending = selectedExam?.status === 'PENDING_APPROVAL';
+  const isApproved = selectedExam?.status === 'APPROVED';
+  const isReturned = selectedExam?.status === 'RETURNED_FOR_CORRECTION';
+  const isPublished = selectedExam?.status === 'PUBLISHED';
+  const isClosed = selectedExam?.status === 'CLOSED';
+  const isEditable = isDraft || isReturned;
 
   return (
     <main style={{ minHeight: '100vh', padding: '1.5rem', maxWidth: '1400px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -787,6 +1053,68 @@ export default function CBTExamStudioPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          {isAdmin && (
+            <div style={{ display: 'flex', gap: '0.35rem', background: 'rgba(15, 23, 42, 0.6)', padding: '4px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+              <button
+                id="tab-studio-btn"
+                data-testid="tab-studio-btn"
+                onClick={() => setActiveTab('STUDIO')}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  background: activeTab === 'STUDIO' ? 'var(--gold-primary)' : 'transparent',
+                  color: activeTab === 'STUDIO' ? '#070B14' : 'var(--text-secondary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                }}
+              >
+                <BookOpen size={14} />
+                <span>Exam Studio</span>
+              </button>
+              <button
+                id="tab-approval-queue-btn"
+                data-testid="tab-approval-queue-btn"
+                onClick={() => {
+                  setActiveTab('QUEUE');
+                  loadApprovalQueue();
+                }}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  background: activeTab === 'QUEUE' ? 'var(--gold-primary)' : 'transparent',
+                  color: activeTab === 'QUEUE' ? '#070B14' : 'var(--text-secondary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                }}
+              >
+                <Inbox size={14} />
+                <span>Approval Queue</span>
+                {approvalQueue.length > 0 && (
+                  <span style={{
+                    padding: '2px 6px',
+                    borderRadius: '10px',
+                    background: activeTab === 'QUEUE' ? '#070B14' : '#EF4444',
+                    color: activeTab === 'QUEUE' ? 'var(--gold-primary)' : '#FFFFFF',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                  }}>
+                    {approvalQueue.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
+
           <button
             id="create-exam-btn"
             onClick={handleOpenCreateModal}
@@ -846,7 +1174,214 @@ export default function CBTExamStudioPage() {
         </div>
       )}
 
-      {/* Main Studio Two-Column Grid */}
+      {/* Main Content: Approval Queue View vs Studio Grid */}
+      {activeTab === 'QUEUE' ? (
+        <div className="glass-panel" style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '1rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.3rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <Inbox size={22} color="#D2AD36" />
+                <span>Administrative Approval Queue</span>
+                <span style={{ fontSize: '0.8rem', padding: '2px 8px', borderRadius: '12px', background: 'rgba(210, 173, 54, 0.2)', color: '#D2AD36', marginLeft: '0.4rem' }}>
+                  {approvalQueue.length} Pending
+                </span>
+              </h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.2rem' }}>
+                Review objective computer-based tests submitted by teachers. Enforces strict separation of duties: authors and submitters cannot approve their own examinations.
+              </p>
+            </div>
+            <button
+              onClick={loadApprovalQueue}
+              className="btn-secondary"
+              style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}
+            >
+              Refresh Queue
+            </button>
+          </div>
+
+          {loadingQueue ? (
+            <div style={{ padding: '4rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+              <Loader2 className="animate-spin" size={32} style={{ margin: '0 auto 0.75rem' }} />
+              <p>Loading approval queue...</p>
+            </div>
+          ) : approvalQueue.length === 0 ? (
+            <div style={{ padding: '4rem 1.5rem', textAlign: 'center', border: '1px dashed var(--border-subtle)', borderRadius: '12px' }}>
+              <CheckCircle size={44} color="#10B981" style={{ margin: '0 auto 0.75rem', opacity: 0.8 }} />
+              <h3 style={{ fontSize: '1.15rem', fontWeight: 700 }}>Approval Queue Empty</h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                There are no examinations awaiting review at this time.
+              </p>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              {approvalQueue.map((item) => (
+                <div
+                  key={item.id}
+                  id={`queue-item-${item.id}`}
+                  data-testid={`queue-item-${item.id}`}
+                  style={{
+                    background: 'rgba(15, 23, 42, 0.65)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: '12px',
+                    padding: '1.25rem 1.5rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '1rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.35rem' }}>
+                        <span style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: '6px',
+                          background: 'rgba(96, 165, 250, 0.2)',
+                          color: '#60A5FA',
+                          textTransform: 'uppercase',
+                        }}>
+                          {item.status}
+                        </span>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                          ID: {item.id.slice(0, 8)}...
+                        </span>
+                        {item.assessmentComponent && (
+                          <span style={{ fontSize: '0.75rem', color: '#2DD4BF', background: 'rgba(45, 212, 191, 0.1)', padding: '2px 6px', borderRadius: '4px' }}>
+                            Linked: {item.assessmentComponent.title} ({Number(item.assessmentComponent.maxScore)} pts)
+                          </span>
+                        )}
+                      </div>
+                      <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>{item.title}</h3>
+                      {item.instructions && (
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+                          {item.instructions}
+                        </p>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '1.25rem', fontSize: '0.85rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)' }}>Duration: </span>
+                        <strong>{item.durationMinutes}m</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)' }}>Total Marks: </span>
+                        <strong>{Number(item.totalMarks)}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)' }}>Questions: </span>
+                        <strong>{item.questions?.length || 0}</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '1rem',
+                    background: 'rgba(0, 0, 0, 0.25)',
+                    padding: '0.75rem 1rem',
+                    borderRadius: '8px',
+                    fontSize: '0.85rem',
+                  }}>
+                    <div>
+                      <span style={{ color: 'var(--text-muted)' }}>Author: </span>
+                      <strong>{item.author.firstName} {item.author.lastName}</strong>
+                      {item.author.staffNumber && (
+                        <span style={{ color: 'var(--text-muted)', marginLeft: '0.4rem' }}>
+                          ({item.author.staffNumber})
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <span style={{ color: 'var(--text-muted)' }}>Subject & Cohort: </span>
+                      <strong>{item.subject.name}</strong>
+                      {item.class && <span> &bull; {item.class.name}</span>}
+                      {item.classArm && <span> ({item.classArm.name})</span>}
+                    </div>
+                    <div>
+                      <span style={{ color: 'var(--text-muted)' }}>Submitted: </span>
+                      <span>{item.submittedAt ? new Date(item.submittedAt).toLocaleString() : 'Recently'}</span>
+                    </div>
+                  </div>
+
+                  {item.selfReviewBlocked && (
+                    <div
+                      id={`anti-self-approval-banner-${item.id}`}
+                      data-testid={`anti-self-approval-banner-${item.id}`}
+                      style={{
+                        background: 'rgba(239, 68, 68, 0.1)',
+                        border: '1px solid #EF4444',
+                        borderRadius: '8px',
+                        padding: '0.75rem 1rem',
+                        fontSize: '0.85rem',
+                        color: '#FECACA',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.6rem',
+                      }}
+                    >
+                      <AlertOctagon size={18} color="#F87171" />
+                      <div>
+                        <strong>Strict Separation of Duties Enforced: </strong>
+                        <span>
+                          You cannot approve this examination because {item.selfReviewReason}. An independent administrator must review and approve.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', alignItems: 'center' }}>
+                    <button
+                      id={`return-btn-${item.id}`}
+                      data-testid={`return-exam-btn-${item.id}`}
+                      onClick={() => handleOpenReturnModal(item)}
+                      className="btn-secondary"
+                      style={{
+                        padding: '0.5rem 1rem',
+                        fontSize: '0.85rem',
+                        color: '#F87171',
+                        borderColor: '#EF4444',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                      }}
+                    >
+                      <MessageSquare size={15} />
+                      <span>Return for Correction</span>
+                    </button>
+
+                    <button
+                      id={`approve-btn-${item.id}`}
+                      data-testid={`approve-exam-btn-${item.id}`}
+                      onClick={() => handleOpenApproveModal(item)}
+                      disabled={item.selfReviewBlocked}
+                      className="btn-primary"
+                      style={{
+                        padding: '0.5rem 1.25rem',
+                        fontSize: '0.85rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        opacity: item.selfReviewBlocked ? 0.5 : 1,
+                        cursor: item.selfReviewBlocked ? 'not-allowed' : 'pointer',
+                      }}
+                      title={item.selfReviewBlocked ? 'Author or submitter cannot approve this examination (Strict Separation of Duties)' : 'Approve examination'}
+                    >
+                      <CheckCircle2 size={15} />
+                      <span>Approve Examination</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+      /* Main Studio Two-Column Grid */
       <div style={{ display: 'grid', gridTemplateColumns: selectedExam ? '340px 1fr' : '1fr', gap: '1.5rem', alignItems: 'start' }}>
         {/* Left Column: Examination List & Filters */}
         <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -874,25 +1409,32 @@ export default function CBTExamStudioPage() {
           </div>
 
           {/* Status Filter Tabs */}
-          <div style={{ display: 'flex', gap: '0.35rem', background: 'rgba(15, 23, 42, 0.6)', padding: '4px', borderRadius: '8px' }}>
-            {(['ALL', 'DRAFT', 'PUBLISHED', 'CLOSED'] as const).map((st) => (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', background: 'rgba(15, 23, 42, 0.6)', padding: '4px', borderRadius: '8px' }}>
+            {([
+              { key: 'ALL', label: 'All' },
+              { key: 'DRAFT', label: 'Draft' },
+              { key: 'PENDING_APPROVAL', label: 'Pending' },
+              { key: 'APPROVED', label: 'Approved' },
+              { key: 'RETURNED_FOR_CORRECTION', label: 'Returned' },
+              { key: 'PUBLISHED', label: 'Published' },
+              { key: 'CLOSED', label: 'Closed' },
+            ] as const).map((st) => (
               <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
+                key={st.key}
+                onClick={() => setStatusFilter(st.key as any)}
                 style={{
-                  flex: 1,
-                  padding: '5px 8px',
+                  padding: '4px 8px',
                   borderRadius: '6px',
                   border: 'none',
-                  fontSize: '0.75rem',
+                  fontSize: '0.72rem',
                   fontWeight: 600,
                   cursor: 'pointer',
-                  background: statusFilter === st ? 'var(--gold-primary)' : 'transparent',
-                  color: statusFilter === st ? '#070B14' : 'var(--text-secondary)',
+                  background: statusFilter === st.key ? 'var(--gold-primary)' : 'transparent',
+                  color: statusFilter === st.key ? '#070B14' : 'var(--text-secondary)',
                   transition: 'all 0.2s',
                 }}
               >
-                {st}
+                {st.label}
               </button>
             ))}
           </div>
@@ -921,9 +1463,18 @@ export default function CBTExamStudioPage() {
                 } else if (exam.status === 'DRAFT') {
                   badgeColor = '#FBBF24';
                   badgeBg = 'rgba(251, 191, 36, 0.15)';
-                } else if (exam.status === 'CLOSED') {
+                } else if (exam.status === 'PENDING_APPROVAL') {
+                  badgeColor = '#60A5FA';
+                  badgeBg = 'rgba(96, 165, 250, 0.15)';
+                } else if (exam.status === 'APPROVED') {
+                  badgeColor = '#2DD4BF';
+                  badgeBg = 'rgba(45, 212, 191, 0.15)';
+                } else if (exam.status === 'RETURNED_FOR_CORRECTION') {
                   badgeColor = '#F87171';
                   badgeBg = 'rgba(248, 113, 113, 0.15)';
+                } else if (exam.status === 'CLOSED') {
+                  badgeColor = '#94A3B8';
+                  badgeBg = 'rgba(148, 163, 184, 0.15)';
                 }
 
                 return (
@@ -983,6 +1534,164 @@ export default function CBTExamStudioPage() {
         {/* Right Column: Question Composer & Exam Workspace */}
         {selectedExam ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            {/* Return for Correction Banner */}
+            {isReturned && (
+              <div
+                id="cbt-returned-banner"
+                data-testid="cbt-returned-banner"
+                style={{
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  border: '1px solid #EF4444',
+                  borderRadius: '10px',
+                  padding: '1.25rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.75rem',
+                  color: '#FECACA',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                    <AlertTriangle size={20} color="#F87171" />
+                    <span style={{ fontWeight: 800, fontSize: '1.05rem', color: '#F87171' }}>
+                      Returned for Correction
+                    </span>
+                  </div>
+                  {selectedExam.returnedAt && (
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      Returned on {new Date(selectedExam.returnedAt).toLocaleString()}
+                    </span>
+                  )}
+                </div>
+                <div style={{ background: 'rgba(0, 0, 0, 0.3)', padding: '0.85rem 1rem', borderRadius: '8px', borderLeft: '3px solid #EF4444' }}>
+                  <p style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '0.35rem', fontWeight: 600 }}>
+                    Reviewer Verbatim Feedback:
+                  </p>
+                  <p style={{ fontSize: '0.95rem', color: '#FFFFFF', fontStyle: 'italic', lineHeight: 1.5 }}>
+                    &ldquo;{selectedExam.returnReason || 'Please review and correct the questions before resubmission.'}&rdquo;
+                  </p>
+                </div>
+                <p style={{ fontSize: '0.8rem', color: '#CBD5E1' }}>
+                  You may edit question text, adjust point distributions, update metadata, and resubmit this examination when ready.
+                </p>
+                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginTop: '0.25rem' }}>
+                  <button
+                    onClick={handleOpenEditModal}
+                    className="btn-secondary"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0.85rem', fontSize: '0.85rem' }}
+                  >
+                    <Edit3 size={14} />
+                    <span>Edit Metadata</span>
+                  </button>
+                  <button
+                    id="cbt-resubmit-btn"
+                    data-testid="resubmit-exam-btn"
+                    onClick={() => handleOpenSubmitModal(true)}
+                    disabled={!isPointsBalanced || examQuestions.length === 0}
+                    className="btn-primary"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      padding: '0.45rem 1rem',
+                      fontSize: '0.85rem',
+                      opacity: !isPointsBalanced || examQuestions.length === 0 ? 0.6 : 1,
+                      cursor: !isPointsBalanced || examQuestions.length === 0 ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    <Send size={14} />
+                    <span>Resubmit for Approval</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Pending Approval Banner */}
+            {isPending && (
+              <div
+                id="cbt-pending-banner"
+                data-testid="cbt-pending-banner"
+                style={{
+                  background: 'rgba(59, 130, 246, 0.12)',
+                  border: '1px solid #3B82F6',
+                  borderRadius: '10px',
+                  padding: '1.1rem 1.25rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '1rem',
+                  color: '#BFDBFE',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <Clock size={22} color="#60A5FA" />
+                  <div>
+                    <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#93C5FD' }}>
+                      Pending Administrative Approval
+                    </span>
+                    <p style={{ fontSize: '0.8rem', color: '#94A3B8', marginTop: '0.15rem' }}>
+                      Submitted for review{selectedExam.submittedAt ? ` on ${new Date(selectedExam.submittedAt).toLocaleString()}` : ''}. Examination content and metadata are locked while undergoing review.
+                    </p>
+                  </div>
+                </div>
+                <span style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  padding: '4px 8px',
+                  borderRadius: '6px',
+                  background: 'rgba(96, 165, 250, 0.2)',
+                  color: '#60A5FA',
+                  whiteSpace: 'nowrap',
+                }}>
+                  LOCKED &bull; UNDER REVIEW
+                </span>
+              </div>
+            )}
+
+            {/* Approved Banner */}
+            {isApproved && (
+              <div
+                id="cbt-approved-banner"
+                data-testid="cbt-approved-banner"
+                style={{
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  border: '1px solid #10B981',
+                  borderRadius: '10px',
+                  padding: '1.1rem 1.25rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '1rem',
+                  color: '#A7F3D0',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <CheckCircle2 size={22} color="#34D399" />
+                  <div>
+                    <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#6EE7B7' }}>
+                      Examination Approved
+                    </span>
+                    <p style={{ fontSize: '0.8rem', color: '#94A3B8', marginTop: '0.15rem' }}>
+                      Approved by administrator review{selectedExam.approvedAt ? ` on ${new Date(selectedExam.approvedAt).toLocaleString()}` : ''}.
+                      {schoolPolicy === 'REQUIRE_APPROVAL'
+                        ? ' Ready for an administrator to publish to student candidates.'
+                        : ' Ready for publication.'}
+                    </p>
+                  </div>
+                </div>
+                <span style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  padding: '4px 8px',
+                  borderRadius: '6px',
+                  background: 'rgba(52, 211, 153, 0.2)',
+                  color: '#34D399',
+                  whiteSpace: 'nowrap',
+                }}>
+                  READY TO PUBLISH
+                </span>
+              </div>
+            )}
             {/* Exam Header Card */}
             <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
@@ -1011,8 +1720,8 @@ export default function CBTExamStudioPage() {
                 </div>
 
                 {/* Lifecycle Actions */}
-                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-                  {isDraft && (
+                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {isEditable && (
                     <>
                       <button
                         onClick={handleOpenEditModal}
@@ -1022,27 +1731,110 @@ export default function CBTExamStudioPage() {
                         <Edit3 size={15} />
                         <span>Edit Metadata</span>
                       </button>
-                      <button
-                        id="cbt-publish-btn"
-                        data-testid="publish-exam-btn"
-                        onClick={() => setIsPublishModalOpen(true)}
-                        disabled={!isPointsBalanced || examQuestions.length === 0}
-                        className="btn-primary"
-                        style={{
+
+                      {schoolPolicy === 'REQUIRE_APPROVAL' ? (
+                        <button
+                          id="cbt-submit-btn"
+                          data-testid={isReturned ? 'resubmit-exam-btn' : 'submit-exam-btn'}
+                          onClick={() => handleOpenSubmitModal(isReturned)}
+                          disabled={!isPointsBalanced || examQuestions.length === 0}
+                          className="btn-primary"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            padding: '0.5rem 1rem',
+                            fontSize: '0.85rem',
+                            opacity: !isPointsBalanced || examQuestions.length === 0 ? 0.6 : 1,
+                            cursor: !isPointsBalanced || examQuestions.length === 0 ? 'not-allowed' : 'pointer',
+                          }}
+                          title={!isPointsBalanced ? 'Points must match total marks before submission' : 'Submit examination for administrative approval'}
+                        >
+                          <Send size={15} />
+                          <span>{isReturned ? 'Resubmit for Approval' : 'Submit for Approval'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          id="cbt-publish-btn"
+                          data-testid="publish-exam-btn"
+                          onClick={() => setIsPublishModalOpen(true)}
+                          disabled={!isPointsBalanced || examQuestions.length === 0}
+                          className="btn-primary"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            padding: '0.5rem 1rem',
+                            fontSize: '0.85rem',
+                            opacity: !isPointsBalanced || examQuestions.length === 0 ? 0.6 : 1,
+                            cursor: !isPointsBalanced || examQuestions.length === 0 ? 'not-allowed' : 'pointer',
+                          }}
+                          title={!isPointsBalanced ? 'Points must match total marks before publication' : 'Publish examination'}
+                        >
+                          <Send size={15} />
+                          <span>Publish Exam</span>
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {isApproved && (
+                    <>
+                      {(isAdmin || schoolPolicy === 'DIRECT_PUBLISH') ? (
+                        <button
+                          id="cbt-publish-btn"
+                          data-testid="publish-exam-btn"
+                          onClick={() => setIsPublishModalOpen(true)}
+                          disabled={!isPointsBalanced || examQuestions.length === 0}
+                          className="btn-primary"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            padding: '0.5rem 1rem',
+                            fontSize: '0.85rem',
+                            opacity: !isPointsBalanced || examQuestions.length === 0 ? 0.6 : 1,
+                            cursor: !isPointsBalanced || examQuestions.length === 0 ? 'not-allowed' : 'pointer',
+                          }}
+                          title="Publish approved examination"
+                        >
+                          <Send size={15} />
+                          <span>Publish Exam</span>
+                        </button>
+                      ) : (
+                        <span style={{
+                          fontSize: '0.8rem',
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          background: 'rgba(45, 212, 191, 0.15)',
+                          color: '#2DD4BF',
+                          fontWeight: 600,
                           display: 'flex',
                           alignItems: 'center',
                           gap: '0.4rem',
-                          padding: '0.5rem 1rem',
-                          fontSize: '0.85rem',
-                          opacity: !isPointsBalanced || examQuestions.length === 0 ? 0.6 : 1,
-                          cursor: !isPointsBalanced || examQuestions.length === 0 ? 'not-allowed' : 'pointer',
-                        }}
-                        title={!isPointsBalanced ? 'Points must match total marks before publication' : 'Publish examination'}
-                      >
-                        <Send size={15} />
-                        <span>Publish Exam</span>
-                      </button>
+                        }}>
+                          <CheckCircle2 size={15} />
+                          <span>Approved &mdash; Awaiting Administrator Publication</span>
+                        </span>
+                      )}
                     </>
+                  )}
+
+                  {isPending && (
+                    <span style={{
+                      fontSize: '0.8rem',
+                      padding: '6px 12px',
+                      borderRadius: '6px',
+                      background: 'rgba(96, 165, 250, 0.15)',
+                      color: '#60A5FA',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                    }}>
+                      <Clock size={15} />
+                      <span>Pending Administrative Review</span>
+                    </span>
                   )}
 
                   {selectedExam.status === 'PUBLISHED' && (
@@ -1127,7 +1919,7 @@ export default function CBTExamStudioPage() {
                   </div>
                 </div>
 
-                {isDraft && (
+                {isEditable && (
                   <button
                     id="cbt-save-exam-btn"
                     data-testid="cbt-save-questions-btn"
@@ -1152,7 +1944,7 @@ export default function CBTExamStudioPage() {
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>({examQuestions.length})</span>
                 </h3>
 
-                {isDraft && (
+                {isEditable && (
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                     <button
                       id="cbt-add-question-btn"
@@ -1245,7 +2037,7 @@ export default function CBTExamStudioPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Points:</span>
-                            {isDraft ? (
+                            {isEditable ? (
                               <input
                                 type="number"
                                 step="0.25"
@@ -1260,7 +2052,7 @@ export default function CBTExamStudioPage() {
                             )}
                           </div>
 
-                          {isDraft && (
+                          {isEditable && (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
                               <button
                                 onClick={() => handleMoveQuestion(qIndex, 'UP')}
@@ -1291,7 +2083,7 @@ export default function CBTExamStudioPage() {
                       </div>
 
                       {/* Question Text */}
-                      {isDraft ? (
+                      {isEditable ? (
                         <textarea
                           id={`cbt-question-text-${qIndex}`}
                           data-testid="cbt-question-text"
@@ -1312,7 +2104,7 @@ export default function CBTExamStudioPage() {
                           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                             Options ({q.options.length}) &bull; Mark correct answer{q.questionType === 'MULTIPLE_CHOICE' ? 's' : ''}:
                           </span>
-                          {isDraft && q.questionType !== 'TRUE_FALSE' && (
+                          {isEditable && q.questionType !== 'TRUE_FALSE' && (
                             <button
                               onClick={() => handleAddOption(qIndex)}
                               style={{ background: 'transparent', border: 'none', color: 'var(--gold-glow)', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.2rem' }}
@@ -1337,7 +2129,7 @@ export default function CBTExamStudioPage() {
                               }}
                             >
                               {/* Correct Answer Selector */}
-                              {isDraft ? (
+                              {isEditable ? (
                                 <button
                                   type="button"
                                   onClick={() => handleOptionCorrectToggle(qIndex, optIndex)}
@@ -1370,7 +2162,7 @@ export default function CBTExamStudioPage() {
                               )}
 
                               {/* Option Content Input or Text */}
-                              {isDraft ? (
+                              {isEditable ? (
                                 <input
                                   type="text"
                                   value={opt.content}
@@ -1385,7 +2177,7 @@ export default function CBTExamStudioPage() {
                               )}
 
                               {/* Remove Option Button */}
-                              {isDraft && q.questionType !== 'TRUE_FALSE' && q.options.length > 2 && (
+                              {isEditable && q.questionType !== 'TRUE_FALSE' && q.options.length > 2 && (
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveOption(qIndex, optIndex)}
@@ -1415,6 +2207,7 @@ export default function CBTExamStudioPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* CREATE EXAM MODAL */}
       {isCreateModalOpen && (
@@ -2094,6 +2887,347 @@ export default function CBTExamStudioPage() {
               >
                 {isSubmittingForm && <Loader2 size={16} className="animate-spin" />}
                 <span>Confirm & Publish</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+            {/* SUBMIT FOR APPROVAL MODAL */}
+      {isSubmitModalOpen && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0, 0, 0, 0.75)',
+          backdropFilter: 'blur(8px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 999,
+          padding: '1rem',
+        }}>
+          <div className="glass-panel" style={{
+            maxWidth: '500px',
+            width: '100%',
+            padding: '2rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1.25rem',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Send size={20} color="#D2AD36" />
+                <span>{isResubmitAction ? 'Resubmit for Approval' : 'Submit for Approval'}</span>
+              </h2>
+              <button onClick={() => setIsSubmitModalOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>
+              Submit <strong>&quot;{selectedExam?.title}&quot;</strong> for administrative review.
+              Once submitted, examination content is locked from modifications until reviewed.
+            </p>
+
+            <div style={{
+              background: 'rgba(15, 23, 42, 0.6)',
+              padding: '0.85rem 1rem',
+              borderRadius: '8px',
+              fontSize: '0.8rem',
+              color: 'var(--text-muted)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.35rem',
+            }}>
+              <div>&bull; Questions: <strong>{examQuestions.length}</strong></div>
+              <div>&bull; Total Marks: <strong>{targetTotalMarks.toFixed(2)}</strong> (Balanced)</div>
+              <div>&bull; Linked Component: <strong>{selectedExam?.assessmentComponent?.title || 'None'}</strong></div>
+            </div>
+
+            {modalError && (
+              <div style={{
+                background: 'var(--danger-bg)',
+                border: '1px solid var(--danger)',
+                color: 'var(--danger-text)',
+                padding: '0.65rem 1rem',
+                borderRadius: '8px',
+                fontSize: '0.85rem',
+              }}>
+                {modalError}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitExam} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                  Submission Notes / Comments (Optional)
+                </label>
+                <textarea
+                  value={submitComments}
+                  onChange={(e) => setSubmitComments(e.target.value)}
+                  placeholder="Add any context or instructions for the administrator reviewing this exam..."
+                  rows={3}
+                  className="form-control"
+                  style={{ width: '100%', fontSize: '0.85rem' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsSubmitModalOpen(false)}
+                  className="btn-secondary"
+                  style={{ padding: '0.6rem 1.25rem' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  id="confirm-submit-exam-btn"
+                  data-testid="confirm-submit-exam-btn"
+                  type="submit"
+                  disabled={isSubmittingForm}
+                  className="btn-primary"
+                  style={{ padding: '0.6rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                >
+                  {isSubmittingForm && <Loader2 size={16} className="animate-spin" />}
+                  <span>{isResubmitAction ? 'Resubmit for Review' : 'Submit for Review'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* APPROVE CONFIRMATION MODAL */}
+      {isApproveModalOpen && approvingExam && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0, 0, 0, 0.75)',
+          backdropFilter: 'blur(8px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 999,
+          padding: '1rem',
+        }}>
+          <div className="glass-panel" style={{
+            maxWidth: '500px',
+            width: '100%',
+            padding: '2rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1.25rem',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <CheckCircle2 size={20} color="#34D399" />
+                <span>Approve Examination</span>
+              </h2>
+              <button onClick={() => setIsApproveModalOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>
+              Are you sure you want to approve <strong>&quot;{approvingExam.title}&quot;</strong> authored by <strong>{approvingExam.author.firstName} {approvingExam.author.lastName}</strong>?
+            </p>
+
+            <div style={{
+              background: 'rgba(15, 23, 42, 0.6)',
+              padding: '0.85rem 1rem',
+              borderRadius: '8px',
+              fontSize: '0.8rem',
+              color: 'var(--text-muted)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.35rem',
+            }}>
+              <div>&bull; Subject: <strong>{approvingExam.subject.name}</strong></div>
+              <div>&bull; Questions: <strong>{approvingExam.questions?.length || 0}</strong></div>
+              <div>&bull; Total Marks: <strong>{Number(approvingExam.totalMarks)}</strong></div>
+              <div>&bull; <strong>Publication Note:</strong> Approved exams remain unpublished until explicitly published.</div>
+            </div>
+
+            {modalError && (
+              <div style={{
+                background: 'var(--danger-bg)',
+                border: '1px solid var(--danger)',
+                color: 'var(--danger-text)',
+                padding: '0.65rem 1rem',
+                borderRadius: '8px',
+                fontSize: '0.85rem',
+              }}>
+                {modalError}
+              </div>
+            )}
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                Approval Comments (Optional)
+              </label>
+              <textarea
+                value={approveComments}
+                onChange={(e) => setApproveComments(e.target.value)}
+                placeholder="Optional notes regarding approval verification..."
+                rows={2}
+                className="form-control"
+                style={{ width: '100%', fontSize: '0.85rem' }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() => setIsApproveModalOpen(false)}
+                className="btn-secondary"
+                style={{ padding: '0.6rem 1.25rem' }}
+              >
+                Cancel
+              </button>
+              <button
+                id="confirm-approve-exam-btn"
+                data-testid="confirm-approve-exam-btn"
+                type="button"
+                onClick={handleApproveExam}
+                disabled={isSubmittingForm}
+                className="btn-primary"
+                style={{ padding: '0.6rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+              >
+                {isSubmittingForm && <Loader2 size={16} className="animate-spin" />}
+                <span>Confirm & Approve</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RETURN FOR CORRECTION MODAL */}
+      {isReturnModalOpen && returningExam && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0, 0, 0, 0.75)',
+          backdropFilter: 'blur(8px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 999,
+          padding: '1rem',
+        }}>
+          <div className="glass-panel" style={{
+            maxWidth: '520px',
+            width: '100%',
+            padding: '2rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1.25rem',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#F87171' }}>
+                <MessageSquare size={20} color="#F87171" />
+                <span>Return Examination for Correction</span>
+              </h2>
+              <button onClick={() => setIsReturnModalOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>
+              Return <strong>&quot;{returningExam.title}&quot;</strong> to <strong>{returningExam.author.firstName} {returningExam.author.lastName}</strong> for revision.
+              Please provide clear and actionable review feedback.
+            </p>
+
+            {returnReasonError && (
+              <div style={{
+                background: 'var(--danger-bg)',
+                border: '1px solid var(--danger)',
+                color: 'var(--danger-text)',
+                padding: '0.65rem 1rem',
+                borderRadius: '8px',
+                fontSize: '0.85rem',
+              }}>
+                {returnReasonError}
+              </div>
+            )}
+
+            {modalError && (
+              <div style={{
+                background: 'var(--danger-bg)',
+                border: '1px solid var(--danger)',
+                color: 'var(--danger-text)',
+                padding: '0.65rem 1rem',
+                borderRadius: '8px',
+                fontSize: '0.85rem',
+              }}>
+                {modalError}
+              </div>
+            )}
+
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                <label style={{ fontSize: '0.85rem', fontWeight: 600 }}>
+                  Mandatory Review Reason *
+                </label>
+                <span style={{ fontSize: '0.75rem', color: returnReason.trim().length >= 5 ? '#34D399' : '#F87171' }}>
+                  {returnReason.trim().length} / 5 min chars
+                </span>
+              </div>
+              <textarea
+                id="return-reason-input"
+                data-testid="return-reason-input"
+                value={returnReason}
+                onChange={(e) => {
+                  setReturnReason(e.target.value);
+                  if (returnReasonError && e.target.value.trim().length >= 5) {
+                    setReturnReasonError(null);
+                  }
+                }}
+                placeholder="Explain what needs to be changed (e.g., Question 3 option B contains a typo; marks must be rebalanced)..."
+                rows={4}
+                className="form-control"
+                style={{ width: '100%', fontSize: '0.85rem' }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() => setIsReturnModalOpen(false)}
+                className="btn-secondary"
+                style={{ padding: '0.6rem 1.25rem' }}
+              >
+                Cancel
+              </button>
+              <button
+                id="confirm-return-exam-btn"
+                data-testid="confirm-return-exam-btn"
+                type="button"
+                onClick={handleReturnExam}
+                disabled={isSubmittingForm || returnReason.trim().length < 5}
+                className="btn-secondary"
+                style={{
+                  padding: '0.6rem 1.5rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  color: '#F87171',
+                  borderColor: '#EF4444',
+                  opacity: returnReason.trim().length < 5 ? 0.5 : 1,
+                  cursor: returnReason.trim().length < 5 ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {isSubmittingForm && <Loader2 size={16} className="animate-spin" />}
+                <span>Confirm & Return</span>
               </button>
             </div>
           </div>

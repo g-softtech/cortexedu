@@ -2430,7 +2430,36 @@ Following the formal closure of Step 5F, two distinct future work items are reco
     - 26 / 26 tests passed (100% success rate).
   - Regression Test Suite Success: 118 / 118 tests passing across all CBT suites (26/26 policy E2E, 12/12 database integrity, 25/25 authoring E2E, 43/43 attempt E2E, 12/12 frontend unit).
   - Target Database Safety Verification: `schoolos_v2_dev` frozen at 21 tables / 5 migrations, `schoolos_v2_test` at 46 tables / 15 migrations.
-- **Current Status:** Stage 1 and Stage 2 verified and sealed. Awaiting explicit owner authorization to begin Stage 3 (Examination Lifecycle & Approval Gating Engine). Zero Stage 3 implementation begun.
+- **Stage 3 Verification Ledger (Completed 30 October 2026):**
+  - Workflow & Approval Endpoints Implemented:
+    - `GET /api/v1/cbt/exams/approval-queue`: Restricted to administrators (`SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`). Returns pending exams with author, cohort, and strict anti-self-approval flags (`canApprove`, `selfReviewBlocked`).
+    - `POST /api/v1/cbt/exams/:id/submit` and `POST /api/v1/cbt/exams/:id/resubmit`: Transition exam status from `DRAFT` or `RETURNED_FOR_CORRECTION` to `PENDING_APPROVAL`. Enforces pre-submission invariants (author primary assignment, $\ge 1$ question, points balance, Gradebook component link), atomic CAS versioning, and `EXAM_SUBMITTED` audit log.
+    - `POST /api/v1/cbt/exams/:id/approve`: Restricted to administrators. Strictly enforces separation of duties (`caller.userId !== authorStaff.userId` and `caller.userId !== exam.submittedBy`), transitions status to `APPROVED`, locks examination against edits, and records `EXAM_APPROVED` audit log.
+    - `POST /api/v1/cbt/exams/:id/return`: Restricted to administrators. Enforces non-empty reason ($\ge 5$ characters), transitions status to `RETURNED_FOR_CORRECTION`, unlocks exam for author edits, stores verbatim feedback in `returnReason`, and records `EXAM_RETURNED` audit log.
+    - `POST /api/v1/cbt/exams/:id/publish`: Decoupled publishing endpoint. Under `REQUIRE_APPROVAL`, requires administrative authority and `APPROVED` status, re-validates all 8 Step 5F invariants atomically, compiles immutable candidate presentation payload, and transitions status to `PUBLISHED`.
+  - Anti-Self-Approval Enforcement (Owner Decision 1):
+    - Rigorously blocks any administrator from self-approving examinations they authored or submitted across all administrative roles (`SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`), throwing `403 Forbidden: CANNOT_SELF_APPROVE_EXAMINATION`.
+  - Decoupled Action Rule (Owner Decision 2):
+    - Approval action transitions exam strictly to `APPROVED` and does not publish. Candidates cannot see or start un-published approved exams.
+  - Prominent Teacher Studio Return Alert Banner (Owner Decision 3):
+    - UI in `apps/web/src/app/dashboard/cbt/exams/page.tsx` renders high-visibility banner displaying verbatim reviewer comments, reviewer identity, timestamp, and one-click edit/resubmit actions.
+  - Content Locking Invariants:
+    - Metadata updates and question modifications are strictly blocked with `409 Conflict` when exam is in `PENDING_APPROVAL` or `APPROVED` status. Edits are permitted only in `DRAFT` and `RETURNED_FOR_CORRECTION`.
+  - Concurrency & CAS Protection:
+    - All state transitions enforce `expectedVersion` optimistic concurrency checks. Out-of-sequence mutations throw `409 Conflict: CONCURRENT_MUTATION_DETECTED`.
+  - Automated Test Verification:
+    - Stage 3 E2E Test Suite (`apps/api/test/cbt-approval.e2e.test.js`): 12 / 12 tests passed (100% success rate).
+    - Stage 2 Policy Test Suite (`apps/api/test/cbt-policy.e2e.test.js`): 26 / 26 tests passed (100% success rate).
+    - CBT Authoring E2E Test Suite (`apps/api/test/cbt-authoring.e2e.test.js`): 25 / 25 tests passed (100% success rate).
+    - CBT Attempt E2E Test Suite (`apps/api/test/cbt-attempt.e2e.test.js`): 43 / 43 tests passed (100% success rate).
+    - Frontend Unit Test Suite (`apps/web/test/cbt-approval.frontend.test.mjs`): 6 / 6 tests passed (100% success rate).
+    - CBT Studio Frontend Unit Test Suite (`apps/web/test/cbt-studio.frontend.test.mjs`): 6 / 6 tests passed (100% success rate).
+    - CBT Runner Frontend Unit Test Suite (`apps/web/test/cbt-runner.frontend.test.mjs`): 6 / 6 tests passed (100% success rate).
+    - Total Passing Test Suite: 124 / 124 automated tests passing across full CBT lifecycle.
+  - Target Database Safety Verification:
+    - `schoolos_v2_dev` frozen baseline strictly preserved at 21 tables / 5 applied migrations.
+    - `schoolos_v2_test` target test database strictly preserved at 46 tables / 15 applied migrations.
+- **Current Status:** Stage 1, Stage 2, and Stage 3 completed, verified, and sealed. Awaiting explicit owner authorization to begin Stage 4 (Frontend Studio, Queue & Settings UI Tier). Zero Stage 4 implementation begun.
 
 #### Item 2 — Step 5G: CBT-to-Gradebook Integration Pipeline (PLANNED — SEQUENCED AFTER ITEM 1)
 - **Scope & Objectives:**

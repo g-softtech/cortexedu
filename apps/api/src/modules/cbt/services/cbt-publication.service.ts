@@ -37,42 +37,52 @@ export class CBTPublicationService {
 
     // 0. School Publishing Policy Gating
     const policy = await this.repo.getEffectiveSchoolPolicy(auth.tenantId, schoolId);
-    if (policy === CBTPublishingPolicy.REQUIRE_APPROVAL) {
-      throw new ForbiddenException({
-        code: "APPROVAL_REQUIRED_BY_POLICY",
-        message:
-          "Examination cannot be published directly. School policy requires administrative review and approval prior to publication.",
-      });
-    }
 
-    // 1. Author/Admin check & Active Assignment Re-verification
-    if (!auth.isAdmin) {
-      if (exam.authorId !== auth.staffProfileId) {
-        throw new ForbiddenException("Only the author or an administrator can publish this exam.");
-      }
-      const assignment = await this.repo.findPrimaryTeacherAssignment({
-        tenantId: auth.tenantId,
-        schoolId: auth.schoolId,
-        userId,
-        academicYearId: exam.academicYearId,
-        subjectId: exam.subjectId,
-        classId: exam.classId,
-        classArmId: exam.classArmId,
-      });
-      if (!assignment) {
+    if (policy === CBTPublishingPolicy.REQUIRE_APPROVAL) {
+      if (!auth.isAdmin) {
         throw new ForbiddenException({
-          code: "PRIMARY_TEACHER_ASSIGNMENT_REQUIRED",
-          message: "You no longer hold an active primary teacher assignment for this cohort.",
+          code: "APPROVAL_REQUIRED_BY_POLICY",
+          message:
+            "Examination cannot be published directly. School policy requires administrative review and approval prior to publication.",
         });
       }
-    }
+      if (exam.status !== CBTExamStatus.APPROVED) {
+        throw new ConflictException({
+          code: "EXAM_NOT_APPROVED",
+          message: `Cannot publish exam: Examination must be in 'APPROVED' status under school approval policy, but is currently in '${exam.status}'.`,
+        });
+      }
+    } else {
+      // DIRECT_PUBLISH policy
+      // 1. Author/Admin check & Active Assignment Re-verification
+      if (!auth.isAdmin) {
+        if (exam.authorId !== auth.staffProfileId) {
+          throw new ForbiddenException("Only the author or an administrator can publish this exam.");
+        }
+        const assignment = await this.repo.findPrimaryTeacherAssignment({
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          userId,
+          academicYearId: exam.academicYearId,
+          subjectId: exam.subjectId,
+          classId: exam.classId,
+          classArmId: exam.classArmId,
+        });
+        if (!assignment) {
+          throw new ForbiddenException({
+            code: "PRIMARY_TEACHER_ASSIGNMENT_REQUIRED",
+            message: "You no longer hold an active primary teacher assignment for this cohort.",
+          });
+        }
+      }
 
-    // 2. Exam must currently be in DRAFT status
-    if (exam.status !== CBTExamStatus.DRAFT) {
-      throw new ConflictException({
-        code: "EXAM_NOT_IN_DRAFT",
-        message: `Cannot publish exam: Exam is already in '${exam.status}' status.`,
-      });
+      // 2. Exam must currently be in DRAFT or APPROVED status
+      if (exam.status !== CBTExamStatus.DRAFT && exam.status !== CBTExamStatus.APPROVED) {
+        throw new ConflictException({
+          code: "EXAM_NOT_IN_DRAFT",
+          message: `Cannot publish exam: Exam is already in '${exam.status}' status.`,
+        });
+      }
     }
 
     // 3. Exam must have at least 1 question
@@ -225,11 +235,14 @@ export class CBTPublicationService {
     };
 
     // 8. Atomically Transition to PUBLISHED
-    const publishedExam = await this.repo.publishExam(
+    const actorRole = auth.role || (auth.isAdmin ? "SCHOOL_ADMIN" : "TEACHER");
+    const publishedExam = await this.repo.publishExam({
       examId,
       publishedPayload,
-      presentationPayload
-    );
+      presentationPayload,
+      actorUserId: userId,
+      actorRole,
+    });
 
     this.logger.log(`[CBT AUDIT] Exam published: ${examId} (${exam.title}) by user ${userId} in school ${schoolId}`);
     return publishedExam;

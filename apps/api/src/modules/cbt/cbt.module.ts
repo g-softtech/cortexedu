@@ -10,6 +10,7 @@ import { CBTPublicationService } from "./services/cbt-publication.service.js";
 import { CBTAttemptService } from "./services/cbt-attempt.service.js";
 import { CBTRandomizerService } from "./services/cbt-randomizer.service.js";
 import { CBTConfigService } from "./services/cbt-config.service.js";
+import { CBTApprovalService } from "./services/cbt-approval.service.js";
 
 @Module({
   imports: [IdentityModule],
@@ -22,6 +23,7 @@ import { CBTConfigService } from "./services/cbt-config.service.js";
     CBTAttemptService,
     CBTRandomizerService,
     CBTConfigService,
+    CBTApprovalService,
   ],
   exports: [
     CBTRepository,
@@ -31,6 +33,7 @@ import { CBTConfigService } from "./services/cbt-config.service.js";
     CBTAttemptService,
     CBTRandomizerService,
     CBTConfigService,
+    CBTApprovalService,
   ],
 })
 export class CBTModule {}

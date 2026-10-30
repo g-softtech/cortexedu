@@ -322,8 +322,23 @@ export class CBTExamService {
       throw new NotFoundException("CBT exam not found.");
     }
 
-    // 1. Strict Immutability Gate
-    if (exam.status !== CBTExamStatus.DRAFT) {
+    // 1. Strict Immutability & Lifecycle Locking Gate
+    if (exam.status === CBTExamStatus.PENDING_APPROVAL) {
+      throw new ConflictException({
+        code: "CANNOT_EDIT_SUBMITTED_EXAM",
+        message: "Cannot edit exam: Examination is currently pending approval and locked against edits.",
+      });
+    }
+    if (exam.status === CBTExamStatus.APPROVED) {
+      throw new ConflictException({
+        code: "CANNOT_EDIT_APPROVED_EXAM",
+        message: "Cannot edit exam: Examination has been approved and locked against edits.",
+      });
+    }
+    if (
+      exam.status !== CBTExamStatus.DRAFT &&
+      exam.status !== CBTExamStatus.RETURNED_FOR_CORRECTION
+    ) {
       throw new ConflictException({
         code: "CANNOT_EDIT_PUBLISHED_EXAM",
         message: `Cannot edit exam: Exam is in '${exam.status}' status. Content and settings are permanently immutable.`,
@@ -498,8 +513,13 @@ export class CBTExamService {
       throw new BadRequestException("Cannot close a draft exam. Delete or archive it instead.");
     }
 
-    const closed = await this.repo.closeExam(examId);
-    this.logger.log(`[CBT AUDIT] Exam closed: ${examId} by user ${userId}`);
+    const actorRole = auth.role || (auth.isAdmin ? "SCHOOL_ADMIN" : "TEACHER");
+    const closed = await this.repo.closeExam({
+      examId,
+      actorUserId: userId,
+      actorRole,
+    });
+    this.logger.log(`[CBT AUDIT] Exam closed: ${examId} by user ${userId} (${actorRole})`);
     return closed;
   }
 }

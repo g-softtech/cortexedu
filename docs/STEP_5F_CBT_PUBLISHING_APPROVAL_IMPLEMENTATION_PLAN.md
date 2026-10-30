@@ -93,54 +93,65 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
 
 ---
 
-### Stage 3: Examination Lifecycle & Approval Gating Engine
+### Stage 3: Examination Lifecycle & Approval Gating Engine (COMPLETED)
 
+- **Status:** **Completed & Verified** (12/12 Automated E2E Tests Passing in `apps/api/test/cbt-approval.e2e.test.js`, 6/6 Frontend Approval Unit Tests Passing in `apps/web/test/cbt-approval.frontend.test.mjs`, and 100% full regression pass).
 - **Objective:** Enforce the complete approval lifecycle, strict separation of duties (no self-approval), return-for-correction path, separate approval and publication actions, and re-validation of publication invariants.
-- **Files to Modify / Create:**
-  1. `apps/api/src/modules/cbt/dto/workflow-actions.dto.ts` (New):
-     - `SubmitExamDto`, `ApproveExamDto`, `ReturnExamDto` (validates mandatory `reason` $\ge 5$ characters).
-  2. `apps/api/src/modules/cbt/services/cbt-approval.service.ts` (New):
-     - `submitForApproval(userId, schoolId, examId)`:
+- **Implemented Components:**
+  1. `apps/api/src/modules/cbt/dto/workflow-actions.dto.ts` (Created):
+     - `SubmitExamDto`, `ApproveExamDto`, `ReturnExamDto` (validates mandatory `reason` $\ge 5$ characters), `QueryApprovalQueueDto`.
+  2. `apps/api/src/modules/cbt/services/cbt-approval.service.ts` (Created):
+     - `submitForApproval(userId, schoolId, examId, dto)`:
        - Checks school policy is `REQUIRE_APPROVAL`.
        - Re-verifies author holds active primary teacher assignment.
-       - Runs pre-submission validations (question count $\ge 1$, points balanced, component linked).
+       - Runs pre-submission validations (question count $\ge 1$, points balanced to totalMarks, gradebook component linked).
        - Transitions exam status to `PENDING_APPROVAL` with version CAS check.
        - Records `submittedBy = userId`, `submittedAt = now()`.
-       - Emits `CBTAuditLog`.
+       - Emits `CBTAuditLog` with `EXAM_SUBMITTED`.
      - `getApprovalQueue(userId, schoolId, query)`:
        - Restricted to administrators (`SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
-       - Returns pending exams enriched with author name, cohort, question count, and marks.
+       - Returns pending exams enriched with author name, cohort, question count, marks, and flags `canApprove` and `selfReviewBlocked`.
      - `approveExam(userId, schoolId, examId, dto)`:
        - Restricted to administrators.
-       - **Strict Separation of Duties Check:** Asserts `caller.userId !== author.userId` AND `caller.userId !== exam.submittedBy`. Throws `403 Forbidden` (`CANNOT_SELF_APPROVE_EXAMINATION`) on violation.
+       - **Strict Separation of Duties Check (Owner Decision 1):** Asserts `caller.userId !== authorStaff.userId` AND `caller.userId !== exam.submittedBy`. Throws `403 Forbidden` (`CANNOT_SELF_APPROVE_EXAMINATION`) on violation.
        - Re-verifies that exam is in `PENDING_APPROVAL` status.
-       - **Separate Action Rule:** Transitions status to `APPROVED` (does **not** publish; exam remains unavailable to candidates).
+       - **Separate Action Rule (Owner Decision 2):** Transitions status to `APPROVED` (does **not** publish; exam remains unavailable to candidates).
        - Locks examination against author edits.
-       - Emits `CBTAuditLog`.
+       - Records `approvedBy = userId`, `approvedAt = now()`.
+       - Emits `CBTAuditLog` with `EXAM_APPROVED`.
      - `returnExamForCorrection(userId, schoolId, examId, dto)`:
        - Restricted to administrators.
-       - Validates non-empty `reason`.
+       - Validates non-empty `reason` ($\ge 5$ characters).
        - Transitions status to `RETURNED_FOR_CORRECTION` and unlocks exam for author editing.
        - Sets `returnedBy = userId`, `returnedAt = now()`, `returnReason = dto.reason`.
-       - Emits `CBTAuditLog`.
+       - Emits `CBTAuditLog` with `EXAM_RETURNED`.
   3. `apps/api/src/modules/cbt/services/cbt-publication.service.ts`:
-     - Update `publishExam`:
-       - Under `REQUIRE_APPROVAL`: Caller must be an administrator, and exam must be in `APPROVED` status.
+     - Updated `publishExam`:
+       - Under `REQUIRE_APPROVAL`: Caller must be an administrator, and exam must be in `APPROVED` status. Throws `409 Conflict: EXAM_NOT_APPROVED` if unapproved, and `403 Forbidden` if called by unprivileged teacher.
        - Under `DIRECT_PUBLISH`: Caller may be author (with active primary assignment) or administrator, and exam must be in `DRAFT` status.
        - **Authoritative Publication Invariant Re-verification:** Re-runs all 8 Step 5F checks (mathematical mark match, component link, question points, dates, duration, objective questions only) before compiling snapshots.
        - Atomically compiles snapshots and marks `PUBLISHED`.
-       - Emits `CBTAuditLog`.
-  4. `apps/api/src/modules/cbt/services/cbt-exam.service.ts`:
-     - Update `updateDraftExam` & `syncQuestions`:
-       - Strictly block edits if status is `PENDING_APPROVAL` (`409 Conflict: CANNOT_EDIT_SUBMITTED_EXAM`) or `APPROVED` (`409 Conflict: CANNOT_EDIT_APPROVED_EXAM`).
-       - Allow edits if status is `DRAFT` or `RETURNED_FOR_CORRECTION`.
-  5. `apps/api/src/modules/cbt/controllers/cbt-exam.controller.ts`:
-     - Mount endpoints: `/submit`, `/approve`, `/return`, `/approval-queue`.
-- **Stage 3 Acceptance Gate:**
+       - Emits `CBTAuditLog` with `EXAM_PUBLISHED`.
+  4. `apps/api/src/modules/cbt/services/cbt-exam.service.ts` & `cbt-question.service.ts`:
+     - Strictly block metadata and question edits if status is `PENDING_APPROVAL` (`409 Conflict: CANNOT_EDIT_SUBMITTED_EXAM`) or `APPROVED` (`409 Conflict: CANNOT_EDIT_APPROVED_EXAM`).
+     - Allow edits if status is `DRAFT` or `RETURNED_FOR_CORRECTION`.
+  5. `apps/api/src/modules/cbt/repositories/cbt.repository.ts`:
+     - Implemented `submitExam`, `getApprovalQueue`, `approveExam`, `returnExam`, and extended `publishExam` with policy enforcement, CAS concurrency protection, and atomic audit logging.
+  6. `apps/api/src/modules/cbt/controllers/cbt-exam.controller.ts`:
+     - Mounted endpoints: `GET /approval-queue` (prior to `:id`), `POST /:id/submit`, `POST /:id/resubmit`, `POST /:id/approve`, `POST /:id/return`.
+  7. `apps/web/src/app/dashboard/cbt/exams/page.tsx`:
+     - Enhanced Exam Management studio with:
+       - Status badge coverage for all states: `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `RETURNED_FOR_CORRECTION`, `PUBLISHED`, `CLOSED`.
+       - Prominent Teacher Studio Return Alert Banner with verbatim reviewer comments and direct action to edit/resubmit.
+       - Informational Pending and Approved status banners.
+       - Content locking for `PENDING_APPROVAL` and `APPROVED`.
+       - Role- and policy-sensitive action buttons: "Submit for Approval", "Resubmit for Approval", "Publish Exam", "View Exam", "Approval Queue".
+       - Administrator Approval Queue modal with strict anti-self-approval warning pill and disabled approve action for author/submitter.
+- **Stage 3 Acceptance Gate: PASSED**
   - Automated tests verify strict separation of duties (administrator self-approval blocked across all roles: `SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
   - Approval transitions exam to `APPROVED` without making it active for students.
   - Separate `/publish` call re-validates all 8 invariants and transitions to `PUBLISHED`.
-  - Return requires non-empty reason; unlocks exam for editing.
+  - Return requires $\ge 5$ character reason; unlocks exam for editing with verbatim comments.
   - Concurrency tests prove atomic locking and version increments.
 
 ---

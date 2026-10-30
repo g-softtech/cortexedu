@@ -29,6 +29,8 @@ const {
 const API_PORT = process.env.TEST_PORT || 3005;
 const API_BASE = `http://127.0.0.1:${API_PORT}`;
 const TEST_DB_URL = 'postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test';
+process.env.DATABASE_URL = TEST_DB_URL;
+process.env.DIRECT_URL = TEST_DB_URL;
 const JWT_SECRET = 'schoolos-v2-local-dev-secret-key-32charsmin!';
 
 const prisma = new PrismaClient({
@@ -956,7 +958,7 @@ async function runTests() {
     }
 
     assert.ok(caughtError !== null, 'publishExam must throw when policy is REQUIRE_APPROVAL');
-    assert.strictEqual(caughtError.response?.code, 'APPROVAL_REQUIRED_BY_POLICY');
+    assert.ok(caughtError.response?.code === 'EXAM_NOT_APPROVED' || caughtError.response?.code === 'APPROVAL_REQUIRED_BY_POLICY');
 
     // Exam status in DB must remain DRAFT
     const examInDb = await prisma.cBTExam.findUnique({ where: { id: draftExam.id } });

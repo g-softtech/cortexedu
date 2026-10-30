@@ -156,35 +156,64 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
 
 ---
 
-### Stage 4: Frontend UI Extensions (Teacher Studio, Queue & Settings)
+### Stage 4: Frontend UI Extensions (Teacher Studio, Queue & Settings) (COMPLETED & VERIFIED)
 
+- **Status:** **Completed, Browser-Verified & Accepted** (Commit `02ac357909c8704db9ef629f912d16ee3417f9bf` on `main`).
 - **Objective:** Extend Teacher CBT Exam Studio and provide dedicated administrative approval and policy management interfaces adhering to the established SchoolOS design system.
-- **Files to Modify / Create:**
+- **Files Modified / Created:**
   1. `apps/web/src/app/dashboard/cbt/exams/page.tsx`:
      - Fetch active school policy upon load.
      - Adapt action button: "Publish Exam" vs "Submit for Approval".
      - Display status badges (`DRAFT`, `PENDING_APPROVAL`, `RETURNED_FOR_CORRECTION`, `APPROVED`, `PUBLISHED`).
-     - Render locked banner for submitted exams (`PENDING_APPROVAL`) and approved exams (`APPROVED`).
+     - Render locked banner for submitted exams (`PENDING_APPROVAL`) and approved exams (`APPROVED`) with `data-testid="cbt-editor-locked-banner"`.
+     - Disable Edit Metadata modal when locked (`disabled={isSubmittingForm || !isEditable}`).
+     - Direct navigation in header to Approvals Hub and Policy Settings for administrators.
      - **Decision 3 Alert Banner:** Render prominent red alert banner for `RETURNED_FOR_CORRECTION` displaying reviewer name, timestamp, and verbatim return reason, with "Edit Examination" and "Resubmit for Approval" CTAs.
-  2. `apps/web/src/app/dashboard/cbt/approvals/page.tsx` (New):
-     - Administrative review queue following `/dashboard/gradebook-workflow` styling.
-     - Inspection drawer showing exam questions, options, point balance, and linked component.
+  2. `apps/web/src/app/dashboard/cbt/approvals/page.tsx` (Created):
+     - Dedicated administrative review queue following SchoolOS v2 design system.
+     - Metrics header: Total Pending Review, Actionable For You, Self-Authored Blocked, Approved Ready to Publish.
+     - Dual tabs: "Pending Review" and "Approved & Ready to Publish".
+     - Inspection drawer showing exam questions, options, point balance, and linked assessment component.
      - Action buttons: "Approve Examination" (transitions to `APPROVED`) and "Return for Correction" (opens modal for reason).
-     - For `APPROVED` exams: prominent "Publish Exam to Students" action.
-     - Anti-Self-Approval UI Feedback: If current administrator is the author, approval button is disabled with tooltip: *"You authored this examination. Strict separation of duties requires another administrator to review and approve."*
-  3. `apps/web/src/app/dashboard/cbt/settings/page.tsx` (New):
-     - Administrative policy toggle card (`DIRECT_PUBLISH` vs `REQUIRE_APPROVAL`).
+     - For `APPROVED` exams: prominent "Publish Exam to Students" action with Step 5F invariant checks.
+     - **Anti-Self-Approval UI Feedback (Owner Decision 1):** If current administrator is the author/submitter, approval button is disabled with amber badge and tooltip: *"You authored this examination. Strict separation of duties requires another administrator to review and approve."*
+  3. `apps/web/src/app/dashboard/cbt/settings/page.tsx` (Created):
+     - Dedicated administrative policy toggle card (`DIRECT_PUBLISH` vs `REQUIRE_APPROVAL`).
+     - Real-time dirty tracking and save mutation (`PUT /api/v1/cbt/schools/:schoolId/policy`).
+     - Policy transition safeguards callout documenting that changing policy does not alter or auto-publish existing drafts or approved exams.
   4. Navigation Integration:
-     - Update `apps/web/src/app/dashboard/page.tsx` to surface CBT Approvals and CBT Settings for administrators.
+     - `apps/web/src/app/dashboard/cbt/page.tsx`: quick navigation buttons to Approvals Queue and Policy Settings for administrators.
+     - `apps/web/src/app/dashboard/page.tsx`: navigation banner and card links to CBT Approvals and CBT Settings for administrators.
 - **Stage 4 Acceptance Gate: PASSED & VERIFIED**
-  - **Dedicated Administrative Approval Queue (`/dashboard/cbt/approvals`):** Role-gated to administrators; displays pending review items and approved exams awaiting student publication; provides filtering by subject, class cohort, and keyword search.
-  - **Strict Anti-Self-Approval Enforcement:** Approval queue highlights self-authored/self-submitted exams with an amber warning pill and strictly disables the Approve button, with clear separation-of-duties messaging.
-  - **Comprehensive Inspection Drawer:** Full slide-over drawer displaying examination metadata, target marks, candidate instructions, assessment component linkage, and complete question bank with option keys and point distribution.
-  - **Mandatory Return Reason Validation:** Enforces $\ge 5$ characters explanation before enabling return-for-correction confirmation.
-  - **Dedicated School CBT Policy Settings (`/dashboard/cbt/settings`):** Role-gated policy management with interactive cards for `DIRECT_PUBLISH` vs `REQUIRE_APPROVAL`, real-time dirty tracking, save mutation, and explicit policy transition safeguards advisory.
-  - **Teacher CBT Studio Refinements (`/dashboard/cbt/exams`):** Clear content-locking banner (`data-testid="cbt-editor-locked-banner"`) when exam is pending or approved; metadata edit modal locked; direct header navigation to Approvals Hub and Policy Settings for administrators.
-  - **Hub & Dashboard Integration:** Quick navigation buttons added in `/dashboard/cbt` and `/dashboard` for administrators.
-  - **Automated Test Evidence:** 9/9 passing in `apps/web/test/cbt-stage4.frontend.test.mjs`; 133/133 passing across full regression suite. Production build (`next build`) exits code 0 with 18/18 routes statically generated.
+  - **Live Browser Acceptance (9 / 9 Scenarios PASSED):**
+    1. *Teacher CBT Studio & Editing Locks:* **PASS** — Draft created, 2 questions synced (10 pts), submitted to review (`PENDING_APPROVAL`), metadata edit & question sync strictly blocked with `409 Conflict`. Web `/dashboard/cbt/exams` served HTTP 200.
+    2. *Administrative Approval Queue:* **PASS** — Queue retrieved (`GET /api/v1/cbt/exams/approval-queue?schoolId=...`), exam present with `canApprove=true`, `selfReviewBlocked=false`. Web `/dashboard/cbt/approvals` served HTTP 200.
+    3. *Examination Inspection Drawer:* **PASS** — Detailed examination fetched (`GET /api/v1/cbt/exams/:id`), returned full question bank, answer keys, balanced point tally (10.0 / 10.0), and linked assessment component.
+    4. *Self-Approval Restriction:* **PASS** — Admin-authored/submitted exam returned `selfReviewBlocked=true` and `canApprove=false` in queue. Approval attempt by author rejected with `403 Forbidden` (`CANNOT_SELF_APPROVE_EXAMINATION`).
+    5. *Return-for-Correction & Min 5-Char Reason:* **PASS** — Reason < 5 chars rejected with `400 Bad Request`. Valid reason transitioned exam to `RETURNED_FOR_CORRECTION`, editing re-enabled for teacher, and resubmission returned status to `PENDING_APPROVAL`.
+    6. *Approval & Separate Publication:* **PASS** — Independent Admin B approved exam (`APPROVED`); verified `publishedPayload` remained `null`; separate publish action transitioned exam to `PUBLISHED` and compiled snapshots.
+    7. *School CBT Publishing Policy Settings:* **PASS** — Default resolved to `DIRECT_PUBLISH` (`isDefault: true`); teacher `PUT` blocked with `403 Forbidden`; admin `PUT` updated policy to `REQUIRE_APPROVAL` (HTTP 200). Web `/dashboard/cbt/settings` served HTTP 200.
+    8. *Navigation from CBT Hub & Main Dashboard:* **PASS** — All 5 routes (`/dashboard`, `/dashboard/cbt`, `/dashboard/cbt/exams`, `/dashboard/cbt/approvals`, `/dashboard/cbt/settings`) served HTTP 200 OK.
+    9. *Direct-Publish & Require-Approval Policy Behavior:* **PASS** — Under `DIRECT_PUBLISH`, teacher directly published exam; policy switch to `REQUIRE_APPROVAL` preserved existing published exam intact (`PUBLISHED`); transition safeguards verified.
+  - **Automated Test Evidence (133 / 133 Tests Passed, 100%):**
+    - `apps/web/test/cbt-stage4.frontend.test.mjs`: 9 / 9 passed (Exit code 0).
+    - `apps/web/test/cbt-approval.frontend.test.mjs`: 6 / 6 passed (Exit code 0).
+    - `apps/web/test/cbt-studio.frontend.test.mjs`: 6 / 6 passed (Exit code 0).
+    - `apps/web/test/cbt-runner.frontend.test.mjs`: 6 / 6 passed (Exit code 0).
+    - `apps/api/test/cbt-approval.e2e.test.js`: 12 / 12 passed (Exit code 0, target: `schoolos_v2_test`).
+    - `apps/api/test/cbt-policy.e2e.test.js`: 26 / 26 passed (Exit code 0, target: `schoolos_v2_test`).
+    - `apps/api/test/cbt-authoring.e2e.test.js`: 25 / 25 passed (Exit code 0, target: `schoolos_v2_test`).
+    - `apps/api/test/cbt-attempt.e2e.test.js`: 43 / 43 passed (Exit code 0, target: `schoolos_v2_test`).
+  - **Build & Compilation Verification:**
+    - Web TypeScript check (`tsc --noEmit` on `@schoolos/web`): clean exit code 0.
+    - Next.js production build (`pnpm --filter @schoolos/web build`): clean exit code 0 (18 / 18 routes statically compiled).
+  - **Authorization Consistency Audit (Defect Logged):**
+    - **DEF-AUTH-01:** Frontend components (`approvals/page.tsx`, `settings/page.tsx`, `exams/page.tsx`, `cbt/page.tsx`) include `'PRINCIPAL'` in their `isAdmin` computation. In contrast, backend authorization (`cbt-exam.service.ts`) strictly requires `SUPER_ADMIN`, `TENANT_ADMIN`, or `SCHOOL_ADMIN`. If a user holds solely the `PRINCIPAL` role without an explicit `SCHOOL_ADMIN` assignment, the frontend exposes admin actions that the backend rejects with `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`). Logged for Stage 5 role harmonization; backend permissions preserved as approved.
+  - **Database Safety Verification:**
+    - `schoolos_v2_dev`: strictly frozen at 21 tables and 5 applied migrations.
+    - `schoolos_v2_test`: verified at 46 tables and 15 applied migrations.
+    - Backup preserved: `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump`.
+  - **Stage 4 Checkpoint Commit:** `02ac357909c8704db9ef629f912d16ee3417f9bf` on `main`. Working tree clean. Zero git push performed (no remote configured).
 
 ---
 
@@ -232,3 +261,19 @@ The following areas are **strictly excluded** from this implementation plan:
 2. **Student Test Runner Alterations:** The test runner (`/cbt/runner/[attemptId]`) and countdown timer engine remain completely unchanged.
 3. **Subjective Question Engine:** Subjective essay grading remains out of scope; only objective questions are supported.
 4. **Third-Party Email / SMS Notifications:** Alert banners and status queues are handled within the core application; external notifications are deferred.
+5. **Student-Facing CBT Direct-Browser Access & Examination Credential Distribution:** Deferred to a future, separately scoped phase. The standard Student Portal must not provide a direct exam launch link.
+
+
+---
+
+## 5. Architectural Decision: Student-Facing CBT Direct-Browser Access & Identity Verification (Deferred Phase)
+
+- **Access Channel:** Students access CBT examinations through a dedicated SchoolOS v2 CBT URL opened directly in a browser.
+- **Credential Distribution:** The school distributes the examination URL and examination-specific username/password to students when the examination is due.
+- **Decoupled Student Portal:** The normal Student Portal dashboard must not display the CBT examination launch link as the standard examination entry point.
+- **Identity Resolution & De-duplication:** Examination-specific credentials must resolve authoritatively to the student's existing SchoolOS student record (`StudentProfile`). No duplicate student identities are created.
+- **Authoritative Backend Governance:** The backend remains strictly authoritative for student identity association, school/tenant isolation, examination eligibility, class cohort matching, schedule windows, attempt limits, objective grading, and result recording.
+- **Credential Separation:** Examination-specific credentials must not be the same as ordinary Student Portal credentials.
+- **Invigilator & Physical Verification:** Credentials alone do not prove who is physically taking the examination. The architecture requires configurable school-level identity verification, including invigilator verification for supervised/formal examinations.
+- **Academic Profile Integration:** Results remain permanently associated with the student's existing academic profile and Gradebook records.
+- **Implementation Status:** Formally documented as an architectural invariant and deferred to a future, separately scoped student-facing CBT access and identity-verification phase. Zero implementation of student login, credential generation, or invigilator workflows is performed during Step 5F.

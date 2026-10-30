@@ -1,14 +1,17 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (CBT-to-Gradebook Ingestion Pipeline) Next Roadmap Position — Awaiting Authorization Gate
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Roadmap Reconciled — Awaiting Authorization for Item 1 Design & Readiness Review
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
-- **Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev`.
+- **Database Baseline (Frozen):** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev` (strictly preserved at 21 tables, 5 applied migrations).
+- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (44 tables, 14 applied migrations).
 - **Backend API:** Port `3005` (`http://localhost:3005`)
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
+- **Current Git Checkpoint:** Commit `f30247a` on branch `main` (`working tree clean`).
+- **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
@@ -129,8 +132,19 @@
     - Security & Secrecy Audit: Confirmed 0% answer-key or explanation leaks in student payloads; validated CAS version-aware autosave; verified server-authoritative timer and zero-grace-period timeouts.
     - Database Safeguards: Target `schoolos_v2_test` verified at 44 tables and 14 migrations; baseline `schoolos_v2_dev` strictly preserved and frozen at 21 tables and 5 migrations.
     - Owner Manual Browser Acceptance: Confirmed PASSED by owner on 30 October 2026 for the CBT assessment-component linking and publishing workflow (linking examination `JSS 3 MID TERM TEST` to Gradebook component `Continuous Assessment 1792964512284`, saving metadata, balancing points, and publishing). No other untested workflows claimed as accepted.
-    - Planned Follow-Up (Deferred Beyond Step 5F Scope): CBT Publishing Permissions & Approval Workflow (configurable direct teacher publishing vs mandatory administrative review, controlled by School Administrator, backend enforced, full multi-tenant auditability). Must be reconciled before implementation.
-  - [ ] **Step 5G (NEXT ROADMAP POSITION — AWAITING OWNER AUTHORIZATION):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.
+    - Checkpoint: Commit `f30247a` on branch `main` (`working tree clean`). Remote status: No remote configured.
+  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (PLANNED — RECOMMENDED IMMEDIATE NEXT STEP):**
+    - School-level configurable policy governing whether teachers can directly publish CBT exams (`DIRECT_PUBLISH`) or whether publication requires mandatory administrative review and approval (`REQUIRE_APPROVAL`).
+    - Administrative control: School Administrator (`SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`) controls and configures the policy via settings UI; teachers cannot grant themselves publishing privileges.
+    - Architecture & Backend Enforcement: Gating on publish and approval endpoints, examination state machine validation (`DRAFT` $\rightarrow$ `SUBMITTED_FOR_APPROVAL` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`), tenant isolation, subject/class authorization, and structured audit logs.
+    - Automated Test Coverage: End-to-end tests covering both direct and approval modes, role restrictions, and unauthorized publishing attempts.
+    - Next Authorized Action: Design Contract & Readiness Review only (zero code implementation until authorized).
+  - [ ] **Item 2 — Step 5G: CBT-to-Gradebook Integration (PLANNED — SEQUENCED AFTER ITEM 1):**
+    - Authoritative Ingestion Pipeline: 1:1 anchor to `AssessmentComponent` linking finalized candidate attempt scores into the Gradebook.
+    - Provenance & Overrides: Record `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE` and preserve teacher-entered scores and manual overrides.
+    - Safe Re-synchronization: Deterministic re-sync behaviors, conflict/alert handling, duplicate attempt protection, and multi-tenant isolation.
+    - Automated Test Coverage: Integration tests for duplicate processing, concurrency, failures, and score conflict resolution.
+    - Current Status: Planned, not started. Sequenced after Item 1 so that Gradebook ingestion hooks into a stabilized examination publication governance lifecycle.
   - [ ] **Step 5H (PENDING — POST-5G MILESTONE):** Lesson Notes & Instructional Supervision — Weekly pedagogical lesson planning, HOD/Admin review, revision requests, and instructional audit tracking.
   - [ ] **Step 5I (PENDING — POST-5H MILESTONE):** Timetable Scheduling & Allocation Grid (Revisiting Preserved Recovery Material) — Re-engaging timetable grid using simplified allocation algorithms, resolving conflicts, and integrating Step 5D.4 recovery material.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
@@ -2360,19 +2374,50 @@ The owner completed manual browser verification of SchoolOS v2 Step 5E (Gradeboo
   - Database Integrity Tests: 12/12 passing (`cbt.integrity.test.js` against `schoolos_v2_test`).
   - API E2E Tests: 68/68 passing (`cbt-authoring.e2e.test.js` 25/25, `cbt-attempt.e2e.test.js` 43/43).
   - Total CBT-Specific Automated Tests: 92/92 passing (100% success).
-- **Environment & Database Safeguards Confirmed:**
+- **Current Checkpoint & Remote Status:**
+  - Branch: `main`
+  - HEAD Commit: `f30247a` (`working tree clean`).
+  - Remote: No Git remote configured (`git remote -v` is empty). All checkpoints tracked on local `main`.
+- **Target Databases Verified:**
   - `schoolos_v2_test`: Verified target containing 44 tables and 14 applied migrations.
   - `schoolos_v2_dev`: Strictly preserved and frozen at baseline (21 tables, 5 migrations).
   - Legacy SchoolOS on port 3000 untouched.
   - Timetable recovery branch preserved at `9dfadbc663855a708acf0aeb99bdfd80da344ca0`.
-- **Planned Follow-Up (Deferred Beyond Step 5F Scope):**
-  - **CBT Publishing Permissions & Approval Workflow:**
-    - School-level configurable policy: direct teacher publishing or mandatory administrative approval.
-    - School Administrator controls and configures the policy.
-    - Reuse of existing role/permission primitives (`TEACHER`, `SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
-    - Backend enforcement on all publishing and approval endpoints.
-    - Strict tenant isolation, subject/class authorization, examination-state validation, and structured audit logs.
-    - Automated tests covering both direct and approval modes and unauthorized attempts.
-    - *Reconciliation requirement:* Must be reconciled with and authorized in `CURRENT_MASTER_EXECUTION_PLAN.md` before implementation. Strictly excluded from Step 5F.
-- **Next Roadmap Position:** **Step 5G — CBT-to-Gradebook Ingestion Pipeline** (1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners).
-- **Hard Authorization Gate:** Step 5F is formally closed and locked. Zero work on Step 5G or deferred publishing permissions may proceed without explicit owner authorization.
+
+---
+
+### 11. Post-Step 5F Roadmap Reconciliation, Architecture Dependency Analysis & Sequencing Strategy
+
+Following the formal closure of Step 5F, two distinct future work items are recognized. They must remain separate and not silently merged:
+
+#### Item 1 — CBT Publishing Permissions and Approval Workflow (PLANNED — RECOMMENDED IMMEDIATE NEXT STEP)
+- **Scope & Objectives:**
+  - School-level configurable policy governing whether teachers can directly publish CBT examinations (`DIRECT_PUBLISH`) or whether publication requires mandatory administrative review and approval (`REQUIRE_APPROVAL`).
+  - School Administrator controls and configures the policy via settings UI; teachers cannot grant themselves publishing privileges.
+  - Backend enforcement across publish and approval endpoints.
+  - Reuses existing SchoolOS v2 role and permission model (`TEACHER`, `SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
+  - Preserves multi-tenant isolation, class/subject authorization, examination state machine validation (`DRAFT` $\rightarrow$ `SUBMITTED_FOR_APPROVAL` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`), and structured audit logging.
+  - Administrative settings UI follows existing application navigation and design system tokens.
+  - Automated test coverage for both direct and approval modes, role boundary checks, and unauthorized actions.
+- **Current Status:** Planned, not started. Zero implementation or database changes permitted.
+
+#### Item 2 — Step 5G: CBT-to-Gradebook Integration Pipeline (PLANNED — SEQUENCED AFTER ITEM 1)
+- **Scope & Objectives:**
+  - Authoritative Ingestion Pipeline: 1:1 anchor to `AssessmentComponent` linking finalized candidate examination attempt scores into Gradebook records.
+  - Score Provenance: Track `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`.
+  - Manual Override Preservation: Protect teacher-entered scores from automated clobbering.
+  - Safe Re-synchronization: Define safe re-sync behavior, conflict/alert banners, duplicate processing protection, and candidate attempt idempotency.
+  - Relational Integrity: Maintain multi-tenant isolation, subject/class authorization, database transaction integrity, and audit logging.
+  - Automated Test Coverage: End-to-end tests for duplicate processing, concurrency, failures, and score conflict handling.
+- **Current Status:** Planned, not started. Zero implementation or database changes permitted.
+
+#### Architectural Dependency Analysis & Recommended Sequencing Order
+- **Analysis:**
+  1. *Lifecycle Precedence (Upstream before Downstream):* Examination publication is the operational gateway through which tests become active for candidates, generate attempts, and produce finalized scores. If Step 5G (Gradebook Ingestion) were implemented first, it would ingest scores from examinations published without administrative governance. Securing publication first guarantees that only administratively cleared assessments enter the student Gradebook.
+  2. *State Machine Stability:* Item 1 formalizes the examination state machine (`DRAFT` $\rightarrow$ `SUBMITTED_FOR_APPROVAL` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`). Implementing Item 1 first ensures that Step 5G's ingestion queries and event triggers hook into the final, stabilized state machine rather than requiring architectural retrofitting later.
+  3. *Academic Governance Risk Mitigation:* Official Gradebook records directly compute student report cards, rankings, and GPA. Establishing school-level publication control prevents unauthorized or unreviewed test scores from polluting official academic records.
+- **Recommended Sequencing Order:**
+  $$\text{Item 1 (CBT Publishing Permissions \& Approval)} \longrightarrow \text{Item 2 (Step 5G: CBT-to-Gradebook Integration)}$$
+- **Next Authorized Action:**
+  - The immediate next action is a **Design & Readiness Review for Item 1** (drafting the authoritative Design Contract and Staged Implementation Plan).
+  - **Hard Gate:** Zero feature code, zero schema edits, and zero migrations are authorized until the design contract is formally reviewed and approved by the owner.

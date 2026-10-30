@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stage 1 (Additive Schema & DB Migration Tier) Verified & Sealed — Awaiting Owner Authorization to Begin Stage 2
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stage 1 & Stage 2 (Backend Policy & Administrative Configuration Tier) Completed & Verified — Awaiting Owner Authorization to Begin Stage 3
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2393,7 +2393,7 @@ The owner completed manual browser verification of SchoolOS v2 Step 5E (Gradeboo
 
 Following the formal closure of Step 5F, two distinct future work items are recognized. They must remain separate and not silently merged:
 
-#### Item 1 — CBT Publishing Permissions and Approval Workflow (STAGE 1 COMPLETE & VERIFIED — AWAITING STAGE 2 AUTHORIZATION)
+#### Item 1 — CBT Publishing Permissions and Approval Workflow (STAGE 1 & STAGE 2 COMPLETE & VERIFIED — AWAITING STAGE 3 AUTHORIZATION)
 - **Refined Authoritative Design Contract:** [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)
 - **Refined Staged Implementation Plan:** [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md)
 - **Approved Owner Decisions Incorporated:**
@@ -2412,8 +2412,25 @@ Following the formal closure of Step 5F, two distinct future work items are reco
   - Migration Count: `schoolos_v2_test` expanded from 14 to 15 applied migrations.
   - Frozen Baseline Untouched: `schoolos_v2_dev` verified strictly frozen at 21 tables and 5 applied migrations.
   - Model & Schema Additions: `CBTSchoolConfig`, `CBTAuditLog`, enums `CBTPublishingPolicy`, `CBTAuditAction`, `CBTExamStatus` extensions (`PENDING_APPROVAL`, `RETURNED_FOR_CORRECTION`, `APPROVED`), `chk_cbt_exam_version` check constraint, and 8 metadata columns on `acd_cbt_exams`.
-  - Test Suite Success: 106/106 tests passing (14/14 Stage 1 DB integrity, 12/12 Step 5F DB integrity, 12/12 CBT frontend unit, 25/25 Authoring API E2E, 43/43 Student Attempt E2E). Zero regressions.
-- **Current Status:** Stage 1 verified and sealed. Awaiting explicit owner authorization to begin Stage 2 (Backend Policy & Administrative Configuration Tier). Zero application code, service, or UI implementation begun.
+  - Test Suite Success: 106/106 tests passing.
+- **Stage 2 Verification Ledger (Completed 30 October 2026):**
+  - Endpoints Implemented:
+    - `GET /api/v1/cbt/schools/:schoolId/policy`: accessible to all school staff; dynamically falls back to `DIRECT_PUBLISH` with `isDefault: true` if unconfigured (zero database row insertion on read).
+    - `PUT /api/v1/cbt/schools/:schoolId/policy`: strictly gated to `SUPER_ADMIN`, `TENANT_ADMIN`, and `SCHOOL_ADMIN`. Rejects unprivileged teachers with `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`).
+  - Atomic Transaction & Audit Trail:
+    - Database transaction atomically upserts `acd_cbt_school_configs` and records `acd_cbt_audit_logs` (`action: POLICY_UPDATED`, `actorUserId`, `actorRole`, `metadata: { previousPolicy, newPolicy }`).
+    - Idempotency & De-duplication: Sending identical policy avoids duplicate change events and does not increment audit log entries.
+    - Transaction Rollback Integrity: Audit log persistence failure triggers complete rollback of configuration updates.
+  - CBT Publication Gating Integration:
+    - Under `REQUIRE_APPROVAL`: Teacher direct publish requests are denied with `403 Forbidden` (`code: APPROVAL_REQUIRED_BY_POLICY`).
+    - Under `DIRECT_PUBLISH`: Preserves direct publishing with all 8 Step 5F server-side validations.
+    - Transactional Re-verification: `publishExam` validates policy inside the atomic database transaction, preventing in-flight race condition bypasses.
+    - Status Protection: Switching policy never alters or auto-publishes existing draft or approved examinations.
+  - Automated E2E Test Suite (`apps/api/test/cbt-policy.e2e.test.js`):
+    - 26 / 26 tests passed (100% success rate).
+  - Regression Test Suite Success: 118 / 118 tests passing across all CBT suites (26/26 policy E2E, 12/12 database integrity, 25/25 authoring E2E, 43/43 attempt E2E, 12/12 frontend unit).
+  - Target Database Safety Verification: `schoolos_v2_dev` frozen at 21 tables / 5 migrations, `schoolos_v2_test` at 46 tables / 15 migrations.
+- **Current Status:** Stage 1 and Stage 2 verified and sealed. Awaiting explicit owner authorization to begin Stage 3 (Examination Lifecycle & Approval Gating Engine). Zero Stage 3 implementation begun.
 
 #### Item 2 — Step 5G: CBT-to-Gradebook Integration Pipeline (PLANNED — SEQUENCED AFTER ITEM 1)
 - **Scope & Objectives:**
@@ -2433,5 +2450,5 @@ Following the formal closure of Step 5F, two distinct future work items are reco
 - **Recommended Sequencing Order:**
   $$\text{Item 1 (CBT Publishing Permissions \& Approval)} \longrightarrow \text{Item 2 (Step 5G: CBT-to-Gradebook Integration)}$$
 - **Current Authorized Milestone:**
-  - Stage 1 (Additive Schema & Database Migration Tier) is **complete, verified, and sealed**.
-  - **Hard Gate:** Zero Stage 2 application code, services, controllers, endpoints, or UI implementation are authorized until the owner explicitly authorizes Stage 2.
+  - Stage 1 (Additive Schema & Database Migration Tier) and Stage 2 (Backend Policy & Administrative Configuration Tier) are **complete, verified, and sealed**.
+  - **Hard Gate:** Zero Stage 3 application code, examination submission lifecycle, approval queue, approve/return endpoints, or UI implementation are authorized until the owner explicitly authorizes Stage 3.

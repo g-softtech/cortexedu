@@ -8,7 +8,12 @@ import {
 } from "@nestjs/common";
 import { CBTRepository } from "../repositories/cbt.repository.js";
 import { CBTExamService } from "./cbt-exam.service.js";
-import { CBTExamStatus, CBTQuestionType, Prisma } from "@schoolos/database";
+import {
+  CBTExamStatus,
+  CBTQuestionType,
+  CBTPublishingPolicy,
+  Prisma,
+} from "@schoolos/database";
 
 @Injectable()
 export class CBTPublicationService {
@@ -28,6 +33,16 @@ export class CBTPublicationService {
 
     if (!exam || exam.tenantId !== auth.tenantId || exam.schoolId !== auth.schoolId) {
       throw new NotFoundException("CBT exam not found.");
+    }
+
+    // 0. School Publishing Policy Gating
+    const policy = await this.repo.getEffectiveSchoolPolicy(auth.tenantId, schoolId);
+    if (policy === CBTPublishingPolicy.REQUIRE_APPROVAL) {
+      throw new ForbiddenException({
+        code: "APPROVAL_REQUIRED_BY_POLICY",
+        message:
+          "Examination cannot be published directly. School policy requires administrative review and approval prior to publication.",
+      });
     }
 
     // 1. Author/Admin check & Active Assignment Re-verification

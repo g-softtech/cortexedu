@@ -26,6 +26,7 @@ export interface CBTAuthContext {
   staffProfileId?: string;
   isAdmin: boolean;
   isPrimaryTeacher: boolean;
+  role?: string;
 }
 
 @Injectable()
@@ -67,6 +68,7 @@ export class CBTExamService {
         staffProfileId: staff?.id,
         isAdmin: true,
         isPrimaryTeacher: true,
+        role: "SUPER_ADMIN",
       };
     }
 
@@ -81,6 +83,7 @@ export class CBTExamService {
     const staff = await this.repo.findStaffProfile(userId, school.tenantId, schoolId);
 
     if (isAdmin) {
+      const role = roleCodes.includes("TENANT_ADMIN") ? "TENANT_ADMIN" : "SCHOOL_ADMIN";
       return {
         tenantId: school.tenantId,
         schoolId,
@@ -88,6 +91,7 @@ export class CBTExamService {
         staffProfileId: staff?.id,
         isAdmin: true,
         isPrimaryTeacher: true,
+        role,
       };
     }
 
@@ -127,6 +131,7 @@ export class CBTExamService {
       staffProfileId: staff.id,
       isAdmin: false,
       isPrimaryTeacher,
+      role: "TEACHER",
     };
   }
 

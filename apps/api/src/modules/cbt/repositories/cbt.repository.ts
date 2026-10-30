@@ -1,10 +1,17 @@
-import { Injectable } from "@nestjs/common";
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+  ForbiddenException,
+} from "@nestjs/common";
 import {
   db,
   Prisma,
   CBTExamStatus,
   CBTAttemptStatus,
   CBTQuestionType,
+  CBTPublishingPolicy,
+  CBTAuditAction,
   StudentStatus,
   EnrollmentStatus,
   AssignmentRole,
@@ -367,27 +374,137 @@ export class CBTRepository {
   }
 
   /**
+   * Look up school-level CBT publishing policy configuration.
+   */
+  async findSchoolConfig(tenantId: string, schoolId: string) {
+    return db.cBTSchoolConfig.findUnique({
+      where: {
+        tenantId_schoolId: {
+          tenantId,
+          schoolId,
+        },
+      },
+    });
+  }
+
+  /**
+   * Resolve effective CBT publishing policy for school.
+   * Defaults dynamically to DIRECT_PUBLISH if no explicit record exists.
+   */
+  async getEffectiveSchoolPolicy(tenantId: string, schoolId: string): Promise<CBTPublishingPolicy> {
+    const config = await this.findSchoolConfig(tenantId, schoolId);
+    return config?.publishingPolicy ?? CBTPublishingPolicy.DIRECT_PUBLISH;
+  }
+
+  /**
+   * Atomically upsert school CBT publishing policy and record an audit log in a single transaction.
+   */
+  async upsertSchoolPolicyWithAudit(params: {
+    tenantId: string;
+    schoolId: string;
+    policy: CBTPublishingPolicy;
+    actorUserId: string;
+    actorRole: string;
+    previousPolicy: CBTPublishingPolicy;
+  }) {
+    return db.$transaction(async (tx) => {
+      const config = await tx.cBTSchoolConfig.upsert({
+        where: {
+          tenantId_schoolId: {
+            tenantId: params.tenantId,
+            schoolId: params.schoolId,
+          },
+        },
+        create: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          publishingPolicy: params.policy,
+          updatedByUserId: params.actorUserId,
+        },
+        update: {
+          publishingPolicy: params.policy,
+          updatedByUserId: params.actorUserId,
+        },
+      });
+
+      const auditLog = await tx.cBTAuditLog.create({
+        data: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          actorUserId: params.actorUserId,
+          actorRole: params.actorRole,
+          action: CBTAuditAction.POLICY_UPDATED,
+          fromStatus: null,
+          toStatus: null,
+          reason: null,
+          metadata: {
+            previousPolicy: params.previousPolicy,
+            newPolicy: params.policy,
+          },
+        },
+      });
+
+      return { config, auditLog };
+    });
+  }
+
+  /**
    * Atomically publish the exam with compiled authoritative and student-safe presentation snapshots.
+   * Re-verifies effective school publishing policy and status inside the transaction to prevent races.
    */
   async publishExam(
     examId: string,
     publishedPayload: Prisma.InputJsonValue,
     presentationPayload: Prisma.InputJsonValue
   ) {
-    return db.cBTExam.update({
-      where: { id: examId },
-      data: {
-        status: CBTExamStatus.PUBLISHED,
-        publishedPayload,
-        presentationPayload,
-      },
-      include: {
-        questions: {
-          include: { options: { orderBy: { orderIndex: "asc" } } },
-          orderBy: { orderIndex: "asc" },
+    return db.$transaction(async (tx) => {
+      const exam = await tx.cBTExam.findUnique({
+        where: { id: examId },
+        select: { id: true, tenantId: true, schoolId: true, status: true, version: true },
+      });
+      if (!exam) {
+        throw new NotFoundException("CBT exam not found.");
+      }
+      if (exam.status !== CBTExamStatus.DRAFT) {
+        throw new ConflictException({
+          code: "EXAM_NOT_IN_DRAFT",
+          message: `Cannot publish exam: Exam is already in '${exam.status}' status.`,
+        });
+      }
+
+      // Authoritative Policy Re-verification inside transaction
+      const config = await tx.cBTSchoolConfig.findUnique({
+        where: {
+          tenantId_schoolId: {
+            tenantId: exam.tenantId,
+            schoolId: exam.schoolId,
+          },
         },
-        assessmentComponent: true,
-      },
+      });
+      const policy = config?.publishingPolicy ?? CBTPublishingPolicy.DIRECT_PUBLISH;
+      if (policy === CBTPublishingPolicy.REQUIRE_APPROVAL) {
+        throw new ForbiddenException({
+          code: "APPROVAL_REQUIRED_BY_POLICY",
+          message: "Examination cannot be published directly. School policy requires administrative review and approval prior to publication.",
+        });
+      }
+
+      return tx.cBTExam.update({
+        where: { id: examId },
+        data: {
+          status: CBTExamStatus.PUBLISHED,
+          version: { increment: 1 },
+          publishedPayload,
+          presentationPayload,
+        },
+        include: {
+          questions: {
+            include: { options: { orderBy: { orderIndex: "asc" } } },
+            orderBy: { orderIndex: "asc" },
+          },
+          assessmentComponent: true,
+        },
+      });
     });
   }
 

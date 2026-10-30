@@ -58,25 +58,38 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
 
 ---
 
-### Stage 2: Backend Policy & Administrative Configuration Tier
+### Stage 2: Backend Policy & Administrative Configuration Tier (COMPLETED)
 
+- **Status:** **Completed & Verified** (26/26 Automated E2E Tests Passing in `apps/api/test/cbt-policy.e2e.test.js`).
 - **Objective:** Provide secure, multi-tenant administrative endpoints to configure and query the school's CBT publishing policy.
-- **Files to Modify / Create:**
-  1. `apps/api/src/modules/cbt/dto/cbt-policy.dto.ts` (New):
-     - `UpdateCBTPolicyDto`: validates `policy: CBTPublishingPolicy`.
-     - `CBTPolicyResponseDto`.
-  2. `apps/api/src/modules/cbt/services/cbt-config.service.ts` (New):
-     - `getSchoolPolicy(userId, schoolId)`: Resolves active policy; defaults dynamically to `DIRECT_PUBLISH` if no record exists.
-     - `updateSchoolPolicy(userId, schoolId, dto)`: Gated strictly to `SUPER_ADMIN`, `TENANT_ADMIN`, and `SCHOOL_ADMIN`. Emits `CBTAuditLog` inside an atomic transaction.
-  3. `apps/api/src/modules/cbt/controllers/cbt-config.controller.ts` (New):
+- **Implemented Components:**
+  1. `apps/api/src/modules/cbt/dto/cbt-policy.dto.ts`:
+     - `UpdateCBTPolicyDto`: validates `policy: CBTPublishingPolicy` (`DIRECT_PUBLISH` | `REQUIRE_APPROVAL`).
+     - `CBTPolicyResponseDto`: typed response envelope with `schoolId`, `tenantId`, `publishingPolicy`, `isDefault`, `updatedAt`, `updatedByUserId`.
+  2. `apps/api/src/modules/cbt/repositories/cbt.repository.ts`:
+     - `findSchoolConfig(tenantId, schoolId)`: queries `CBTSchoolConfig` (`acd_cbt_school_configs`).
+     - `getEffectiveSchoolPolicy(tenantId, schoolId)`: dynamic fallback to `DIRECT_PUBLISH` if no record exists.
+     - `upsertSchoolPolicyWithAudit(...)`: atomic transaction upserting config and creating `CBTAuditLog` with action `POLICY_UPDATED`.
+     - `publishExam(...)`: enhanced with transactional policy assertion preventing in-flight race condition publications.
+  3. `apps/api/src/modules/cbt/services/cbt-config.service.ts`:
+     - `getSchoolPolicy(userId, schoolId)`: resolves active policy dynamically without inserting phantom rows.
+     - `updateSchoolPolicy(userId, schoolId, dto)`: strictly gated to `SUPER_ADMIN`, `TENANT_ADMIN`, and `SCHOOL_ADMIN`. Rejects teachers with 403 `ADMINISTRATIVE_AUTHORITY_REQUIRED`. Suppresses duplicate audit events when policy is unchanged.
+  4. `apps/api/src/modules/cbt/controllers/cbt-config.controller.ts`:
      - `GET /api/v1/cbt/schools/:schoolId/policy` (Read access for all school staff).
-     - `PUT /api/v1/cbt/schools/:schoolId/policy` (Restricted to school administrators).
-  4. Unit / Integration Tests:
-     - `apps/api/test/cbt-policy.service.spec.ts`.
+     - `PUT /api/v1/cbt/schools/:schoolId/policy` (Gated to school administrators).
+  5. `apps/api/src/modules/cbt/services/cbt-publication.service.ts`:
+     - Under `REQUIRE_APPROVAL`: direct publication by teachers is denied with `403 Forbidden` (`code: APPROVAL_REQUIRED_BY_POLICY`).
+     - Under `DIRECT_PUBLISH`: preserves direct publication with all 8 Step 5F server-side validations.
+     - Switching policy never alters or auto-publishes existing examinations.
+  6. E2E Test Suite:
+     - `apps/api/test/cbt-policy.e2e.test.js` (26/26 tests passing).
 - **Stage 2 Acceptance Gate:**
-  - Administrative users can toggle between `DIRECT_PUBLISH` and `REQUIRE_APPROVAL`.
+  - Administrative users (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`) can toggle between `DIRECT_PUBLISH` and `REQUIRE_APPROVAL`.
   - Teachers receive `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`) on `PUT`.
-  - Audit log is created upon policy update with actor, previous policy, new policy, and timestamp.
+  - Audit log is created upon policy update with actor, actor role, previous policy, new policy, and timestamp.
+  - Policy change to `REQUIRE_APPROVAL` blocks direct publishing with `APPROVAL_REQUIRED_BY_POLICY`.
+  - Atomicity verified: audit insertion failure causes full rollback of config changes.
+  - Multi-tenant and multi-school isolation verified.
 
 ---
 

@@ -193,12 +193,13 @@ export class GradebookConfigController {
     @Query("classArmId") classArmId?: string
   ) {
     const targetSchoolId = schoolId || req.query.schoolId;
+    const cleanArmId = (classArmId && classArmId.trim() !== "" && classArmId !== "null" && classArmId !== "undefined") ? classArmId : undefined;
     const data = await this.componentService.getApplicableComponents(req.user.sub, targetSchoolId, {
       academicYearId,
       termId,
       classId,
       subjectId,
-      classArmId: classArmId || undefined,
+      classArmId: cleanArmId,
     });
     return { success: true, data };
   }

@@ -361,6 +361,66 @@ export default function DashboardPage() {
                 <ArrowRight size={16} />
               </button>
             </div>
+
+            {/* Card 3: Computer-Based Testing (CBT) Studio */}
+            <div className="glass-panel" style={{
+              padding: '1.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1.25rem',
+              background: 'linear-gradient(135deg, rgba(15, 39, 68, 0.7) 0%, rgba(217, 119, 6, 0.15) 100%)',
+              border: '1px solid rgba(217, 119, 6, 0.4)',
+              borderRadius: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+                <div style={{
+                  width: '46px',
+                  height: '46px',
+                  borderRadius: '10px',
+                  background: 'rgba(217, 119, 6, 0.2)',
+                  border: '1px solid var(--gold-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#FDE68A',
+                  flexShrink: 0
+                }}>
+                  <Laptop size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    Teacher CBT Exam Studio
+                    <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(217, 119, 6, 0.2)', color: '#D2AD36', border: '1px solid rgba(217, 119, 6, 0.4)' }}>
+                      Step 5F Engine
+                    </span>
+                  </h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                    Author objective tests, configure question banks, balance scores, link Gradebook components, and publish CBT exams.
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  id="nav-teacher-cbt-exams-btn"
+                  onClick={() => router.push('/dashboard/cbt/exams')}
+                  className="btn-primary"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', flex: 1 }}
+                >
+                  <span>Open Exam Studio</span>
+                  <ArrowRight size={16} />
+                </button>
+                <button
+                  id="nav-teacher-cbt-hub-btn"
+                  onClick={() => router.push('/dashboard/cbt')}
+                  className="btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1rem' }}
+                >
+                  <span>Test Center</span>
+                </button>
+              </div>
+            </div>
           </div>
         </section>
       ) : (

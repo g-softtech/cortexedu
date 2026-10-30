@@ -174,7 +174,10 @@ export default function CBTExamStudioPage() {
   const [subjects, setSubjects] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [classes, setClasses] = useState<Array<{ id: string; name: string }>>([]);
   const [classArms, setClassArms] = useState<Array<{ id: string; name: string; classId: string }>>([]);
-  const [assessmentComponents, setAssessmentComponents] = useState<Array<{ id: string; title: string; maxScore: number; subjectId: string; classId?: string | null }>>([]);
+  const [assessmentComponents, setAssessmentComponents] = useState<Array<{ id: string; title: string; maxScore: number; subjectId?: string; classId?: string | null }>>([]);
+  const [loadingComponents, setLoadingComponents] = useState(false);
+  const [componentError, setComponentError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const currentSchoolId = useMemo(() => {
     return activeWorkspace?.schoolId || user?.schoolId || null;
@@ -185,32 +188,87 @@ export default function CBTExamStudioPage() {
     if (!currentSchoolId) return;
     try {
       const [yearsRes, subjectsRes, classesRes] = await Promise.all([
-        apiFetch(`api/v1/academic/years?schoolId=${currentSchoolId}`).catch(() => ({ data: [] })),
-        apiFetch(`api/v1/academics/subjects?schoolId=${currentSchoolId}`).catch(() => ({ data: [] })),
-        apiFetch(`api/v1/academic/classes?schoolId=${currentSchoolId}`).catch(() => ({ data: [] })),
+        apiFetch(`api/v1/academics/years?schoolId=${currentSchoolId}`).catch(() => ({ data: [] })),
+        apiFetch(`api/v1/subjects?schoolId=${currentSchoolId}&status=ACTIVE&limit=100`).catch(() => ({ data: [] })),
+        apiFetch(`api/v1/academics/classes?schoolId=${currentSchoolId}`).catch(() => ({ data: [] })),
       ]);
 
-      if (yearsRes?.data) setAcademicYears(yearsRes.data);
-      if (subjectsRes?.data) setSubjects(subjectsRes.data);
-      if (classesRes?.data) setClasses(classesRes.data);
+      const loadedYears = Array.isArray(yearsRes?.data) ? yearsRes.data : (yearsRes?.data as any)?.items || [];
+      const loadedSubjects = Array.isArray(subjectsRes?.data) ? subjectsRes.data : (subjectsRes?.data as any)?.items || [];
+      const loadedClasses = Array.isArray(classesRes?.data) ? classesRes.data : (classesRes?.data as any)?.items || [];
 
-      // Load terms if years available
-      if (yearsRes?.data?.length > 0) {
-        const termsRes = await apiFetch(`api/v1/academic/terms?schoolId=${currentSchoolId}`).catch(() => ({ data: [] }));
-        if (termsRes?.data) setTerms(termsRes.data);
+      if (loadedYears.length > 0) setAcademicYears(loadedYears);
+      if (loadedSubjects.length > 0) setSubjects(loadedSubjects);
+      if (loadedClasses.length > 0) {
+        setClasses(loadedClasses);
+        const allArms = loadedClasses.flatMap((c: any) => c.arms || []);
+        setClassArms(allArms);
       }
 
-      // Load class arms
-      const armsRes = await apiFetch(`api/v1/academic/class-arms?schoolId=${currentSchoolId}`).catch(() => ({ data: [] }));
-      if (armsRes?.data) setClassArms(armsRes.data);
-
-      // Load assessment components
-      const compsRes = await apiFetch(`api/v1/academics/assessment-components?schoolId=${currentSchoolId}`).catch(() => ({ data: [] }));
-      if (compsRes?.data) setAssessmentComponents(compsRes.data);
+      // Load terms if years available
+      if (loadedYears.length > 0) {
+        const termsRes = await apiFetch(`api/v1/academics/terms?schoolId=${currentSchoolId}`).catch(() => ({ data: [] }));
+        const loadedTerms = Array.isArray(termsRes?.data) ? termsRes.data : (termsRes?.data as any)?.items || [];
+        if (loadedTerms.length > 0) setTerms(loadedTerms);
+      }
     } catch (err: any) {
       console.warn('Metadata loading warning:', err?.message);
     }
   }, [currentSchoolId]);
+
+  // Load Assessment Components dynamically when required parameters are present in formData
+  useEffect(() => {
+    if (!currentSchoolId || !formData.academicYearId || !formData.termId || !formData.subjectId) {
+      setAssessmentComponents([]);
+      setComponentError(null);
+      setLoadingComponents(false);
+      return;
+    }
+    if (!formData.classId) {
+      setAssessmentComponents([]);
+      setComponentError(null);
+      setLoadingComponents(false);
+      return;
+    }
+
+    let isCurrent = true;
+    setLoadingComponents(true);
+    setComponentError(null);
+
+    const query = new URLSearchParams({
+      schoolId: currentSchoolId,
+      academicYearId: formData.academicYearId,
+      termId: formData.termId,
+      classId: formData.classId,
+      subjectId: formData.subjectId,
+    });
+    if (formData.classArmId) query.set('classArmId', formData.classArmId);
+
+    apiFetch(`api/v1/academics/assessment-components?${query.toString()}`)
+      .then((res) => {
+        if (!isCurrent) return;
+        const comps = Array.isArray(res?.data)
+          ? res.data
+          : Array.isArray((res?.data as any)?.components)
+          ? (res?.data as any).components
+          : (res?.data as any)?.items || [];
+        setAssessmentComponents(comps);
+        setComponentError(null);
+      })
+      .catch((err: any) => {
+        if (!isCurrent) return;
+        console.error('Failed to load assessment components:', err);
+        setAssessmentComponents([]);
+        setComponentError(err?.message || 'Failed to load gradebook components');
+      })
+      .finally(() => {
+        if (isCurrent) setLoadingComponents(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [currentSchoolId, formData.academicYearId, formData.termId, formData.classId, formData.subjectId, formData.classArmId]);
 
   // Load Exams
   const loadExams = useCallback(async () => {
@@ -274,6 +332,7 @@ export default function CBTExamStudioPage() {
       endDateTime: new Date(Date.now() + 86400000).toISOString().slice(0, 16),
     });
     setFormErrors({});
+    setModalError(null);
     setIsCreateModalOpen(true);
   };
 
@@ -300,6 +359,7 @@ export default function CBTExamStudioPage() {
       showScoreImmediate: selectedExam.showScoreImmediate,
     });
     setFormErrors({});
+    setModalError(null);
     setIsEditModalOpen(true);
   };
 
@@ -339,6 +399,7 @@ export default function CBTExamStudioPage() {
 
     setIsSubmittingForm(true);
     setError(null);
+    setModalError(null);
     try {
       const payload: any = {
         schoolId: currentSchoolId,
@@ -358,9 +419,9 @@ export default function CBTExamStudioPage() {
         showScoreImmediate: formData.showScoreImmediate,
       };
 
-      if (formData.classId) payload.classId = formData.classId;
-      if (formData.classArmId) payload.classArmId = formData.classArmId;
-      if (formData.assessmentComponentId) payload.assessmentComponentId = formData.assessmentComponentId;
+      payload.classId = formData.classId || null;
+      payload.classArmId = formData.classArmId || null;
+      payload.assessmentComponentId = formData.assessmentComponentId || null;
 
       const res = await apiFetch<CBTExamListItem>('api/v1/cbt/exams', {
         method: 'POST',
@@ -374,7 +435,9 @@ export default function CBTExamStudioPage() {
         handleSelectExam(res.data);
       }
     } catch (err: any) {
-      setError(err?.message || 'Failed to create examination');
+      const errMsg = err?.message || 'Failed to create examination';
+      setError(errMsg);
+      setModalError(errMsg);
     } finally {
       setIsSubmittingForm(false);
     }
@@ -387,6 +450,7 @@ export default function CBTExamStudioPage() {
 
     setIsSubmittingForm(true);
     setError(null);
+    setModalError(null);
     try {
       const payload: any = {
         schoolId: currentSchoolId,
@@ -403,9 +467,9 @@ export default function CBTExamStudioPage() {
         showScoreImmediate: formData.showScoreImmediate,
       };
 
-      if (formData.classId) payload.classId = formData.classId;
-      if (formData.classArmId) payload.classArmId = formData.classArmId;
-      if (formData.assessmentComponentId) payload.assessmentComponentId = formData.assessmentComponentId;
+      payload.classId = formData.classId || null;
+      payload.classArmId = formData.classArmId || null;
+      payload.assessmentComponentId = formData.assessmentComponentId || null;
 
       const res = await apiFetch<CBTExamListItem>(`api/v1/cbt/exams/${selectedExam.id}`, {
         method: 'PUT',
@@ -419,7 +483,9 @@ export default function CBTExamStudioPage() {
         handleSelectExam(res.data);
       }
     } catch (err: any) {
-      setError(err?.message || 'Failed to update examination');
+      const errMsg = err?.message || 'Failed to update examination';
+      setError(errMsg);
+      setModalError(errMsg);
     } finally {
       setIsSubmittingForm(false);
     }
@@ -620,6 +686,7 @@ export default function CBTExamStudioPage() {
     if (!currentSchoolId || !selectedExam) return;
     setIsSubmittingForm(true);
     setError(null);
+    setModalError(null);
     try {
       const res = await apiFetch<any>(`api/v1/cbt/exams/${selectedExam.id}/publish`, {
         method: 'POST',
@@ -644,6 +711,7 @@ export default function CBTExamStudioPage() {
     if (!currentSchoolId || !selectedExam) return;
     setIsSubmittingForm(true);
     setError(null);
+    setModalError(null);
     try {
       const res = await apiFetch<any>(`api/v1/cbt/exams/${selectedExam.id}/close`, {
         method: 'POST',
@@ -1013,6 +1081,16 @@ export default function CBTExamStudioPage() {
                   <span style={{ color: 'var(--text-muted)' }}>Shuffle: </span>
                   <span>{selectedExam.randomizeQuestions ? 'Qs: Yes' : 'Qs: No'} / {selectedExam.randomizeOptions ? 'Opts: Yes' : 'Opts: No'}</span>
                 </div>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Component: </span>
+                  {selectedExam.assessmentComponent ? (
+                    <span style={{ color: 'var(--teal-accent)', fontWeight: 600 }}>
+                      {selectedExam.assessmentComponent.title} (Max: {Number(selectedExam.assessmentComponent.maxScore)})
+                    </span>
+                  ) : (
+                    <span style={{ color: '#F59E0B', fontWeight: 600 }}>None (Unlinked)</span>
+                  )}
+                </div>
               </div>
 
               {/* Point Sum Validator Bar */}
@@ -1372,6 +1450,22 @@ export default function CBTExamStudioPage() {
             </div>
 
             <form onSubmit={handleCreateExam} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {modalError && (
+                <div style={{
+                  background: 'rgba(239, 68, 68, 0.15)',
+                  color: '#F87171',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  borderRadius: '8px',
+                  padding: '0.75rem 1rem',
+                  fontSize: '0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}>
+                  <AlertCircle size={16} />
+                  <span>{modalError}</span>
+                </div>
+              )}
               <div>
                 <label className="form-label">Examination Title *</label>
                 <input
@@ -1475,18 +1569,49 @@ export default function CBTExamStudioPage() {
                 </div>
 
                 <div>
-                  <label className="form-label">Gradebook Component Link (Optional)</label>
+                  <label className="form-label">Gradebook Component Link</label>
                   <select
                     value={formData.assessmentComponentId}
                     onChange={(e) => setFormData({ ...formData, assessmentComponentId: e.target.value })}
                     className="form-control"
                     style={{ width: '100%' }}
+                    disabled={loadingComponents}
                   >
-                    <option value="">Standalone CBT (No component link)</option>
+                    {loadingComponents ? (
+                      <option value="">Loading assessment components...</option>
+                    ) : !formData.classId ? (
+                      <option value="">Select a Class Cohort above to view Gradebook components</option>
+                    ) : componentError ? (
+                      <option value="">Error: {componentError}</option>
+                    ) : assessmentComponents.length === 0 ? (
+                      <option value="">No components configured for this cohort in Gradebook</option>
+                    ) : (
+                      <option value="">Standalone CBT (No component link)</option>
+                    )}
+                    {formData.assessmentComponentId && !assessmentComponents.some((c) => c.id === formData.assessmentComponentId) && (
+                      <option value={formData.assessmentComponentId}>
+                        {selectedExam?.assessmentComponent ? `${selectedExam.assessmentComponent.title} (Current)` : 'Currently linked component'}
+                      </option>
+                    )}
                     {assessmentComponents.map((c) => (
-                      <option key={c.id} value={c.id}>{c.title} (Max: {c.maxScore})</option>
+                      <option key={c.id} value={c.id}>{c.title} (Max: {c.maxScore} marks)</option>
                     ))}
                   </select>
+                  {componentError && (
+                    <span style={{ fontSize: '0.72rem', color: 'var(--danger-text)', marginTop: '0.25rem', display: 'block' }}>
+                      {componentError}
+                    </span>
+                  )}
+                  {formData.assessmentComponentId && (
+                    <span style={{
+                      fontSize: '0.72rem',
+                      color: (assessmentComponents.find((c) => c.id === formData.assessmentComponentId)?.maxScore ?? selectedExam?.assessmentComponent?.maxScore) !== formData.totalMarks ? 'var(--warning-text, #f59e0b)' : 'var(--teal-accent)',
+                      marginTop: '0.25rem',
+                      display: 'block'
+                    }}>
+                      Linked component max: {assessmentComponents.find((c) => c.id === formData.assessmentComponentId)?.maxScore ?? (selectedExam?.assessmentComponent?.maxScore ?? '—')} marks. {(assessmentComponents.find((c) => c.id === formData.assessmentComponentId)?.maxScore ?? selectedExam?.assessmentComponent?.maxScore) !== formData.totalMarks ? `(Exam total marks is currently ${formData.totalMarks}. Must match component max score before publishing).` : '(Matches exam total marks)'}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1652,6 +1777,22 @@ export default function CBTExamStudioPage() {
             </div>
 
             <form onSubmit={handleUpdateExam} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {modalError && (
+                <div style={{
+                  background: 'rgba(239, 68, 68, 0.15)',
+                  color: '#F87171',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  borderRadius: '8px',
+                  padding: '0.75rem 1rem',
+                  fontSize: '0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}>
+                  <AlertCircle size={16} />
+                  <span>{modalError}</span>
+                </div>
+              )}
               <div>
                 <label className="form-label">Examination Title *</label>
                 <input
@@ -1673,6 +1814,82 @@ export default function CBTExamStudioPage() {
                   className="form-control"
                   style={{ width: '100%' }}
                 />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+                <div>
+                  <label className="form-label">Class Cohort (Optional)</label>
+                  <select
+                    value={formData.classId}
+                    onChange={(e) => setFormData({ ...formData, classId: e.target.value })}
+                    className="form-control"
+                    style={{ width: '100%' }}
+                  >
+                    <option value="">All Classes / School-wide</option>
+                    {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="form-label">Class Arm (Optional)</label>
+                  <select
+                    value={formData.classArmId}
+                    onChange={(e) => setFormData({ ...formData, classArmId: e.target.value })}
+                    className="form-control"
+                    style={{ width: '100%' }}
+                  >
+                    <option value="">All Class Arms</option>
+                    {classArms.filter((a) => !formData.classId || a.classId === formData.classId).map((a) => (
+                      <option key={a.id} value={a.id}>{a.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="form-label">Gradebook Component Link</label>
+                  <select
+                    value={formData.assessmentComponentId}
+                    onChange={(e) => setFormData({ ...formData, assessmentComponentId: e.target.value })}
+                    className="form-control"
+                    style={{ width: '100%' }}
+                    disabled={loadingComponents}
+                  >
+                    {loadingComponents ? (
+                      <option value="">Loading assessment components...</option>
+                    ) : !formData.classId ? (
+                      <option value="">Select a Class Cohort above to view Gradebook components</option>
+                    ) : componentError ? (
+                      <option value="">Error: {componentError}</option>
+                    ) : assessmentComponents.length === 0 ? (
+                      <option value="">No components configured for this cohort in Gradebook</option>
+                    ) : (
+                      <option value="">Standalone CBT (No component link)</option>
+                    )}
+                    {formData.assessmentComponentId && !assessmentComponents.some((c) => c.id === formData.assessmentComponentId) && (
+                      <option value={formData.assessmentComponentId}>
+                        {selectedExam?.assessmentComponent ? `${selectedExam.assessmentComponent.title} (Current)` : 'Currently linked component'}
+                      </option>
+                    )}
+                    {assessmentComponents.map((c) => (
+                      <option key={c.id} value={c.id}>{c.title} (Max: {c.maxScore} marks)</option>
+                    ))}
+                  </select>
+                  {componentError && (
+                    <span style={{ fontSize: '0.72rem', color: 'var(--danger-text)', marginTop: '0.25rem', display: 'block' }}>
+                      {componentError}
+                    </span>
+                  )}
+                  {formData.assessmentComponentId && (
+                    <span style={{
+                      fontSize: '0.72rem',
+                      color: (assessmentComponents.find((c) => c.id === formData.assessmentComponentId)?.maxScore ?? selectedExam?.assessmentComponent?.maxScore) !== formData.totalMarks ? 'var(--warning-text, #f59e0b)' : 'var(--teal-accent)',
+                      marginTop: '0.25rem',
+                      display: 'block'
+                    }}>
+                      Linked component max: {assessmentComponents.find((c) => c.id === formData.assessmentComponentId)?.maxScore ?? (selectedExam?.assessmentComponent?.maxScore ?? '—')} marks. {(assessmentComponents.find((c) => c.id === formData.assessmentComponentId)?.maxScore ?? selectedExam?.assessmentComponent?.maxScore) !== formData.totalMarks ? `(Exam total marks is currently ${formData.totalMarks}. Must match component max score before publishing).` : '(Matches exam total marks)'}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>

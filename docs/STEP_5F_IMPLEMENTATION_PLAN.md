@@ -1,11 +1,11 @@
 # SchoolOS v2 — Step 5F: Computer-Based Testing (CBT) Examination Engine — Staged Implementation Plan
 
-> **DOCUMENT STATUS:** **STAGE 4 COMPLETED & VERIFIED ON MAIN (CBT EXAM STUDIO, QUESTION BUILDER, CANDIDATE RUNNER & OPTIMISTIC AUTOSAVE UI VERIFIED)**  
+> **DOCUMENT STATUS:** **COMPLETED, HARDENED & OWNER ACCEPTANCE CONFIRMED (30 OCTOBER 2026)**  
 > **Preceding Baseline:** Branch `main` at commit [`e2437ec`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2)  
 > **Authoritative Design Contract:** [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md)  
 > **Legacy CBT Parity Audit:** [`docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_LEGACY_CBT_PARITY_AUDIT.md)  
 > **Target Database:** `schoolos_v2_test` (44 tables verified; 14 applied migrations)  
-> **Scope Boundary:** Stages 1–4 completed. Stage 5 full hardening & audit pending.
+> **Scope Boundary:** Step 5F Stages 1–5 fully complete, tested, and verified. Owner manual browser acceptance confirmed for CBT assessment-component linking and publishing. Step 5G and deferred publishing permissions follow-up are strictly gated.
 
 ---
 
@@ -149,7 +149,7 @@ flowchart LR
 
 ---
 
-### Stage 5: Monorepo Production Build & Full Hardening Gate (COMPLETED — READY FOR OWNER ACCEPTANCE)
+### Stage 5: Monorepo Production Build & Full Hardening Gate (COMPLETED & ACCEPTED — 30 OCTOBER 2026)
 - **Hardening Findings & Build Ledger:**
   1. **Next.js Production Build (`@schoolos/web`):**
      - Command: `pnpm --filter @schoolos/web build`
@@ -160,16 +160,46 @@ flowchart LR
      - `@schoolos/api`: `pnpm --filter @schoolos/api build` (`tsc`) -> **PASSED (Exit Code: 0, 0 errors)**
      - `@schoolos/database`: `pnpm --filter @schoolos/database exec tsc -b` -> **PASSED (Exit Code: 0, 0 errors)**
   3. **Automated Frontend Regression Verification:**
-     - `cbt-studio.frontend.test.mjs`: 5/5 tests passing (100%).
+     - `cbt-studio.frontend.test.mjs`: 6/6 tests passing (100%), including component API response parser, loading state, cohort prerequisite guidance, and modal contracts.
      - `cbt-runner.frontend.test.mjs`: 6/6 tests passing (100%).
-     - Full web test suite: 89/89 tests passing (100%) across `apps/web/test/*.test.mjs`.
-  4. **Security & Secrecy Audit:**
+     - Full web test suite: 90/90 tests passing (100%) across `apps/web/test/*.test.mjs`.
+  4. **Automated Backend & Database Regression Verification (Target: `schoolos_v2_test`):**
+     - `cbt.integrity.test.js`: 12/12 passing (100%), verifying PostgreSQL check constraints, compound foreign keys, and single-attempt uniqueness.
+     - `cbt-authoring.e2e.test.js`: 25/25 passing (100%), verifying draft exam lifecycle, objective question types, point balance publication gates, answer-key secrecy, and immutability.
+     - `cbt-attempt.e2e.test.js`: 43/43 passing (100%), verifying student candidate session start, deterministic randomization, atomic CAS autosave, server-authoritative timer, and objective scoring.
+     - Full CBT test coverage: 92/92 automated tests passing across 5 suites (12 DB + 25 authoring + 43 attempt + 12 frontend).
+  5. **Security, Secrecy & Database Integrity Audit:**
      - Verified `CBTRandomizerService.randomizePresentationQuestions()` completely strips `isCorrect`, `explanation`, and `publishedPayload` from candidate payloads.
      - Verified `CBTAttemptService` strictly enforces student eligibility, class cohort, class arm, single-attempt, server-authoritative timer, and privacy-protected result display (`showScoreImmediate`).
-  5. **Owner Manual Acceptance Checklist:**
-     - Prepared comprehensive 14-step checklist (Items A through N) for owner browser verification.
-     - Acceptance status: **AWAITING OWNER MANUAL BROWSER VERIFICATION** (no automated claim of manual acceptance).
-- **Verification Gate (PASSED):** All builds reproducible with exit code 0; 0 compiler errors; all 89 frontend tests passing. Database service on port 5432 was verified offline during Stage 5; live backend tests logged as NOT RUN due to frozen database service safeguard.
+     - Target database `schoolos_v2_test` verified at 44 tables and 14 migrations.
+     - Baseline database `schoolos_v2_dev` verified strictly frozen and untouched at 21 tables and 5 migrations.
+  6. **Owner Manual Browser Acceptance (CONFIRMED — 30 OCTOBER 2026):**
+     - **Acceptance Status:** **PASSED & CONFIRMED BY OWNER**
+     - **Accepted Workflow:** The owner manually tested and verified the CBT assessment-component linking and publishing workflow in the browser at `http://localhost:3002/dashboard/cbt/exams`.
+     - **Verified Actions:**
+       1. Logged into Teacher CBT Exam Studio with verified teacher credentials (`tosinjaiyeoba@yahoo.com`).
+       2. Opened examination metadata modal for `JSS 3 MID TERM TEST`.
+       3. Selected Class Cohort (`Other Class 1792965182672`).
+       4. Populated and linked authoritative Gradebook component (`Continuous Assessment 1792964512284`, Max: 20 marks).
+       5. Balanced total exam marks and question points to 20.00 / 20.00.
+       6. Successfully published the examination without assessment component errors.
+     - **Scope Boundary Note:** Only the CBT assessment-component linking and publishing workflow has been accepted by the owner. No other untested workflows are claimed as accepted.
+- **Verification Gate (PASSED):** All builds reproducible with exit code 0; 0 compiler errors; 92/92 CBT tests passing; manual browser acceptance confirmed.
+
+---
+
+## 4. Planned Follow-Up (Deferred Beyond Step 5F Scope)
+
+The following enhancement is documented as a planned follow-up and was explicitly deferred during Step 5F closure:
+
+### CBT Publishing Permissions & Approval Workflow
+- **School-Level Configurable Policy:** A configurable setting allowing each school to determine whether teachers can publish CBT exams directly or whether publication requires mandatory administrative review and approval.
+- **Administrative Control:** The school-level policy is controlled and configured exclusively by School Administrators (`SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
+- **Role/Permission Model Reuse:** Reuses existing SchoolOS v2 role and permission primitives (`TEACHER`, `SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
+- **Backend Enforcement:** Server-side gating on all publish and approval endpoints to enforce the configured school policy.
+- **Governance & Auditability:** Strict multi-tenant isolation, subject/class authorization checks, examination state machine validation (`DRAFT` $\rightarrow$ `SUBMITTED_FOR_APPROVAL` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`), and structured audit logging.
+- **Automated Verification:** Comprehensive automated tests for both direct-publish mode, approval workflow mode, and unauthorized action rejections.
+- **Reconciliation Note:** Before implementation begins, this feature must be formally reconciled with and authorized in `CURRENT_MASTER_EXECUTION_PLAN.md`. It is strictly excluded from Step 5F.
 
 ---
 

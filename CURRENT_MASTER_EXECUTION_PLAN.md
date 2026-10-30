@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E Formally Accepted (28 October 2026); Step 5F (CBT Examination Engine) Legacy Audit, Design Contract & Implementation Blueprint Completed — Awaiting Authorization Gate
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (CBT-to-Gradebook Ingestion Pipeline) Next Roadmap Position — Awaiting Authorization Gate
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -121,13 +121,16 @@
       - Privacy-guaranteed post-submission result card with immediate score display when authorized (`showScoreImmediate: true`) or institutional review notice withholding scores (`showScoreImmediate: false`). Answer keys and explanations zero-leaked.
     - Dashboard Integration: Direct navigation banner on `/dashboard` directing staff to Exam Studio and students to Candidate Runner.
     - Verification Ledger: Next.js 16 production build compiled with 0 TypeScript errors across all 16 static/dynamic routes. Automated frontend test suite passing 100% across `cbt-studio.frontend.test.mjs` (5/5) and `cbt-runner.frontend.test.mjs` (6/6), with all 89 frontend tests passing across `apps/web/test/`.
-  - [x] **Step 5F Stage 5 (COMPLETED — HARDENING VERIFIED & READY FOR OWNER ACCEPTANCE):** Monorepo Production Build, Integration Hardening & Acceptance Readiness:
+  - [x] **Step 5F Stage 5 (COMPLETED, HARDENED & OWNER ACCEPTANCE CONFIRMED — 30 OCTOBER 2026):** Monorepo Production Build, Integration Hardening & Owner Acceptance Closure:
     - Next.js Production Build: `@schoolos/web` compiled with Exit Code 0 across all 16 static/dynamic routes.
     - TypeScript Typecheck: 0 errors across `@schoolos/web` (`tsc --noEmit`), `@schoolos/api` (`tsc`), and `@schoolos/database` (`tsc -b`).
-    - Frontend Regression Suites: 11/11 CBT frontend tests passing (`cbt-studio.frontend.test.mjs`, `cbt-runner.frontend.test.mjs`); 89/89 total web test suite passing (100%).
+    - Frontend Regression Suites: 12/12 CBT frontend tests passing (`cbt-studio.frontend.test.mjs` 6/6, `cbt-runner.frontend.test.mjs` 6/6); 90/90 total web test suite passing (100%).
+    - Automated Backend & Database Regression Suites: `cbt.integrity.test.js` 12/12 (100%); `cbt-authoring.e2e.test.js` 25/25 (100%); `cbt-attempt.e2e.test.js` 43/43 (100%). Full CBT test suite: 92/92 passing across monorepo.
     - Security & Secrecy Audit: Confirmed 0% answer-key or explanation leaks in student payloads; validated CAS version-aware autosave; verified server-authoritative timer and zero-grace-period timeouts.
-    - Owner Manual Acceptance Status: **Awaiting Owner Browser Acceptance** (Checklist A–N prepared).
-  - [ ] **Step 5G (NEXT ROADMAP POSITION — PENDING OWNER CBT ACCEPTANCE):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.
+    - Database Safeguards: Target `schoolos_v2_test` verified at 44 tables and 14 migrations; baseline `schoolos_v2_dev` strictly preserved and frozen at 21 tables and 5 migrations.
+    - Owner Manual Browser Acceptance: Confirmed PASSED by owner on 30 October 2026 for the CBT assessment-component linking and publishing workflow (linking examination `JSS 3 MID TERM TEST` to Gradebook component `Continuous Assessment 1792964512284`, saving metadata, balancing points, and publishing). No other untested workflows claimed as accepted.
+    - Planned Follow-Up (Deferred Beyond Step 5F Scope): CBT Publishing Permissions & Approval Workflow (configurable direct teacher publishing vs mandatory administrative review, controlled by School Administrator, backend enforced, full multi-tenant auditability). Must be reconciled before implementation.
+  - [ ] **Step 5G (NEXT ROADMAP POSITION — AWAITING OWNER AUTHORIZATION):** CBT-to-Gradebook Ingestion Pipeline — 1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners.
   - [ ] **Step 5H (PENDING — POST-5G MILESTONE):** Lesson Notes & Instructional Supervision — Weekly pedagogical lesson planning, HOD/Admin review, revision requests, and instructional audit tracking.
   - [ ] **Step 5I (PENDING — POST-5H MILESTONE):** Timetable Scheduling & Allocation Grid (Revisiting Preserved Recovery Material) — Re-engaging timetable grid using simplified allocation algorithms, resolving conflicts, and integrating Step 5D.4 recovery material.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
@@ -2317,4 +2320,59 @@ The owner completed manual browser verification of SchoolOS v2 Step 5E (Gradeboo
   2. [`docs/STEP_5F_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_FINAL_DESIGN_CONTRACT.md) — Authoritative design contract with zero-grace-period timer, deterministic shuffle, atomic CAS autosave, and pure Decimal objective marking.
   3. [`docs/STEP_5F_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_IMPLEMENTATION_PLAN.md) — 5-stage staged implementation plan with discrete schema, authorization, randomization, concurrency, and scoring verification gates.
 - **Environment & Database Safeguards Confirmed:** Zero schema edits, zero database modifications, zero file changes in legacy project, root `.env` untouched.
-- **Stopping Condition:** Awaiting owner review and authorization of the corrected Step 5F Implementation Plan before starting Stage 1.
+- **Milestone Status:** Step 5F fully implemented, tested across 5 stages, and formally accepted.
+
+---
+
+### 10. Step 5F Completion, Verification & Owner Browser Acceptance Ledger (30 October 2026)
+
+- **Execution Scope Completed:**
+  - **Stage 1 (Database Foundation & Constraints):** 5 Prisma models (`CBTExam`, `CBTQuestion`, `CBTOption`, `CBTAttempt`, `CBTAttemptAnswer`), 3 enums, additive migration `20261028120000_add_cbt_examination_engine`, 5 PostgreSQL check constraints active on `schoolos_v2_test`.
+  - **Stage 2 (Authoring, Validation & Publication):** NestJS `CBTExamService`, `CBTQuestionService`, `CBTPublicationService`, `CBTExamController`. Implemented draft CRUD, objective question synchronization (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`), point-sum balancing publication gates, immutable snapshots, and answer-key secrecy.
+  - **Stage 3 (Attempt Session, Randomization & Auto-Grading):** `CBTRandomizerService` (deterministic HMAC-SHA256 Fisher-Yates shuffling), `CBTAttemptService` (cohort validation, atomic pre-allocation, optimistic CAS autosave, server-authoritative timer with zero grace period, atomic submission CAS, exact all-or-nothing objective evaluation, pure Decimal scoring with half-up rounding, and candidate result secrecy).
+  - **Stage 4 (Frontend Studio & Candidate Runner UI):**
+    - Teacher CBT Exam Studio at `/dashboard/cbt/exams`: draft management, question composer, point balance bar, and atomic publication.
+    - Candidate Exam Center at `/dashboard/cbt`: active published exam catalog and pre-flight modal.
+    - Candidate Runner at `/cbt/runner/[attemptId]`: distraction-free canvas, question palette, countdown timer, CAS debounced autosave, and score cards.
+    - Teacher Self-Service Portal integration at `/dashboard`: one-click Exam Studio and Test Center cards.
+  - **Stage 5 (Hardening, Dropdown & Authorization Fixes, and Acceptance Closure):**
+    - Assessment-component response parser handles both `{ data: { components: [...] } }` and array responses.
+    - Academic scope resolution: Class Cohort, Class Arm, and Gradebook Component Link dropdowns with loading, error, and empty feedback.
+    - Teacher authorization gate: added `authorizeReadAccess` in `GradebookAuthService` allowing active teachers read access to query applicable Gradebook components.
+    - In-modal validation alert banner (`modalError`) displaying server feedback directly inside modal dialogs.
+    - Fixed draft update target-cohort authorization in `cbt-exam.service.ts`.
+- **Owner Manual Browser Acceptance Evidence:**
+  - **Status:** **PASSED & CONFIRMED BY OWNER (30 OCTOBER 2026)**.
+  - **Accepted Workflow:** The owner manually tested and verified the CBT assessment-component linking and publishing workflow in the browser at `http://localhost:3002/dashboard/cbt/exams`.
+  - **Exact Actions Verified:**
+    1. Logged into Teacher CBT Exam Studio with verified teacher credentials (`tosinjaiyeoba@yahoo.com`).
+    2. Opened examination metadata modal for `JSS 3 MID TERM TEST`.
+    3. Selected Class Cohort (`Other Class 1792965182672`).
+    4. Populated and linked authoritative Gradebook component (`Continuous Assessment 1792964512284`, Max: 20 marks).
+    5. Balanced total exam marks and question points to 20.00 / 20.00.
+    6. Successfully published the examination without assessment component errors.
+  - **Scope Boundary Restriction:** Only the CBT assessment-component linking and publishing workflow was verified and accepted by the owner. No other untested workflows are claimed as accepted.
+- **Technical Verification Ledger:**
+  - `@schoolos/web` production build: Next.js 16 (Turbopack) passed with Exit Code 0 across all 16 static/dynamic routes.
+  - `@schoolos/api` build: `tsc` passed with Exit Code 0.
+  - `@schoolos/database` build: `tsc -b` passed with Exit Code 0.
+  - Automated Frontend Tests: 12/12 CBT frontend tests passing (`cbt-studio.frontend.test.mjs` 6/6, `cbt-runner.frontend.test.mjs` 6/6); 90/90 total frontend tests passing across monorepo.
+  - Database Integrity Tests: 12/12 passing (`cbt.integrity.test.js` against `schoolos_v2_test`).
+  - API E2E Tests: 68/68 passing (`cbt-authoring.e2e.test.js` 25/25, `cbt-attempt.e2e.test.js` 43/43).
+  - Total CBT-Specific Automated Tests: 92/92 passing (100% success).
+- **Environment & Database Safeguards Confirmed:**
+  - `schoolos_v2_test`: Verified target containing 44 tables and 14 applied migrations.
+  - `schoolos_v2_dev`: Strictly preserved and frozen at baseline (21 tables, 5 migrations).
+  - Legacy SchoolOS on port 3000 untouched.
+  - Timetable recovery branch preserved at `9dfadbc663855a708acf0aeb99bdfd80da344ca0`.
+- **Planned Follow-Up (Deferred Beyond Step 5F Scope):**
+  - **CBT Publishing Permissions & Approval Workflow:**
+    - School-level configurable policy: direct teacher publishing or mandatory administrative approval.
+    - School Administrator controls and configures the policy.
+    - Reuse of existing role/permission primitives (`TEACHER`, `SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
+    - Backend enforcement on all publishing and approval endpoints.
+    - Strict tenant isolation, subject/class authorization, examination-state validation, and structured audit logs.
+    - Automated tests covering both direct and approval modes and unauthorized attempts.
+    - *Reconciliation requirement:* Must be reconciled with and authorized in `CURRENT_MASTER_EXECUTION_PLAN.md` before implementation. Strictly excluded from Step 5F.
+- **Next Roadmap Position:** **Step 5G — CBT-to-Gradebook Ingestion Pipeline** (1:1 anchor to `AssessmentComponent`, score ingestion with `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE`, teacher override preservation, and re-sync alert banners).
+- **Hard Authorization Gate:** Step 5F is formally closed and locked. Zero work on Step 5G or deferred publishing permissions may proceed without explicit owner authorization.

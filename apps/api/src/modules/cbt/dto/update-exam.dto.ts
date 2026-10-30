@@ -7,6 +7,7 @@ import {
   IsDateString,
   Min,
   IsNotEmpty,
+  ValidateIf,
 } from "class-validator";
 
 export class UpdateExamDto {
@@ -21,6 +22,21 @@ export class UpdateExamDto {
   @IsOptional()
   @IsString()
   instructions?: string;
+
+  @IsOptional()
+  @ValidateIf((_obj, val) => val !== null && val !== undefined)
+  @IsUUID()
+  classId?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_obj, val) => val !== null && val !== undefined)
+  @IsUUID()
+  classArmId?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_obj, val) => val !== null && val !== undefined)
+  @IsUUID()
+  assessmentComponentId?: string | null;
 
   @IsOptional()
   @IsNumber()
@@ -60,8 +76,4 @@ export class UpdateExamDto {
   @IsOptional()
   @IsBoolean()
   showScoreImmediate?: boolean;
-
-  @IsOptional()
-  @IsUUID()
-  assessmentComponentId?: string | null;
 }

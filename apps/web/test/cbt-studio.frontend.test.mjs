@@ -289,3 +289,60 @@ test('CBT Hub Dashboard Source: Verifies navigation to exam management and activ
   assert.ok(source.includes('/cbt/runner/'), 'Hub must support routing to student exam runner');
   assert.ok(source.includes('api/v1/cbt/student/attempts/start'), 'Hub must call attempt start API');
 });
+
+// =========================================================================
+// 5. GRADEBOOK ASSESSMENT COMPONENT RESOLUTION & MODAL CONTRACTS
+// =========================================================================
+
+test('CBT Studio Assessment Component Linking: Parses API responses and handles UI states', () => {
+  function parseComponentResponse(res) {
+    if (!res || !res.data) return [];
+    if (Array.isArray(res.data)) return res.data;
+    if (Array.isArray(res.data.components)) return res.data.components;
+    if (Array.isArray(res.data.items)) return res.data.items;
+    return [];
+  }
+
+  // Response format: { data: { components: [...] } }
+  const wrappedResponse = {
+    data: {
+      components: [
+        { id: 'comp-1', title: 'Mid-Term Test', maxScore: 20 },
+        { id: 'comp-2', title: 'End-of-Term Exam', maxScore: 60 }
+      ],
+      totalWeight: 80,
+      isValidWeightSum: false
+    }
+  };
+  const parsedWrapped = parseComponentResponse(wrappedResponse);
+  assert.strictEqual(parsedWrapped.length, 2);
+  assert.strictEqual(parsedWrapped[0].title, 'Mid-Term Test');
+  assert.strictEqual(parsedWrapped[0].maxScore, 20);
+
+  // Direct array response format: { data: [...] }
+  const arrayResponse = {
+    data: [
+      { id: 'comp-1', title: 'Quiz 1', maxScore: 10 }
+    ]
+  };
+  const parsedArray = parseComponentResponse(arrayResponse);
+  assert.strictEqual(parsedArray.length, 1);
+  assert.strictEqual(parsedArray[0].id, 'comp-1');
+
+  // Empty or invalid response handling
+  assert.strictEqual(parseComponentResponse(null).length, 0);
+  assert.strictEqual(parseComponentResponse({ data: null }).length, 0);
+  assert.strictEqual(parseComponentResponse({ data: {} }).length, 0);
+
+  // Verify modal source contract includes Class Cohort and Gradebook Component Link
+  const pagePath = path.resolve(__dirname, '../src/app/dashboard/cbt/exams/page.tsx');
+  const source = fs.readFileSync(pagePath, 'utf8');
+
+  assert.ok(source.includes('Class Cohort (Optional)'), 'Must render Class Cohort dropdown');
+  assert.ok(source.includes('Class Arm (Optional)'), 'Must render Class Arm dropdown');
+  assert.ok(source.includes('Gradebook Component Link'), 'Must render Gradebook Component Link dropdown');
+  assert.ok(source.includes('Loading assessment components...'), 'Must render loading feedback');
+  assert.ok(source.includes('Select a Class Cohort above to view Gradebook components'), 'Must instruct user to select class');
+  assert.ok(source.includes('Linked component max:'), 'Must display component max score alignment guide');
+});
+

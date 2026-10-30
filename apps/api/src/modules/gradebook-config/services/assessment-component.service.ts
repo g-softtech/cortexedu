@@ -182,7 +182,7 @@ export class AssessmentComponentService {
     schoolId: string,
     query: QueryAssessmentComponentsDto
   ): Promise<{ components: ResolvedComponent[]; totalWeight: number; isValidWeightSum: boolean }> {
-    const { tenantId } = await this.authService.authorizeAdminAccess(userId, schoolId);
+    const { tenantId } = await this.authService.authorizeReadAccess(userId, schoolId);
     await this.validateAcademicScope(tenantId, schoolId, query);
 
     // Fetch class-wide components (classArmId = null)

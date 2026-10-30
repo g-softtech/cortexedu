@@ -325,6 +325,9 @@ export class CBTExamService {
       });
     }
 
+    const targetClassId = dto.classId !== undefined ? (dto.classId || null) : exam.classId;
+    const targetClassArmId = dto.classArmId !== undefined ? (dto.classArmId || null) : exam.classArmId;
+
     // 2. Author/Admin check & Active Assignment Re-verification
     if (!auth.isAdmin) {
       if (exam.authorId !== auth.staffProfileId) {
@@ -336,8 +339,8 @@ export class CBTExamService {
         userId,
         academicYearId: exam.academicYearId,
         subjectId: exam.subjectId,
-        classId: exam.classId,
-        classArmId: exam.classArmId,
+        classId: targetClassId,
+        classArmId: targetClassArmId,
       });
       if (!assignment) {
         throw new ForbiddenException({
@@ -347,14 +350,34 @@ export class CBTExamService {
       }
     }
 
-    // 3. Validate Dates if updated
+    // 3. Validate Academic Hierarchy if classId or classArmId are updated
+    const updateData: Prisma.CBTExamUncheckedUpdateInput = {};
+
+    if (dto.classId !== undefined || dto.classArmId !== undefined) {
+      const hierarchy = await this.repo.verifyAcademicContext({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        academicYearId: exam.academicYearId,
+        termId: exam.termId,
+        subjectId: exam.subjectId,
+        classId: targetClassId,
+        classArmId: targetClassArmId,
+      });
+      if (!hierarchy.valid) {
+        throw new BadRequestException(hierarchy.error);
+      }
+      updateData.classId = targetClassId;
+      updateData.classArmId = targetClassArmId;
+    }
+
+    // 4. Validate Dates if updated
     const start = dto.startDateTime ? new Date(dto.startDateTime) : exam.startDateTime;
     const end = dto.endDateTime ? new Date(dto.endDateTime) : exam.endDateTime;
     if (start >= end) {
       throw new BadRequestException("startDateTime must be strictly earlier than endDateTime.");
     }
 
-    // 4. Validate Duration and Marks if updated
+    // 5. Validate Duration and Marks if updated
     const duration = dto.durationMinutes ?? exam.durationMinutes;
     if (duration <= 0) {
       throw new BadRequestException("durationMinutes must be greater than zero.");
@@ -375,11 +398,25 @@ export class CBTExamService {
       }
     }
 
-    // 5. Validate AssessmentComponent if updating
+    // 6. Validate AssessmentComponent if updating
     if (dto.assessmentComponentId) {
       const comp = await this.repo.findAssessmentComponent(auth.tenantId, auth.schoolId, dto.assessmentComponentId);
       if (!comp) {
         throw new NotFoundException("Specified AssessmentComponent not found in this school.");
+      }
+      if (
+        comp.subjectId !== exam.subjectId ||
+        comp.academicYearId !== exam.academicYearId ||
+        comp.termId !== exam.termId
+      ) {
+        throw new BadRequestException(
+          "Linked AssessmentComponent does not match the subject, academic year, or term of this exam."
+        );
+      }
+      if (targetClassId && comp.classId && comp.classId !== targetClassId) {
+        throw new BadRequestException(
+          "Linked AssessmentComponent does not match the class of this exam."
+        );
       }
       const existingBinding = await this.repo.findExamByAssessmentComponent(
         auth.tenantId,
@@ -393,9 +430,11 @@ export class CBTExamService {
           message: "Another CBT exam is already bound to this AssessmentComponent.",
         });
       }
+      updateData.assessmentComponentId = dto.assessmentComponentId;
+    } else if (dto.assessmentComponentId === null) {
+      updateData.assessmentComponentId = null;
     }
 
-    const updateData: Prisma.CBTExamUncheckedUpdateInput = {};
     if (dto.title) updateData.title = dto.title.trim();
     if (dto.instructions !== undefined) updateData.instructions = dto.instructions?.trim() || null;
     if (dto.durationMinutes !== undefined) updateData.durationMinutes = dto.durationMinutes;
@@ -409,7 +448,6 @@ export class CBTExamService {
     if (dto.randomizeOptions !== undefined) updateData.randomizeOptions = dto.randomizeOptions;
     if (dto.allowReview !== undefined) updateData.allowReview = dto.allowReview;
     if (dto.showScoreImmediate !== undefined) updateData.showScoreImmediate = dto.showScoreImmediate;
-    if (dto.assessmentComponentId !== undefined) updateData.assessmentComponentId = dto.assessmentComponentId;
 
     const updated = await this.repo.updateExam(examId, updateData);
     this.logger.log(`[CBT AUDIT] Exam draft updated: ${examId} by user ${userId}`);

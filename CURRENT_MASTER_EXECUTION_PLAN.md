@@ -1,16 +1,16 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Final Design Gate Sealed (Owner Decisions Incorporated) — Awaiting Owner Authorization to Begin Stage 1 Implementation
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stage 1 (Additive Schema & DB Migration Tier) Verified & Sealed — Awaiting Owner Authorization to Begin Stage 2
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
 - **Database Baseline (Frozen):** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev` (strictly preserved at 21 tables, 5 applied migrations).
-- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (44 tables, 14 applied migrations).
+- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (46 tables, 15 applied migrations).
 - **Backend API:** Port `3005` (`http://localhost:3005`)
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Commit `82999df` on branch `main` (`working tree clean`).
+- **Current Git Checkpoint:** Commit `db3b221` on branch `main` (`working tree clean`).
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
@@ -133,13 +133,15 @@
     - Database Safeguards: Target `schoolos_v2_test` verified at 44 tables and 14 migrations; baseline `schoolos_v2_dev` strictly preserved and frozen at 21 tables and 5 migrations.
     - Owner Manual Browser Acceptance: Confirmed PASSED by owner on 30 October 2026 for the CBT assessment-component linking and publishing workflow (linking examination `JSS 3 MID TERM TEST` to Gradebook component `Continuous Assessment 1792964512284`, saving metadata, balancing points, and publishing). No other untested workflows claimed as accepted.
     - Checkpoint: Commit `f30247a` on branch `main` (`working tree clean`). Remote status: No remote configured.
-  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (FINAL DESIGN GATE SEALED — AWAITING OWNER AUTHORIZATION FOR STAGE 1):**
+  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (STAGE 1 COMPLETE & VERIFIED — AWAITING STAGE 2 AUTHORIZATION):**
     - Refined Authoritative Design Contract: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)
     - Refined Staged Implementation Plan: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md)
     - Approved Design Decisions: Decision 1 (Strict Separation of Duties: No Administrator Self-Approval), Decision 2 (Separate Approval & Publication Actions with full publication invariant re-validation), Decision 3 (Prominent Teacher CBT Studio Return Alert Banner).
     - Lifecycle State Machine: `DRAFT` $\rightleftharpoons$ `PENDING_APPROVAL` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED` $\rightarrow$ `CLOSED` (with `RETURNED_FOR_CORRECTION` path).
     - Scope & Isolation: School-level policy (`DIRECT_PUBLISH` vs `REQUIRE_APPROVAL`), admin-controlled, multi-tenant audited in `CBTAuditLog`.
-    - Current Status: Final Design Gate sealed. Zero implementation code, schema edits, or migrations authorized until explicit owner approval to begin Stage 1.
+    - Stage 1 Implementation Completed: Additive migration `20261031120000_add_cbt_publishing_policy_and_approval_workflow` deployed cleanly to `schoolos_v2_test`. Table count increased from 44 to 46; migration count from 14 to 15. Added `acd_cbt_school_configs`, `acd_cbt_audit_logs`, enum values (`PENDING_APPROVAL`, `RETURNED_FOR_CORRECTION`, `APPROVED`), `chk_cbt_exam_version`, and 8 metadata columns on `acd_cbt_exams`.
+    - Verification Evidence: 14/14 Stage 1 DB integrity tests passing; 92/92 regression suite passing (12/12 DB, 12/12 Frontend, 25/25 Authoring E2E, 43/43 Attempt E2E); total 106/106 tests passing. Frozen `schoolos_v2_dev` verified untouched at 21 tables and 5 migrations.
+    - Current Status: Stage 1 verified and sealed. Awaiting explicit owner authorization to begin Stage 2 (Backend Policy & Administrative Configuration Tier). Zero application code, service, or UI implementation begun.
   - [ ] **Item 2 — Step 5G: CBT-to-Gradebook Integration (PLANNED — SEQUENCED AFTER ITEM 1):**
     - Authoritative Ingestion Pipeline: 1:1 anchor to `AssessmentComponent` linking finalized candidate attempt scores into the Gradebook.
     - Provenance & Overrides: Record `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE` and preserve teacher-entered scores and manual overrides.
@@ -2391,7 +2393,7 @@ The owner completed manual browser verification of SchoolOS v2 Step 5E (Gradeboo
 
 Following the formal closure of Step 5F, two distinct future work items are recognized. They must remain separate and not silently merged:
 
-#### Item 1 — CBT Publishing Permissions and Approval Workflow (FINAL DESIGN GATE SEALED — AWAITING OWNER AUTHORIZATION FOR STAGE 1)
+#### Item 1 — CBT Publishing Permissions and Approval Workflow (STAGE 1 COMPLETE & VERIFIED — AWAITING STAGE 2 AUTHORIZATION)
 - **Refined Authoritative Design Contract:** [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)
 - **Refined Staged Implementation Plan:** [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md)
 - **Approved Owner Decisions Incorporated:**
@@ -2404,7 +2406,14 @@ Following the formal closure of Step 5F, two distinct future work items are reco
   - Backend enforcement across submit, approve, return, publish, and policy endpoints.
   - Preserves multi-tenant isolation, class/subject authorization, optimistic concurrency versioning, and transactionally coupled `CBTAuditLog`.
   - Administrative settings UI and review queue follow existing SchoolOS v2 design system tokens.
-- **Current Status:** Final Design Gate sealed. Zero implementation code, schema alterations, migrations, or database mutations permitted until explicit owner authorization to begin Stage 1.
+- **Stage 1 Verification Ledger (Completed 30 October 2026):**
+  - Migration: `packages/database/prisma/migrations/20261031120000_add_cbt_publishing_policy_and_approval_workflow/migration.sql` deployed cleanly to `schoolos_v2_test`.
+  - Database Table Count: `schoolos_v2_test` expanded from 44 to 46 tables (added `acd_cbt_school_configs`, `acd_cbt_audit_logs`).
+  - Migration Count: `schoolos_v2_test` expanded from 14 to 15 applied migrations.
+  - Frozen Baseline Untouched: `schoolos_v2_dev` verified strictly frozen at 21 tables and 5 applied migrations.
+  - Model & Schema Additions: `CBTSchoolConfig`, `CBTAuditLog`, enums `CBTPublishingPolicy`, `CBTAuditAction`, `CBTExamStatus` extensions (`PENDING_APPROVAL`, `RETURNED_FOR_CORRECTION`, `APPROVED`), `chk_cbt_exam_version` check constraint, and 8 metadata columns on `acd_cbt_exams`.
+  - Test Suite Success: 106/106 tests passing (14/14 Stage 1 DB integrity, 12/12 Step 5F DB integrity, 12/12 CBT frontend unit, 25/25 Authoring API E2E, 43/43 Student Attempt E2E). Zero regressions.
+- **Current Status:** Stage 1 verified and sealed. Awaiting explicit owner authorization to begin Stage 2 (Backend Policy & Administrative Configuration Tier). Zero application code, service, or UI implementation begun.
 
 #### Item 2 — Step 5G: CBT-to-Gradebook Integration Pipeline (PLANNED — SEQUENCED AFTER ITEM 1)
 - **Scope & Objectives:**
@@ -2424,5 +2433,5 @@ Following the formal closure of Step 5F, two distinct future work items are reco
 - **Recommended Sequencing Order:**
   $$\text{Item 1 (CBT Publishing Permissions \& Approval)} \longrightarrow \text{Item 2 (Step 5G: CBT-to-Gradebook Integration)}$$
 - **Current Authorized Milestone:**
-  - Final Design Gate for Item 1 is **sealed and documented**.
-  - **Hard Gate:** Zero feature code, zero schema edits, and zero migrations are authorized until the owner explicitly authorizes Stage 1 implementation.
+  - Stage 1 (Additive Schema & Database Migration Tier) is **complete, verified, and sealed**.
+  - **Hard Gate:** Zero Stage 2 application code, services, controllers, endpoints, or UI implementation are authorized until the owner explicitly authorizes Stage 2.

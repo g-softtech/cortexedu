@@ -259,6 +259,8 @@ model Tenant {
   workflowAuditLogs         WorkflowAuditLog[]
   cbtExams                  CBTExam[]
   cbtAttempts               CBTAttempt[]
+  cbtSchoolConfigs          CBTSchoolConfig[]
+  cbtAuditLogs              CBTAuditLog[]
 
   @@index([slug])
   @@index([status])
@@ -304,6 +306,8 @@ model School {
   workflowAuditLogs         WorkflowAuditLog[]
   cbtExams                  CBTExam[]
   cbtAttempts               CBTAttempt[]
+  cbtSchoolConfigs          CBTSchoolConfig[]
+  cbtAuditLogs              CBTAuditLog[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1365,7 +1369,25 @@ enum CBTQuestionType {
   SUBJECTIVE
 }
 
+enum CBTPublishingPolicy {
+  DIRECT_PUBLISH
+  REQUIRE_APPROVAL
+}
+
+enum CBTAuditAction {
+  POLICY_UPDATED
+  EXAM_SUBMITTED_FOR_APPROVAL
+  EXAM_APPROVED
+  EXAM_RETURNED_FOR_CORRECTION
+  EXAM_RESUBMITTED
+  EXAM_PUBLISHED
+  EXAM_CLOSED
+}
+
 enum CBTExamStatus {
+  PENDING_APPROVAL
+  RETURNED_FOR_CORRECTION
+  APPROVED
   DRAFT
   PUBLISHED
   ACTIVE
@@ -1410,6 +1432,15 @@ model CBTExam {
   publishedPayload      Json?             // Authoritative server-side snapshot with keys
   presentationPayload   Json?             // Sanitized student-facing presentation snapshot
 
+  submittedBy           String?           // User ID of submitter
+  submittedAt           DateTime?
+  approvedBy            String?           // User ID of approving administrator
+  approvedAt            DateTime?
+  returnedBy            String?           // User ID of returning administrator
+  returnedAt            DateTime?
+  returnReason          String?           // Mandatory review feedback when returned
+  version               Int               @default(1)
+
   createdAt             DateTime          @default(now())
   updatedAt             DateTime          @updatedAt
 
@@ -1425,6 +1456,7 @@ model CBTExam {
 
   questions           CBTQuestion[]
   attempts            CBTAttempt[]
+  auditLogs           CBTAuditLog[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, assessmentComponentId])
@@ -1515,4 +1547,55 @@ model CBTAttemptAnswer {
 
   @@unique([attemptId, questionId])
   @@map("acd_cbt_attempt_answers")
+}
+
+// -------------------------------------------------------------
+// CBT PUBLISHING POLICY & AUDIT WORKFLOW
+// -------------------------------------------------------------
+
+model CBTSchoolConfig {
+  id               String              @id @default(uuid())
+  tenantId         String
+  schoolId         String
+  publishingPolicy CBTPublishingPolicy @default(DIRECT_PUBLISH)
+  updatedByUserId  String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school           School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@map("acd_cbt_school_configs")
+}
+
+model CBTAuditLog {
+  id          String         @id @default(uuid())
+  tenantId    String
+  schoolId    String
+  examId      String?
+  actorUserId String
+  actorRole   String
+  action      CBTAuditAction
+  fromStatus  CBTExamStatus?
+  toStatus    CBTExamStatus?
+  reason      String?
+  metadata    Json?
+  createdAt   DateTime       @default(now())
+
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school      School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  exam        CBTExam?       @relation(fields: [tenantId, schoolId, examId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([examId])
+  @@index([actorUserId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("acd_cbt_audit_logs")
 }

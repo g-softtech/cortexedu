@@ -107,7 +107,7 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
        - Runs pre-submission validations (question count $\ge 1$, points balanced to totalMarks, gradebook component linked).
        - Transitions exam status to `PENDING_APPROVAL` with version CAS check.
        - Records `submittedBy = userId`, `submittedAt = now()`.
-       - Emits `CBTAuditLog` with `EXAM_SUBMITTED`.
+       - Emits `CBTAuditLog` with `EXAM_SUBMITTED_FOR_APPROVAL` (or `EXAM_RESUBMITTED` on resubmission).
      - `getApprovalQueue(userId, schoolId, query)`:
        - Restricted to administrators (`SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`).
        - Returns pending exams enriched with author name, cohort, question count, marks, and flags `canApprove` and `selfReviewBlocked`.
@@ -124,7 +124,7 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
        - Validates non-empty `reason` ($\ge 5$ characters).
        - Transitions status to `RETURNED_FOR_CORRECTION` and unlocks exam for author editing.
        - Sets `returnedBy = userId`, `returnedAt = now()`, `returnReason = dto.reason`.
-       - Emits `CBTAuditLog` with `EXAM_RETURNED`.
+       - Emits `CBTAuditLog` with `EXAM_RETURNED_FOR_CORRECTION`.
   3. `apps/api/src/modules/cbt/services/cbt-publication.service.ts`:
      - Updated `publishExam`:
        - Under `REQUIRE_APPROVAL`: Caller must be an administrator, and exam must be in `APPROVED` status. Throws `409 Conflict: EXAM_NOT_APPROVED` if unapproved, and `403 Forbidden` if called by unprivileged teacher.

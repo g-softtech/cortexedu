@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stage 1 & Stage 2 (Backend Policy & Administrative Configuration Tier) Completed & Verified — Awaiting Owner Authorization to Begin Stage 3
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stage 1, Stage 2 & Stage 3 (Examination Lifecycle & Approval Gating Engine) Formally Accepted & Verified — Awaiting Owner Authorization to Begin Stage 4
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Commit `db3b221` on branch `main` (`working tree clean`).
+- **Current Git Checkpoint:** Implementation Commit `acd222c1039980d8984e409e3713f6596fc6705d` on branch `main` (`working tree clean`).
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
@@ -2433,9 +2433,9 @@ Following the formal closure of Step 5F, two distinct future work items are reco
 - **Stage 3 Verification Ledger (Completed 30 October 2026):**
   - Workflow & Approval Endpoints Implemented:
     - `GET /api/v1/cbt/exams/approval-queue`: Restricted to administrators (`SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`). Returns pending exams with author, cohort, and strict anti-self-approval flags (`canApprove`, `selfReviewBlocked`).
-    - `POST /api/v1/cbt/exams/:id/submit` and `POST /api/v1/cbt/exams/:id/resubmit`: Transition exam status from `DRAFT` or `RETURNED_FOR_CORRECTION` to `PENDING_APPROVAL`. Enforces pre-submission invariants (author primary assignment, $\ge 1$ question, points balance, Gradebook component link), atomic CAS versioning, and `EXAM_SUBMITTED` audit log.
+    - `POST /api/v1/cbt/exams/:id/submit` and `POST /api/v1/cbt/exams/:id/resubmit`: Transition exam status from `DRAFT` or `RETURNED_FOR_CORRECTION` to `PENDING_APPROVAL`. Enforces pre-submission invariants (author primary assignment, $\ge 1$ question, points balance, Gradebook component link), atomic CAS versioning, and `EXAM_SUBMITTED_FOR_APPROVAL` (or `EXAM_RESUBMITTED` on resubmission) audit log.
     - `POST /api/v1/cbt/exams/:id/approve`: Restricted to administrators. Strictly enforces separation of duties (`caller.userId !== authorStaff.userId` and `caller.userId !== exam.submittedBy`), transitions status to `APPROVED`, locks examination against edits, and records `EXAM_APPROVED` audit log.
-    - `POST /api/v1/cbt/exams/:id/return`: Restricted to administrators. Enforces non-empty reason ($\ge 5$ characters), transitions status to `RETURNED_FOR_CORRECTION`, unlocks exam for author edits, stores verbatim feedback in `returnReason`, and records `EXAM_RETURNED` audit log.
+    - `POST /api/v1/cbt/exams/:id/return`: Restricted to administrators. Enforces non-empty reason ($\ge 5$ characters), transitions status to `RETURNED_FOR_CORRECTION`, unlocks exam for author edits, stores verbatim feedback in `returnReason`, and records `EXAM_RETURNED_FOR_CORRECTION` audit log.
     - `POST /api/v1/cbt/exams/:id/publish`: Decoupled publishing endpoint. Under `REQUIRE_APPROVAL`, requires administrative authority and `APPROVED` status, re-validates all 8 Step 5F invariants atomically, compiles immutable candidate presentation payload, and transitions status to `PUBLISHED`.
   - Anti-Self-Approval Enforcement (Owner Decision 1):
     - Rigorously blocks any administrator from self-approving examinations they authored or submitted across all administrative roles (`SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN`), throwing `403 Forbidden: CANNOT_SELF_APPROVE_EXAMINATION`.
@@ -2459,7 +2459,7 @@ Following the formal closure of Step 5F, two distinct future work items are reco
   - Target Database Safety Verification:
     - `schoolos_v2_dev` frozen baseline strictly preserved at 21 tables / 5 applied migrations.
     - `schoolos_v2_test` target test database strictly preserved at 46 tables / 15 applied migrations.
-- **Current Status:** Stage 1, Stage 2, and Stage 3 completed, verified, and sealed. Awaiting explicit owner authorization to begin Stage 4 (Frontend Studio, Queue & Settings UI Tier). Zero Stage 4 implementation begun.
+- **Current Status:** Stage 1, Stage 2, and Stage 3 formally accepted, verified, and sealed (Implementation commit `acd222c1039980d8984e409e3713f6596fc6705d`; 124 passing assertions verified). Awaiting explicit owner authorization to begin Stage 4 (Frontend Studio, Queue & Settings UI Tier). Zero Stage 4 implementation begun. Zero Step 5G implementation begun.
 
 #### Item 2 — Step 5G: CBT-to-Gradebook Integration Pipeline (PLANNED — SEQUENCED AFTER ITEM 1)
 - **Scope & Objectives:**
@@ -2479,5 +2479,5 @@ Following the formal closure of Step 5F, two distinct future work items are reco
 - **Recommended Sequencing Order:**
   $$\text{Item 1 (CBT Publishing Permissions \& Approval)} \longrightarrow \text{Item 2 (Step 5G: CBT-to-Gradebook Integration)}$$
 - **Current Authorized Milestone:**
-  - Stage 1 (Additive Schema & Database Migration Tier) and Stage 2 (Backend Policy & Administrative Configuration Tier) are **complete, verified, and sealed**.
-  - **Hard Gate:** Zero Stage 3 application code, examination submission lifecycle, approval queue, approve/return endpoints, or UI implementation are authorized until the owner explicitly authorizes Stage 3.
+  - Stage 1 (Additive Schema & Database Migration Tier), Stage 2 (Backend Policy & Administrative Configuration Tier), and Stage 3 (Examination Lifecycle & Approval Gating Engine) are **formally accepted, verified, and sealed** (Implementation commit `acd222c1039980d8984e409e3713f6596fc6705d`).
+  - **Hard Gate:** Zero Stage 4 frontend studio, queue, and settings UI extensions or Step 5G integration are authorized until the owner explicitly authorizes Stage 4.

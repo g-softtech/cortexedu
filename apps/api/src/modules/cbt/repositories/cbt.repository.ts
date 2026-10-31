@@ -505,8 +505,14 @@ export class CBTRepository {
         ? CBTAuditAction.EXAM_RESUBMITTED
         : CBTAuditAction.EXAM_SUBMITTED_FOR_APPROVAL;
 
-      const updated = await tx.cBTExam.update({
-        where: { id: params.examId },
+      // Atomic Compare-And-Swap (CAS) update:
+      // Checks exam ID, valid source status, AND transaction-read version.
+      const casResult = await tx.cBTExam.updateMany({
+        where: {
+          id: params.examId,
+          status: { in: [CBTExamStatus.DRAFT, CBTExamStatus.RETURNED_FOR_CORRECTION] },
+          version: exam.version,
+        },
         data: {
           status: CBTExamStatus.PENDING_APPROVAL,
           submittedBy: params.actorUserId,
@@ -518,6 +524,18 @@ export class CBTRepository {
           approvedBy: null,
           version: { increment: 1 },
         },
+      });
+
+      if (casResult.count === 0) {
+        throw new ConflictException({
+          code: "CONCURRENT_MUTATION_DETECTED",
+          message:
+            "The examination has been modified by another process. Please reload and try again.",
+        });
+      }
+
+      const updated = await tx.cBTExam.findUniqueOrThrow({
+        where: { id: params.examId },
       });
 
       await tx.cBTAuditLog.create({
@@ -532,8 +550,8 @@ export class CBTRepository {
           toStatus: CBTExamStatus.PENDING_APPROVAL,
           reason: params.comments || null,
           metadata: {
-            version: exam.version + 1,
-            submittedAt: new Date().toISOString(),
+            version: updated.version,
+            submittedAt: updated.submittedAt ? updated.submittedAt.toISOString() : new Date().toISOString(),
             previousReturnReason: exam.returnReason || null,
           },
         },
@@ -638,14 +656,32 @@ export class CBTRepository {
         });
       }
 
-      const updated = await tx.cBTExam.update({
-        where: { id: params.examId },
+      // Atomic Compare-And-Swap (CAS) update:
+      // Checks exam ID, PENDING_APPROVAL status, AND transaction-read version.
+      const casResult = await tx.cBTExam.updateMany({
+        where: {
+          id: params.examId,
+          status: CBTExamStatus.PENDING_APPROVAL,
+          version: exam.version,
+        },
         data: {
           status: CBTExamStatus.APPROVED,
           approvedBy: params.actorUserId,
           approvedAt: new Date(),
           version: { increment: 1 },
         },
+      });
+
+      if (casResult.count === 0) {
+        throw new ConflictException({
+          code: "CONCURRENT_MUTATION_DETECTED",
+          message:
+            "The examination has been modified by another process. Please reload and try again.",
+        });
+      }
+
+      const updated = await tx.cBTExam.findUniqueOrThrow({
+        where: { id: params.examId },
       });
 
       await tx.cBTAuditLog.create({
@@ -660,8 +696,8 @@ export class CBTRepository {
           toStatus: CBTExamStatus.APPROVED,
           reason: params.comments || null,
           metadata: {
-            version: exam.version + 1,
-            approvedAt: new Date().toISOString(),
+            version: updated.version,
+            approvedAt: updated.approvedAt ? updated.approvedAt.toISOString() : new Date().toISOString(),
           },
         },
       });
@@ -714,8 +750,14 @@ export class CBTRepository {
         });
       }
 
-      const updated = await tx.cBTExam.update({
-        where: { id: params.examId },
+      // Atomic Compare-And-Swap (CAS) update:
+      // Checks exam ID, PENDING_APPROVAL status, AND transaction-read version.
+      const casResult = await tx.cBTExam.updateMany({
+        where: {
+          id: params.examId,
+          status: CBTExamStatus.PENDING_APPROVAL,
+          version: exam.version,
+        },
         data: {
           status: CBTExamStatus.RETURNED_FOR_CORRECTION,
           returnedBy: params.actorUserId,
@@ -723,6 +765,18 @@ export class CBTRepository {
           returnReason: params.reason,
           version: { increment: 1 },
         },
+      });
+
+      if (casResult.count === 0) {
+        throw new ConflictException({
+          code: "CONCURRENT_MUTATION_DETECTED",
+          message:
+            "The examination has been modified by another process. Please reload and try again.",
+        });
+      }
+
+      const updated = await tx.cBTExam.findUniqueOrThrow({
+        where: { id: params.examId },
       });
 
       await tx.cBTAuditLog.create({
@@ -737,8 +791,8 @@ export class CBTRepository {
           toStatus: CBTExamStatus.RETURNED_FOR_CORRECTION,
           reason: params.reason,
           metadata: {
-            version: exam.version + 1,
-            returnedAt: new Date().toISOString(),
+            version: updated.version,
+            returnedAt: updated.returnedAt ? updated.returnedAt.toISOString() : new Date().toISOString(),
           },
         },
       });

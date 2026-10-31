@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4 & Stage 5A Implemented, DEF-AUTH-01 & DEF-CBT-02 Resolved (34/34 Penetration + 141/141 Regression = 175/175 Tests Passing); Sub-Stages 5B, 5C, 5D Awaiting Authorization
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A & Stage 5B Implemented, DEF-AUTH-01, DEF-CBT-02 & DEF-CBT-03 Resolved (12/12 Concurrency + 34/34 Penetration + 141/141 Regression = 187/187 Tests Passing); Sub-Stages 5C, 5D Awaiting Authorization
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -133,7 +133,7 @@
     - Database Safeguards: Target `schoolos_v2_test` verified at 44 tables and 14 migrations; baseline `schoolos_v2_dev` strictly preserved and frozen at 21 tables and 5 migrations.
     - Owner Manual Browser Acceptance: Confirmed PASSED by owner on 30 October 2026 for the CBT assessment-component linking and publishing workflow (linking examination `JSS 3 MID TERM TEST` to Gradebook component `Continuous Assessment 1792964512284`, saving metadata, balancing points, and publishing). No other untested workflows claimed as accepted.
     - Checkpoint: Commit `f30247a` on branch `main` (`working tree clean`). Remote status: No remote configured.
-  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (STAGES 1, 2, 3, 4 & 5A COMPLETE & VERIFIED — SUB-STAGES 5B, 5C, 5D AWAITING AUTHORIZATION):**
+  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (STAGES 1, 2, 3, 4, 5A & 5B COMPLETE & VERIFIED — SUB-STAGES 5C, 5D AWAITING AUTHORIZATION):**
     - Refined Authoritative Design Contract: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)
     - Refined Staged Implementation Plan: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md)
     - Approved Design Decisions: Decision 1 (Strict Separation of Duties: No Administrator Self-Approval), Decision 2 (Separate Approval & Publication Actions with full publication invariant re-validation), Decision 3 (Prominent Teacher CBT Studio Return Alert Banner).

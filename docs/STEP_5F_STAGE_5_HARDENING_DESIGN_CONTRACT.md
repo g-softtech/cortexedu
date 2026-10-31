@@ -404,10 +404,14 @@ Every verification item is strictly classified as one of:
 | `ACC-TEN-04` | Cross-School | Cross-school policy mutation (DEF-CBT-02) | School Admin A1 calls `PUT /policy` on School A2 | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
 | `ACC-TEN-05` | Cross-School | Cross-school approval queue & approve (DEF-CBT-02) | School Admin A1 calls queue/approve/return on School A2 exam | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
 | `ACC-TEN-06` | Cross-School | Tenant Admin cross-school authority | Tenant Admin A accesses School A1 and School A2 queues | Authorized within tenant boundary (`200 OK`) | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-CON-01` | Concurrency | Concurrent administrative approval | 2 admins trigger simultaneous approve requests | Winner succeeds (200); Loser receives 409 Conflict | Automated E2E (Stage 5B Hardening) | *DEFERRED* | Stage 5B Deferred | `Stage 5B` |
+| `ACC-CON-01` | Concurrency | Concurrent administrative approval (DEF-CBT-03) | 2 admins trigger simultaneous approve requests | Winner succeeds (200); Loser receives 409 Conflict | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
 | `ACC-CON-02` | Concurrency | Concurrent attempt start | Competing start requests for same student | Exactly 1 DB row created; second returns session idempotently | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
 | `ACC-CON-03` | Concurrency | Autosave CAS version race | Two writes on same question with identical version | Winner succeeds; Loser receives 409 Conflict | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-CON-04` | Concurrency | Policy change racing publication | Admin switches policy to REQUIRE_APPROVAL while teacher publishes draft | Transaction aborts publication with 403 or commits cleanly | Automated E2E (Stage 5B Hardening) | *DEFERRED* | Stage 5B Deferred | `Stage 5B` |
+| `ACC-CON-04` | Concurrency | Policy change racing publication | Admin switches policy to REQUIRE_APPROVAL while teacher publishes draft | Transaction aborts publication with 403/409 or commits cleanly | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
+| `ACC-CON-05` | Concurrency | Concurrent approve vs return (DEF-CBT-03) | Admin 1 approves while Admin 2 returns simultaneously | Exactly one succeeds (200), loser receives 409 Conflict | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
+| `ACC-CON-06` | Concurrency | Duplicate teacher submission (DEF-CBT-03) | Concurrent submissions on same draft exam | Winner succeeds (200); Loser receives 409 Conflict | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
+| `ACC-CON-07` | Concurrency | Autosave racing deadline expiration | Late answer save arriving after deadline | Rejected with 403 Forbidden; attempt transitions to TIMED_OUT | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
+| `ACC-CON-08` | Transaction | Transactional rollback atomicity | Simulated fault during approval/finalization | State rolls back completely; zero partial mutations | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
 | `ACC-GRD-01` | Grading | Objective auto-grading precision | Submit attempt with mixed single, multi, and true/false | Exact points awarded; multi-choice all-or-nothing enforced | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
 | `ACC-GRD-02` | Grading | Half-up decimal rounding boundary | Candidate scores 10/30 (33.33%) and 20/30 (66.67%) | Exact half-up decimal rounded to 2 decimal places | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
 | `ACC-SEC-01` | Secrecy | Presentation snapshot sanitization | Inspect `presentationPayload` on published exam | Zero `isCorrect` markers; zero `explanation` fields | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
@@ -583,16 +587,18 @@ node -e "const { PrismaClient } = require('@schoolos/database'); const p = new P
 
 ---
 
-## 10. Sub-Stage 5A Closure & Strict Stop Condition
+## 10. Sub-Stage 5A & 5B Closure & Strict Stop Condition
 
-Sub-Stage 5A (**Multi-Tenant & Security Penetration Suite**) is **COMPLETED, VERIFIED, AND CLOSED**.
+Sub-Stages 5A (**Multi-Tenant Penetration Suite**) and 5B (**Concurrency & Resilience Suite**) are **COMPLETED, VERIFIED, AND CLOSED**.
 - **Defect DEF-CBT-02 resolved** with active `UserSchoolAccess` boundary enforcement.
+- **Defect DEF-CBT-03 resolved** with atomic Compare-And-Swap (CAS) lifecycle state updates and optimistic versioning.
+- **Stage 5B Suite (`cbt-concurrency-resilience.test.js`):** 12/12 scenarios passing (100% pass).
 - **Stage 5A Suite (`cbt-multi-tenant-penetration.test.js`):** 34/34 assertions passing (100% pass).
 - **Baseline Regression Suites:** 141/141 assertions passing (100% pass across 9 suites).
-- **Total Monorepo CBT Test Suite Count:** 175/175 tests passing.
-- **TypeScript & Web Production Build:** 0 compilation errors; 18/18 static/dynamic routes compiled.
+- **Total Monorepo CBT Test Suite Count:** **187/187 tests passing (100% pass rate)**.
+- **TypeScript & Web Production Build:** 0 compilation errors (`tsc --noEmit` on web & api); 18/18 static/dynamic routes compiled.
 - **Database Safety Invariants:** `schoolos_v2_dev` frozen at 21 tables / 5 migrations; `schoolos_v2_test` at 46 tables / 17 migrations (15 finished, 15 distinct); backup dump MD5 `A42F1BDE11F211294A453091BB8943F1` verified intact.
-- **STRICT HARD GATE:** Implementation of **Sub-Stages 5B, 5C, and 5D remains strictly deferred** and will not begin until explicit owner review and authorization.
+- **STRICT HARD GATE:** Implementation of **Sub-Stages 5C and 5D remains strictly deferred** and will not begin until explicit owner review and authorization.
 
 ---
 
@@ -615,3 +621,38 @@ Sub-Stage 5A (**Multi-Tenant & Security Penetration Suite**) is **COMPLETED, VER
   2. `cbt-exam.service.ts`: Added strict check in `authorizeUser` requiring `user.schoolAccess.some(a => a.schoolId === schoolId && a.status === 'ACTIVE')` before granting `SCHOOL_ADMIN` administrative context.
   3. Non-administrative school users without school access or staff profiles receive HTTP `403 Forbidden`.
 - **Empirical Proof:** All 4 previously failing tests in Group B (`B1`, `B2`, `B3`, `B4`) now pass with HTTP 403 Forbidden. Legitimate access across single-school admins, dual-school admins, tenant admins, and super admins passes 100% (`B5`, `B6`).
+
+---
+
+## 12. Sub-Stage 5B Execution & DEF-CBT-03 Remediation Ledger
+
+### 12.1 Concurrency Defect Report: DEF-CBT-03
+- **Defect ID:** `DEF-CBT-03`
+- **Title:** Concurrent CBT Examination Lifecycle State Transitions
+- **Severity:** High / Data Integrity
+- **Affected Endpoints & Operations:**
+  - `POST /api/v1/cbt/exams/:id/approve` (`approveExam`)
+  - `POST /api/v1/cbt/exams/:id/return` (`returnExam`)
+  - `POST /api/v1/cbt/exams/:id/submit` (`submitExam`)
+- **Root Cause:**
+  Under PostgreSQL's default `READ COMMITTED` transaction isolation, concurrent transactions both read the exam's status and version via `findUnique` before any row lock was taken. When both transactions evaluated in-memory assertions successfully, Transaction 1 updated the row via `tx.cBTExam.update({ where: { id } })`. When Transaction 1 committed, PostgreSQL re-evaluated Transaction 2's `WHERE "id" = $1` clause against the newly committed row; because the query predicate did not assert the expected status or version, Transaction 2 re-updated the record, incrementing `version` a second time and creating duplicate/contradictory audit logs.
+- **Remediation Implemented:**
+  In `apps/api/src/modules/cbt/repositories/cbt.repository.ts`:
+  1. **Atomic CAS Update (`updateMany`):** Replaced unconditional `update` with conditional `updateMany` filtering strictly on:
+     - `id: params.examId`
+     - Valid source status:
+       - `submitExam`: `{ in: [DRAFT, RETURNED_FOR_CORRECTION] }`
+       - `approveExam`: `PENDING_APPROVAL`
+       - `returnExam`: `PENDING_APPROVAL`
+     - Expected version: strictly enforced against `exam.version` (the transaction's initial read version, even if omitted by the client).
+  2. **Single-Winner Zero-Row Gate:** If `casResult.count === 0`, throws HTTP `409 Conflict` (`CONCURRENT_MUTATION_DETECTED`).
+  3. **Transactional Audit Integrity:** The lifecycle update and audit-log insertion remain bound in a single transaction. A losing concurrent request updates 0 rows, throws 409, creates zero audit logs, and makes zero metadata alterations.
+- **Empirical Proof:**
+  - **C1:** Two concurrent approvals resolve with exactly one 200 OK and one 409 Conflict. Database version increments exactly once (1 -> 2); exactly one `EXAM_APPROVED` audit log recorded. Proven identically when `expectedVersion` is omitted.
+  - **C2:** Concurrent approve vs. return resolves with exactly one 200 OK and one 409 Conflict. Final state and audit log strictly agree with winning operation; zero split-brain state.
+  - **C3:** Policy switch racing publication prevents impermissible publication under `REQUIRE_APPROVAL` (403/409).
+  - **C4:** Concurrent duplicate submissions resolve with exactly one 200 OK and one 409 Conflict. Version increments once; single `EXAM_SUBMITTED_FOR_APPROVAL` audit entry created.
+  - **C5-C8:** Student attempt concurrency (competing CAS autosaves, start deduplication, late autosave deadline timeout, duplicate finalization idempotency) verified 100%.
+  - **C9-C12:** Stale version rejection (409) and transactional atomicity rollbacks for policy, approval, and finalization verified 100%.
+  - **Full Concurrency Suite (`cbt-concurrency-resilience.test.js`):** 12/12 scenarios passed (100%).
+  - **Full CBT Monorepo Regression:** 187/187 tests passed across all 10 suites.

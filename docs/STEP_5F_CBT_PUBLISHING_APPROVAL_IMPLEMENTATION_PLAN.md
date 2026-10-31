@@ -229,6 +229,7 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
 
 ### Stage 5: End-to-End Hardening, Multi-Tenant Audits & Acceptance Ledger
 
+- **Stage 5 Technical Design Status:** Formally defined and sealed at [docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md). Implementation awaits explicit owner authorization.
 - **Objective:** Validate system resilience across roles, tenant boundaries, race conditions, and complete manual browser acceptance.
 - **Execution Checklist:**
   1. Full automated test suite execution:

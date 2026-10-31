@@ -258,12 +258,15 @@ export default function CBTExamStudioPage() {
     return activeWorkspace?.schoolId || user?.schoolId || null;
   }, [activeWorkspace, user]);
 
-  const userRoles = useMemo(() => user?.roles || [], [user]);
+  const userRoles = useMemo(() => {
+    return (user?.roles || []).map((r: any) => (typeof r === 'string' ? r : r.code || r.role?.code));
+  }, [user]);
   const isAdmin = useMemo(() => {
     return (
-      userRoles.some((r) =>
-        ['SUPER_ADMIN', 'TENANT_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(r)
-      )
+      user?.platformRole === 'SUPER_ADMIN' ||
+      userRoles.includes('SUPER_ADMIN') ||
+      userRoles.includes('TENANT_ADMIN') ||
+      userRoles.includes('SCHOOL_ADMIN')
     );
   }, [user, userRoles]);
 

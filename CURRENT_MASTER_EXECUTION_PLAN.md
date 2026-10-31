@@ -142,7 +142,7 @@
     - Stage 1 Database Tier: 2 tables, 15 migrations, 46 total tables in `schoolos_v2_test` (14/14 DB tests passed).
     - Stage 2 Policy Tier: School config CRUD & audit logging with dynamic defaults and transactional rollback (26/26 tests passed).
     - Stage 3 Engine Tier: Atomic submit/approve/return/publish gating, strict separation of duties, and optimistic versioning (12/12 tests passed).
-    - Stage 4 UI Tier (VERIFIED & ACCEPTED): Dedicated Administrative Approval Queue (`/dashboard/cbt/approvals`), School CBT Policy Settings (`/dashboard/cbt/settings`), Teacher Studio content-locking banner and metadata lock (`/dashboard/cbt/exams`), and full hub/dashboard navigation integration (9/9 browser acceptance scenarios passed; 133/133 regression tests passed; Next.js production build 18/18 static routes passed; Defect DEF-AUTH-01 logged; Checkpoint `02ac357909c8704db9ef629f912d16ee3417f9bf`).
+    - Stage 4 UI Tier (VERIFIED & ACCEPTED): Dedicated Administrative Approval Queue (`/dashboard/cbt/approvals`), School CBT Policy Settings (`/dashboard/cbt/settings`), Teacher Studio content-locking banner and metadata lock (`/dashboard/cbt/exams`), and full hub/dashboard navigation integration (9/9 browser acceptance scenarios passed; 133/133 regression tests passed; Next.js production build 18/18 static routes passed; Defect DEF-AUTH-01 resolved (authoritative administrative roles SUPER_ADMIN, TENANT_ADMIN, SCHOOL_ADMIN enforced consistently across frontend and backend; PRINCIPAL excluded); Checkpoint `02ac357909c8704db9ef629f912d16ee3417f9bf`).
     - Deferred Phase Requirement: Student-Facing CBT Direct-Browser Access & Identity Verification formally documented and sequenced for future separately scoped phase.
     - Current Status: Stages 1, 2, 3, and 4 completed, browser-verified, and accepted. Awaiting explicit owner authorization to begin Stage 5 (End-to-End Hardening, Multi-Tenant Audits & Acceptance Ledger).
   - [ ] **Item 2 — Step 5G: CBT-to-Gradebook Integration (PLANNED — SEQUENCED AFTER ITEM 1):**
@@ -2486,8 +2486,18 @@ Following the formal closure of Step 5F, two distinct future work items are reco
   - **Build & Compilation Verification:**
     - Web TypeScript check (`tsc --noEmit` on `@schoolos/web`): clean exit code 0.
     - Next.js production build (`pnpm --filter @schoolos/web build`): clean exit code 0 (18 / 18 routes statically compiled).
-  - **Authorization Consistency Audit Findings (Defect Logged):**
-    - **DEF-AUTH-01:** Frontend components (`approvals/page.tsx`, `settings/page.tsx`, `exams/page.tsx`, `cbt/page.tsx`) include `'PRINCIPAL'` in their `isAdmin` computation. In contrast, backend authorization (`cbt-exam.service.ts` line 82) strictly requires `SUPER_ADMIN`, `TENANT_ADMIN`, or `SCHOOL_ADMIN`. If a user holds solely the `PRINCIPAL` role without an explicit `SCHOOL_ADMIN` assignment, the frontend exposes admin actions that the backend rejects with `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`). Documented for Stage 5 role harmonization; backend permissions preserved as approved.
+  - **Authorization Consistency Audit (DEF-AUTH-01 RESOLVED & VERIFIED):**
+    - **Authoritative Role Decision:** Canonical SchoolOS v2 role model, database schema, and design contract inspection confirmed that CBT administrative authority is strictly limited to `SUPER_ADMIN` (platform), `TENANT_ADMIN` (tenant-wide), and `SCHOOL_ADMIN` (school-wide). `PRINCIPAL` is not an approved CBT administrative role.
+    - **Frontend Correction:** Removed the unsupported assumption (`'PRINCIPAL'`, `'VICE_PRINCIPAL'`, and raw `'ADMIN'`) consistently across all 4 affected CBT pages:
+      * `apps/web/src/app/dashboard/cbt/approvals/page.tsx`
+      * `apps/web/src/app/dashboard/cbt/settings/page.tsx`
+      * `apps/web/src/app/dashboard/cbt/exams/page.tsx`
+      * `apps/web/src/app/dashboard/cbt/page.tsx`
+    - **Authoritative Gating:** All CBT administrative views and controls now strictly check `user?.platformRole === 'SUPER_ADMIN' || roles.includes('SUPER_ADMIN') || roles.includes('TENANT_ADMIN') || roles.includes('SCHOOL_ADMIN')`. Users holding solely `PRINCIPAL`, `VICE_PRINCIPAL`, or `TEACHER` are denied administrative UI visibility and direct navigation access. Dual-role users holding both `PRINCIPAL` and `SCHOOL_ADMIN` are granted access via their authoritative `SCHOOL_ADMIN` assignment.
+    - **Focused Automated Test Evidence:**
+      * Backend E2E Suite (`apps/api/test/cbt-role-authorization.test.js`): 6 / 6 tests passed (100%). Verifies that `PRINCIPAL` and `TEACHER` users without administrative roles are strictly rejected with `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED` or `APPROVAL_REQUIRED_BY_POLICY`) across policy updates, approval queue reads, approvals, and returns, while `SCHOOL_ADMIN`, `TENANT_ADMIN`, and `SUPER_ADMIN` are permitted.
+      * Frontend Suite (`apps/web/test/cbt-stage4.frontend.test.mjs`): 11 / 11 tests passed (100%). Verifies role decision logic and enforces zero occurrences of `PRINCIPAL` or `VICE_PRINCIPAL` in CBT frontend role gating.
+      * Total passing tests expanded to 139 / 139 tests across monorepo CBT test suites. Next.js production build (`next build`) compiled 18/18 routes with zero TypeScript errors.
   - **Database Safety Verification:**
     - `schoolos_v2_dev`: strictly frozen at 21 tables and 5 applied migrations.
     - `schoolos_v2_test`: verified at 46 tables and 15 applied migrations.

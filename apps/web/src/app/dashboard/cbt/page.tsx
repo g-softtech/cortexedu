@@ -70,19 +70,26 @@ export default function CBTHubPage() {
   }, [activeWorkspace, user]);
 
   const userRoles = useMemo(() => {
-    return user?.roles || [];
+    return (user?.roles || []).map((r: any) => (typeof r === 'string' ? r : r.code || r.role?.code));
   }, [user]);
 
   const isStaff = useMemo(() => {
-    return userRoles.some((r) =>
-      ['SUPER_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'HOD'].includes(r)
+    return (
+      user?.platformRole === 'SUPER_ADMIN' ||
+      userRoles.includes('SUPER_ADMIN') ||
+      userRoles.includes('TENANT_ADMIN') ||
+      userRoles.includes('SCHOOL_ADMIN') ||
+      userRoles.includes('TEACHER') ||
+      userRoles.includes('HOD')
     );
-  }, [userRoles]);
+  }, [user, userRoles]);
 
   const isAdmin = useMemo(() => {
     return (
       user?.platformRole === 'SUPER_ADMIN' ||
-      userRoles.some((r) => ['SUPER_ADMIN', 'ADMIN', 'TENANT_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(r))
+      userRoles.includes('SUPER_ADMIN') ||
+      userRoles.includes('TENANT_ADMIN') ||
+      userRoles.includes('SCHOOL_ADMIN')
     );
   }, [user, userRoles]);
 

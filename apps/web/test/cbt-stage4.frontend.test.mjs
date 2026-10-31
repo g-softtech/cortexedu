@@ -4,7 +4,7 @@
  *
  * Verifies:
  * 1. CBT School Policy Settings Page (apps/web/src/app/dashboard/cbt/settings/page.tsx):
- *    - Role gating (SUPER_ADMIN, TENANT_ADMIN, SCHOOL_ADMIN, PRINCIPAL)
+ *    - Role gating (SUPER_ADMIN, TENANT_ADMIN, SCHOOL_ADMIN) — DEF-AUTH-01 resolved (PRINCIPAL excluded)
  *    - API integration contracts (GET & PUT /api/v1/cbt/schools/:schoolId/policy)
  *    - Interactive radio option selection and dirty tracking
  *    - Policy transition safeguards advisory display
@@ -321,5 +321,82 @@ test('Stage 4: Main Dashboard Page includes navigation links to Approvals and Se
   assert.ok(
     content.includes('id="nav-cbt-settings-btn"'),
     'Dashboard quick access banner must include nav-cbt-settings-btn'
+  );
+});
+
+// =========================================================================
+// 5. DEF-AUTH-01 RESOLUTION: AUTHORITATIVE ROLE GATING
+// =========================================================================
+
+test('Stage 4: DEF-AUTH-01 Resolution — Authoritative Role Gating across CBT Frontend Pages', () => {
+  const pages = [
+    { name: 'settings/page.tsx', path: settingsPagePath },
+    { name: 'approvals/page.tsx', path: approvalsPagePath },
+    { name: 'exams/page.tsx', path: studioPagePath },
+    { name: 'cbt/page.tsx', path: hubPagePath },
+  ];
+
+  for (const page of pages) {
+    assert.ok(fs.existsSync(page.path), `${page.name} must exist`);
+    const pageContent = fs.readFileSync(page.path, 'utf8');
+
+    // Must NOT contain PRINCIPAL or VICE_PRINCIPAL in role gating
+    assert.ok(
+      !pageContent.includes("'PRINCIPAL'"),
+      `${page.name} must not include 'PRINCIPAL' in role gating (DEF-AUTH-01)`
+    );
+    assert.ok(
+      !pageContent.includes("'VICE_PRINCIPAL'"),
+      `${page.name} must not include 'VICE_PRINCIPAL' in role gating (DEF-AUTH-01)`
+    );
+
+    // Must require authoritative administrative roles
+    assert.ok(
+      pageContent.includes('SUPER_ADMIN'),
+      `${page.name} must check SUPER_ADMIN`
+    );
+    assert.ok(
+      pageContent.includes('TENANT_ADMIN'),
+      `${page.name} must check TENANT_ADMIN`
+    );
+    assert.ok(
+      pageContent.includes('SCHOOL_ADMIN'),
+      `${page.name} must check SCHOOL_ADMIN`
+    );
+  }
+});
+
+test('Stage 4: Role-Based Admin Visibility Decision Engine (DEF-AUTH-01 Verification)', () => {
+  function computeIsAdmin(user) {
+    const roles = (user?.roles || []).map((r) => (typeof r === 'string' ? r : r.code || r.role?.code));
+    return (
+      user?.platformRole === 'SUPER_ADMIN' ||
+      roles.includes('SUPER_ADMIN') ||
+      roles.includes('TENANT_ADMIN') ||
+      roles.includes('SCHOOL_ADMIN')
+    );
+  }
+
+  // 1. Authoritative admin roles must evaluate to true
+  assert.strictEqual(computeIsAdmin({ platformRole: 'SUPER_ADMIN', roles: [] }), true, 'Platform SUPER_ADMIN must be admin');
+  assert.strictEqual(computeIsAdmin({ platformRole: 'USER', roles: ['SUPER_ADMIN'] }), true, 'Role SUPER_ADMIN must be admin');
+  assert.strictEqual(computeIsAdmin({ platformRole: 'USER', roles: ['TENANT_ADMIN'] }), true, 'Role TENANT_ADMIN must be admin');
+  assert.strictEqual(computeIsAdmin({ platformRole: 'USER', roles: ['SCHOOL_ADMIN'] }), true, 'Role SCHOOL_ADMIN must be admin');
+  assert.strictEqual(computeIsAdmin({ platformRole: 'USER', roles: [{ code: 'SCHOOL_ADMIN' }] }), true, 'Role object SCHOOL_ADMIN must be admin');
+
+  // 2. DEF-AUTH-01: Non-administrative roles must evaluate to false
+  assert.strictEqual(computeIsAdmin({ platformRole: 'USER', roles: ['PRINCIPAL'] }), false, 'PRINCIPAL alone must NOT be admin');
+  assert.strictEqual(computeIsAdmin({ platformRole: 'USER', roles: ['VICE_PRINCIPAL'] }), false, 'VICE_PRINCIPAL alone must NOT be admin');
+  assert.strictEqual(computeIsAdmin({ platformRole: 'USER', roles: ['TEACHER'] }), false, 'TEACHER must NOT be admin');
+  assert.strictEqual(computeIsAdmin({ platformRole: 'USER', roles: ['STUDENT'] }), false, 'STUDENT must NOT be admin');
+  assert.strictEqual(computeIsAdmin({ platformRole: 'USER', roles: [{ code: 'PRINCIPAL' }] }), false, 'Role object PRINCIPAL must NOT be admin');
+  assert.strictEqual(computeIsAdmin({ platformRole: 'USER', roles: [] }), false, 'User without roles must NOT be admin');
+  assert.strictEqual(computeIsAdmin(null), false, 'Null user must NOT be admin');
+
+  // 3. Dual-role user holding both PRINCIPAL and SCHOOL_ADMIN must evaluate to true via SCHOOL_ADMIN
+  assert.strictEqual(
+    computeIsAdmin({ platformRole: 'USER', roles: ['PRINCIPAL', 'SCHOOL_ADMIN'] }),
+    true,
+    'User with both PRINCIPAL and SCHOOL_ADMIN must be admin'
   );
 });

@@ -168,12 +168,14 @@ export default function CBTApprovalQueuePage() {
     return activeWorkspace?.schoolName || 'Current School';
   }, [activeWorkspace]);
 
-  // Authorization: check admin roles
+  // Authorization: check admin roles (authoritative: SUPER_ADMIN, TENANT_ADMIN, SCHOOL_ADMIN)
   const isAdmin = useMemo(() => {
-    const roles = user?.roles || [];
+    const roles = (user?.roles || []).map((r: any) => (typeof r === 'string' ? r : r.code || r.role?.code));
     return (
-      roles.some((r) => ['SUPER_ADMIN', 'ADMIN', 'TENANT_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(r)) ||
-      user?.platformRole === 'SUPER_ADMIN'
+      user?.platformRole === 'SUPER_ADMIN' ||
+      roles.includes('SUPER_ADMIN') ||
+      roles.includes('TENANT_ADMIN') ||
+      roles.includes('SCHOOL_ADMIN')
     );
   }, [user]);
 

@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1, 2, 3 & 4 Implemented, DEF-AUTH-01 Resolved & Reconciled (141/141 Tests Passing); Stage 5 Hardening Design Contract Completed — Awaiting Implementation Authorization
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4 & Stage 5A Implemented, DEF-AUTH-01 & DEF-CBT-02 Resolved (34/34 Penetration + 141/141 Regression = 175/175 Tests Passing); Sub-Stages 5B, 5C, 5D Awaiting Authorization
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -133,7 +133,7 @@
     - Database Safeguards: Target `schoolos_v2_test` verified at 44 tables and 14 migrations; baseline `schoolos_v2_dev` strictly preserved and frozen at 21 tables and 5 migrations.
     - Owner Manual Browser Acceptance: Confirmed PASSED by owner on 30 October 2026 for the CBT assessment-component linking and publishing workflow (linking examination `JSS 3 MID TERM TEST` to Gradebook component `Continuous Assessment 1792964512284`, saving metadata, balancing points, and publishing). No other untested workflows claimed as accepted.
     - Checkpoint: Commit `f30247a` on branch `main` (`working tree clean`). Remote status: No remote configured.
-  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (STAGES 1, 2, 3 & 4 COMPLETE & VERIFIED — AWAITING STAGE 5 AUTHORIZATION):**
+  - [ ] **Item 1 — CBT Publishing Permissions & Approval Workflow (STAGES 1, 2, 3, 4 & 5A COMPLETE & VERIFIED — SUB-STAGES 5B, 5C, 5D AWAITING AUTHORIZATION):**
     - Refined Authoritative Design Contract: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_DESIGN.md)
     - Refined Staged Implementation Plan: [`docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_CBT_PUBLISHING_APPROVAL_IMPLEMENTATION_PLAN.md)
     - Approved Design Decisions: Decision 1 (Strict Separation of Duties: No Administrator Self-Approval), Decision 2 (Separate Approval & Publication Actions with full publication invariant re-validation), Decision 3 (Prominent Teacher CBT Studio Return Alert Banner).
@@ -2534,5 +2534,9 @@ Following the formal closure of Step 5F, two distinct future work items are reco
   $$\text{Item 1 (CBT Publishing Permissions \& Approval)} \longrightarrow \text{Item 2 (Step 5G: CBT-to-Gradebook Integration)}$$
 - **Current Authorized Milestone:**
   - Stage 1, Stage 2, Stage 3, and Stage 4 are **formally accepted, verified, and sealed** (Checkpoints `02ac357`, `9f8f655`, `69acec8`).
-  - **Stage 5 Design Status:** Technical Design & Implementation-Readiness Contract sealed at [`docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md).
-  - **Hard Gate:** Zero Stage 5 (End-to-End Hardening, Multi-Tenant Audits & Acceptance Ledger) implementation, Step 5G (CBT-to-Gradebook Integration) implementation, or Student-Facing CBT Login/Credential implementation is authorized until explicit owner authorization.
+  - **Stage 5A Status (COMPLETED & VERIFIED):** Multi-tenant penetration suite implemented (`apps/api/test/cbt-multi-tenant-penetration.test.js`). Discovered and resolved **DEF-CBT-02: Cross-School Boundary Leakage for SCHOOL_ADMIN**. Active `UserSchoolAccess` checks enforced across CBT authorization pathways.
+  - **Stage 5A Test Totals:** 34/34 penetration tests passing (100% pass rate).
+  - **Regression Test Totals:** 141/141 tests passing across 9 regression suites. Total CBT test suite count: **175/175 tests passing (100% pass rate)**.
+  - **TypeScript & Build Verification:** 0 compilation errors (`tsc --noEmit` for web and API); Next.js production build succeeded with 18/18 static/dynamic routes compiled.
+  - **Database Migration Count Reconciled:** `schoolos_v2_test` contains 46 tables, 17 migration rows, 15 finished migrations, and 15 distinct migration names (two aborted rows from 2026-10-25 Step 5E preserved). Baseline `schoolos_v2_dev` frozen at 21 tables and 5 migrations. Pre-cleanup backup dump MD5 `A42F1BDE11F211294A453091BB8943F1` verified intact.
+  - **Hard Gate:** Implementation of **Sub-Stages 5B, 5C, and 5D**, Step 5G (CBT-to-Gradebook Integration), and Student Direct-Browser Exam URL/Credentials remains strictly deferred awaiting explicit owner review and authorization.

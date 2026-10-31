@@ -419,6 +419,16 @@ async function runTests() {
     });
     tracked.staffProfileIds.push(adminStaff.id);
 
+    await prisma.userSchoolAccess.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        userId: adminUser.id,
+        campusId: campusA.id,
+        status: 'ACTIVE',
+      },
+    });
+
     // User 2: Primary Teacher (Authorized)
     const primaryTeacherUser = await prisma.user.create({
       data: {

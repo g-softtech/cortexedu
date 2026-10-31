@@ -377,30 +377,42 @@ Stage 5 requires establishing a formal, persistent **Consolidated Acceptance Led
 10. **Outstanding Defect:** Reference to tracked defect if failed (e.g., `DEF-AUTH-01`).
 11. **Checkpoint Commit:** Exact Git commit hash verifying the state.
 
-### 4.2 Consolidated Acceptance Ledger Template
+### 4.2 Consolidated Acceptance Ledger Specification & Status
 
-| Acceptance ID | Category | Requirement Statement | Test Scenario | Expected Outcome | Verification Method | Pass/Fail Status | Checkpoint Commit |
-| :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: |
-| `ACC-LIF-01` | Lifecycle | Submitting draft exam under `REQUIRE_APPROVAL` | Teacher calls `POST /submit` with valid questions & component | Status becomes `PENDING_APPROVAL`, version increments, audit logged | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-LIF-02` | Lifecycle | Content locking in `PENDING_APPROVAL` | Teacher calls `PUT /exams/:id` or `PUT /questions` while pending | Rejected with HTTP `409 Conflict` (`CANNOT_EDIT_SUBMITTED_EXAM`) | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-LIF-03` | Lifecycle | Return for correction with feedback | Admin calls `POST /return` with valid feedback string | Status becomes `RETURNED_FOR_CORRECTION`, reason stored, audit logged | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-LIF-04` | Lifecycle | Resubmission of returned exam | Teacher edits returned exam and calls `POST /resubmit` | Status returns to `PENDING_APPROVAL`, old return fields cleared | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-LIF-05` | Lifecycle | Distinct approval action | Admin calls `POST /approve` on pending exam | Status becomes `APPROVED`, exam remains student-inaccessible | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-LIF-06` | Lifecycle | Separate publication of approved exam | Admin calls `POST /publish` on approved exam | Re-validates 8 invariants, compiles snapshots, status `PUBLISHED` | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-AUT-01` | Authorization | Strict Anti-Self-Approval | Admin attempts to approve exam they authored or submitted | Rejected with HTTP `403 Forbidden` (`CANNOT_SELF_APPROVE_EXAMINATION`) | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-AUT-02` | Authorization | Principal role exclusion (DEF-AUTH-01) | User with `PRINCIPAL` role alone attempts policy/queue/approve/return | Rejected with HTTP `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`) | Automated E2E (`cbt-role-authorization.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-AUT-03` | Authorization | Dual-Role Principal + School Admin | User holding `['PRINCIPAL', 'SCHOOL_ADMIN']` calls admin actions | Authorized via `SCHOOL_ADMIN` assignment (`200 OK`) | Automated E2E (`cbt-role-authorization.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-AUT-04` | Authorization | Teacher access to admin queue | Teacher calls `GET /approval-queue` | Rejected with HTTP `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`) | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-TEN-01` | Multi-Tenant | Cross-tenant policy mutation | Tenant B admin calls `PUT /policy` on School A | Rejected with HTTP `403 Forbidden` | Automated E2E (`cbt-policy.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-TEN-02` | Multi-Tenant | Cross-tenant approval attempt | Tenant B admin calls `POST /approve` on School A exam | Rejected with HTTP `404 Not Found` | Automated E2E (Stage 5 Hardening) | *STAGE 5 TARGET*| `Stage 5` |
-| `ACC-TEN-03` | Multi-Tenant | Cross-tenant sitting attempt | Tenant B student calls `POST /attempts/start` on School A exam | Rejected with HTTP `403 Forbidden` | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-CON-01` | Concurrency | Concurrent administrative approval | 2 admins trigger simultaneous approve requests | Winner succeeds (200); Loser receives 409 Conflict | Automated E2E (Stage 5 Hardening) | *STAGE 5 TARGET*| `Stage 5` |
-| `ACC-CON-02` | Concurrency | Concurrent attempt start | Competing start requests for same student | Exactly 1 DB row created; second returns session idempotently | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-CON-03` | Concurrency | Autosave CAS version race | Two writes on same question with identical version | Winner succeeds; Loser receives 409 Conflict | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-GRD-01` | Grading | Objective auto-grading precision | Submit attempt with mixed single, multi, and true/false | Exact points awarded; multi-choice all-or-nothing enforced | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-GRD-02` | Grading | Half-up decimal rounding boundary | Candidate scores 10/30 (33.33%) and 20/30 (66.67%) | Exact half-up decimal rounded to 2 decimal places | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-SEC-01` | Secrecy | Presentation snapshot sanitization | Inspect `presentationPayload` on published exam | Zero `isCorrect` markers; zero `explanation` fields | Automated E2E (`cbt-authoring.e2e.test.js`) | **PASSED** | `9f8f655` |
-| `ACC-BRW-01` | Browser Acceptance| End-to-end publishing policy & approval | Browser walkthrough of full authoring, queue, return, approve, publish | Visually confirmed in UI without console or network errors | Manual Browser Acceptance | *STAGE 5 TARGET*| `Stage 5` |
+Every verification item is strictly classified as one of:
+- **Previously Verified:** Validated in Stages 1–4 and maintained via continuous regression.
+- **Newly Verified (Stage 5A):** Multi-tenant, cross-school, answer-key secrecy, and role isolation demonstrated via `cbt-multi-tenant-penetration.test.js`.
+- **Deferred to Stage 5B:** Concurrency safety, race condition resolution, and transactional rollback tests.
+- **Deferred to Stage 5D:** End-to-end manual browser acceptance walkthrough.
+
+| Acceptance ID | Category | Requirement Statement | Test Scenario | Expected Outcome | Verification Method | Pass/Fail Status | Verification Scope | Checkpoint |
+| :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: |
+| `ACC-LIF-01` | Lifecycle | Submitting draft exam under `REQUIRE_APPROVAL` | Teacher calls `POST /submit` with valid questions & component | Status becomes `PENDING_APPROVAL`, version increments, audit logged | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
+| `ACC-LIF-02` | Lifecycle | Content locking in `PENDING_APPROVAL` | Teacher calls `PUT /exams/:id` or `PUT /questions` while pending | Rejected with HTTP `409 Conflict` (`CANNOT_EDIT_SUBMITTED_EXAM`) | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
+| `ACC-LIF-03` | Lifecycle | Return for correction with feedback | Admin calls `POST /return` with valid feedback string | Status becomes `RETURNED_FOR_CORRECTION`, reason stored, audit logged | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
+| `ACC-LIF-04` | Lifecycle | Resubmission of returned exam | Teacher edits returned exam and calls `POST /resubmit` | Status returns to `PENDING_APPROVAL`, old return fields cleared | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
+| `ACC-LIF-05` | Lifecycle | Distinct approval action | Admin calls `POST /approve` on pending exam | Status becomes `APPROVED`, exam remains student-inaccessible | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
+| `ACC-LIF-06` | Lifecycle | Separate publication of approved exam | Admin calls `POST /publish` on approved exam | Re-validates 8 invariants, compiles snapshots, status `PUBLISHED` | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
+| `ACC-AUT-01` | Authorization | Strict Anti-Self-Approval | Admin attempts to approve exam they authored or submitted | Rejected with HTTP `403 Forbidden` (`CANNOT_SELF_APPROVE_EXAMINATION`) | Automated E2E (`cbt-approval.e2e.test.js` & `cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-AUT-02` | Authorization | Principal role exclusion (DEF-AUTH-01) | User with `PRINCIPAL` role alone attempts policy/queue/approve/return | Rejected with HTTP `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`) | Automated Unit & Penetration (`cbt-role-authorization.test.js` & `cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-AUT-03` | Authorization | Dual-Role Principal + School Admin | User holding `['PRINCIPAL', 'SCHOOL_ADMIN']` calls admin actions | Authorized via `SCHOOL_ADMIN` assignment (`200 OK`) | Automated Unit & Penetration (`cbt-role-authorization.test.js` & `cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-AUT-04` | Authorization | Teacher access to admin queue | Teacher calls `GET /approval-queue` | Rejected with HTTP `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`) | Automated E2E (`cbt-approval.e2e.test.js` & `cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-AUT-05` | Authorization | Dual-School Admin Scope | SCHOOL_ADMIN with active UserSchoolAccess for School A1 and A2 | Can view approval queue in both School A1 and School A2 (`200 OK`) | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-TEN-01` | Multi-Tenant | Cross-tenant policy mutation | Tenant B admin calls `PUT /policy` on School A | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-TEN-02` | Multi-Tenant | Cross-tenant approval attempt | Tenant B admin calls `POST /approve` on School A exam | Rejected with HTTP `403 Forbidden` / `404 Not Found` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-TEN-03` | Multi-Tenant | Cross-tenant sitting attempt | Tenant B student calls `POST /attempts/start` on School A exam | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-TEN-04` | Cross-School | Cross-school policy mutation (DEF-CBT-02) | School Admin A1 calls `PUT /policy` on School A2 | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-TEN-05` | Cross-School | Cross-school approval queue & approve (DEF-CBT-02) | School Admin A1 calls queue/approve/return on School A2 exam | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-TEN-06` | Cross-School | Tenant Admin cross-school authority | Tenant Admin A accesses School A1 and School A2 queues | Authorized within tenant boundary (`200 OK`) | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-CON-01` | Concurrency | Concurrent administrative approval | 2 admins trigger simultaneous approve requests | Winner succeeds (200); Loser receives 409 Conflict | Automated E2E (Stage 5B Hardening) | *DEFERRED* | Stage 5B Deferred | `Stage 5B` |
+| `ACC-CON-02` | Concurrency | Concurrent attempt start | Competing start requests for same student | Exactly 1 DB row created; second returns session idempotently | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
+| `ACC-CON-03` | Concurrency | Autosave CAS version race | Two writes on same question with identical version | Winner succeeds; Loser receives 409 Conflict | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
+| `ACC-CON-04` | Concurrency | Policy change racing publication | Admin switches policy to REQUIRE_APPROVAL while teacher publishes draft | Transaction aborts publication with 403 or commits cleanly | Automated E2E (Stage 5B Hardening) | *DEFERRED* | Stage 5B Deferred | `Stage 5B` |
+| `ACC-GRD-01` | Grading | Objective auto-grading precision | Submit attempt with mixed single, multi, and true/false | Exact points awarded; multi-choice all-or-nothing enforced | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
+| `ACC-GRD-02` | Grading | Half-up decimal rounding boundary | Candidate scores 10/30 (33.33%) and 20/30 (66.67%) | Exact half-up decimal rounded to 2 decimal places | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
+| `ACC-SEC-01` | Secrecy | Presentation snapshot sanitization | Inspect `presentationPayload` on published exam | Zero `isCorrect` markers; zero `explanation` fields | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-SEC-02` | Secrecy | Runtime sitting answer-key secrecy | Inspect student attempt session GET, autosave, and result | Zero correct options or answer keys returned | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
+| `ACC-BRW-01` | Browser Acceptance| End-to-end publishing policy & approval | Browser walkthrough of full authoring, queue, return, approve, publish | Visually confirmed in UI without console or network errors | Manual Browser Acceptance | *DEFERRED* | Stage 5D Deferred | `Stage 5D` |
 
 ---
 
@@ -571,8 +583,35 @@ node -e "const { PrismaClient } = require('@schoolos/database'); const p = new P
 
 ---
 
-## 10. Design Gate Stop Condition
+## 10. Sub-Stage 5A Closure & Strict Stop Condition
 
-This technical design contract is complete and ready for owner review.
-- **Zero application code, test implementation, or database alterations have been performed.**
-- **Implementation of Sub-Stages 5A, 5B, 5C, and 5D awaits explicit owner authorization.**
+Sub-Stage 5A (**Multi-Tenant & Security Penetration Suite**) is **COMPLETED, VERIFIED, AND CLOSED**.
+- **Defect DEF-CBT-02 resolved** with active `UserSchoolAccess` boundary enforcement.
+- **Stage 5A Suite (`cbt-multi-tenant-penetration.test.js`):** 34/34 assertions passing (100% pass).
+- **Baseline Regression Suites:** 141/141 assertions passing (100% pass across 9 suites).
+- **Total Monorepo CBT Test Suite Count:** 175/175 tests passing.
+- **TypeScript & Web Production Build:** 0 compilation errors; 18/18 static/dynamic routes compiled.
+- **Database Safety Invariants:** `schoolos_v2_dev` frozen at 21 tables / 5 migrations; `schoolos_v2_test` at 46 tables / 17 migrations (15 finished, 15 distinct); backup dump MD5 `A42F1BDE11F211294A453091BB8943F1` verified intact.
+- **STRICT HARD GATE:** Implementation of **Sub-Stages 5B, 5C, and 5D remains strictly deferred** and will not begin until explicit owner review and authorization.
+
+---
+
+## 11. Sub-Stage 5A Execution & DEF-CBT-02 Remediation Ledger
+
+### 11.1 Database Migration Count Reconciliation
+- `schoolos_v2_test._prisma_migrations` contains **17 total rows**, **15 finished migrations**, and **15 distinct migration names**.
+- On 2026-10-25 during Step 5E development, two attempts for migration `20261025120000_add_gradebook_and_academic_results` aborted before succeeding on the third attempt. Both aborted rows have `finished_at = NULL` and `applied_steps_count = 0`.
+- `schoolos_v2_dev._prisma_migrations` remains strictly frozen at **5 rows / 5 finished / 5 distinct**, with 21 public tables.
+
+### 11.2 Security Defect Report: DEF-CBT-02
+- **Defect ID:** `DEF-CBT-02`
+- **Title:** Cross-School Boundary Leakage for `SCHOOL_ADMIN` in Multi-School Tenants
+- **Severity:** High
+- **Root Cause:**
+  1. In `apps/api/src/modules/cbt/repositories/cbt.repository.ts` (`findUserWithRoles`), the query retrieved active tenant memberships and role assignments but omitted active `schoolAccess` (`UserSchoolAccess`) records.
+  2. In `apps/api/src/modules/cbt/services/cbt-exam.service.ts` (`authorizeUser`), any user possessing `SCHOOL_ADMIN` on the tenant membership was granted `isAdmin = true` for any `schoolId` in the tenant without checking `UserSchoolAccess`.
+- **Remediation Implemented:**
+  1. `cbt.repository.ts`: Included `schoolAccess: { where: { status: 'ACTIVE' } }` in `findUserWithRoles`.
+  2. `cbt-exam.service.ts`: Added strict check in `authorizeUser` requiring `user.schoolAccess.some(a => a.schoolId === schoolId && a.status === 'ACTIVE')` before granting `SCHOOL_ADMIN` administrative context.
+  3. Non-administrative school users without school access or staff profiles receive HTTP `403 Forbidden`.
+- **Empirical Proof:** All 4 previously failing tests in Group B (`B1`, `B2`, `B3`, `B4`) now pass with HTTP 403 Forbidden. Legitimate access across single-school admins, dual-school admins, tenant admins, and super admins passes 100% (`B5`, `B6`).

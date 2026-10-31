@@ -47,6 +47,9 @@ export class CBTRepository {
             },
           },
         },
+        schoolAccess: {
+          where: { status: "ACTIVE" },
+        },
       },
     });
   }

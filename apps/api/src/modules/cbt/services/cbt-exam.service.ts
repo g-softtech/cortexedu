@@ -79,11 +79,12 @@ export class CBTExamService {
     }
 
     const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
-    const isAdmin = roleCodes.includes("TENANT_ADMIN") || roleCodes.includes("SCHOOL_ADMIN");
+    const isTenantAdmin = roleCodes.includes("TENANT_ADMIN");
+    const isSchoolAdmin = roleCodes.includes("SCHOOL_ADMIN");
     const staff = await this.repo.findStaffProfile(userId, school.tenantId, schoolId);
 
-    if (isAdmin) {
-      const role = roleCodes.includes("TENANT_ADMIN") ? "TENANT_ADMIN" : "SCHOOL_ADMIN";
+    // 2a. Tenant Admin retains tenant-wide administrative authority across all schools
+    if (isTenantAdmin) {
       return {
         tenantId: school.tenantId,
         schoolId,
@@ -91,7 +92,24 @@ export class CBTExamService {
         staffProfileId: staff?.id,
         isAdmin: true,
         isPrimaryTeacher: true,
-        role,
+        role: "TENANT_ADMIN",
+      };
+    }
+
+    // 2b. School Admin: Scoped strictly to schools where user holds an active UserSchoolAccess record
+    const hasSchoolAccess = (user.schoolAccess || []).some(
+      (access: any) => access.schoolId === schoolId && access.status === "ACTIVE"
+    );
+
+    if (isSchoolAdmin && hasSchoolAccess) {
+      return {
+        tenantId: school.tenantId,
+        schoolId,
+        userId,
+        staffProfileId: staff?.id,
+        isAdmin: true,
+        isPrimaryTeacher: true,
+        role: "SCHOOL_ADMIN",
       };
     }
 

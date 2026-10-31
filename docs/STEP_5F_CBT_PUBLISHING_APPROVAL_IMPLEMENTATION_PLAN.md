@@ -218,12 +218,12 @@ Each stage must satisfy an explicit **Acceptance Gate** before the next stage ma
     - **Focused Automated Test Evidence:**
       * Backend E2E Suite (`apps/api/test/cbt-role-authorization.test.js`): 6 / 6 tests passed (100%). Verifies that `PRINCIPAL` and `TEACHER` users without administrative roles are strictly rejected with `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED` or `APPROVAL_REQUIRED_BY_POLICY`) across policy updates, approval queue reads, approvals, and returns, while `SCHOOL_ADMIN`, `TENANT_ADMIN`, and `SUPER_ADMIN` are permitted.
       * Frontend Suite (`apps/web/test/cbt-stage4.frontend.test.mjs`): 11 / 11 tests passed (100%). Verifies role decision logic and enforces zero occurrences of `PRINCIPAL` or `VICE_PRINCIPAL` in CBT frontend role gating.
-      * Total passing tests expanded to 139 / 139 tests across monorepo CBT test suites. Next.js production build (`next build`) compiled 18/18 routes with zero TypeScript errors.
+      * Total passing tests expanded to 141 / 141 tests across 9 monorepo CBT test suites (112 backend tests across 5 suites, 29 frontend tests across 4 suites). Next.js production build (`next build`) compiled 18/18 routes with zero TypeScript errors.
   - **Database Safety Verification:**
     - `schoolos_v2_dev`: strictly frozen at 21 tables and 5 applied migrations.
     - `schoolos_v2_test`: verified at 46 tables and 15 applied migrations.
     - Backup preserved: `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump`.
-  - **Stage 4 Checkpoint Commit:** `02ac357909c8704db9ef629f912d16ee3417f9bf` on `main`. Working tree clean. Zero git push performed (no remote configured).
+  - **DEF-AUTH-01 Checkpoint Commit:** `9f8f65582f347eb108155e1c4ec8198f3b499e4b` on `main` (Stage 4 baseline `02ac357909c8704db9ef629f912d16ee3417f9bf`). Working tree clean. Zero git push performed (no remote configured).
 
 ---
 

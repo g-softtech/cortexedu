@@ -366,57 +366,61 @@ Stage 5 requires establishing a formal, persistent **Consolidated Acceptance Led
 
 ### 4.1 Acceptance Ledger Columns & Definitions
 1. **Acceptance ID:** Unique identifier (e.g., `ACC-LIF-01`, `ACC-AUT-01`, `ACC-TEN-01`, `ACC-CON-01`, `ACC-GRD-01`, `ACC-BRW-01`).
-2. **Category:** Domain classification (Lifecycle, Authorization, Multi-Tenant, Concurrency, Grading, Browser Acceptance).
+2. **Category:** Domain classification (Lifecycle, Authorization, Multi-Tenant, Concurrency, Grading, Secrecy, Browser Acceptance).
 3. **Requirement:** Canonical contract statement being verified.
 4. **Test Scenario:** Concrete operational test flow.
-5. **Expected Result:** Formal expected outcome (HTTP status code, error code, database state, UI element).
-6. **Actual Result:** Empirical result observed during execution.
-7. **Verification Method:** Test harness used (Jest / Node Test Runner / Manual Playwright Browser).
-8. **Evidence Artifact:** Exact terminal command, test file link, or screenshot reference.
-9. **Status:** `PASSED` / `FAILED` / `PENDING_AUTHORIZATION`.
-10. **Outstanding Defect:** Reference to tracked defect if failed (e.g., `DEF-AUTH-01`).
-11. **Checkpoint Commit:** Exact Git commit hash verifying the state.
+5. **Expected Outcome:** Formal expected outcome (HTTP status code, error code, database state, UI element).
+6. **Verification Method:** Test harness used (Jest / Node Test Runner / Manual Browser).
+7. **Evidence Classification:**
+   - **`VERIFIED`**: Empirical evidence is run, available, and consistent in this environment.
+   - **`REPORTED`**: Prior completion report exists with verified implementation.
+   - **`NOT VERIFIED`**: Supporting evidence is missing or inaccessible.
+   - **`NOT APPLICABLE`**: Criterion does not apply to this stage scope.
+   - **`PENDING_OWNER_ACCEPTANCE`**: Prepared manual browser protocol awaiting owner execution.
+8. **Outstanding Defect:** Reference to tracked defect if remediated (e.g., `DEF-AUTH-01`, `DEF-CBT-02`, `DEF-CBT-03`).
+9. **Checkpoint Commit:** Exact Git commit hash verifying the state.
 
 ### 4.2 Consolidated Acceptance Ledger Specification & Status
 
-Every verification item is strictly classified as one of:
-- **Previously Verified:** Validated in Stages 1–4 and maintained via continuous regression.
-- **Newly Verified (Stage 5A):** Multi-tenant, cross-school, answer-key secrecy, and role isolation demonstrated via `cbt-multi-tenant-penetration.test.js`.
-- **Deferred to Stage 5B:** Concurrency safety, race condition resolution, and transactional rollback tests.
-- **Deferred to Stage 5D:** End-to-end manual browser acceptance walkthrough.
+Every verification item is strictly classified according to the 4-tier evidentiary classification rule:
+- **Stages 1–4:** Reconciled at baseline commit `9f8f655` (141 regression tests across exactly 9 suites).
+- **Stage 5A:** Multi-tenant & security penetration suite (`34/34`, checkpoint `e79b8a4`, DEF-CBT-02 resolved).
+- **Stage 5B:** Concurrency & transactional resilience suite (`12/12`, checkpoint `1d62923`, DEF-CBT-03 resolved).
+- **Stage 5C:** Consolidated ledger reconciliation and Stage 5D protocol preparation (`VERIFIED`).
+- **Stage 5D:** End-to-end owner manual browser acceptance walkthrough (`PENDING_OWNER_ACCEPTANCE`).
 
-| Acceptance ID | Category | Requirement Statement | Test Scenario | Expected Outcome | Verification Method | Pass/Fail Status | Verification Scope | Checkpoint |
+| Acceptance ID | Category | Requirement Statement | Test Scenario | Expected Outcome | Verification Method | Status | Defect Reference | Checkpoint |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: |
-| `ACC-LIF-01` | Lifecycle | Submitting draft exam under `REQUIRE_APPROVAL` | Teacher calls `POST /submit` with valid questions & component | Status becomes `PENDING_APPROVAL`, version increments, audit logged | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-LIF-02` | Lifecycle | Content locking in `PENDING_APPROVAL` | Teacher calls `PUT /exams/:id` or `PUT /questions` while pending | Rejected with HTTP `409 Conflict` (`CANNOT_EDIT_SUBMITTED_EXAM`) | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-LIF-03` | Lifecycle | Return for correction with feedback | Admin calls `POST /return` with valid feedback string | Status becomes `RETURNED_FOR_CORRECTION`, reason stored, audit logged | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-LIF-04` | Lifecycle | Resubmission of returned exam | Teacher edits returned exam and calls `POST /resubmit` | Status returns to `PENDING_APPROVAL`, old return fields cleared | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-LIF-05` | Lifecycle | Distinct approval action | Admin calls `POST /approve` on pending exam | Status becomes `APPROVED`, exam remains student-inaccessible | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-LIF-06` | Lifecycle | Separate publication of approved exam | Admin calls `POST /publish` on approved exam | Re-validates 8 invariants, compiles snapshots, status `PUBLISHED` | Automated E2E (`cbt-approval.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-AUT-01` | Authorization | Strict Anti-Self-Approval | Admin attempts to approve exam they authored or submitted | Rejected with HTTP `403 Forbidden` (`CANNOT_SELF_APPROVE_EXAMINATION`) | Automated E2E (`cbt-approval.e2e.test.js` & `cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-AUT-02` | Authorization | Principal role exclusion (DEF-AUTH-01) | User with `PRINCIPAL` role alone attempts policy/queue/approve/return | Rejected with HTTP `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`) | Automated Unit & Penetration (`cbt-role-authorization.test.js` & `cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-AUT-03` | Authorization | Dual-Role Principal + School Admin | User holding `['PRINCIPAL', 'SCHOOL_ADMIN']` calls admin actions | Authorized via `SCHOOL_ADMIN` assignment (`200 OK`) | Automated Unit & Penetration (`cbt-role-authorization.test.js` & `cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-AUT-04` | Authorization | Teacher access to admin queue | Teacher calls `GET /approval-queue` | Rejected with HTTP `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`) | Automated E2E (`cbt-approval.e2e.test.js` & `cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-AUT-05` | Authorization | Dual-School Admin Scope | SCHOOL_ADMIN with active UserSchoolAccess for School A1 and A2 | Can view approval queue in both School A1 and School A2 (`200 OK`) | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-TEN-01` | Multi-Tenant | Cross-tenant policy mutation | Tenant B admin calls `PUT /policy` on School A | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-TEN-02` | Multi-Tenant | Cross-tenant approval attempt | Tenant B admin calls `POST /approve` on School A exam | Rejected with HTTP `403 Forbidden` / `404 Not Found` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-TEN-03` | Multi-Tenant | Cross-tenant sitting attempt | Tenant B student calls `POST /attempts/start` on School A exam | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-TEN-04` | Cross-School | Cross-school policy mutation (DEF-CBT-02) | School Admin A1 calls `PUT /policy` on School A2 | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-TEN-05` | Cross-School | Cross-school approval queue & approve (DEF-CBT-02) | School Admin A1 calls queue/approve/return on School A2 exam | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-TEN-06` | Cross-School | Tenant Admin cross-school authority | Tenant Admin A accesses School A1 and School A2 queues | Authorized within tenant boundary (`200 OK`) | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-CON-01` | Concurrency | Concurrent administrative approval (DEF-CBT-03) | 2 admins trigger simultaneous approve requests | Winner succeeds (200); Loser receives 409 Conflict | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
-| `ACC-CON-02` | Concurrency | Concurrent attempt start | Competing start requests for same student | Exactly 1 DB row created; second returns session idempotently | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-CON-03` | Concurrency | Autosave CAS version race | Two writes on same question with identical version | Winner succeeds; Loser receives 409 Conflict | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-CON-04` | Concurrency | Policy change racing publication | Admin switches policy to REQUIRE_APPROVAL while teacher publishes draft | Transaction aborts publication with 403/409 or commits cleanly | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
-| `ACC-CON-05` | Concurrency | Concurrent approve vs return (DEF-CBT-03) | Admin 1 approves while Admin 2 returns simultaneously | Exactly one succeeds (200), loser receives 409 Conflict | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
-| `ACC-CON-06` | Concurrency | Duplicate teacher submission (DEF-CBT-03) | Concurrent submissions on same draft exam | Winner succeeds (200); Loser receives 409 Conflict | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
-| `ACC-CON-07` | Concurrency | Autosave racing deadline expiration | Late answer save arriving after deadline | Rejected with 403 Forbidden; attempt transitions to TIMED_OUT | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
-| `ACC-CON-08` | Transaction | Transactional rollback atomicity | Simulated fault during approval/finalization | State rolls back completely; zero partial mutations | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **PASSED** | Newly Verified (5B) | `Stage 5B` |
-| `ACC-GRD-01` | Grading | Objective auto-grading precision | Submit attempt with mixed single, multi, and true/false | Exact points awarded; multi-choice all-or-nothing enforced | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-GRD-02` | Grading | Half-up decimal rounding boundary | Candidate scores 10/30 (33.33%) and 20/30 (66.67%) | Exact half-up decimal rounded to 2 decimal places | Automated E2E (`cbt-attempt.e2e.test.js`) | **PASSED** | Previously Verified | `9f8f655` |
-| `ACC-SEC-01` | Secrecy | Presentation snapshot sanitization | Inspect `presentationPayload` on published exam | Zero `isCorrect` markers; zero `explanation` fields | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-SEC-02` | Secrecy | Runtime sitting answer-key secrecy | Inspect student attempt session GET, autosave, and result | Zero correct options or answer keys returned | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **PASSED** | Newly Verified (5A) | `Stage 5A` |
-| `ACC-BRW-01` | Browser Acceptance| End-to-end publishing policy & approval | Browser walkthrough of full authoring, queue, return, approve, publish | Visually confirmed in UI without console or network errors | Manual Browser Acceptance | *DEFERRED* | Stage 5D Deferred | `Stage 5D` |
+| `ACC-LIF-01` | Lifecycle | Submitting draft exam under `REQUIRE_APPROVAL` | Teacher calls `POST /submit` with valid questions & component | Status becomes `PENDING_APPROVAL`, version increments, audit logged | Automated E2E (`cbt-approval.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
+| `ACC-LIF-02` | Lifecycle | Content locking in `PENDING_APPROVAL` | Teacher calls `PUT /exams/:id` or `PUT /questions` while pending | Rejected with HTTP `409 Conflict` (`CANNOT_EDIT_SUBMITTED_EXAM`) | Automated E2E (`cbt-approval.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
+| `ACC-LIF-03` | Lifecycle | Return for correction with feedback | Admin calls `POST /return` with valid feedback string | Status becomes `RETURNED_FOR_CORRECTION`, reason stored, audit logged | Automated E2E (`cbt-approval.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
+| `ACC-LIF-04` | Lifecycle | Resubmission of returned exam | Teacher edits returned exam and calls `POST /resubmit` | Status returns to `PENDING_APPROVAL`, old return fields cleared | Automated E2E (`cbt-approval.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
+| `ACC-LIF-05` | Lifecycle | Distinct approval action | Admin calls `POST /approve` on pending exam | Status becomes `APPROVED`, exam remains student-inaccessible | Automated E2E (`cbt-approval.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
+| `ACC-LIF-06` | Lifecycle | Separate publication of approved exam | Admin calls `POST /publish` on approved exam | Re-validates 8 invariants, compiles snapshots, status `PUBLISHED` | Automated E2E (`cbt-approval.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
+| `ACC-AUT-01` | Authorization | Strict Anti-Self-Approval | Admin attempts to approve exam they authored or submitted | Rejected with HTTP `403 Forbidden` (`CANNOT_SELF_APPROVE_EXAMINATION`) | Automated E2E & Penetration | **VERIFIED** | Clean | `e79b8a4` |
+| `ACC-AUT-02` | Authorization | Principal role exclusion (DEF-AUTH-01) | User with `PRINCIPAL` role alone attempts policy/queue/approve/return | Rejected with HTTP `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`) | Automated Unit & Penetration | **VERIFIED** | DEF-AUTH-01 | `9f8f655` |
+| `ACC-AUT-03` | Authorization | Dual-Role Principal + School Admin | User holding `['PRINCIPAL', 'SCHOOL_ADMIN']` calls admin actions | Authorized via `SCHOOL_ADMIN` assignment (`200 OK`) | Automated Unit & Penetration | **VERIFIED** | DEF-AUTH-01 | `9f8f655` |
+| `ACC-AUT-04` | Authorization | Teacher access to admin queue | Teacher calls `GET /approval-queue` | Rejected with HTTP `403 Forbidden` (`ADMINISTRATIVE_AUTHORITY_REQUIRED`) | Automated E2E & Penetration | **VERIFIED** | Clean | `e79b8a4` |
+| `ACC-AUT-05` | Authorization | Dual-School Admin Scope | SCHOOL_ADMIN with active UserSchoolAccess for School A1 and A2 | Can view approval queue in both School A1 and School A2 (`200 OK`) | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | DEF-CBT-02 | `e79b8a4` |
+| `ACC-TEN-01` | Multi-Tenant | Cross-tenant policy mutation | Tenant B admin calls `PUT /policy` on School A | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | Clean | `e79b8a4` |
+| `ACC-TEN-02` | Multi-Tenant | Cross-tenant approval attempt | Tenant B admin calls `POST /approve` on School A exam | Rejected with HTTP `403 Forbidden` / `404 Not Found` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | Clean | `e79b8a4` |
+| `ACC-TEN-03` | Multi-Tenant | Cross-tenant sitting attempt | Tenant B student calls `POST /attempts/start` on School A exam | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | Clean | `e79b8a4` |
+| `ACC-TEN-04` | Cross-School | Cross-school policy mutation (DEF-CBT-02) | School Admin A1 calls `PUT /policy` on School A2 | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | DEF-CBT-02 | `e79b8a4` |
+| `ACC-TEN-05` | Cross-School | Cross-school approval queue & approve (DEF-CBT-02) | School Admin A1 calls queue/approve/return on School A2 exam | Rejected with HTTP `403 Forbidden` | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | DEF-CBT-02 | `e79b8a4` |
+| `ACC-TEN-06` | Cross-School | Tenant Admin cross-school authority | Tenant Admin A accesses School A1 and School A2 queues | Authorized within tenant boundary (`200 OK`) | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | Clean | `e79b8a4` |
+| `ACC-CON-01` | Concurrency | Concurrent administrative approval (DEF-CBT-03) | 2 admins trigger simultaneous approve requests | Winner succeeds (200); Loser receives 409 Conflict | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **VERIFIED** | DEF-CBT-03 | `1d62923` |
+| `ACC-CON-02` | Concurrency | Concurrent attempt start | Competing start requests for same student | Exactly 1 DB row created; second returns session idempotently | Automated E2E (`cbt-attempt.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
+| `ACC-CON-03` | Concurrency | Autosave CAS version race | Two writes on same question with identical version | Winner succeeds; Loser receives 409 Conflict | Automated E2E (`cbt-attempt.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
+| `ACC-CON-04` | Concurrency | Policy change racing publication | Admin switches policy to REQUIRE_APPROVAL while teacher publishes draft | Transaction aborts publication with 403/409 or commits cleanly | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **VERIFIED** | Clean | `1d62923` |
+| `ACC-CON-05` | Concurrency | Concurrent approve vs return (DEF-CBT-03) | Admin 1 approves while Admin 2 returns simultaneously | Exactly one succeeds (200), loser receives 409 Conflict | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **VERIFIED** | DEF-CBT-03 | `1d62923` |
+| `ACC-CON-06` | Concurrency | Duplicate teacher submission (DEF-CBT-03) | Concurrent submissions on same draft exam | Winner succeeds (200); Loser receives 409 Conflict | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **VERIFIED** | DEF-CBT-03 | `1d62923` |
+| `ACC-CON-07` | Concurrency | Autosave racing deadline expiration | Late answer save arriving after deadline | Rejected with 403 Forbidden; attempt transitions to TIMED_OUT | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **VERIFIED** | Clean | `1d62923` |
+| `ACC-CON-08` | Transaction | Transactional rollback atomicity | Simulated fault during approval/finalization | State rolls back completely; zero partial mutations | Automated Concurrency (`cbt-concurrency-resilience.test.js`) | **VERIFIED** | Clean | `1d62923` |
+| `ACC-GRD-01` | Grading | Objective auto-grading precision | Submit attempt with mixed single, multi, and true/false | Exact points awarded; multi-choice all-or-nothing enforced | Automated E2E (`cbt-attempt.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
+| `ACC-GRD-02` | Grading | Half-up decimal rounding boundary | Candidate scores 10/30 (33.33%) and 20/30 (66.67%) | Exact half-up decimal rounded to 2 decimal places | Automated E2E (`cbt-attempt.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
+| `ACC-SEC-01` | Secrecy | Presentation snapshot sanitization | Inspect `presentationPayload` on published exam | Zero `isCorrect` markers; zero `explanation` fields | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | Clean | `e79b8a4` |
+| `ACC-SEC-02` | Secrecy | Runtime sitting answer-key secrecy | Inspect student attempt session GET, autosave, and result | Zero correct options or answer keys returned | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | Clean | `e79b8a4` |
+| `ACC-BRW-01` | Browser Acceptance| End-to-end publishing policy & approval | 44-card manual browser walkthrough across 7 operational areas | Visually confirmed in UI without console or network errors | Manual Browser Acceptance (Section 13) | **PENDING_OWNER_ACCEPTANCE** | Stage 5D Ready | `Stage 5D` | |
 
 ---
 
@@ -587,18 +591,19 @@ node -e "const { PrismaClient } = require('@schoolos/database'); const p = new P
 
 ---
 
-## 10. Sub-Stage 5A & 5B Closure & Strict Stop Condition
+## 10. Sub-Stage 5A, 5B & 5C Closure & Strict Stop Condition
 
-Sub-Stages 5A (**Multi-Tenant Penetration Suite**) and 5B (**Concurrency & Resilience Suite**) are **COMPLETED, VERIFIED, AND CLOSED**.
-- **Defect DEF-CBT-02 resolved** with active `UserSchoolAccess` boundary enforcement.
-- **Defect DEF-CBT-03 resolved** with atomic Compare-And-Swap (CAS) lifecycle state updates and optimistic versioning.
-- **Stage 5B Suite (`cbt-concurrency-resilience.test.js`):** 12/12 scenarios passing (100% pass).
-- **Stage 5A Suite (`cbt-multi-tenant-penetration.test.js`):** 34/34 assertions passing (100% pass).
-- **Baseline Regression Suites:** 141/141 assertions passing (100% pass across 9 suites).
+Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilience Suite**), and 5C (**Consolidated Acceptance Ledger Seal & Protocol Definition**) are **COMPLETED, VERIFIED, AND SEALED**.
+- **Defect DEF-CBT-02 resolved** with active `UserSchoolAccess` boundary enforcement (Checkpoint `e79b8a4`).
+- **Defect DEF-CBT-03 resolved** with atomic Compare-And-Swap (CAS) lifecycle state updates and optimistic versioning (Checkpoint `1d62923`).
+- **Stage 5B Concurrency Suite (`cbt-concurrency-resilience.test.js`):** 12/12 scenarios passing (100% pass).
+- **Stage 5A Penetration Suite (`cbt-multi-tenant-penetration.test.js`):** 34/34 assertions passing (100% pass).
+- **Baseline Regression Suites:** 141/141 assertions passing (100% pass across exactly 9 suites).
 - **Total Monorepo CBT Test Suite Count:** **187/187 tests passing (100% pass rate)**.
-- **TypeScript & Web Production Build:** 0 compilation errors (`tsc --noEmit` on web & api); 18/18 static/dynamic routes compiled.
+- **TypeScript & Web Production Build:** 0 compilation errors (`tsc --noEmit` on web & api); 18/18 static/dynamic routes compiled cleanly (exit code 0).
 - **Database Safety Invariants:** `schoolos_v2_dev` frozen at 21 tables / 5 migrations; `schoolos_v2_test` at 46 tables / 17 migrations (15 finished, 15 distinct); backup dump MD5 `A42F1BDE11F211294A453091BB8943F1` verified intact.
-- **STRICT HARD GATE:** Implementation of **Sub-Stages 5C and 5D remains strictly deferred** and will not begin until explicit owner review and authorization.
+- **Sub-Stage 5D Readiness:** **READY FOR OWNER ACCEPTANCE**. All 44 acceptance test cards defined across 7 operational areas.
+- **STRICT HARD GATE & STOP CONDITION:** The agent must **STOP immediately**. The owner will perform the manual browser acceptance walkthrough in Stage 5D. No automatic Stage 5D tests, no Step 5G implementation, and no standalone student login/URL implementation is authorized.
 
 ---
 
@@ -656,3 +661,945 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**) and 5B (**Concurrency & Resil
   - **C9-C12:** Stale version rejection (409) and transactional atomicity rollbacks for policy, approval, and finalization verified 100%.
   - **Full Concurrency Suite (`cbt-concurrency-resilience.test.js`):** 12/12 scenarios passed (100%).
   - **Full CBT Monorepo Regression:** 187/187 tests passed across all 10 suites.
+
+
+---
+
+## 13. Stage 5D Owner Manual Browser Acceptance Protocol
+
+> [!IMPORTANT]
+> **Owner-Led Manual Acceptance Protocol:** This protocol provides a structured, exhaustive, sequential acceptance test suite for the SchoolOS v2 application owner to execute directly in the browser environment.
+> - **Active Application URL:** `http://localhost:3002`
+> - **Authoritative Test Database:** `schoolos_v2_test` via Backend API on Port `3005`
+> - **Product Boundary Note:** Dedicated student examination URLs and temporary PIN / examination-specific student credentials remain deferred future work. This protocol strictly validates the currently supported direct student runner sitting experience (`/cbt/runner/[attemptId]`). The absence of standalone student credentials or dedicated student exam URLs is expected architectural decoupling and must **NOT** be recorded as an acceptance failure.
+> - **Evaluation Rule:** Do not modify or mark any Stage 5D test as PASSED prior to owner execution. All test cards are initialized to **`PENDING_OWNER_ACCEPTANCE`**.
+
+---
+
+### Area A: Examination Authoring
+
+#### Test Card TC-BRW-A1: Open CBT Studio & Dashboard Navigation
+- **Test ID:** `TC-BRW-A1`
+- **Area:** A. Examination Authoring
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt`
+- **Preconditions:** Signed in as an authorized teacher (e.g., `tosinjaiyeoba@yahoo.com`) or school administrator (`school.admin@schoolos.test`).
+- **Actions:**
+  1. Navigate to `/dashboard/cbt` via the sidebar navigation item or direct URL.
+  2. Inspect the page header, academic context selector, examination statistics cards, status filter tabs, and exam data table.
+- **Expected Result:** CBT Studio dashboard renders cleanly with active academic context, status filter pills (`ALL`, `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PUBLISHED`, `CLOSED`), and a prominent "Create Examination" primary action button.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-A2: Create Draft Examination
+- **Test ID:** `TC-BRW-A2`
+- **Area:** A. Examination Authoring
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt` $\rightarrow$ Click "Create Examination"
+- **Preconditions:** Authorized teacher or administrator session active on CBT Studio.
+- **Actions:**
+  1. Click "Create Examination" button.
+  2. In the modal dialog, select Academic Year, Term, Class, Arm, Subject, and enter title: *"First Term Mid-Term Examination"*.
+  3. Submit the form.
+- **Expected Result:** A new draft examination record is created with status `DRAFT`, version 1, and the browser redirects into the examination authoring studio (`/dashboard/cbt/[examId]`).
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Exam ID:
+  ```
+
+---
+
+#### Test Card TC-BRW-A3: Configure Examination Metadata, Duration, Dates & Marks
+- **Test ID:** `TC-BRW-A3`
+- **Area:** A. Examination Authoring
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]` (Configuration Tab)
+- **Preconditions:** Draft examination created in `TC-BRW-A2`.
+- **Actions:**
+  1. Set `durationMinutes` to 45 (within 5–300 minutes).
+  2. Set `totalMarks` to 20.00.
+  3. Set `passingPercentage` to 50.00.
+  4. Configure valid `startsAt` (now or future) and `endsAt` (`endsAt > startsAt`).
+  5. Toggle randomization settings: `shuffleQuestions = true`, `shuffleOptions = true`, `showScoreImmediate = true`.
+  6. Click "Save Configuration".
+- **Expected Result:** Configuration saves successfully with a confirmation toast. Saved values persist on page refresh.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-A4: Create & Edit Supported Objective Questions
+- **Test ID:** `TC-BRW-A4`
+- **Area:** A. Examination Authoring
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]` (Questions Tab)
+- **Preconditions:** Draft examination open in authoring studio.
+- **Actions:**
+  1. Add Question 1: Type `SINGLE_CHOICE`, prompt *"What is the capital of Nigeria?"*, 4 options (Abuja [Correct], Lagos, Kano, Ibadan), points = 10.00.
+  2. Add Question 2: Type `TRUE_FALSE`, prompt *"The Atlantic Ocean borders Nigeria to the south."*, 2 options (True [Correct], False), points = 5.00.
+  3. Add Question 3: Type `MULTIPLE_CHOICE`, prompt *"Select primary colours."*, 4 options (Red [Correct], Blue [Correct], Green, Yellow), points = 5.00.
+  4. Click "Save Questions".
+- **Expected Result:** All 3 questions are saved atomically. The question list displays question type badges, point allocations, and correct option indicators for the author/admin view.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-A5: Question Points & Examination Total Marks Mathematical Validation
+- **Test ID:** `TC-BRW-A5`
+- **Area:** A. Examination Authoring
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]` (Questions Summary)
+- **Preconditions:** Exam total marks set to 20.00.
+- **Actions:**
+  1. Verify points balance counter shows 20.00 / 20.00 (Balanced).
+  2. Edit Question 3 points from 5.00 to 10.00 (total becomes 25.00 / 20.00).
+  3. Observe validation banner: *"Sum of question points (25.00) does not match examination total marks (20.00)"*.
+  4. Attempt to publish or submit; verify action is disabled.
+  5. Restore Question 3 points to 5.00; verify validation indicator clears.
+- **Expected Result:** Exact mathematical balance ($|\sum \text{points} - \text{totalMarks}| \le 0.01$) is enforced by the UI. Unbalanced questions block submission.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-A6: Gradebook Assessment-Component Linking
+- **Test ID:** `TC-BRW-A6`
+- **Area:** A. Examination Authoring
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]` (Configuration Tab)
+- **Preconditions:** Gradebook Assessment Component exists for class/subject (e.g., "Mid-Term Test", maxScore = 20.00).
+- **Actions:**
+  1. Open Assessment Component dropdown.
+  2. Select the matching assessment component ("Mid-Term Test - 20 Marks").
+  3. Click "Save Configuration".
+- **Expected Result:** Assessment component binds cleanly (`assessmentComponentId` populated). The exam header displays the linked component badge.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-A7: Authoring Permissions & Cohort Scoping
+- **Test ID:** `TC-BRW-A7`
+- **Area:** A. Examination Authoring
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt`
+- **Preconditions:** Two teacher profiles: Teacher A (assigned to Subject/Class) and Teacher B (not assigned).
+- **Actions:**
+  1. Sign in as Teacher B.
+  2. Attempt to open Teacher A's examination studio URL (`/dashboard/cbt/[examId]`).
+- **Expected Result:** Access is rejected with HTTP 403 Forbidden or redirects with an authorization error banner. Unassigned teachers cannot view or edit exams outside their teaching allocations.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+### Area B: Direct Publishing Policy
+
+#### Test Card TC-BRW-B1: Verify Default Policy (`DIRECT_PUBLISH`) on Fresh School
+- **Test ID:** `TC-BRW-B1`
+- **Area:** B. Direct Publishing Policy
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/settings`
+- **Preconditions:** Signed in as School Administrator (`school.admin@schoolos.test`).
+- **Actions:**
+  1. Navigate to CBT Publishing Settings.
+  2. Inspect the default policy radio selector and description.
+- **Expected Result:** Default policy is `DIRECT_PUBLISH`. Explanatory card indicates teachers may publish exams directly without prior administrative review.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-B2: Authorized Teacher Direct Publication under `DIRECT_PUBLISH` Policy
+- **Test ID:** `TC-BRW-B2`
+- **Area:** B. Direct Publishing Policy
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]`
+- **Preconditions:** School policy is `DIRECT_PUBLISH`. Draft exam has balanced questions and linked component. Signed in as assigned teacher.
+- **Actions:**
+  1. Open draft exam in authoring studio.
+  2. Click "Publish Examination" primary action button.
+  3. Confirm publication in dialog.
+- **Expected Result:** Exam transitions directly to `PUBLISHED` status with green badge. No approval queue hop occurs.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-B3: Policy Mutation Role Boundary
+- **Test ID:** `TC-BRW-B3`
+- **Area:** B. Direct Publishing Policy
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/settings`
+- **Preconditions:** Teacher account, Principal account (without School Admin role), and School Administrator account.
+- **Actions:**
+  1. Sign in as Teacher; attempt to access `/dashboard/cbt/settings`.
+  2. Sign in as Principal; attempt to mutate policy to `REQUIRE_APPROVAL`.
+  3. Sign in as School Administrator; update policy to `REQUIRE_APPROVAL`.
+- **Expected Result:** Teacher access is blocked (link hidden / 403 Forbidden). Principal alone is denied administrative policy mutation (DEF-AUTH-01). School Administrator successfully updates policy to `REQUIRE_APPROVAL`.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-B4: Publication Blocked for Teacher when Policy is `REQUIRE_APPROVAL`
+- **Test ID:** `TC-BRW-B4`
+- **Area:** B. Direct Publishing Policy
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[newDraftExamId]`
+- **Preconditions:** Policy set to `REQUIRE_APPROVAL`. New draft exam created with balanced questions. Signed in as Teacher.
+- **Actions:**
+  1. Open draft exam in authoring studio.
+  2. Inspect available primary action buttons.
+- **Expected Result:** "Publish Examination" button is NOT rendered. Primary action button is strictly "Submit for Approval". Direct publication by teacher is completely blocked.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+### Area C: Approval Workflow
+
+#### Test Card TC-BRW-C1: Submit Draft Examination for Approval
+- **Test ID:** `TC-BRW-C1`
+- **Area:** C. Approval Workflow
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]`
+- **Preconditions:** School policy is `REQUIRE_APPROVAL`. Balanced draft exam. Signed in as Teacher.
+- **Actions:**
+  1. Click "Submit for Approval".
+  2. Enter submission note: *"First term test ready for HOD review."*
+  3. Confirm submission.
+- **Expected Result:** Exam transitions to `PENDING_APPROVAL` status with yellow badge. Version increments to 2. Toast indicates successful submission.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-C2: Examination Visibility in School Administrative Approval Queue
+- **Test ID:** `TC-BRW-C2`
+- **Area:** C. Approval Workflow
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/approval-queue`
+- **Preconditions:** Exam submitted in `TC-BRW-C1`. Signed in as School Administrator (`school.admin@schoolos.test`).
+- **Actions:**
+  1. Open Approval Queue.
+  2. Locate the submitted examination row.
+- **Expected Result:** Examination appears in the queue with status `PENDING_APPROVAL`, author name, class/subject, question count (3), total marks (20.00), and submission timestamp.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-C3: Strict Anti-Self-Approval Enforcement
+- **Test ID:** `TC-BRW-C3`
+- **Area:** C. Approval Workflow
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/approval-queue`
+- **Preconditions:** An examination authored or submitted by the currently signed-in administrator.
+- **Actions:**
+  1. Sign in as author administrator and open Approval Queue.
+  2. Locate the exam and attempt to approve it.
+- **Expected Result:** "Approve" button is disabled with tooltip *"You cannot approve an examination you authored or submitted"*. Direct API calls reject with HTTP 403 `CANNOT_SELF_APPROVE_EXAMINATION`.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-C4: Examination Approval by Distinct Authorized Administrator
+- **Test ID:** `TC-BRW-C4`
+- **Area:** C. Approval Workflow
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/approval-queue`
+- **Preconditions:** Signed in as a distinct administrator who did NOT author or submit the examination.
+- **Actions:**
+  1. Open examination drawer in Approval Queue.
+  2. Review question items and options.
+  3. Click "Approve Examination" and confirm.
+- **Expected Result:** Exam status updates to `APPROVED` (blue badge). Version increments to 3. Approval audit log created with reviewer user ID. Exam drops out of the pending queue.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-C5: Approval State Decoupling
+- **Test ID:** `TC-BRW-C5`
+- **Area:** C. Approval Workflow
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]`
+- **Preconditions:** Exam approved in `TC-BRW-C4`.
+- **Actions:**
+  1. Inspect exam status in CBT Studio.
+  2. Verify if students can discover or start this exam.
+- **Expected Result:** Status is strictly `APPROVED` (not `PUBLISHED`). Students cannot access or sit the exam. Approval grants governance clearance without premature deployment.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-C6: Return Examination for Correction with Mandatory Reason
+- **Test ID:** `TC-BRW-C6`
+- **Area:** C. Approval Workflow
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/approval-queue`
+- **Preconditions:** Distinct administrator reviewing a pending exam.
+- **Actions:**
+  1. Open examination drawer.
+  2. Click "Return for Correction".
+  3. Attempt to submit with empty feedback string.
+  4. Enter valid reason: *"Please clarify Question 1 options and re-verify point allocation."*
+  5. Confirm return.
+- **Expected Result:** Empty reason is blocked by form validation. Valid return transitions exam to `RETURNED_FOR_CORRECTION` (orange badge). Audit log recorded.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-C7: Return Feedback & Reviewer Metadata Display in Author Studio View
+- **Test ID:** `TC-BRW-C7`
+- **Area:** C. Approval Workflow
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]`
+- **Preconditions:** Signed in as author teacher whose exam was returned in `TC-BRW-C6`.
+- **Actions:**
+  1. Open the returned exam in CBT Studio.
+  2. Inspect the feedback banner.
+- **Expected Result:** A prominent alert banner displays: Status *"Returned for Correction"*, Reviewer name, return timestamp, and the exact returned reason string.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-C8: Edit and Resubmit Returned Examination
+- **Test ID:** `TC-BRW-C8`
+- **Area:** C. Approval Workflow
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]`
+- **Preconditions:** Exam in `RETURNED_FOR_CORRECTION`. Signed in as author teacher.
+- **Actions:**
+  1. Edit Question 1 prompt and options as requested.
+  2. Click "Save Questions".
+  3. Click "Resubmit for Approval".
+- **Expected Result:** Question modifications save cleanly. Resubmission succeeds, transitioning status back to `PENDING_APPROVAL`.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-C9: Clean Metadata Reset on Resubmission
+- **Test ID:** `TC-BRW-C9`
+- **Area:** C. Approval Workflow
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/approval-queue`
+- **Preconditions:** Resubmitted exam from `TC-BRW-C8`. Administrator session.
+- **Actions:**
+  1. Open resubmitted exam in Approval Queue.
+  2. Inspect reviewer feedback and return fields.
+- **Expected Result:** Stale returned reason and return date are cleared. Exam displays as a clean pending submission.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-C10: Immutability Locking during `PENDING_APPROVAL` and `APPROVED` States
+- **Test ID:** `TC-BRW-C10`
+- **Area:** C. Approval Workflow
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]`
+- **Preconditions:** Exam currently in `PENDING_APPROVAL` or `APPROVED`. Teacher session.
+- **Actions:**
+  1. Open authoring studio for the locked exam.
+  2. Attempt to modify title, duration, points, or questions.
+- **Expected Result:** Inputs are rendered read-only with a lock warning banner (*"Examination is locked under administrative review"*). Direct API mutations return HTTP 409 `CANNOT_EDIT_SUBMITTED_EXAM`.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+### Area D: Publishing and Lifecycle
+
+#### Test Card TC-BRW-D1: Publish Approved Examination under `REQUIRE_APPROVAL` Policy
+- **Test ID:** `TC-BRW-D1`
+- **Area:** D. Publishing and Lifecycle
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]`
+- **Preconditions:** Policy is `REQUIRE_APPROVAL`. Exam status is `APPROVED`. Signed in as Administrator or assigned teacher.
+- **Actions:**
+  1. Open approved examination in studio.
+  2. Click "Publish Examination".
+  3. Confirm publication in modal dialog.
+- **Expected Result:** Status transitions to `PUBLISHED` (green badge). Snapshots compiled in backend without exposing answer keys in presentation payload.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-D2: Examination Lifecycle & Status Badge Visibility across Studio & Dashboard
+- **Test ID:** `TC-BRW-D2`
+- **Area:** D. Publishing and Lifecycle
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt`
+- **Preconditions:** Examinations existing across various statuses (`DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PUBLISHED`, `CLOSED`).
+- **Actions:**
+  1. Toggle status filter tabs on the CBT Studio index.
+  2. Verify status badge colours and counts.
+- **Expected Result:** Badges render consistently (`DRAFT` gray, `PENDING_APPROVAL` yellow, `APPROVED` blue, `PUBLISHED` green, `CLOSED` neutral). Table filtering reflects active filter accurately.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-D3: Policy Mutation State Isolation
+- **Test ID:** `TC-BRW-D3`
+- **Area:** D. Publishing and Lifecycle
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/settings` $\rightarrow$ `/dashboard/cbt`
+- **Preconditions:** Existing exams in `DRAFT` and `PUBLISHED` states.
+- **Actions:**
+  1. As Administrator, switch school policy from `REQUIRE_APPROVAL` to `DIRECT_PUBLISH` (or vice versa).
+  2. Return to CBT Studio and inspect existing exams.
+- **Expected Result:** Policy changes apply only to future submission/publishing operations. Existing exams remain unaltered with zero state drift.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-D4: Closed Examination Immutability
+- **Test ID:** `TC-BRW-D4`
+- **Area:** D. Publishing and Lifecycle
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/[examId]`
+- **Preconditions:** A published exam closed via "Close Examination" action. Status is `CLOSED`.
+- **Actions:**
+  1. Open closed examination in studio.
+  2. Attempt to edit metadata, edit questions, or re-publish.
+- **Expected Result:** Closed exam is strictly immutable. Edit controls are hidden/disabled; API rejects mutations with HTTP 409 Conflict.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+### Area E: Student Attempt Experience
+
+#### Test Card TC-BRW-E1: Access Supported Student Attempt / Runner Workflow
+- **Test ID:** `TC-BRW-E1`
+- **Area:** E. Student Attempt Experience
+- **Navigation Path:** `http://localhost:3002/cbt/runner/[attemptId]`
+- **Preconditions:** Published examination exists. Student attempt session initialized.
+- **Actions:**
+  1. Open student runner URL for the active attempt session.
+  2. Inspect layout, candidate header, question canvas, palette, and timer.
+- **Expected Result:** Runner UI renders cleanly with zero console errors or hydration failures.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Attempt ID:
+  ```
+
+---
+
+#### Test Card TC-BRW-E2: Active Eligible Student Access Verification
+- **Test ID:** `TC-BRW-E2`
+- **Area:** E. Student Attempt Experience
+- **Navigation Path:** `http://localhost:3002/cbt/runner/[attemptId]`
+- **Preconditions:** Candidate is an active student enrolled in the exam's target class and arm.
+- **Actions:**
+  1. Candidate opens their allocated runner session.
+- **Expected Result:** Session initializes Question 1, question palette, and begins timer countdown authoritatively.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-E3: Ineligible Student Access Rejection
+- **Test ID:** `TC-BRW-E3`
+- **Area:** E. Student Attempt Experience
+- **Navigation Path:** `http://localhost:3002/cbt/runner/[attemptId]`
+- **Preconditions:** Candidate is enrolled in a different class cohort or inactive student status.
+- **Actions:**
+  1. Ineligible candidate attempts to access attempt session or start sitting on mismatched exam.
+- **Expected Result:** Access rejected with HTTP 403 Forbidden (`WRONG_CLASS_COHORT` or `INACTIVE_STUDENT`). Runner displays clear access-denied message.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-E4: Candidate Instructions & Question Presentation
+- **Test ID:** `TC-BRW-E4`
+- **Area:** E. Student Attempt Experience
+- **Navigation Path:** `http://localhost:3002/cbt/runner/[attemptId]`
+- **Preconditions:** Sitting session active.
+- **Actions:**
+  1. Inspect exam header: title, duration, question counter, and instructions.
+  2. Inspect question prompt rendering and option choices.
+- **Expected Result:** Instructions clearly displayed; objective questions formatted with radio buttons (single-choice/true-false) or checkboxes (multiple-choice).
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-E5: Answer Selection & Concurrency-Safe Autosave Feedback
+- **Test ID:** `TC-BRW-E5`
+- **Area:** E. Student Attempt Experience
+- **Navigation Path:** `http://localhost:3002/cbt/runner/[attemptId]`
+- **Preconditions:** Sitting session active.
+- **Actions:**
+  1. Select an answer option for Question 1.
+  2. Observe saving indicator in runner header / palette.
+- **Expected Result:** Autosave indicator changes from "Saving..." to "Saved". Palette updates question status to "Answered". Answer persists on browser page reload.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-E6: Question Palette Navigation & Authoritative Timer Countdown
+- **Test ID:** `TC-BRW-E6`
+- **Area:** E. Student Attempt Experience
+- **Navigation Path:** `http://localhost:3002/cbt/runner/[attemptId]`
+- **Preconditions:** Multi-question exam session active.
+- **Actions:**
+  1. Use "Next" and "Previous" navigation buttons.
+  2. Jump between questions by clicking numbers in the question palette.
+  3. Observe remaining time countdown.
+- **Expected Result:** Navigation transitions smoothly without losing selected answers. Countdown timer decrements synchronously every second.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-E7: Explicit Candidate Submission & Session Finalization
+- **Test ID:** `TC-BRW-E7`
+- **Area:** E. Student Attempt Experience
+- **Navigation Path:** `http://localhost:3002/cbt/runner/[attemptId]`
+- **Preconditions:** All or partial questions answered.
+- **Actions:**
+  1. Click "Submit Examination".
+  2. Review summary dialog showing answered vs. unanswered counts.
+  3. Confirm submission.
+- **Expected Result:** Attempt transitions to `COMPLETED`; timer halts; runner locks inputs and transitions to result or completion confirmation screen.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-E8: Objective Auto-Grading & Immediate Score Display
+- **Test ID:** `TC-BRW-E8`
+- **Area:** E. Student Attempt Experience
+- **Navigation Path:** `http://localhost:3002/cbt/runner/[attemptId]/result`
+- **Preconditions:** Exam configured with `showScoreImmediate = true`. Attempt completed in `TC-BRW-E7`.
+- **Actions:**
+  1. View result screen following submission.
+  2. Verify total score, percentage, and passing status badge.
+- **Expected Result:** Auto-graded score displays immediately (e.g., 15.00 / 20.00 — 75.00% — Passed). Half-up rounding correctly applied.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-E9: Idempotent Duplicate Submission / Finalization Safeguard
+- **Test ID:** `TC-BRW-E9`
+- **Area:** E. Student Attempt Experience
+- **Navigation Path:** `http://localhost:3002/cbt/runner/[attemptId]`
+- **Preconditions:** Attempt finalized in `TC-BRW-E7`.
+- **Actions:**
+  1. Refresh the runner URL or click back button.
+  2. Attempt to resubmit or change an answer.
+- **Expected Result:** Session remains in `COMPLETED` state. Form is locked; resubmission is rejected idempotently without altering score or creating duplicate rows.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-E10: Strict Student View Sanitization
+- **Test ID:** `TC-BRW-E10`
+- **Area:** E. Student Attempt Experience
+- **Navigation Path:** DevTools (Network & Elements) on Runner and Result screens
+- **Preconditions:** Active runner or result screen open in Chrome.
+- **Actions:**
+  1. Open Chrome DevTools Network tab.
+  2. Inspect response payloads for `GET /attempts/:id` and `GET /attempts/:id/result`.
+  3. Search payloads and DOM for `isCorrect` or `explanation`.
+- **Expected Result:** Zero matches found. No answer key data is sent to the client browser at any point during student sitting.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+### Area F: Security and Tenant Boundaries
+
+#### Test Card TC-BRW-F1: School-Specific Administrative Scoping (`UserSchoolAccess`)
+- **Test ID:** `TC-BRW-F1`
+- **Area:** F. Security and Tenant Boundaries
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/approval-queue`
+- **Preconditions:** User is `SCHOOL_ADMIN` with active `UserSchoolAccess` for School A1 only.
+- **Actions:**
+  1. Sign in and open Approval Queue for School A1.
+- **Expected Result:** Approval queue displays examinations for School A1 with full administrative authority (`200 OK`).
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-F2: Cross-School Administrative Access Rejection (DEF-CBT-02 Boundary)
+- **Test ID:** `TC-BRW-F2`
+- **Area:** F. Security and Tenant Boundaries
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/approval-queue?schoolId=[SchoolA2]`
+- **Preconditions:** User is `SCHOOL_ADMIN` for School A1 only (no `UserSchoolAccess` for School A2).
+- **Actions:**
+  1. Switch school context in URL/selector to School A2 within the same tenant.
+  2. Attempt to view queue, approve, return, or alter policy for School A2.
+- **Expected Result:** Access strictly blocked with HTTP 403 Forbidden. UI displays access-denied banner. Cross-school leakage is completely prevented (DEF-CBT-02 resolution confirmed).
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-F3: Unauthorized Role Lifecycle Action Rejection
+- **Test ID:** `TC-BRW-F3`
+- **Area:** F. Security and Tenant Boundaries
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt`
+- **Preconditions:** User holds `PRINCIPAL` role without `SCHOOL_ADMIN` or `TENANT_ADMIN`.
+- **Actions:**
+  1. Sign in as Principal.
+  2. Inspect navigation options and attempt to access administrative queues or policy settings.
+- **Expected Result:** Administrative queues and settings links are hidden. Direct endpoint calls return HTTP 403 Forbidden (`ADMINISTRATIVE_AUTHORITY_REQUIRED`). DEF-AUTH-01 resolution confirmed.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-F4: Anti-Self-Approval UI & API Block
+- **Test ID:** `TC-BRW-F4`
+- **Area:** F. Security and Tenant Boundaries
+- **Navigation Path:** `http://localhost:3002/dashboard/cbt/approval-queue`
+- **Preconditions:** Administrator authors an exam and submits it.
+- **Actions:**
+  1. As the author administrator, view the Approval Queue.
+  2. Inspect the "Approve" button state and attempt click.
+- **Expected Result:** Approve button is disabled with visual notice; backend API rejects any forced request with HTTP 403 `CANNOT_SELF_APPROVE_EXAMINATION`.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-F5: Answer Key Leakage Audit across Browser DevTools
+- **Test ID:** `TC-BRW-F5`
+- **Area:** F. Security and Tenant Boundaries
+- **Navigation Path:** Browser DevTools (Console & Network tabs)
+- **Preconditions:** Standard student candidate sitting.
+- **Actions:**
+  1. Filter network calls by `cbt` or `attempts`.
+  2. Inspect response payloads for `/start`, `/:id`, `/save-answer`, `/submit`, and `/result`.
+  3. Search responses for strings: `isCorrect`, `correctOptionId`, `explanation`.
+- **Expected Result:** Zero matches found. No answer key data is sent to the client browser at any point during examination sitting.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+### Area G: Responsive and Usability Checks
+
+#### Test Card TC-BRW-G1: Desktop Viewport Inspection (1440px / 1920px Full Width)
+- **Test ID:** `TC-BRW-G1`
+- **Area:** G. Responsive and Usability Checks
+- **Navigation Path:** `/dashboard/cbt`, `/dashboard/cbt/approval-queue`, `/dashboard/cbt/[examId]`, `/cbt/runner/[attemptId]`
+- **Preconditions:** Desktop display (1440px or 1920px width).
+- **Actions:**
+  1. Inspect all primary CBT views at full desktop width.
+  2. Check layout margins, table columns, drawer panels, and whitespace.
+- **Expected Result:** Clean multi-column layouts; no awkward text truncation; comfortable padding and visual hierarchy.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-G2: Tablet Viewport Inspection (768px - 1024px iPad / Portrait / Landscape)
+- **Test ID:** `TC-BRW-G2`
+- **Area:** G. Responsive and Usability Checks
+- **Navigation Path:** All CBT screens under responsive emulation (768px - 1024px width).
+- **Preconditions:** Chrome DevTools Device Mode set to iPad / 768px width.
+- **Actions:**
+  1. Test sidebar collapsible behavior.
+  2. Inspect question palette wrap on runner view.
+  3. Verify table horizontal scroll behavior.
+- **Expected Result:** Sidebar collapses cleanly to hamburger menu; question palette wraps neatly; tables remain usable without breaking viewport width.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-G3: Mobile Viewport Inspection (375px - 414px Mobile Device Width)
+- **Test ID:** `TC-BRW-G3`
+- **Area:** G. Responsive and Usability Checks
+- **Navigation Path:** All CBT screens under responsive emulation (375px - 414px width).
+- **Preconditions:** Chrome DevTools Device Mode set to iPhone / Pixel (375px - 414px width).
+- **Actions:**
+  1. Inspect exam creation form and question editor cards.
+  2. Inspect student runner question canvas, timer bar, and submit button.
+  3. Test modal dialogs and bottom action bars.
+- **Expected Result:** Forms stack vertically; touch targets are at least $44\text{px}$; question text and options remain legible; zero horizontal page blow-out.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+#### Test Card TC-BRW-G4: UI Element Integrity
+- **Test ID:** `TC-BRW-G4`
+- **Area:** G. Responsive and Usability Checks
+- **Navigation Path:** Across all CBT views.
+- **Preconditions:** Standard browser session.
+- **Actions:**
+  1. Inspect modal dialogs (Create Exam, Return Reason, Publish Confirm, Submit Confirm).
+  2. Inspect dropdowns, tooltips, toast notifications, status badges, and button states (active, hover, disabled).
+- **Expected Result:** Modals center properly with backdrop darkening; dropdown menus stay within viewport; badges have high contrast; toasts dismiss cleanly.
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Owner Notes & Evidence:**
+  ```text
+  Notes:
+  Screenshot / Time:
+  ```
+
+---
+
+## 14. Sub-Stage 5C Execution Ledger & Consolidated Seal
+
+### 14.1 Stage-by-Stage Acceptance Reconciliation
+
+| Stage | Milestone Description | Automated Test Results | Status | Implementation Checkpoint | Documentation Checkpoint |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **Stage 1** | Additive Schema & DB Migration | 12 / 12 (DB Integrity) | **VERIFIED** | `02ac357` | `02ac357` |
+| **Stage 2** | Backend Policy & Authoring Services | 25 / 25 (Authoring E2E) | **VERIFIED** | `02ac357` | `02ac357` |
+| **Stage 3** | Lifecycle, Approval & Sitting Engine | 81 / 81 (Policy, Approval, Attempt) | **VERIFIED** | `02ac357` | `02ac357` |
+| **Stage 4** | Frontend Studio, Approval Queue & UI | 29 / 29 (4 Frontend Suites) | **VERIFIED** | `02ac357` | `02ac357` |
+| **DEF-AUTH-01** | Role Authorization Remediation | 6 / 6 (Role Auth Suite) | **VERIFIED** | `9f8f655` | `69acec8` |
+| **Stage 5A** | Multi-Tenant & Security Penetration (DEF-CBT-02) | 34 / 34 (Penetration Suite) | **VERIFIED** | `e79b8a4` | `e79b8a4` |
+| **Stage 5B** | Concurrency & Transactional Resilience (DEF-CBT-03) | 12 / 12 (Concurrency Suite) | **VERIFIED** | `1d62923` | `1d62923` |
+| **Stage 5C** | Consolidated Acceptance Ledger Seal | N/A (Documentation & Audit) | **VERIFIED** | Current Checkpoint | Current Checkpoint |
+| **Stage 5D** | Owner Manual Browser Acceptance | 44 Protocol Cards (Section 13) | **READY FOR OWNER ACCEPTANCE** | Pending Owner Execution | Pending Owner Execution |
+
+---
+
+### 14.2 Test Inventory & Reconciliation Totals
+
+The complete SchoolOS v2 CBT automated test inventory comprises **187 / 187 passing tests (100% pass rate)**:
+
+1. **Stage 5A Security & Penetration Suite (34 Tests):**
+   - `apps/api/test/cbt-multi-tenant-penetration.test.js` (34 tests passing)
+2. **Stage 5B Concurrency & Transactional Resilience Suite (12 Tests):**
+   - `apps/api/test/cbt-concurrency-resilience.test.js` (12 tests passing)
+3. **CBT Baseline Regression Suites (141 Tests Across Exactly 9 Suites):**
+   - Backend Role Authorization: `apps/api/test/cbt-role-authorization.test.js` (6 tests)
+   - Stage 4 Frontend Integration: `apps/web/test/cbt-stage4.frontend.test.mjs` (11 tests)
+   - Approval Frontend: `apps/web/test/cbt-approval.frontend.test.mjs` (6 tests)
+   - Studio Frontend: `apps/web/test/cbt-studio.frontend.test.mjs` (6 tests)
+   - Runner Frontend: `apps/web/test/cbt-runner.frontend.test.mjs` (6 tests)
+   - Policy E2E: `apps/api/test/cbt-policy.e2e.test.js` (26 tests)
+   - Approval E2E: `apps/api/test/cbt-approval.e2e.test.js` (12 tests)
+   - Authoring E2E: `apps/api/test/cbt-authoring.e2e.test.js` (25 tests)
+   - Attempt Engine E2E: `apps/api/test/cbt-attempt.e2e.test.js` (43 tests)
+
+$$\text{Total Automated Tests} = 34 + 12 + 141 = 187 \text{ (100\% Passing)}$$
+
+---
+
+### 14.3 Defect Closure Reconciliation
+
+1. **DEF-AUTH-01: Administrative Role Gating Alignment**
+   - **Issue:** Frontend allowed `PRINCIPAL` to view admin controls, but authoritative backend rejected actions with 403.
+   - **Remediation:** Frontend gating aligned strictly with backend administrative authority. `PRINCIPAL` alone cannot administer CBT; dual-role users holding `SCHOOL_ADMIN` or `TENANT_ADMIN` succeed cleanly.
+   - **Checkpoint:** Commit `9f8f65582f347eb108155e1c4ec8198f3b499e4b`
+2. **DEF-CBT-02: Cross-School Boundary Leakage for SCHOOL_ADMIN**
+   - **Issue:** `SCHOOL_ADMIN` in a multi-school tenant could access queues and mutate policy for sibling schools in the same tenant.
+   - **Remediation:** Enforced active `UserSchoolAccess` verification in `findUserWithRoles` and `authorizeUser`. Restricted school admin operations to the exact authorized school.
+   - **Checkpoint:** Commit `e79b8a4e928f16afef83f1bdd038645257d90442`
+3. **DEF-CBT-03: Concurrent CBT Examination Lifecycle State Transitions**
+   - **Issue:** Race condition during simultaneous approvals, returns, or submissions under `READ COMMITTED` isolation resulted in double transitions and duplicate audit logs.
+   - **Remediation:** Replaced unconditional updates with atomic PostgreSQL Compare-And-Swap (CAS) queries (`updateMany`) asserting valid source status and expected version. Zero-row mutations throw HTTP 409 Conflict; transaction aborts cleanly with zero partial writes.
+   - **Checkpoint:** Commit `1d629237c6df52f9f3b043bac157615243021b0e`
+
+---
+
+### 14.4 Database & Backup Baseline Integrity
+
+- **`schoolos_v2_test`:**
+  - 46 public tables.
+  - 17 migration rows.
+  - 15 finished migrations.
+  - 15 distinct migration names.
+  - Two historical aborted migration attempts from 2026-10-25 preserved without tampering.
+- **`schoolos_v2_dev`:**
+  - Strictly frozen baseline.
+  - 21 public tables.
+  - 5 migration rows (5 finished).
+- **Pre-Cleanup Test Backup Dump:**
+  - File: `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump`
+  - Size: 290,582 bytes
+  - Verified MD5 Hash: `A42F1BDE11F211294A453091BB8943F1`
+
+---
+
+### 14.5 Build & Typecheck Verification
+
+- **API TypeScript (`pnpm --filter @schoolos/api exec tsc --noEmit`):** 0 errors (exited 0).
+- **Web TypeScript (`pnpm --filter @schoolos/web exec tsc --noEmit`):** 0 errors (exited 0).
+- **Web Production Build (`pnpm --filter @schoolos/web build`):** Exited 0; all 18 static/dynamic routes compiled cleanly (`BUILD_ID` verified).
+
+---
+
+### 14.6 Active Daemons
+
+- **API Server Daemon (Port 3005):** Active and responsive, connected to `schoolos_v2_test`.
+- **Web Server Daemon (Port 3002):** Active and responsive (`Next.js 16.3.4 (Turbopack)`).
+
+---
+
+### 14.7 Stage 5C Seal & Next Authorized Action
+
+Sub-Stage 5C is **FORMALLY SEALED**.
+- **Stage 5D Status:** **READY FOR OWNER ACCEPTANCE**.
+- **Next Authorized Action:** The project owner will execute the 44-card manual browser acceptance protocol detailed in Section 13.
+- **Strict Stop Condition:** The agent must **STOP** immediately. No automated Stage 5D execution, no Step 5G implementation, and no code mutations are permitted.

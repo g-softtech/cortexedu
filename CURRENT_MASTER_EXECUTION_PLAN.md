@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A & Stage 5B Implemented, DEF-AUTH-01, DEF-CBT-02 & DEF-CBT-03 Resolved (12/12 Concurrency + 34/34 Penetration + 141/141 Regression = 187/187 Tests Passing); Sub-Stages 5C, 5D Awaiting Authorization
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01, DEF-CBT-02 & DEF-CBT-03 Resolved (12/12 Concurrency + 34/34 Penetration + 141/141 Regression across 9 Suites = 187/187 Tests Passing); Stage 5D READY FOR OWNER ACCEPTANCE
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Implementation Commit `acd222c1039980d8984e409e3713f6596fc6705d` on branch `main` (`working tree clean`).
+- **Current Git Checkpoint:** Implementation Commit `1d629237c6df52f9f3b043bac157615243021b0e` on branch `main` (`working tree clean`).
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
@@ -2534,9 +2534,23 @@ Following the formal closure of Step 5F, two distinct future work items are reco
   $$\text{Item 1 (CBT Publishing Permissions \& Approval)} \longrightarrow \text{Item 2 (Step 5G: CBT-to-Gradebook Integration)}$$
 - **Current Authorized Milestone:**
   - Stage 1, Stage 2, Stage 3, and Stage 4 are **formally accepted, verified, and sealed** (Checkpoints `02ac357`, `9f8f655`, `69acec8`).
-  - **Stage 5A Status (COMPLETED & VERIFIED):** Multi-tenant penetration suite implemented (`apps/api/test/cbt-multi-tenant-penetration.test.js`). Discovered and resolved **DEF-CBT-02: Cross-School Boundary Leakage for SCHOOL_ADMIN**. Active `UserSchoolAccess` checks enforced across CBT authorization pathways.
-  - **Stage 5A Test Totals:** 34/34 penetration tests passing (100% pass rate).
-  - **Regression Test Totals:** 141/141 tests passing across 9 regression suites. Total CBT test suite count: **175/175 tests passing (100% pass rate)**.
+  - **Stage 5A Status (COMPLETED & VERIFIED):** Multi-tenant and cross-school security penetration suite implemented (`apps/api/test/cbt-multi-tenant-penetration.test.js`, 34/34 passing). Discovered and resolved **DEF-CBT-02: Cross-School Boundary Leakage for SCHOOL_ADMIN** (Checkpoint `e79b8a4e928f16afef83f1bdd038645257d90442`). Active `UserSchoolAccess` checks strictly enforced across CBT authorization pathways.
+  - **Stage 5B Status (COMPLETED & VERIFIED):** Concurrency, race condition, and transactional resilience suite implemented (`apps/api/test/cbt-concurrency-resilience.test.js`, 12/12 passing). Discovered and resolved **DEF-CBT-03: Concurrent CBT Examination Lifecycle State Transitions** (Checkpoint `1d629237c6df52f9f3b043bac157615243021b0e`) via atomic PostgreSQL Compare-And-Swap (CAS) `updateMany` queries with strict version and status predicates.
+  - **Stage 5C Status (COMPLETED & VERIFIED):** Consolidated Acceptance Ledger reconciled and sealed in canonical design contract. Test totals, database invariants, pre-cleanup backup hash, and build artifacts verified. Stage 5D Owner Manual Browser Acceptance Protocol established with 44 structured test cards across 7 operational areas.
+  - **Total Monorepo CBT Test Suite Count:** **187 / 187 tests passing (100% pass rate)**:
+    - Stage 5A Penetration: 34 tests (`cbt-multi-tenant-penetration.test.js`)
+    - Stage 5B Concurrency: 12 tests (`cbt-concurrency-resilience.test.js`)
+    - Baseline Regression: 141 tests across exactly 9 suites:
+      1. CBT Role Authorization: 6 (`cbt-role-authorization.test.js`)
+      2. Stage 4 Frontend: 11 (`cbt-stage4.frontend.test.mjs`)
+      3. Approval Frontend: 6 (`cbt-approval.frontend.test.mjs`)
+      4. Studio Frontend: 6 (`cbt-studio.frontend.test.mjs`)
+      5. Runner Frontend: 6 (`cbt-runner.frontend.test.mjs`)
+      6. Policy E2E: 26 (`cbt-policy.e2e.test.js`)
+      7. Approval E2E: 12 (`cbt-approval.e2e.test.js`)
+      8. Authoring E2E: 25 (`cbt-authoring.e2e.test.js`)
+      9. Attempt Engine E2E: 43 (`cbt-attempt.e2e.test.js`)
   - **TypeScript & Build Verification:** 0 compilation errors (`tsc --noEmit` for web and API); Next.js production build succeeded with 18/18 static/dynamic routes compiled.
-  - **Database Migration Count Reconciled:** `schoolos_v2_test` contains 46 tables, 17 migration rows, 15 finished migrations, and 15 distinct migration names (two aborted rows from 2026-10-25 Step 5E preserved). Baseline `schoolos_v2_dev` frozen at 21 tables and 5 migrations. Pre-cleanup backup dump MD5 `A42F1BDE11F211294A453091BB8943F1` verified intact.
-  - **Hard Gate:** Implementation of **Sub-Stages 5B, 5C, and 5D**, Step 5G (CBT-to-Gradebook Integration), and Student Direct-Browser Exam URL/Credentials remains strictly deferred awaiting explicit owner review and authorization.
+  - **Database Baselines & Backup Integrity:** `schoolos_v2_test` verified at 46 public tables, 17 migration rows, 15 finished migrations, and 15 distinct migration names. Baseline `schoolos_v2_dev` frozen at 21 public tables and 5 finished migrations. Pre-cleanup backup dump `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump` verified with MD5 hash `A42F1BDE11F211294A453091BB8943F1`.
+  - **Stage 5D Status:** **READY FOR OWNER ACCEPTANCE** (Manual Browser Walkthrough protocol documented in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13).
+  - **STRICT HARD GATE & NEXT AUTHORIZED ACTION:** Owner-led Stage 5D manual browser acceptance walkthrough. Implementation of Step 5G (CBT-to-Gradebook Integration) and Student Direct-Browser Exam URL/Credentials remains strictly deferred.

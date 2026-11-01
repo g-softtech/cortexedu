@@ -1560,6 +1560,10 @@ $$\text{Total Automated Tests} = 34 + 12 + 141 = 187 \text{ (100\% Passing)}$$
    - **Issue:** Race condition during simultaneous approvals, returns, or submissions under `READ COMMITTED` isolation resulted in double transitions and duplicate audit logs.
    - **Remediation:** Replaced unconditional updates with atomic PostgreSQL Compare-And-Swap (CAS) queries (`updateMany`) asserting valid source status and expected version. Zero-row mutations throw HTTP 409 Conflict; transaction aborts cleanly with zero partial writes.
    - **Checkpoint:** Commit `1d629237c6df52f9f3b043bac157615243021b0e`
+4. **DEF-CBT-04: Teacher CBT Studio Subject Dropdown Integration Gap**
+   - **Issue:** The Teacher CBT Studio subject dropdown failed to load subjects for teachers because `loadMetadata` unconditionally queried the administrative catalog (`/api/v1/subjects`), which correctly returns `403 Forbidden` for non-administrators. This left the subject dropdown empty, blocked teachers from creating exams for their assigned classes, and prevented the Gradebook Component Link dropdown from querying cohort components.
+   - **Remediation:** In `apps/web/src/app/dashboard/cbt/exams/page.tsx`, branched subject metadata retrieval on `isAdmin`. Administrators continue to load the school-wide curriculum catalog via `/api/v1/subjects`, while teachers fetch their active teaching assignments via `/api/v1/teacher-assignments/my-assignments`. Deduplicated active assigned subjects by `subject.id`. Scoped class and arm selection to teacher assignments. Provided informative loading, empty, and error UI states, along with explicit prompts when a subject must be selected before gradebook components can be loaded.
+   - **Verification:** 8/8 tests in `cbt-studio.frontend.test.mjs` (2 new tests), full web test suite passing, clean TypeScript check (`tsc --noEmit`), and Next.js production build passing (18/18 static routes).
 
 ---
 

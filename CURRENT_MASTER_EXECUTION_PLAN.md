@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01, DEF-CBT-02 & DEF-CBT-03 Resolved (12/12 Concurrency + 34/34 Penetration + 141/141 Regression across 9 Suites = 187/187 Tests Passing); Stage 5D READY FOR OWNER ACCEPTANCE
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01, DEF-CBT-02, DEF-CBT-03 & DEF-CBT-04 Resolved (12/12 Concurrency + 34/34 Penetration + 143/143 Regression across 9 Suites = 189/189 Tests Passing); Stage 5D READY FOR OWNER ACCEPTANCE
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2537,14 +2537,14 @@ Following the formal closure of Step 5F, two distinct future work items are reco
   - **Stage 5A Status (COMPLETED & VERIFIED):** Multi-tenant and cross-school security penetration suite implemented (`apps/api/test/cbt-multi-tenant-penetration.test.js`, 34/34 passing). Discovered and resolved **DEF-CBT-02: Cross-School Boundary Leakage for SCHOOL_ADMIN** (Checkpoint `e79b8a4e928f16afef83f1bdd038645257d90442`). Active `UserSchoolAccess` checks strictly enforced across CBT authorization pathways.
   - **Stage 5B Status (COMPLETED & VERIFIED):** Concurrency, race condition, and transactional resilience suite implemented (`apps/api/test/cbt-concurrency-resilience.test.js`, 12/12 passing). Discovered and resolved **DEF-CBT-03: Concurrent CBT Examination Lifecycle State Transitions** (Checkpoint `1d629237c6df52f9f3b043bac157615243021b0e`) via atomic PostgreSQL Compare-And-Swap (CAS) `updateMany` queries with strict version and status predicates.
   - **Stage 5C Status (COMPLETED & VERIFIED):** Consolidated Acceptance Ledger reconciled and sealed in canonical design contract. Test totals, database invariants, pre-cleanup backup hash, and build artifacts verified. Stage 5D Owner Manual Browser Acceptance Protocol established with 44 structured test cards across 7 operational areas.
-  - **Total Monorepo CBT Test Suite Count:** **187 / 187 tests passing (100% pass rate)**:
+  - **Total Monorepo CBT Test Suite Count:** **189 / 189 tests passing (100% pass rate)**:
     - Stage 5A Penetration: 34 tests (`cbt-multi-tenant-penetration.test.js`)
     - Stage 5B Concurrency: 12 tests (`cbt-concurrency-resilience.test.js`)
     - Baseline Regression: 141 tests across exactly 9 suites:
       1. CBT Role Authorization: 6 (`cbt-role-authorization.test.js`)
       2. Stage 4 Frontend: 11 (`cbt-stage4.frontend.test.mjs`)
       3. Approval Frontend: 6 (`cbt-approval.frontend.test.mjs`)
-      4. Studio Frontend: 6 (`cbt-studio.frontend.test.mjs`)
+      4. Studio Frontend: 8 (`cbt-studio.frontend.test.mjs` - including DEF-CBT-04 teacher subject loading & scoping)
       5. Runner Frontend: 6 (`cbt-runner.frontend.test.mjs`)
       6. Policy E2E: 26 (`cbt-policy.e2e.test.js`)
       7. Approval E2E: 12 (`cbt-approval.e2e.test.js`)

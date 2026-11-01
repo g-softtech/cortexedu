@@ -192,6 +192,19 @@ const DEFAULT_FORM_DATA: ExamFormData = {
   showScoreImmediate: true,
 };
 
+interface TeacherAssignment {
+  id: string;
+  role: string;
+  status: string;
+  academicYearId?: string;
+  subjectId: string;
+  classId?: string | null;
+  classArmId?: string | null;
+  subject?: { id: string; name: string; code: string };
+  class?: { id: string; name: string; code?: string };
+  classArm?: { id: string; name: string };
+}
+
 export default function CBTExamStudioPage() {
   const router = useRouter();
   const { user, activeWorkspace, isAuthenticated, isLoading: authLoading } = useAuth();
@@ -247,6 +260,9 @@ export default function CBTExamStudioPage() {
   const [academicYears, setAcademicYears] = useState<Array<{ id: string; name: string }>>([]);
   const [terms, setTerms] = useState<Array<{ id: string; name: string; academicYearId: string }>>([]);
   const [subjects, setSubjects] = useState<Array<{ id: string; name: string; code: string }>>([]);
+  const [teacherAssignments, setTeacherAssignments] = useState<TeacherAssignment[]>([]);
+  const [loadingSubjects, setLoadingSubjects] = useState(false);
+  const [subjectsError, setSubjectsError] = useState<string | null>(null);
   const [classes, setClasses] = useState<Array<{ id: string; name: string }>>([]);
   const [classArms, setClassArms] = useState<Array<{ id: string; name: string; classId: string }>>([]);
   const [assessmentComponents, setAssessmentComponents] = useState<Array<{ id: string; title: string; maxScore: number; subjectId?: string; classId?: string | null }>>([]);
@@ -270,9 +286,116 @@ export default function CBTExamStudioPage() {
     );
   }, [user, userRoles]);
 
+  // Scoped Subjects for Create/Edit Modal:
+  // For teachers: if classId is selected, narrow subjects to those taught in that class (if specific).
+  // Deduplicated list.
+  const selectableSubjects = useMemo(() => {
+    if (isAdmin || !teacherAssignments.length) {
+      return subjects;
+    }
+    if (formData.classId) {
+      const assignedSubjectIdsForClass = new Set(
+        teacherAssignments
+          .filter((a) => !a.classId || a.classId === formData.classId)
+          .map((a) => a.subjectId)
+      );
+      if (assignedSubjectIdsForClass.size > 0) {
+        return subjects.filter((s) => assignedSubjectIdsForClass.has(s.id));
+      }
+    }
+    return subjects;
+  }, [isAdmin, subjects, teacherAssignments, formData.classId]);
+
+  // Scoped Classes for Create/Edit Modal:
+  // For teachers: if subjectId is selected, only show classes assigned for that subject.
+  const availableClasses = useMemo(() => {
+    if (isAdmin || !teacherAssignments.length) {
+      return classes;
+    }
+    if (formData.subjectId) {
+      const assignedClassIds = new Set(
+        teacherAssignments
+          .filter((a) => a.subjectId === formData.subjectId && a.classId)
+          .map((a) => a.classId!)
+      );
+      if (assignedClassIds.size > 0) {
+        return classes.filter((c) => assignedClassIds.has(c.id));
+      }
+    }
+    const allAssignedClassIds = new Set(
+      teacherAssignments.filter((a) => a.classId).map((a) => a.classId!)
+    );
+    if (allAssignedClassIds.size > 0) {
+      return classes.filter((c) => allAssignedClassIds.has(c.id));
+    }
+    return classes;
+  }, [isAdmin, classes, teacherAssignments, formData.subjectId]);
+
+  // Scoped Class Arms for Create/Edit Modal:
+  // For teachers: if subjectId and classId are selected, scope to assigned arms.
+  const availableClassArms = useMemo(() => {
+    if (isAdmin || !teacherAssignments.length) {
+      return classArms.filter((a) => !formData.classId || a.classId === formData.classId);
+    }
+    if (formData.subjectId && formData.classId) {
+      const relevantAssignments = teacherAssignments.filter(
+        (a) => a.subjectId === formData.subjectId && a.classId === formData.classId
+      );
+      const specificArmIds = new Set(
+        relevantAssignments.filter((a) => a.classArmId).map((a) => a.classArmId!)
+      );
+      if (specificArmIds.size > 0) {
+        return classArms.filter((a) => a.classId === formData.classId && specificArmIds.has(a.id));
+      }
+    }
+    return classArms.filter((a) => !formData.classId || a.classId === formData.classId);
+  }, [isAdmin, classArms, teacherAssignments, formData.subjectId, formData.classId]);
+
+  // Cascading form updates for subject and class changes
+  const handleSubjectChange = (newSubjectId: string) => {
+    setFormData((prev) => {
+      let nextClassId = prev.classId;
+      if (!isAdmin && teacherAssignments.length > 0 && nextClassId && newSubjectId) {
+        const isValidClass = teacherAssignments.some(
+          (a) => a.subjectId === newSubjectId && (!a.classId || a.classId === nextClassId)
+        );
+        if (!isValidClass) {
+          nextClassId = '';
+        }
+      }
+      return {
+        ...prev,
+        subjectId: newSubjectId,
+        classId: nextClassId,
+        classArmId: '',
+        assessmentComponentId: '',
+      };
+    });
+  };
+
+  const handleClassChange = (newClassId: string) => {
+    setFormData((prev) => {
+      let nextSubjectId = prev.subjectId;
+      if (!isAdmin && teacherAssignments.length > 0 && newClassId && nextSubjectId) {
+        const isValidSubject = teacherAssignments.some(
+          (a) => (!a.classId || a.classId === newClassId) && a.subjectId === nextSubjectId
+        );
+        if (!isValidSubject) {
+          nextSubjectId = '';
+        }
+      }
+      return {
+        ...prev,
+        classId: newClassId,
+        subjectId: nextSubjectId,
+        classArmId: '',
+        assessmentComponentId: '',
+      };
+    });
+  };
 
   const loadApprovalQueue = useCallback(async () => {
-    if (!currentSchoolId) return;
+    if (!currentSchoolId || !isAdmin) return;
     setLoadingQueue(true);
     try {
       const res = await apiFetch<CBTApprovalQueueItem[]>(
@@ -286,29 +409,92 @@ export default function CBTExamStudioPage() {
     } finally {
       setLoadingQueue(false);
     }
-  }, [currentSchoolId]);
+  }, [currentSchoolId, isAdmin]);
 
   // Load Metadata
   const loadMetadata = useCallback(async () => {
     if (!currentSchoolId) return;
+    setLoadingSubjects(true);
+    setSubjectsError(null);
     try {
-      const [yearsRes, subjectsRes, classesRes] = await Promise.all([
+      // Branch between administrator catalog and teacher assigned subjects (DEF-CBT-04)
+      const subjectsFetch = isAdmin
+        ? apiFetch(`api/v1/subjects?schoolId=${currentSchoolId}&status=ACTIVE&limit=100`)
+            .then((res: any) => {
+              const items = Array.isArray(res?.data) ? res.data : (res?.data as any)?.items || [];
+              return {
+                type: 'admin' as const,
+                subjects: items as Array<{ id: string; name: string; code: string }>,
+                assignments: [] as TeacherAssignment[],
+                error: null,
+              };
+            })
+            .catch((err: any) => {
+              console.warn('Failed to load admin subjects:', err?.message);
+              return {
+                type: 'admin' as const,
+                subjects: [] as Array<{ id: string; name: string; code: string }>,
+                assignments: [] as TeacherAssignment[],
+                error: err?.message || 'Failed to load subjects',
+              };
+            })
+        : apiFetch(`api/v1/teacher-assignments/my-assignments?schoolId=${currentSchoolId}`)
+            .then((res: any) => {
+              const rawItems: any[] = Array.isArray(res?.data)
+                ? res.data
+                : Array.isArray((res?.data as any)?.items)
+                ? (res?.data as any).items
+                : [];
+              const activeAssignments: TeacherAssignment[] = rawItems.filter(
+                (a: any) => a.status === 'ACTIVE' && a.subject && a.subject.id
+              );
+              // Deduplicate subjects by subject.id
+              const subjectMap = new Map<string, { id: string; name: string; code: string }>();
+              activeAssignments.forEach((a) => {
+                if (a.subject && !subjectMap.has(a.subject.id)) {
+                  subjectMap.set(a.subject.id, {
+                    id: a.subject.id,
+                    name: a.subject.name,
+                    code: a.subject.code,
+                  });
+                }
+              });
+              return {
+                type: 'teacher' as const,
+                subjects: Array.from(subjectMap.values()),
+                assignments: activeAssignments,
+                error: null,
+              };
+            })
+            .catch((err: any) => {
+              console.warn('Failed to load teacher assignments:', err?.message);
+              return {
+                type: 'teacher' as const,
+                subjects: [] as Array<{ id: string; name: string; code: string }>,
+                assignments: [] as TeacherAssignment[],
+                error: err?.message || 'Failed to load assigned subjects',
+              };
+            });
+
+      const [yearsRes, subjectsResult, classesRes] = await Promise.all([
         apiFetch(`api/v1/academics/years?schoolId=${currentSchoolId}`).catch(() => ({ data: [] })),
-        apiFetch(`api/v1/subjects?schoolId=${currentSchoolId}&status=ACTIVE&limit=100`).catch(() => ({ data: [] })),
+        subjectsFetch,
         apiFetch(`api/v1/academics/classes?schoolId=${currentSchoolId}`).catch(() => ({ data: [] })),
       ]);
 
       const loadedYears = Array.isArray(yearsRes?.data) ? yearsRes.data : (yearsRes?.data as any)?.items || [];
-      const loadedSubjects = Array.isArray(subjectsRes?.data) ? subjectsRes.data : (subjectsRes?.data as any)?.items || [];
       const loadedClasses = Array.isArray(classesRes?.data) ? classesRes.data : (classesRes?.data as any)?.items || [];
 
       if (loadedYears.length > 0) setAcademicYears(loadedYears);
-      if (loadedSubjects.length > 0) setSubjects(loadedSubjects);
       if (loadedClasses.length > 0) {
         setClasses(loadedClasses);
         const allArms = loadedClasses.flatMap((c: any) => c.arms || []);
         setClassArms(allArms);
       }
+
+      setTeacherAssignments(subjectsResult.assignments);
+      setSubjects(subjectsResult.subjects);
+      setSubjectsError(subjectsResult.error);
 
       // Load terms if years available
       if (loadedYears.length > 0) {
@@ -327,11 +513,15 @@ export default function CBTExamStudioPage() {
         .catch(() => {});
 
       // Fetch Approval Queue if administrator
-      loadApprovalQueue();
+      if (isAdmin) {
+        loadApprovalQueue();
+      }
     } catch (err: any) {
       console.warn('Metadata loading warning:', err?.message);
+    } finally {
+      setLoadingSubjects(false);
     }
-  }, [currentSchoolId]);
+  }, [currentSchoolId, isAdmin, loadApprovalQueue]);
 
   // Load Assessment Components dynamically when required parameters are present in formData
   useEffect(() => {
@@ -444,7 +634,7 @@ export default function CBTExamStudioPage() {
       ...DEFAULT_FORM_DATA,
       academicYearId: academicYears[0]?.id || '',
       termId: terms[0]?.id || '',
-      subjectId: subjects[0]?.id || '',
+      subjectId: selectableSubjects[0]?.id || subjects[0]?.id || '',
       startDateTime: new Date(Date.now() + 3600000).toISOString().slice(0, 16),
       endDateTime: new Date(Date.now() + 86400000).toISOString().slice(0, 16),
     });
@@ -2387,26 +2577,52 @@ export default function CBTExamStudioPage() {
                   <label className="form-label">Subject *</label>
                   <select
                     value={formData.subjectId}
-                    onChange={(e) => setFormData({ ...formData, subjectId: e.target.value })}
+                    onChange={(e) => handleSubjectChange(e.target.value)}
                     className="form-control"
                     style={{ width: '100%' }}
+                    disabled={loadingSubjects}
                   >
-                    <option value="">Select Subject...</option>
-                    {subjects.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
+                    {loadingSubjects ? (
+                      <option value="">Loading assigned subjects...</option>
+                    ) : subjectsError ? (
+                      <option value="">Error: {subjectsError}</option>
+                    ) : selectableSubjects.length === 0 ? (
+                      <option value="">
+                        {isAdmin
+                          ? 'No active subjects found'
+                          : 'No subjects assigned to your profile in this school'}
+                      </option>
+                    ) : (
+                      <option value="">Select Subject...</option>
+                    )}
+                    {selectableSubjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.code})
+                      </option>
+                    ))}
                   </select>
-                  {formErrors.subjectId && <span style={{ color: 'var(--danger-text)', fontSize: '0.75rem' }}>{formErrors.subjectId}</span>}
+                  {formErrors.subjectId && (
+                    <span style={{ color: 'var(--danger-text)', fontSize: '0.75rem' }}>
+                      {formErrors.subjectId}
+                    </span>
+                  )}
+                  {!isAdmin && selectableSubjects.length === 0 && !loadingSubjects && !subjectsError && (
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.72rem', marginTop: '0.25rem', display: 'block' }}>
+                      Contact your school administrator to assign subjects to your teacher profile.
+                    </span>
+                  )}
                 </div>
 
                 <div>
                   <label className="form-label">Class Cohort (Optional)</label>
                   <select
                     value={formData.classId}
-                    onChange={(e) => setFormData({ ...formData, classId: e.target.value })}
+                    onChange={(e) => handleClassChange(e.target.value)}
                     className="form-control"
                     style={{ width: '100%' }}
                   >
-                    <option value="">All Classes / School-wide</option>
-                    {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    <option value="">{isAdmin ? 'All Classes / School-wide' : 'All Assigned Classes'}</option>
+                    {availableClasses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
               </div>
@@ -2421,7 +2637,7 @@ export default function CBTExamStudioPage() {
                     style={{ width: '100%' }}
                   >
                     <option value="">All Class Arms</option>
-                    {classArms.filter((a) => !formData.classId || a.classId === formData.classId).map((a) => (
+                    {availableClassArms.map((a) => (
                       <option key={a.id} value={a.id}>{a.name}</option>
                     ))}
                   </select>
@@ -2438,6 +2654,8 @@ export default function CBTExamStudioPage() {
                   >
                     {loadingComponents ? (
                       <option value="">Loading assessment components...</option>
+                    ) : !formData.subjectId ? (
+                      <option value="">Select a Subject above to view Gradebook components</option>
                     ) : !formData.classId ? (
                       <option value="">Select a Class Cohort above to view Gradebook components</option>
                     ) : componentError ? (
@@ -2684,8 +2902,8 @@ export default function CBTExamStudioPage() {
                     className="form-control"
                     style={{ width: '100%' }}
                   >
-                    <option value="">All Classes / School-wide</option>
-                    {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    <option value="">{isAdmin ? 'All Classes / School-wide' : 'All Assigned Classes'}</option>
+                    {availableClasses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
 
@@ -2698,7 +2916,7 @@ export default function CBTExamStudioPage() {
                     style={{ width: '100%' }}
                   >
                     <option value="">All Class Arms</option>
-                    {classArms.filter((a) => !formData.classId || a.classId === formData.classId).map((a) => (
+                    {availableClassArms.map((a) => (
                       <option key={a.id} value={a.id}>{a.name}</option>
                     ))}
                   </select>
@@ -2715,6 +2933,8 @@ export default function CBTExamStudioPage() {
                   >
                     {loadingComponents ? (
                       <option value="">Loading assessment components...</option>
+                    ) : !formData.subjectId ? (
+                      <option value="">Select a Subject above to view Gradebook components</option>
                     ) : !formData.classId ? (
                       <option value="">Select a Class Cohort above to view Gradebook components</option>
                     ) : componentError ? (

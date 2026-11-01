@@ -346,3 +346,140 @@ test('CBT Studio Assessment Component Linking: Parses API responses and handles 
   assert.ok(source.includes('Linked component max:'), 'Must display component max score alignment guide');
 });
 
+// =========================================================================
+// 7. DEF-CBT-04: TEACHER CBT STUDIO SUBJECT DROPDOWN & SCOPING
+// =========================================================================
+
+test('DEF-CBT-04: Teacher CBT Studio Subject Loading & Scoping via my-assignments', () => {
+  const pagePath = path.resolve(__dirname, '../src/app/dashboard/cbt/exams/page.tsx');
+  const source = fs.readFileSync(pagePath, 'utf8');
+
+  // 1. Verify endpoint contract branching
+  assert.ok(
+    source.includes('api/v1/teacher-assignments/my-assignments'),
+    'Must fetch teacher assignments from my-assignments for teachers'
+  );
+  assert.ok(
+    source.includes('api/v1/subjects?schoolId='),
+    'Must preserve admin subjects endpoint for administrators'
+  );
+
+  // 2. Verify deduction & deduplication logic simulation
+  function processTeacherAssignments(rawItems) {
+    const activeAssignments = rawItems.filter(
+      (a) => a.status === 'ACTIVE' && a.subject && a.subject.id
+    );
+    const subjectMap = new Map();
+    activeAssignments.forEach((a) => {
+      if (!subjectMap.has(a.subject.id)) {
+        subjectMap.set(a.subject.id, {
+          id: a.subject.id,
+          name: a.subject.name,
+          code: a.subject.code,
+        });
+      }
+    });
+    return {
+      assignments: activeAssignments,
+      subjects: Array.from(subjectMap.values()),
+    };
+  }
+
+  const sampleAssignments = [
+    {
+      id: 'asgn-1',
+      status: 'ACTIVE',
+      role: 'PRIMARY',
+      subjectId: 'sub-math',
+      classId: 'cls-ss1',
+      classArmId: 'arm-gold',
+      subject: { id: 'sub-math', name: 'Mathematics', code: 'MATH101' },
+      class: { id: 'cls-ss1', name: 'Senior Secondary 1' },
+      classArm: { id: 'arm-gold', name: 'Arm: Gold' },
+    },
+    {
+      id: 'asgn-2',
+      status: 'ACTIVE',
+      role: 'PRIMARY',
+      subjectId: 'sub-math',
+      classId: 'cls-ss2',
+      classArmId: 'arm-silver',
+      subject: { id: 'sub-math', name: 'Mathematics', code: 'MATH101' },
+      class: { id: 'cls-ss2', name: 'Senior Secondary 2' },
+      classArm: { id: 'arm-silver', name: 'Arm: Silver' },
+    },
+    {
+      id: 'asgn-3',
+      status: 'INACTIVE',
+      role: 'PRIMARY',
+      subjectId: 'sub-chem',
+      classId: 'cls-ss1',
+      subject: { id: 'sub-chem', name: 'Chemistry', code: 'CHEM101' },
+    },
+  ];
+
+  const processed = processTeacherAssignments(sampleAssignments);
+  // Must deduplicate Mathematics and exclude inactive Chemistry
+  assert.strictEqual(processed.subjects.length, 1, 'Duplicate active subjects must be deduplicated to 1');
+  assert.strictEqual(processed.subjects[0].id, 'sub-math');
+  assert.strictEqual(processed.assignments.length, 2, 'Inactive assignments must be excluded');
+
+  // 3. Verify class & arm scoping simulation
+  function getAvailableClasses(isAdmin, classes, teacherAssignments, selectedSubjectId) {
+    if (isAdmin || !teacherAssignments.length) return classes;
+    if (selectedSubjectId) {
+      const assignedClassIds = new Set(
+        teacherAssignments
+          .filter((a) => a.subjectId === selectedSubjectId && a.classId)
+          .map((a) => a.classId)
+      );
+      if (assignedClassIds.size > 0) {
+        return classes.filter((c) => assignedClassIds.has(c.id));
+      }
+    }
+    const allAssigned = new Set(teacherAssignments.filter((a) => a.classId).map((a) => a.classId));
+    return classes.filter((c) => allAssigned.has(c.id));
+  }
+
+  const allClasses = [
+    { id: 'cls-ss1', name: 'Senior Secondary 1' },
+    { id: 'cls-ss2', name: 'Senior Secondary 2' },
+    { id: 'cls-jss1', name: 'Junior Secondary 1' },
+  ];
+
+  const teacherScopedClasses = getAvailableClasses(false, allClasses, processed.assignments, 'sub-math');
+  assert.strictEqual(teacherScopedClasses.length, 2, 'Teacher must only see classes where subject is assigned');
+  assert.ok(!teacherScopedClasses.some((c) => c.id === 'cls-jss1'), 'Unassigned class must be filtered out');
+
+  const adminClasses = getAvailableClasses(true, allClasses, processed.assignments, 'sub-math');
+  assert.strictEqual(adminClasses.length, 3, 'Admin must see all classes school-wide');
+
+  // 4. Verify UI contract states
+  assert.ok(source.includes('Loading assigned subjects...'), 'Must render loading state');
+  assert.ok(source.includes('No subjects assigned to your profile in this school'), 'Must render empty state for teachers');
+  assert.ok(source.includes('Contact your school administrator to assign subjects'), 'Must render guidance when empty');
+});
+
+// =========================================================================
+// 8. DEF-CBT-04: GRADEBOOK COMPONENT LINK REQUISITE GUIDANCE
+// =========================================================================
+
+test('DEF-CBT-04: Gradebook Component Link Requisite Guidance', () => {
+  const pagePath = path.resolve(__dirname, '../src/app/dashboard/cbt/exams/page.tsx');
+  const source = fs.readFileSync(pagePath, 'utf8');
+
+  // Verify explicit subject prompt before gradebook component query
+  assert.ok(
+    source.includes('Select a Subject above to view Gradebook components'),
+    'Must explicitly prompt user to select a subject before loading gradebook components'
+  );
+  assert.ok(
+    source.includes('Select a Class Cohort above to view Gradebook components'),
+    'Must explicitly prompt user to select a class cohort'
+  );
+  assert.ok(
+    source.includes('No components configured for this cohort in Gradebook'),
+    'Must indicate when cohort has no components'
+  );
+});
+

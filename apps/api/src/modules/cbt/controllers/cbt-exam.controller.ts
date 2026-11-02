@@ -219,16 +219,26 @@ export class CBTExamController {
   async closeExam(
     @Req() req: any,
     @Param("id") id: string,
-    @Body() body: { schoolId?: string },
+    @Body()
+    body?: {
+      schoolId?: string;
+      forceClose?: boolean;
+      reason?: string;
+      expectedVersion?: number;
+    },
     @Query("schoolId") querySchoolId?: string
   ) {
-    const schoolId = body.schoolId || querySchoolId;
+    const schoolId = body?.schoolId || querySchoolId;
     if (!schoolId) {
       throw new BadRequestException(
         "Parameter 'schoolId' is required in request body or query."
       );
     }
-    const data = await this.examService.closeExam(req.user.sub, schoolId, id);
+    const data = await this.examService.closeExam(req.user.sub, schoolId, id, {
+      forceClose: body?.forceClose,
+      reason: body?.reason,
+      expectedVersion: body?.expectedVersion,
+    });
     return { success: true, data };
   }
 }

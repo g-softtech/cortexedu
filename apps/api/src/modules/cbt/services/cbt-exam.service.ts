@@ -494,8 +494,18 @@ export class CBTExamService {
 
   /**
    * Transition exam to CLOSED status.
+   * Supports normal closure (safeguarded against active attempts) and administrative force-closure.
    */
-  async closeExam(userId: string, schoolId: string, examId: string) {
+  async closeExam(
+    userId: string,
+    schoolId: string,
+    examId: string,
+    options?: {
+      forceClose?: boolean;
+      reason?: string;
+      expectedVersion?: number;
+    }
+  ) {
     const auth = await this.authorizeUser(userId, schoolId);
     const exam = await this.repo.findExamById(examId);
 
@@ -503,41 +513,99 @@ export class CBTExamService {
       throw new NotFoundException("CBT exam not found.");
     }
 
-    if (!auth.isAdmin) {
-      if (exam.authorId !== auth.staffProfileId) {
-        throw new ForbiddenException("Only the author or an administrator can close this exam.");
-      }
-      const assignment = await this.repo.findPrimaryTeacherAssignment({
-        tenantId: auth.tenantId,
-        schoolId: auth.schoolId,
-        userId,
-        academicYearId: exam.academicYearId,
-        subjectId: exam.subjectId,
-        classId: exam.classId,
-        classArmId: exam.classArmId,
-      });
-      if (!assignment) {
+    if (options?.forceClose) {
+      // 1. Force closure restricted to authorized administrative authority
+      if (!auth.isAdmin) {
         throw new ForbiddenException({
-          code: "PRIMARY_TEACHER_ASSIGNMENT_REQUIRED",
-          message: "You no longer hold an active primary teacher assignment for this cohort.",
+          code: "ADMINISTRATIVE_AUTHORITY_REQUIRED",
+          message: "Only administrators can force-close examinations with active attempts.",
         });
+      }
+      // 2. Mandatory reason verification (minimum 5 non-whitespace characters)
+      if (!options.reason || options.reason.trim().length < 5) {
+        throw new BadRequestException({
+          code: "FORCED_CLOSURE_REASON_REQUIRED",
+          message: "A meaningful justification (at least 5 characters) is strictly required for forced examination cutoff.",
+        });
+      }
+    } else {
+      // 3. Normal closure permissions: author or administrator with primary teacher assignment check
+      if (!auth.isAdmin) {
+        if (exam.authorId !== auth.staffProfileId) {
+          throw new ForbiddenException("Only the author or an administrator can close this exam.");
+        }
+        const assignment = await this.repo.findPrimaryTeacherAssignment({
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          userId,
+          academicYearId: exam.academicYearId,
+          subjectId: exam.subjectId,
+          classId: exam.classId,
+          classArmId: exam.classArmId,
+        });
+        if (!assignment) {
+          throw new ForbiddenException({
+            code: "PRIMARY_TEACHER_ASSIGNMENT_REQUIRED",
+            message: "You no longer hold an active primary teacher assignment for this cohort.",
+          });
+        }
       }
     }
 
-    if (exam.status === CBTExamStatus.CLOSED) {
-      throw new ConflictException("Exam is already closed.");
-    }
     if (exam.status === CBTExamStatus.DRAFT) {
       throw new BadRequestException("Cannot close a draft exam. Delete or archive it instead.");
     }
 
     const actorRole = auth.role || (auth.isAdmin ? "SCHOOL_ADMIN" : "TEACHER");
-    const closed = await this.repo.closeExam({
-      examId,
-      actorUserId: userId,
-      actorRole,
-    });
-    this.logger.log(`[CBT AUDIT] Exam closed: ${examId} by user ${userId} (${actorRole})`);
+    const closed = await this.executeWithRetry(() =>
+      this.repo.closeExam({
+        examId,
+        actorUserId: userId,
+        actorRole,
+        forceClose: options?.forceClose,
+        reason: options?.reason,
+        expectedVersion: options?.expectedVersion,
+      })
+    );
+
+    this.logger.log(`[CBT AUDIT] Exam closed: ${examId} by user ${userId} (${actorRole}) forceClose=${!!options?.forceClose}`);
     return closed;
+  }
+
+  /**
+   * Bounded retry wrapper for transient PostgreSQL concurrency errors.
+   * Catches 40P01 (deadlock_detected) and 40001 (serialization_failure).
+   */
+  private async executeWithRetry<T>(
+    operation: () => Promise<T>,
+    maxRetries = 3
+  ): Promise<T> {
+    let attempt = 0;
+    while (true) {
+      try {
+        return await operation();
+      } catch (err: any) {
+        attempt++;
+        const isDeadlock =
+          err?.code === "40P01" ||
+          err?.message?.includes("deadlock detected") ||
+          err?.meta?.code === "40P01";
+        const isSerialization =
+          err?.code === "40001" ||
+          err?.message?.includes("could not serialize access") ||
+          err?.meta?.code === "40001";
+
+        if ((isDeadlock || isSerialization) && attempt < maxRetries) {
+          const backoffMs =
+            50 * Math.pow(2, attempt) + Math.floor(Math.random() * 25);
+          this.logger.warn(
+            `[CONCURRENCY RETRY] Transient DB error (${err?.code}). Retrying attempt ${attempt}/${maxRetries} after ${backoffMs}ms...`
+          );
+          await new Promise((res) => setTimeout(res, backoffMs));
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 }

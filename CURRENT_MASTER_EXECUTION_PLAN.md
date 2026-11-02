@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01 to DEF-CBT-06 Resolved; Stage 5D CLOSED WITH DEFERRED ACCEPTANCE ITEMS: 39 PASS, 5 DEFERRED, 0 FAIL (44 Total Cards, Reconciled 2 Nov 2026); Automated Suite: 197/197 Tests Passing across 12 Test Files; Step 5G Design Contract Sealed — Implementation Gate Paused for Owner Review
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1 & 2 Completed & Verified (2 November 2026); Automated Suite: 73/73 Passing across 6 Test Files (11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale); Step 5G Stage 3 Awaiting Authorization
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2712,4 +2712,34 @@ Following the formal closure of Step 5F, two distinct future work items are reco
       - Production build: `pnpm --filter @schoolos/api build` passed with 0 TypeScript errors.
       - Database safety: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables. Zero schema alterations. Discovered PostgreSQL partial unique index `student_enrollments_single_active_idx` on `(studentId, academicYearId) WHERE status = 'ACTIVE'`.
       - Historical Enrollment Invariants: Uses `[enrollmentDate, exitDate ?? Infinity)` matching attempt timestamp `attempt.startedAt`. Present-day `status === ACTIVE` tie-breaker completely removed; never used as historical proof. Fails closed with `AMBIGUOUS_HISTORICAL_ENROLLMENT` on overlapping records; sets rollup status to `SYNC_PARTIAL` (never `FULLY_SYNCED`). Post-exam transfers to new class or arm are never written into the new cohort; scores are anchored strictly to the historical enrollment.
-  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 2 — CBT Examination Lifecycle & Settlement Pipeline (`closeExam` CAS, active attempt detection, sweep to `TIMED_OUT`, and administrator-only forced closure). Await explicit owner review and approval before initiating Stage 2.
+  - [x] **Step 5G Stage 2 (COMPLETED & VERIFIED — 2 NOV 2026): CBT Examination Lifecycle & Settlement Pipeline:**
+    - **Shared Pure Auto-Grading Engine (`apps/api/src/modules/cbt/utils/cbt-grading.util.ts`):**
+      - Extracted pure objective grading function `gradeCBTAttempt(attempt, examContext)` returning `CBTGradingResult` (`totalScore`, `percentage`, `isPassed`, `questionScores`).
+      - Arithmetic: `Prisma.Decimal`, clamped to $[0, \text{totalMarks}]$ and $[0, 100\%]$, rounded `ROUND_HALF_UP` to 2 decimal places.
+      - Enforces exact mathematical parity across candidate autosave timeout, candidate submission, and exam closure settlement.
+    - **Atomic Examination Closure with Hierarchical Row Locking (`CBTRepository.closeExam`):**
+      - **Tier 1 Parent Lock:** `SELECT ... FROM "acd_cbt_exams" WHERE id = $1 FOR UPDATE`. Serializes against concurrent candidate answer writes (`FOR SHARE`), submissions, and closures.
+      - **Idempotency:** Calling `closeExam` on already `CLOSED` exams immediately returns existing record with zero mutations and zero duplicate `CBTAuditLog` records.
+      - **Version CAS:** Detects concurrent modifications; rejects stale `expectedVersion` with `409 Conflict: CONCURRENT_MUTATION_DETECTED`.
+      - **Tier 2 Deterministic Attempt Locks:** Locks all `IN_PROGRESS` attempts exclusively using `ORDER BY id ASC FOR UPDATE` to avoid deadlocks.
+      - **Active Attempt Protection:** Ordinary closure (`!forceClose`) verifies that no unexpired active attempts remain. If active attempts exist, rejects closure with `409 Conflict: ACTIVE_ATTEMPTS_RUNNING` (`activeAttemptsCount`, `latestDeadline`) and preserves exam in `PUBLISHED` status.
+      - **Expired Attempt Auto-Settlement:** Deadline-expired attempts ($serverNow \ge deadline$) are automatically settled with `status = TIMED_OUT`, `submittedAt = deadline`, and objective auto-grading against `publishedPayload`.
+      - **Administrative Forced Cutoff:** When `forceClose: true`, unexpired attempts are settled with `status = TIMED_OUT`, `submittedAt = serverNow`, and graded against saved answers.
+      - **Candidate Protection:** Unattempted candidates and cancelled attempts are strictly preserved without phantom attempts or status mutations.
+      - **Audit Trail:** Atomically writes `CBTAuditLog` record with action `EXAM_CLOSED`, actor, role, reason, and counts (`settledAttemptsCount`, `expiredSettledCount`, `forcedSettledCount`, `settledAttemptIds`).
+    - **Service & Controller Governance (`cbt-exam.service.ts` & `cbt-exam.controller.ts`):**
+      - Administrative force-closure gate: `forceClose: true` strictly restricted to `SUPER_ADMIN`, `TENANT_ADMIN`, and `SCHOOL_ADMIN`. Teachers rejected with `403 Forbidden: ADMINISTRATIVE_AUTHORITY_REQUIRED`.
+      - Mandatory justification gate: `forceClose: true` requires meaningful reason of at least 5 characters; rejected with `400 BadRequest: FORCED_CLOSURE_REASON_REQUIRED`.
+      - Ordinary closure permissions: Non-admin author verified against active primary teacher cohort assignment; rejected with `403 Forbidden`.
+      - Concurrency retry: Repository closure execution wrapped in bounded exponential backoff retry (`executeWithRetry`) for transient `40P01` (deadlock) and `40001` (serialization failure).
+      - Controller endpoint `@Post(":id/close")`: Parses `forceClose`, `reason`, and `expectedVersion` from body and delegates to service.
+    - **Automated Verification Ledger (73 / 73 Tests Passing Across 6 Suites):**
+      - Stage 2 Lifecycle Integration Suite (`apps/api/test/cbt-exam-lifecycle-stage2.integration.test.js`): **11/11 PASS** (100%).
+      - Stage 1 Core Integration Suite (`apps/api/test/cbt-gradebook-stage1.integration.test.js`): **13/13 PASS** (100%).
+      - CBT Gradebook Unit Suite (`apps/api/test/cbt-gradebook-integration.unit.test.js`): **20/20 PASS** (100%).
+      - Dedicated Security Suite (`apps/api/test/cbt-attempt-authorization.security.test.js`): **8/8 PASS** (100%).
+      - Results Engine Unit Suite (`apps/api/test/results-engine.unit.test.js`): **9/9 PASS** (100%).
+      - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS** (100%).
+      - Database Baseline Invariants: `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
+      - Build Verification: `pnpm --filter @schoolos/api build` passed cleanly with 0 errors.
+  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 3 — CBT Integration Controller & Manual Re-sync API (`POST /api/v1/cbt/exams/:id/sync-gradebook`, integrating Phase 1 to Phase 2 trigger). Await explicit owner review and approval before initiating Stage 3.

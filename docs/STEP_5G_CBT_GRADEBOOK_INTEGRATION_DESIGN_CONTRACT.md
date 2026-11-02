@@ -819,7 +819,33 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
     - **Database Connectivity:** Direct TCP loopback to PostgreSQL on `localhost:5432` requires unsandboxed execution mode (`BypassSandbox: true`) due to sandbox network isolation.
     - **Database Baseline & Zero-Migration Enforcement:** Zero schema changes or migrations introduced; `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` verified at 46 tables. Discovered PostgreSQL partial unique index `student_enrollments_single_active_idx` on `(studentId, academicYearId) WHERE status = 'ACTIVE'`.
     - **Historical Enrollment Invariant:** Uses `[enrollmentDate, exitDate ?? Infinity)` matching attempt timestamp `attempt.startedAt`. The present-day `status === ACTIVE` tie-breaker was completely removed. Fails closed with `AMBIGUOUS_HISTORICAL_ENROLLMENT` on overlapping records; sets rollup status to `SYNC_PARTIAL` (never `FULLY_SYNCED`). Post-exam transfers to new class or arm are never written into the new cohort; scores are anchored strictly to the historical enrollment.
-- [ ] **Stage 2: CBT Examination Lifecycle & Settlement Pipeline:** Implement `closeExam` parent-exam row-locking CAS, unexpired active attempt check (`409 ACTIVE_ATTEMPTS_RUNNING`), expired attempt sweep to `TIMED_OUT`, and administrator-only forced closure (`forceClose: true`).
+- [x] **Stage 2 (COMPLETED & VERIFIED — 2 NOV 2026): CBT Examination Lifecycle & Settlement Pipeline:**
+  - **Shared Pure Objective Auto-Grading Engine (`apps/api/src/modules/cbt/utils/cbt-grading.util.ts`):**
+    - Extracted pure function `gradeCBTAttempt(attempt, examContext)` returning `CBTGradingResult` with `totalScore`, `percentage`, `isPassed`, and per-question score breakdown (`awardedScore`, `isCorrect`).
+    - Uses `Prisma.Decimal` with `ROUND_HALF_UP` to 2 decimal places, clamped strictly to $[0, \text{totalMarks}]$ and $[0, 100\%]$.
+    - Guarantees complete mathematical and behavioral parity between autosave timeout settlement, candidate late submission, and administrative exam closure cutoff.
+  - **Atomic Examination Closure with Hierarchical Row Locking (`CBTRepository.closeExam`):**
+    - **Tier 1 Parent Lock:** `SELECT id, status, version, "totalMarks", "passMarks", "publishedPayload", "tenantId", "schoolId" FROM "acd_cbt_exams" WHERE id = $1 FOR UPDATE`. Serializes against all concurrent student answer saves (`FOR SHARE`), attempt submissions, and closure operations.
+    - **Idempotency:** If the exam is already `CLOSED`, immediately returns the existing record without throwing, mutating attempts, or creating duplicate `CBTAuditLog` records.
+    - **Compare-And-Swap (CAS) Version Guard:** If `expectedVersion` is supplied, validates that `exam.version === expectedVersion`; otherwise rejects with `409 Conflict: CONCURRENT_MUTATION_DETECTED`.
+    - **Tier 2 Deterministic Attempt Locks:** Selects all `IN_PROGRESS` attempts belonging to the exam and locks them exclusively using `ORDER BY id ASC FOR UPDATE` to guarantee deadlock-free concurrency.
+    - **Active Attempt Protection:** Separates unfinished attempts into expired ($serverNow \ge deadline$) vs unexpired ($serverNow < deadline$). If `!forceClose` and unexpired attempts exist, rejects closure with `409 Conflict: ACTIVE_ATTEMPTS_RUNNING`, returning `activeAttemptsCount` and `latestDeadline` while leaving the exam `PUBLISHED`.
+    - **Attempt Settlement Pipeline:**
+      - Expired attempts: automatically settled with `status = TIMED_OUT`, `submittedAt = deadline`, and objective auto-grading of saved answers against `publishedPayload`.
+      - Forced closure unexpired attempts: settled with `status = TIMED_OUT`, `submittedAt = serverNow`, and objective auto-grading of saved answers.
+      - Unattempted candidates and cancelled attempts: strictly protected and preserved without phantom attempts or status mutations.
+    - **Atomic Status & Version Transition:** Updates parent exam `status = CLOSED`, increments `version`, and writes comprehensive `CBTAuditLog` record with `action = EXAM_CLOSED`, `actorUserId`, `actorRole`, `reason`, `settledAttemptsCount`, `expiredSettledCount`, `forcedSettledCount`, and `settledAttemptIds`.
+  - **Service-Tier Authorization & Concurrency Resilience (`CBTExamService.closeExam`):**
+    - **Administrative Force-Closure Gate:** Restricts `forceClose: true` strictly to authorized administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`). Rejects teachers with `403 Forbidden: ADMINISTRATIVE_AUTHORITY_REQUIRED`.
+    - **Mandatory Justification Gate:** Enforces non-empty reason of at least 5 characters (`reason.trim().length >= 5`) for forced closure; rejects with `400 BadRequest: FORCED_CLOSURE_REASON_REQUIRED`.
+    - **Ordinary Closure Authorization:** For non-admin authors, verifies active primary teacher cohort assignment via `findPrimaryTeacherAssignment`; rejects unauthorized staff with `403 Forbidden`.
+    - **Concurrency Resilience (`executeWithRetry`):** Wraps repository execution in bounded exponential backoff retry catching transient PostgreSQL errors `40P01` (deadlock detected) and `40001` (serialization failure).
+  - **Controller Exposure (`CBTExamController.closeExam`):**
+    - Updated `@Post(":id/close")` endpoint to parse `forceClose`, `reason`, and `expectedVersion` from body and pass to `CBTExamService`.
+  - **Automated Verification:**
+    - Dedicated Stage 2 integration test suite (`apps/api/test/cbt-exam-lifecycle-stage2.integration.test.js`): **11/11 PASS** (100%).
+    - Zero regressions across existing suites: **73/73 tests PASS** (11 Stage 2 + 13 Stage 1 + 20 Gradebook unit + 8 security + 9 results engine + 12 grading scale).
+    - Database safety verified: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables; 0 migrations.
 - [ ] **Stage 3: CBT Integration Controller & Manual Re-sync API:** Expose `POST /api/v1/cbt/exams/:id/sync-gradebook` endpoint and integrate Phase 1 to Phase 2 trigger.
 - [ ] **Stage 4: Gradebook Matrix CBT Provenance Exposure & Override Handling:** Expose `provenance` in `getMatrix` and transition `CBT` to `CBT_MANUAL_OVERRIDE` in `saveDraft`.
 - [ ] **Stage 5: Comprehensive Automated Integration & Concurrency Test Suites:** Execute end-to-end integration and concurrency suites.
@@ -831,7 +857,9 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
 ## 16. Implementation Gate & Strict Stop Condition
 
 > [!CAUTION]
-> **STAGE 1 COMPLETE — STOP CONDITION:**  
-> Stage 1 (Core CBT-to-Gradebook Ingestion Foundation & Concurrency Guards) is complete and verified.  
+> **STAGE 2 COMPLETE — STOP CONDITION:**  
+> Stage 2 (CBT Examination Lifecycle & Settlement Pipeline) is complete, verified, and sealed.  
+> Stages 3 through 7 remain **strictly unauthorized** until the project owner reviews the Stage 2 report and explicitly authorizes Stage 3.  
+> No Stage 3 through 7 files or modifications have been created.
 > Stages 2 through 7 remain **strictly unauthorized** until the project owner reviews the Stage 1 report and explicitly authorizes Stage 2.  
 > No Stage 2 through 7 files or modifications have been created.

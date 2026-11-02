@@ -18,6 +18,7 @@ import {
   AssignmentStatus,
   PlatformRole,
 } from "@schoolos/database";
+import { gradeCBTAttempt } from "../utils/cbt-grading.util.js";
 
 export interface TeacherAssignmentLookupParams {
   tenantId: string;
@@ -939,7 +940,8 @@ export class CBTRepository {
   }
 
   /**
-   * Transition exam to CLOSED with CAS protection and audit logging.
+   * Transition exam to CLOSED with Tier 1/Tier 2 parent-exam locking,
+   * active attempt sweep to TIMED_OUT, force-close handling, and audit logging.
    */
   async closeExam(
     examIdOrParams:
@@ -948,6 +950,8 @@ export class CBTRepository {
           examId: string;
           actorUserId?: string;
           actorRole?: string;
+          forceClose?: boolean;
+          reason?: string;
           expectedVersion?: number;
         },
     legacyActorUserId?: string,
@@ -959,24 +963,42 @@ export class CBTRepository {
       ? examIdOrParams.actorUserId
       : legacyActorUserId;
     const actorRole = isObject ? examIdOrParams.actorRole : legacyActorRole;
+    const forceClose = isObject ? !!examIdOrParams.forceClose : false;
+    const reason = isObject ? examIdOrParams.reason : undefined;
     const expectedVersion = isObject
       ? examIdOrParams.expectedVersion
       : undefined;
 
     return db.$transaction(async (tx) => {
-      const exam = await tx.cBTExam.findUnique({
-        where: { id: examId },
-        select: {
-          id: true,
-          tenantId: true,
-          schoolId: true,
-          status: true,
-          version: true,
-        },
-      });
+      // 1. Tier 1 Exclusive Row Lock on Parent Exam
+      // Serializes against all concurrent operations
+      const lockedExams: any[] = await tx.$queryRawUnsafe(
+        `SELECT id, status, version, "totalMarks", "passMarks", "publishedPayload", "tenantId", "schoolId"
+         FROM "acd_cbt_exams"
+         WHERE id = $1
+         FOR UPDATE`,
+        examId
+      );
 
-      if (!exam) {
-        throw new NotFoundException("CBT exam not found.");
+      if (!lockedExams || lockedExams.length === 0) {
+        throw new NotFoundException({
+          code: "CBT_EXAM_NOT_FOUND",
+          message: "CBT exam not found.",
+        });
+      }
+
+      const exam = lockedExams[0];
+
+      // Idempotency: if already CLOSED, return existing record without mutation
+      if (exam.status === CBTExamStatus.CLOSED) {
+        return {
+          id: exam.id,
+          status: CBTExamStatus.CLOSED,
+          version: exam.version,
+          message: "Exam is already closed.",
+          settledAttemptsCount: 0,
+          forcedSettledCount: 0,
+        };
       }
 
       if (exam.status !== CBTExamStatus.PUBLISHED) {
@@ -997,7 +1019,109 @@ export class CBTRepository {
         });
       }
 
-      const updated = await tx.cBTExam.update({
+      const serverNow = new Date();
+
+      // 2. Tier 2 Exclusive Lock on all unfinished attempts in deterministic order (ORDER BY id ASC)
+      const unfinishedAttempts = await tx.cBTAttempt.findMany({
+        where: {
+          examId,
+          status: CBTAttemptStatus.IN_PROGRESS,
+        },
+        include: {
+          answers: true,
+        },
+        orderBy: {
+          id: "asc",
+        },
+      });
+
+      if (unfinishedAttempts.length > 0) {
+        const attemptIds = unfinishedAttempts.map((a) => a.id);
+        await tx.$queryRawUnsafe(
+          `SELECT id FROM "acd_cbt_attempts" WHERE id = ANY($1::text[]) ORDER BY id ASC FOR UPDATE`,
+          attemptIds
+        );
+      }
+
+      // Categorize unfinished attempts: expired vs unexpired
+      const expiredAttempts: typeof unfinishedAttempts = [];
+      const unexpiredAttempts: typeof unfinishedAttempts = [];
+
+      for (const att of unfinishedAttempts) {
+        if (serverNow.getTime() >= new Date(att.deadline).getTime()) {
+          expiredAttempts.push(att);
+        } else {
+          unexpiredAttempts.push(att);
+        }
+      }
+
+      // Ordinary closure guard: If not forceClose and active unexpired attempts remain, reject with 409
+      if (!forceClose && unexpiredAttempts.length > 0) {
+        const latestDeadline = new Date(
+          Math.max(...unexpiredAttempts.map((a) => new Date(a.deadline).getTime()))
+        );
+        throw new ConflictException({
+          code: "ACTIVE_ATTEMPTS_RUNNING",
+          message: `Cannot close examination: ${unexpiredAttempts.length} candidate(s) currently have active sittings with remaining time. Closure cannot proceed until student deadlines expire or attempts are finalized.`,
+          activeAttemptsCount: unexpiredAttempts.length,
+          latestDeadline: latestDeadline.toISOString(),
+        });
+      }
+
+      // Settle attempts
+      // Expired attempts settled at deadline; forced attempts settled at serverNow
+      const attemptsToSettle = [
+        ...expiredAttempts.map((a) => ({ attempt: a, submittedAt: a.deadline, isForced: false })),
+        ...(forceClose
+          ? unexpiredAttempts.map((a) => ({ attempt: a, submittedAt: serverNow, isForced: true }))
+          : []),
+      ];
+
+      const settledAttemptIds: string[] = [];
+
+      for (const { attempt, submittedAt, isForced } of attemptsToSettle) {
+        // Grade answers against publishedPayload
+        const grading = gradeCBTAttempt(attempt, exam);
+
+        // Update attempt status to TIMED_OUT
+        await tx.cBTAttempt.update({
+          where: { id: attempt.id },
+          data: {
+            status: CBTAttemptStatus.TIMED_OUT,
+            submittedAt,
+            totalScore: grading.totalScore,
+            percentage: grading.percentage,
+            isPassed: grading.isPassed,
+          },
+        });
+
+        // Upsert answers awardedScore and isCorrect
+        for (const qs of grading.questionScores) {
+          await tx.cBTAttemptAnswer.upsert({
+            where: {
+              attemptId_questionId: {
+                attemptId: attempt.id,
+                questionId: qs.questionId,
+              },
+            },
+            create: {
+              attemptId: attempt.id,
+              questionId: qs.questionId,
+              awardedScore: qs.awardedScore,
+              isCorrect: qs.isCorrect,
+            },
+            update: {
+              awardedScore: qs.awardedScore,
+              isCorrect: qs.isCorrect,
+            },
+          });
+        }
+
+        settledAttemptIds.push(attempt.id);
+      }
+
+      // 3. Atomically transition parent exam to CLOSED
+      const updatedExam = await tx.cBTExam.update({
         where: { id: examId },
         data: {
           status: CBTExamStatus.CLOSED,
@@ -1005,6 +1129,7 @@ export class CBTRepository {
         },
       });
 
+      // 4. CBTAuditLog Record
       if (actorUserId) {
         await tx.cBTAuditLog.create({
           data: {
@@ -1016,16 +1141,25 @@ export class CBTRepository {
             action: CBTAuditAction.EXAM_CLOSED,
             fromStatus: CBTExamStatus.PUBLISHED,
             toStatus: CBTExamStatus.CLOSED,
-            reason: null,
+            reason: reason || (forceClose ? "Administrative forced cutoff" : "Normal examination closure"),
             metadata: {
               version: exam.version + 1,
-              closedAt: new Date().toISOString(),
+              closedAt: serverNow.toISOString(),
+              forceClose,
+              settledAttemptsCount: settledAttemptIds.length,
+              settledAttemptIds,
+              expiredSettledCount: expiredAttempts.length,
+              forcedSettledCount: forceClose ? unexpiredAttempts.length : 0,
             },
           },
         });
       }
 
-      return updated;
+      return {
+        ...updatedExam,
+        settledAttemptsCount: settledAttemptIds.length,
+        forcedSettledCount: forceClose ? unexpiredAttempts.length : 0,
+      };
     });
   }
 

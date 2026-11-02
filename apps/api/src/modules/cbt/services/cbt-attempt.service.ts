@@ -19,6 +19,7 @@ import { CBTRepository } from "../repositories/cbt.repository.js";
 import { CBTRandomizerService } from "./cbt-randomizer.service.js";
 import { StartAttemptDto } from "../dto/start-attempt.dto.js";
 import { SaveAnswerDto } from "../dto/save-answer.dto.js";
+import { gradeCBTAttempt, CBTGradingResult } from "../utils/cbt-grading.util.js";
 import * as crypto from "crypto";
 
 const Decimal = Prisma.Decimal;
@@ -521,88 +522,7 @@ export class CBTAttemptService {
    * Grades all objective questions against authoritative publishedPayload snapshot.
    */
   private gradeAttempt(attempt: any) {
-    const published = attempt.exam.publishedPayload as any;
-    if (!published || !Array.isArray(published.questions)) {
-      throw new BadRequestException("Authoritative published examination payload is missing or corrupted.");
-    }
-
-    let runningTotal = new Decimal(0);
-    const questionScores: Array<{
-      questionId: string;
-      awardedScore: Prisma.Decimal;
-      isCorrect: boolean;
-    }> = [];
-
-    const answersMap = new Map<string, any>();
-    for (const ans of attempt.answers || []) {
-      answersMap.set(ans.questionId, ans.answerPayload);
-    }
-
-    for (const q of published.questions) {
-      const payload = answersMap.get(q.id);
-      const points = new Decimal(q.points || 0);
-      let awarded = new Decimal(0);
-      let isCorrect = false;
-
-      if (payload) {
-        if (q.questionType === CBTQuestionType.SINGLE_CHOICE || q.questionType === CBTQuestionType.TRUE_FALSE) {
-          const selectedId = payload.selectedOptionId;
-          const correctOpt = (q.options || []).find((o: any) => o.isCorrect === true);
-          if (correctOpt && selectedId === correctOpt.id) {
-            awarded = points;
-            isCorrect = true;
-          }
-        } else if (q.questionType === CBTQuestionType.MULTIPLE_CHOICE) {
-          // All-or-nothing matching
-          const selectedIds = Array.isArray(payload.selectedOptionIds)
-            ? [...new Set(payload.selectedOptionIds)].sort()
-            : [];
-          const correctIds = (q.options || [])
-            .filter((o: any) => o.isCorrect === true)
-            .map((o: any) => o.id)
-            .sort();
-
-          if (
-            selectedIds.length === correctIds.length &&
-            selectedIds.every((id, idx) => id === correctIds[idx])
-          ) {
-            awarded = points;
-            isCorrect = true;
-          }
-        }
-      }
-
-      runningTotal = runningTotal.plus(awarded);
-      questionScores.push({
-        questionId: q.id,
-        awardedScore: new Prisma.Decimal(awarded.toFixed(2)),
-        isCorrect,
-      });
-    }
-
-    // Percentage Calculation: (totalScore / totalMarks) * 100 with Decimal ROUND_HALF_UP (2 places)
-    const totalMarks = new Decimal(attempt.exam.totalMarks);
-    let percentage = runningTotal.dividedBy(totalMarks).times(100);
-    percentage = percentage.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-
-    // Clamp percentage to [0, 100]
-    if (percentage.greaterThan(100)) percentage = new Decimal(100);
-    if (percentage.lessThan(0)) percentage = new Decimal(0);
-
-    // Pass Determination
-    let isPassed = false;
-    if (attempt.exam.passMarks !== null && attempt.exam.passMarks !== undefined) {
-      isPassed = runningTotal.greaterThanOrEqualTo(new Decimal(attempt.exam.passMarks));
-    } else {
-      isPassed = percentage.greaterThanOrEqualTo(new Decimal(50.00));
-    }
-
-    return {
-      totalScore: new Prisma.Decimal(runningTotal.toFixed(2)),
-      percentage: new Prisma.Decimal(percentage.toFixed(2)),
-      isPassed,
-      questionScores,
-    };
+    return gradeCBTAttempt(attempt);
   }
 
   /**

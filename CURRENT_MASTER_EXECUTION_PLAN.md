@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Step 5G Stage 1 Final Acceptance Reconciliation Checkpoint `b1a95a9276b794c83a009192729b98a006c85a4b` on branch `main`.
+- **Current Git Checkpoint:** Step 5G Stage 2 Implementation Checkpoint `c0f096d246062f22b8221808603be434f07bbbb2` on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -26,6 +26,7 @@
   - Step 5G Final Architecture Reconciliation Checkpoint: `fa466615c8393292f786c503f2632f69bbb6e888` on branch `main`
   - Step 5G Base Stage 1 Implementation Checkpoint: `57e7d8e8dd8fdf4c7fb31a8698544c062ce40480` on branch `main`
   - Step 5G Stage 1 Final Acceptance Reconciliation Checkpoint: `b1a95a9276b794c83a009192729b98a006c85a4b` on branch `main`
+  - Step 5G Stage 2 Implementation Checkpoint: `c0f096d246062f22b8221808603be434f07bbbb2` on branch `main`
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap

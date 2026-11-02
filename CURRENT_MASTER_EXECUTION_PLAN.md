@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01, DEF-CBT-02, DEF-CBT-03, DEF-CBT-04, DEF-CBT-05 & DEF-CBT-06 Resolved; Stage 5D Owner Acceptance Walkthrough: 38 PASS, 6 BLOCKED, 0 FAIL (44 Total Cards, Verified 2 Nov 2026); Automated Suite: 197/197 Tests Passing across 12 Test Files; Stage 5D Blockers Pending Classification & Resolution
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01, DEF-CBT-02, DEF-CBT-03, DEF-CBT-04, DEF-CBT-05 & DEF-CBT-06 Resolved; Stage 5D CLOSED WITH DEFERRED ACCEPTANCE ITEMS: 39 PASS, 5 DEFERRED, 0 FAIL (44 Total Cards, Reconciled 2 Nov 2026); Automated Suite: 197/197 Tests Passing across 12 Test Files; Step 5G Ready for Authorization
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2600,16 +2600,16 @@ Following the formal closure of Step 5F, two distinct future work items are reco
       - Boundary defense (DEF-CBT-06): Teacher access rejected with HTTP 403 `STUDENT_ID_MISMATCH`
       - Boundary defense (DEF-CBT-05): Student ID impersonation on start rejected with HTTP 403 `STUDENT_ID_MISMATCH`
       - Security test suite: 8/8 passed in `apps/api/test/cbt-attempt-authorization.security.test.js`
-  - **Stage 5D Owner Manual Browser Acceptance Walkthrough (EXECUTED 2 NOV 2026):**
-    - **Overall Tally:** **38 PASS, 6 BLOCKED, 0 FAIL** across all 44 structured test cards in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13.
+  - **Stage 5D Owner Manual Browser Acceptance Walkthrough (EXECUTED & RECONCILED 2 NOV 2026):**
+    - **Overall Tally:** **39 PASS, 5 DEFERRED, 0 FAIL** across all 44 structured test cards in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13.
     - **Group Results:**
-      - **Group A (Examination Authoring):** 6 PASS, 1 BLOCKED (A1–A6 PASS; A7 BLOCKED due to single teacher dev account available).
-      - **Group B (Direct Publishing Policy):** 3 PASS, 1 BLOCKED (B1, B2, B4 PASS; B3 BLOCKED due to instruction phrasing / missing Principal account).
-      - **Group C (Approval Workflow):** 10 PASS, 0 BLOCKED (C1–C10 PASS, 100% pass rate).
-      - **Group D (Publishing and Lifecycle):** 4 PASS, 0 BLOCKED (D1–D4 PASS, 100% pass rate).
-      - **Group E (Student Attempt Experience):** 9 PASS, 1 BLOCKED (E1, E2, E4, E5, E6, E7, E8, E9, E10 PASS; E3 BLOCKED due to single student/exam cohort available).
-      - **E9 Resolution Note:** E9 originally marked BLOCKED upon runner hanging; verified and confirmed PASS by owner after re-authenticating as Ada Lovelace (`ada.lovelace@schoolos.test`). The initial hang was caused by the student session being logged out. Once logged in, the runner loaded the authorized attempt, submitted answers, auto-graded, and persisted score upon page refresh (`status: SUBMITTED`, `submittedAt: 2026-11-02T12:28:42.786Z`).
-      - **Group F (Security and Tenant Boundaries):** 2 PASS, 3 BLOCKED (F4, F5 PASS; F1 BLOCKED on instruction clarification; F2 BLOCKED where owner observed expected security denial denying access to School A2 queue; F3 BLOCKED due to missing Principal test account).
-      - **Group G (Responsive Design and Usability):** 4 PASS, 0 BLOCKED (G1–G4 PASS, 100% pass rate).
-  - **Stage 5D Current Status:** **38 PASS / 6 BLOCKED / 0 FAIL** (Blocker analysis complete; 0 product defects identified; blocked cards stem from missing secondary dev test accounts [Teacher B, Principal], missing negative cohort fixture [ineligible student], and instruction clarifications [F1, F2 expected denial]).
-  - **STRICT HARD GATE & NEXT AUTHORIZED ACTION:** Owner review of Blocker Classification & Guidance Report. Await owner authorization before provisioning secondary test accounts (Teacher B, Principal) or reclassifying F2. Implementation of Step 5G (CBT-to-Gradebook Integration) remains strictly deferred.
+      - **Group A (Examination Authoring):** 6 PASS, 1 DEFERRED (A1–A6 PASS; A7 DEFERRED to future Examination Access phase; owner had access to single teacher account; backend primary teacher assignment guard enforced).
+      - **Group B (Direct Publishing Policy):** 3 PASS, 1 DEFERRED (B1, B2, B4 PASS; B3 DEFERRED to future Examination Access phase; walkthrough instruction clarification and missing Principal-only account; backend DEF-AUTH-01 policy guard enforced).
+      - **Group C (Approval Workflow):** 10 PASS, 0 DEFERRED (C1–C10 PASS, 100% pass rate).
+      - **Group D (Publishing and Lifecycle):** 4 PASS, 0 DEFERRED (D1–D4 PASS, 100% pass rate).
+      - **Group E (Student Attempt Experience):** 9 PASS, 1 DEFERRED (E1, E2, E4, E5, E6, E7, E8, E9, E10 PASS; E3 DEFERRED to future Examination Access phase; single candidate test account and single matching exam cohort provisioned; negative test deferred until role-specific test identities are prepared in that phase; backend cohort enrollment checks enforced).
+      - **E9 Resolution Note:** E9 verified and confirmed PASS by owner after re-authenticating as Ada Lovelace (`ada.lovelace@schoolos.test`). The initial loading issue was caused by the student session being logged out. Normal operation resumed immediately upon logging back in: runner loaded authorized attempt, submitted answers, auto-graded, and persisted score upon page refresh (`status: SUBMITTED`, `submittedAt: 2026-11-02T12:28:42.786Z`).
+      - **Group F (Security and Tenant Boundaries):** 3 PASS, 2 DEFERRED (F2, F4, F5 PASS; F1 DEFERRED for instruction phrasing clarification alongside future multi-school testing; F2 verified PASS by owner confirming expected security denial when School A1 admin attempted to access School A2 approval queue [DEF-CBT-02]; F3 DEFERRED due to missing Principal-only test identity without administrative delegations).
+      - **Group G (Responsive Design and Usability):** 4 PASS, 0 DEFERRED (G1–G4 PASS, 100% pass rate).
+  - **Stage 5D Final Disposition:** **CLOSED WITH DEFERRED ITEMS** (39 PASS / 5 DEFERRED / 0 FAIL). Zero product defects identified. All 5 deferred items (`TC-BRW-A7`, `TC-BRW-B3`, `TC-BRW-E3`, `TC-BRW-F1`, `TC-BRW-F3`) are formally registered in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13.1 to be carried forward into the future dedicated Examination Access & Multi-Role Authorization Phase when role-specific and student test accounts are prepared.
+  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G — CBT-to-Gradebook Integration (AssessmentScore Auto-Ingestion & Calculation). Await explicit owner authorization before initiating Step 5G implementation.

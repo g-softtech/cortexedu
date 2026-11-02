@@ -420,7 +420,7 @@ Every verification item is strictly classified according to the 4-tier evidentia
 | `ACC-GRD-02` | Grading | Half-up decimal rounding boundary | Candidate scores 10/30 (33.33%) and 20/30 (66.67%) | Exact half-up decimal rounded to 2 decimal places | Automated E2E (`cbt-attempt.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
 | `ACC-SEC-01` | Secrecy | Presentation snapshot sanitization | Inspect `presentationPayload` on published exam | Zero `isCorrect` markers; zero `explanation` fields | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | Clean | `e79b8a4` |
 | `ACC-SEC-02` | Secrecy | Runtime sitting answer-key secrecy | Inspect student attempt session GET, autosave, and result | Zero correct options or answer keys returned | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | Clean | `e79b8a4` |
-| `ACC-BRW-01` | Browser Acceptance| End-to-end publishing policy & approval | 44-card manual browser walkthrough across 7 operational areas | Visually confirmed in UI without console or network errors | Manual Browser Acceptance (Section 13) | **38 PASS / 6 BLOCKED / 0 FAIL** (Verified 2 Nov 2026) | 38 Pass / 6 Blocked | `Stage 5D` | |
+| `ACC-BRW-01` | Browser Acceptance| End-to-end publishing policy & approval | 44-card manual browser walkthrough across 7 operational areas | Visually confirmed in UI without console or network errors | Manual Browser Acceptance (Section 13) | **39 PASS / 5 DEFERRED / 0 FAIL** (Reconciled & Closed 2 Nov 2026) | 39 Pass / 5 Deferred | `Stage 5D` | |
 
 ---
 
@@ -800,10 +800,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Sign in as Teacher B.
   2. Attempt to open Teacher A's examination studio URL (`/dashboard/cbt/[examId]`).
 - **Expected Result:** Access is rejected with HTTP 403 Forbidden or redirects with an authorization error banner. Unassigned teachers cannot view or edit exams outside their teaching allocations.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: DEFERRED)`
 - **Owner Notes & Evidence:**
   ```text
-  BLOCKED — Owner can sign in to only one teacher account.
+  DEFERRED — Deferred by owner decision on 2 November 2026 to future Examination Access phase. Reason: Owner had access to single teacher dev account (Gbemisola Jayeoba); multi-teacher cohort-scoping negative test deferred until role-specific test identities are prepared in that phase. Backend scoping enforced via active assignments.
   ```
 
 ---
@@ -855,10 +855,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Sign in as Principal; attempt to mutate policy to `REQUIRE_APPROVAL`.
   3. Sign in as School Administrator; update policy to `REQUIRE_APPROVAL`.
 - **Expected Result:** Teacher access is blocked (link hidden / 403 Forbidden). Principal alone is denied administrative policy mutation (DEF-AUTH-01). School Administrator successfully updates policy to `REQUIRE_APPROVAL`.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: DEFERRED)`
 - **Owner Notes & Evidence:**
   ```text
-  BLOCKED — Owner reports that the instruction is unclear.
+  DEFERRED — Deferred by owner decision on 2 November 2026 to future Examination Access phase. Reason: Walkthrough instruction phrasing and missing Principal-only dev account without administrative delegations; deferred until role-specific test identities are prepared in that phase. Backend DEF-AUTH-01 policy guard enforced.
   ```
 
 ---
@@ -1172,10 +1172,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 - **Actions:**
   1. Ineligible candidate attempts to access attempt session or start sitting on mismatched exam.
 - **Expected Result:** Access rejected with HTTP 403 Forbidden (`WRONG_CLASS_COHORT` or `INACTIVE_STUDENT`). Runner displays clear access-denied message.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: DEFERRED)`
 - **Owner Notes & Evidence:**
   ```text
-  BLOCKED — Owner reports having access to only one student examination page.
+  DEFERRED — Deferred by owner decision on 2 November 2026 to future Examination Access phase. Reason: Exactly one eligible student test account (Ada Lovelace, SS1 Gold) and matching exam cohort were provisioned; negative test with ineligible student cohort deferred until eligible/ineligible student test identities are prepared in that phase. Backend cohort enrollment checks enforced.
   ```
 
 ---
@@ -1312,10 +1312,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 - **Actions:**
   1. Sign in and open Approval Queue for School A1.
 - **Expected Result:** Approval queue displays examinations for School A1 with full administrative authority (`200 OK`).
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: DEFERRED)`
 - **Owner Notes & Evidence:**
   ```text
-  BLOCKED — Owner reports that the question is not well understood.
+  DEFERRED — Deferred by owner decision on 2 November 2026 to future Examination Access phase. Reason: User walkthrough instruction phrasing clarification; deferred to be re-verified alongside multi-school administrative access checks in that phase. Backend UserSchoolAccess scoping enforced.
   ```
 
 ---
@@ -1329,10 +1329,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Switch school context in URL/selector to School A2 within the same tenant.
   2. Attempt to view queue, approve, return, or alter policy for School A2.
 - **Expected Result:** Access strictly blocked with HTTP 403 Forbidden. UI displays access-denied banner. Cross-school leakage is completely prevented (DEF-CBT-02 resolution confirmed).
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  BLOCKED — Owner could not access School A2's approval queue.
+  Verified PASS by project owner on 2 November 2026. As documented in acceptance evaluation, School A1 administrator attempted to access School A2 approval queue and was strictly denied access (HTTP 403 Forbidden), verifying DEF-CBT-02 cross-school boundary enforcement.
   ```
 
 ---
@@ -1346,10 +1346,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Sign in as Principal.
   2. Inspect navigation options and attempt to access administrative queues or policy settings.
 - **Expected Result:** Administrative queues and settings links are hidden. Direct endpoint calls return HTTP 403 Forbidden (`ADMINISTRATIVE_AUTHORITY_REQUIRED`). DEF-AUTH-01 resolution confirmed.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: DEFERRED)`
 - **Owner Notes & Evidence:**
   ```text
-  BLOCKED — Owner does not have Principal sign-in access.
+  DEFERRED — Deferred by owner decision on 2 November 2026 to future Examination Access phase. Reason: Missing Principal-only test identity without administrative privileges; deferred until role-specific test identities are prepared in that phase. Backend DEF-AUTH-01 administrative authority guard enforced.
   ```
 
 ---
@@ -1461,6 +1461,23 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 
 ---
 
+### 13.1 Stage 5D Deferred Acceptance Items Register (Carried Forward to Future Examination Access Phase)
+
+By formal decision of the project owner on 2 November 2026, Stage 5D manual browser acceptance is formally closed with **39 PASS, 5 DEFERRED, 0 FAIL (44 total cards)**. The five deferred test cards are recorded below with their exact acceptance objectives, deferral justifications, and mandatory acceptance requirements for the future **Examination Access & Multi-Role Authorization Phase**:
+
+| Card ID | Card Title & Area | Status | Deferral Justification & Operational Reason | Future Phase Acceptance Requirements |
+| :--- | :--- | :---: | :--- | :--- |
+| **`TC-BRW-A7`** | Authoring Permissions & Cohort Scoping (Area A) | **DEFERRED** | A single teacher development account was provisioned in the running environment; testing cohort-scoping rejection requires two teacher profiles with disjoint cohort assignments. | Prepare multiple teacher identities with distinct teaching allocations; verify negative authoring access (HTTP 403 / UI error banner). |
+| **`TC-BRW-B3`** | Policy Mutation Role Boundary (Area B) | **DEFERRED** | Walkthrough instructions required sequential multi-role execution, and no Principal-only test identity without administrative delegations was configured. | Provide explicit multi-role walkthrough steps; verify Principal alone is denied CBT policy mutation (DEF-AUTH-01). |
+| **`TC-BRW-E3`** | Ineligible Student Access Rejection (Area E) | **DEFERRED** | Single candidate test account (Ada Lovelace, SS1 Gold) and single matching exam cohort provisioned; negative test requires an ineligible student cohort. | Prepare eligible and ineligible student identities across distinct class/arm cohorts; verify runner rejection (HTTP 403 `WRONG_CLASS_COHORT`). |
+| **`TC-BRW-F1`** | School-Specific Administrative Scoping (Area F) | **DEFERRED** | Phrasing clarification in manual walkthrough instruction; deferred to be executed alongside multi-school administrative verification. | Re-verify School A1 administrative queue visibility with explicit, simplified instructions. |
+| **`TC-BRW-F3`** | Unauthorized Role Lifecycle Rejection (Area F) | **DEFERRED** | No Principal-only test identity without administrative delegations was configured in the development test-account mechanism. | Provision Principal-only identity (possessing role `PRINCIPAL` without `SCHOOL_ADMIN`); verify administrative queues and settings are hidden / 403 Forbidden (DEF-AUTH-01). |
+
+> [!IMPORTANT]
+> **Mandatory Security Guarantee:** The deferral of these five manual browser checks does **NOT** weaken backend security, cohort scoping, or tenant isolation. All corresponding backend authorization guards (`PRIMARY_TEACHER_ASSIGNMENT_REQUIRED`, `ADMINISTRATIVE_AUTHORITY_REQUIRED`, `WRONG_CLASS_COHORT`, `UserSchoolAccess`) remain fully active in production code and verified by the automated test suite (197/197 passing tests across 12 files).
+
+---
+
 ## 14. Sub-Stage 5C Execution Ledger & Consolidated Seal
 
 ### 14.1 Stage-by-Stage Acceptance Reconciliation
@@ -1475,7 +1492,7 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 | **Stage 5A** | Multi-Tenant & Security Penetration (DEF-CBT-02) | 34 / 34 (Penetration Suite) | **VERIFIED** | `e79b8a4` | `e79b8a4` |
 | **Stage 5B** | Concurrency & Transactional Resilience (DEF-CBT-03) | 12 / 12 (Concurrency Suite) | **VERIFIED** | `1d62923` | `1d62923` |
 | **Stage 5C** | Consolidated Acceptance Ledger Seal | N/A (Documentation & Audit) | **VERIFIED** | Current Checkpoint | Current Checkpoint |
-| **Stage 5D** | Owner Manual Browser Acceptance | 44 Protocol Cards (Section 13) | **38 PASS / 6 BLOCKED / 0 FAIL** | 38 Cards Verified Pass (2 Nov 2026) | Reconciled Ledger |
+| **Stage 5D** | Owner Manual Browser Acceptance | 44 Protocol Cards (Section 13) | **39 PASS / 5 DEFERRED / 0 FAIL** | 39 Pass / 5 Deferred (Closed 2 Nov 2026) | Reconciled Ledger |
 
 ---
 

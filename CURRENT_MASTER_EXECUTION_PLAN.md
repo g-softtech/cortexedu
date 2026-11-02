@@ -157,14 +157,15 @@
   - [ ] **Item 2 — Step 5G: CBT-to-Gradebook Integration (AUTHORITATIVE DESIGN CONTRACT SEALED — IMPLEMENTATION GATE PAUSED):**
     - Authoritative Design Contract: [`docs/STEP_5G_CBT_GRADEBOOK_INTEGRATION_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5G_CBT_GRADEBOOK_INTEGRATION_DESIGN_CONTRACT.md)
     - 100% Zero-Migration Architecture: Reuses existing database models (`AssessmentScore`, `SubjectResult`, `ScoreAuditLog`) and pre-provisioned enum `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE` in PostgreSQL.
-    - Active-Attempt Settlement Protocol: Synchronous transactional sweep of expired in-progress attempts on exam closure; strict protection of active unexpired sittings (`409 ACTIVE_ATTEMPTS_RUNNING`) with audited administrative force-close option (`forceClose: true`).
-    - Manual Override Protection & Safe Cancellation: Subsequent CBT re-syncs preserve `CBT_MANUAL_OVERRIDE` by default; attempt cancellation preserves manual overrides while clearing non-overridden scores; locked gradebooks (`SUBMITTED`, `APPROVED`, `PUBLISHED`) strictly block score mutation (`409 GRADEBOOK_LOCKED`).
+    - Two-Phase Decoupled & Recoverable Architecture: Decouples Phase 1 (Safe Exam Closure & Expired Attempt Sweep) from Phase 2 (Recoverable Ingestion Pipeline) to guarantee exams are permanently closed even if a gradebook lock (`409 GRADEBOOK_LOCKED`) or sync issue occurs. Pure in-memory `gradeAttempt()` evaluation.
+    - Active-Attempt Settlement Protocol: Synchronous transactional sweep of expired in-progress attempts on exam closure; strict protection of active unexpired sittings (`409 ACTIVE_ATTEMPTS_RUNNING`); administrative forced closure (`forceClose: true`) strictly restricted to Administrators (`403 ADMINISTRATIVE_AUTHORITY_REQUIRED` for teachers).
+    - Manual Override Protection & Safe Cancellation: Subsequent CBT re-syncs preserve `CBT_MANUAL_OVERRIDE` by default; attempt cancellation voids mark to `score: null` while strictly preserving `provenance: CBT` (never misrepresented as `MANUAL`); locked gradebooks (`SUBMITTED`, `APPROVED`, `PUBLISHED`) strictly block score mutation (`409 GRADEBOOK_LOCKED`).
     - Exact Score Scaling & Rounding: $(S_{\text{CBT}} / M_{\text{CBT}}) \times M_{\text{comp}}$ evaluated with `Prisma.Decimal` using `ROUND_HALF_UP` to 2 decimal places, range-clamped to $[0, M_{\text{comp}}]$.
     - Concurrency & Lock Protection: Row mutex locking on parent Class (`SELECT ... FOR UPDATE`), atomic batch CAS transaction, and single recalculation engine (`ResultsEngineService.recalculateSubjectResult(tx)`).
-    - Current Status: Architectural review complete; design contract and 7-stage implementation plan sealed. Implementation strictly paused awaiting owner review and authorization.
+    - Current Status: Architectural review complete; authoritative design contract and 7-stage implementation plan sealed. Implementation strictly paused awaiting owner review and authorization.
   - [ ] **Item 3 — Post-5G Gradebook Usability & Navigation Completion (PLANNED — SEQUENCED AFTER STEP 5G):**
-    - Forensic Baseline: Step 5E already fully implements and verifies manual score entry, range validation, absent/exempt flags, Class mutex locks, audit logs, and recalculation for paper examinations via `GradebookScoreMatrix`.
-    - Ergonomic Enhancement: Dedicated top-level navigation route `/dashboard/teacher-gradebook` (in addition to current modal inside `/dashboard/teacher-assignments`) providing direct matrix access, class filters, and streamlined paper score entry.
+    - Forensic Baseline: Step 5E score entry currently operates via `GradebookScoreMatrix` embedded in `/dashboard/teacher-assignments`. Backend strictly requires an active `TeacherAssignment` (`TEACHER_NOT_ASSIGNED`), and component creation is administrative (`authorizeAdminAccess`). It is not complete independent of assignments.
+    - Ergonomic Enhancement: Dedicated top-level navigation route `/dashboard/teacher-gradebook` with session, term, class, arm, and subject selector dropdowns, streamlined paper score entry, and architectural review for teacher-defined ad-hoc components or unassigned teacher delegations.
   - [ ] **Item 4 — School-Branded Results & Individualized Report Cards (PLANNED — SEQUENCED AFTER POST-5G USABILITY):**
     - School-Specific Report Card Branding: Isolated tenant/school configuration supporting custom logo URL, school colors, postal address, motto, accreditation badges, and digital signature/stamp placeholders for Principal and Form Teacher. One school's branding never affects another.
     - Individualized Student Performance Comments: Evidence-grounded remarks generated from actual student performance data (strengths, weaknesses, term-over-term improvement, ranking position); strict anti-boilerplate standard (zero copy-paste comments across class); zero-invention standard for partial data; authorized teacher/admin review, inline editing, and append-only audit tracking.
@@ -2633,19 +2634,24 @@ Following the formal closure of Step 5F, two distinct future work items are reco
       - Step 5F publishing engine verified enforcing component existence, matching session/term/subject/class, and totalMarks = maxScore.
       - PostgreSQL enum `ScoreProvenance` in `schoolos_v2_test` verified containing `MANUAL`, `CBT`, `CBT_MANUAL_OVERRIDE`.
       - Confirmed 0 lines of score ingestion code currently exist; zero ingestion triggers, events, or workers exist.
+    - **Two-Phase Decoupled & Recoverable Architecture:**
+      - Decouples Phase 1 (Safe Closure & Sweep) from Phase 2 (Recoverable Ingestion Pipeline).
+      - Pure in-memory `gradeAttempt()` evaluation; CAS update in `finalizeAttemptCAS`.
+      - Prevents locked gradebooks (`409 GRADEBOOK_LOCKED`) from rolling back exam closure, ensuring exams are permanently closed on time.
     - **Active-Attempt Settlement & Safe Closure Protocol:**
       - Existing `closeExam` updates parent `CBTExam` row only; child attempts remain untouched.
       - Cat 1 (`SUBMITTED`) & Cat 2 (`TIMED_OUT`): Scaled and ingested directly.
-      - Cat 3A (Expired `IN_PROGRESS`): Transactionally swept, transitioned to `TIMED_OUT`, auto-graded, and ingested in the closure transaction.
-      - Cat 3B (Unexpired `IN_PROGRESS`): Exam closure rejected by default with `409 ACTIVE_ATTEMPTS_RUNNING` to protect candidate sittings. Optional administrative force-close (`forceClose: true`) finalizes attempts at `serverNow` with mandatory audit reason.
+      - Cat 3A (Expired `IN_PROGRESS`): Transactionally swept, transitioned to `TIMED_OUT`, auto-graded, and ingested.
+      - Cat 3B (Unexpired `IN_PROGRESS`): Exam closure rejected by default with `409 ACTIVE_ATTEMPTS_RUNNING` to protect candidate sittings.
+      - Administrative force-close (`forceClose: true`) finalizes attempts at `serverNow` with mandatory audit reason. Strictly restricted to Administrators (`403 ADMINISTRATIVE_AUTHORITY_REQUIRED` for non-admin teachers).
       - Cat 4 (Unattempted Candidates): Score recorded as `null`, `isIncomplete = true`; zero automated penalty; teacher retains discretion to mark absent or exempt in Gradebook.
       - Cat 5 (`CANCELLED`): Void, ineligible for ingestion.
-    - **Manual Override Protection & Safe Cancellation Protocol:**
+    - **Manual Override Protection & Accurate Cancellation Provenance:**
       - Re-syncing preserves `CBT_MANUAL_OVERRIDE` by default; skips mutation and surfaces in `skippedOverrides` summary.
       - Explicit overwrite requires authorized `overwriteManualOverrides: true` and mandatory reason, logging previous/new score in `ScoreAuditLog`.
-      - Cancelled attempts post-ingestion: Clears non-overridden CBT score to `null`; preserves manually overridden scores.
+      - Cancelled attempts post-ingestion: Clears score to `score: null` (nullable `Decimal?`) while strictly preserving `provenance: CBT` (never misrepresented as `MANUAL`).
       - Gradebook lock enforcement: Locked gradebooks (`SUBMITTED`, `APPROVED`, `PUBLISHED`) strictly block score updates (`409 GRADEBOOK_LOCKED`), requiring formal administrative reopening.
-    - **Forensic Verification of Paper Examination & Manual Score Entry:** Step 5E already fully supports paper examinations without CBT via `GradebookScoreMatrix` modal in `/dashboard/teacher-assignments`. Verified by 22/22 backend E2E tests and 6/6 frontend unit tests. Registered dedicated top-level route `/dashboard/teacher-gradebook` on roadmap as a Post-5G usability enhancement.
+    - **Forensic Verification of Paper Examination & Manual Score Entry Reality:** Step 5E score entry operates via `GradebookScoreMatrix` inside `/dashboard/teacher-assignments`. Score entry strictly requires an active `TeacherAssignment` (`TEACHER_NOT_ASSIGNED`), and component creation is administrative (`authorizeAdminAccess`). It is not complete independent of assignments. Dedicated top-level route `/dashboard/teacher-gradebook` with session/term/class/arm/subject selectors registered under Post-5G milestone (Item 3).
     - **Downstream Milestones Registered:** School-Specific Report Card Branding (isolated logo, colors, details) and Individualized Student Performance Comments (evidence-grounded, anti-boilerplate, audited teacher review) formally sequenced after Post-5G Gradebook usability.
     - **100% Zero-Migration Decision:** Zero schema alterations, zero migrations, zero database repair. Existing models and enums fully support all requirements.
     - **STRICT IMPLEMENTATION GATE:** Implementation is strictly NOT authorized. Await explicit owner review and approval before creating application code or tests.

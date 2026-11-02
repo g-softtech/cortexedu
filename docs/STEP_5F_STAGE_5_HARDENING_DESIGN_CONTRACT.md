@@ -420,7 +420,7 @@ Every verification item is strictly classified according to the 4-tier evidentia
 | `ACC-GRD-02` | Grading | Half-up decimal rounding boundary | Candidate scores 10/30 (33.33%) and 20/30 (66.67%) | Exact half-up decimal rounded to 2 decimal places | Automated E2E (`cbt-attempt.e2e.test.js`) | **VERIFIED** | Clean | `9f8f655` |
 | `ACC-SEC-01` | Secrecy | Presentation snapshot sanitization | Inspect `presentationPayload` on published exam | Zero `isCorrect` markers; zero `explanation` fields | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | Clean | `e79b8a4` |
 | `ACC-SEC-02` | Secrecy | Runtime sitting answer-key secrecy | Inspect student attempt session GET, autosave, and result | Zero correct options or answer keys returned | Automated Penetration (`cbt-multi-tenant-penetration.test.js`) | **VERIFIED** | Clean | `e79b8a4` |
-| `ACC-BRW-01` | Browser Acceptance| End-to-end publishing policy & approval | 44-card manual browser walkthrough across 7 operational areas | Visually confirmed in UI without console or network errors | Manual Browser Acceptance (Section 13) | **PENDING_OWNER_ACCEPTANCE** | Stage 5D Ready | `Stage 5D` | |
+| `ACC-BRW-01` | Browser Acceptance| End-to-end publishing policy & approval | 44-card manual browser walkthrough across 7 operational areas | Visually confirmed in UI without console or network errors | Manual Browser Acceptance (Section 13) | **38 PASS / 6 BLOCKED / 0 FAIL** (Verified 2 Nov 2026) | 38 Pass / 6 Blocked | `Stage 5D` | |
 
 ---
 
@@ -687,11 +687,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Navigate to `/dashboard/cbt` via the sidebar navigation item or direct URL.
   2. Inspect the page header, academic context selector, examination statistics cards, status filter tabs, and exam data table.
 - **Expected Result:** CBT Studio dashboard renders cleanly with active academic context, status filter pills (`ALL`, `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PUBLISHED`, `CLOSED`), and a prominent "Create Examination" primary action button.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -706,11 +705,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. In the modal dialog, select Academic Year, Term, Class, Arm, Subject, and enter title: *"First Term Mid-Term Examination"*.
   3. Submit the form.
 - **Expected Result:** A new draft examination record is created with status `DRAFT`, version 1, and the browser redirects into the examination authoring studio (`/dashboard/cbt/[examId]`).
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Exam ID:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -728,11 +726,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   5. Toggle randomization settings: `shuffleQuestions = true`, `shuffleOptions = true`, `showScoreImmediate = true`.
   6. Click "Save Configuration".
 - **Expected Result:** Configuration saves successfully with a confirmation toast. Saved values persist on page refresh.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -748,11 +745,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   3. Add Question 3: Type `MULTIPLE_CHOICE`, prompt *"Select primary colours."*, 4 options (Red [Correct], Blue [Correct], Green, Yellow), points = 5.00.
   4. Click "Save Questions".
 - **Expected Result:** All 3 questions are saved atomically. The question list displays question type badges, point allocations, and correct option indicators for the author/admin view.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -769,11 +765,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   4. Attempt to publish or submit; verify action is disabled.
   5. Restore Question 3 points to 5.00; verify validation indicator clears.
 - **Expected Result:** Exact mathematical balance ($|\sum \text{points} - \text{totalMarks}| \le 0.01$) is enforced by the UI. Unbalanced questions block submission.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -788,11 +783,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Select the matching assessment component ("Mid-Term Test - 20 Marks").
   3. Click "Save Configuration".
 - **Expected Result:** Assessment component binds cleanly (`assessmentComponentId` populated). The exam header displays the linked component badge.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -806,11 +800,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Sign in as Teacher B.
   2. Attempt to open Teacher A's examination studio URL (`/dashboard/cbt/[examId]`).
 - **Expected Result:** Access is rejected with HTTP 403 Forbidden or redirects with an authorization error banner. Unassigned teachers cannot view or edit exams outside their teaching allocations.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  BLOCKED — Owner can sign in to only one teacher account.
   ```
 
 ---
@@ -826,11 +819,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Navigate to CBT Publishing Settings.
   2. Inspect the default policy radio selector and description.
 - **Expected Result:** Default policy is `DIRECT_PUBLISH`. Explanatory card indicates teachers may publish exams directly without prior administrative review.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -845,11 +837,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Click "Publish Examination" primary action button.
   3. Confirm publication in dialog.
 - **Expected Result:** Exam transitions directly to `PUBLISHED` status with green badge. No approval queue hop occurs.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -864,11 +855,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Sign in as Principal; attempt to mutate policy to `REQUIRE_APPROVAL`.
   3. Sign in as School Administrator; update policy to `REQUIRE_APPROVAL`.
 - **Expected Result:** Teacher access is blocked (link hidden / 403 Forbidden). Principal alone is denied administrative policy mutation (DEF-AUTH-01). School Administrator successfully updates policy to `REQUIRE_APPROVAL`.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  BLOCKED — Owner reports that the instruction is unclear.
   ```
 
 ---
@@ -882,11 +872,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Open draft exam in authoring studio.
   2. Inspect available primary action buttons.
 - **Expected Result:** "Publish Examination" button is NOT rendered. Primary action button is strictly "Submit for Approval". Direct publication by teacher is completely blocked.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -903,11 +892,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Enter submission note: *"First term test ready for HOD review."*
   3. Confirm submission.
 - **Expected Result:** Exam transitions to `PENDING_APPROVAL` status with yellow badge. Version increments to 2. Toast indicates successful submission.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -921,11 +909,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Open Approval Queue.
   2. Locate the submitted examination row.
 - **Expected Result:** Examination appears in the queue with status `PENDING_APPROVAL`, author name, class/subject, question count (3), total marks (20.00), and submission timestamp.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -939,11 +926,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Sign in as author administrator and open Approval Queue.
   2. Locate the exam and attempt to approve it.
 - **Expected Result:** "Approve" button is disabled with tooltip *"You cannot approve an examination you authored or submitted"*. Direct API calls reject with HTTP 403 `CANNOT_SELF_APPROVE_EXAMINATION`.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -958,11 +944,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Review question items and options.
   3. Click "Approve Examination" and confirm.
 - **Expected Result:** Exam status updates to `APPROVED` (blue badge). Version increments to 3. Approval audit log created with reviewer user ID. Exam drops out of the pending queue.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -976,11 +961,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Inspect exam status in CBT Studio.
   2. Verify if students can discover or start this exam.
 - **Expected Result:** Status is strictly `APPROVED` (not `PUBLISHED`). Students cannot access or sit the exam. Approval grants governance clearance without premature deployment.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -997,11 +981,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   4. Enter valid reason: *"Please clarify Question 1 options and re-verify point allocation."*
   5. Confirm return.
 - **Expected Result:** Empty reason is blocked by form validation. Valid return transitions exam to `RETURNED_FOR_CORRECTION` (orange badge). Audit log recorded.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1015,11 +998,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Open the returned exam in CBT Studio.
   2. Inspect the feedback banner.
 - **Expected Result:** A prominent alert banner displays: Status *"Returned for Correction"*, Reviewer name, return timestamp, and the exact returned reason string.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1034,11 +1016,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Click "Save Questions".
   3. Click "Resubmit for Approval".
 - **Expected Result:** Question modifications save cleanly. Resubmission succeeds, transitioning status back to `PENDING_APPROVAL`.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1052,11 +1033,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Open resubmitted exam in Approval Queue.
   2. Inspect reviewer feedback and return fields.
 - **Expected Result:** Stale returned reason and return date are cleared. Exam displays as a clean pending submission.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1070,11 +1050,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Open authoring studio for the locked exam.
   2. Attempt to modify title, duration, points, or questions.
 - **Expected Result:** Inputs are rendered read-only with a lock warning banner (*"Examination is locked under administrative review"*). Direct API mutations return HTTP 409 `CANNOT_EDIT_SUBMITTED_EXAM`.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1091,11 +1070,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Click "Publish Examination".
   3. Confirm publication in modal dialog.
 - **Expected Result:** Status transitions to `PUBLISHED` (green badge). Snapshots compiled in backend without exposing answer keys in presentation payload.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1109,11 +1087,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Toggle status filter tabs on the CBT Studio index.
   2. Verify status badge colours and counts.
 - **Expected Result:** Badges render consistently (`DRAFT` gray, `PENDING_APPROVAL` yellow, `APPROVED` blue, `PUBLISHED` green, `CLOSED` neutral). Table filtering reflects active filter accurately.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1127,11 +1104,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. As Administrator, switch school policy from `REQUIRE_APPROVAL` to `DIRECT_PUBLISH` (or vice versa).
   2. Return to CBT Studio and inspect existing exams.
 - **Expected Result:** Policy changes apply only to future submission/publishing operations. Existing exams remain unaltered with zero state drift.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1145,11 +1121,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Open closed examination in studio.
   2. Attempt to edit metadata, edit questions, or re-publish.
 - **Expected Result:** Closed exam is strictly immutable. Edit controls are hidden/disabled; API rejects mutations with HTTP 409 Conflict.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1165,11 +1140,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Open student runner URL for the active attempt session.
   2. Inspect layout, candidate header, question canvas, palette, and timer.
 - **Expected Result:** Runner UI renders cleanly with zero console errors or hydration failures.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Attempt ID:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1182,11 +1156,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 - **Actions:**
   1. Candidate opens their allocated runner session.
 - **Expected Result:** Session initializes Question 1, question palette, and begins timer countdown authoritatively.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1199,11 +1172,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 - **Actions:**
   1. Ineligible candidate attempts to access attempt session or start sitting on mismatched exam.
 - **Expected Result:** Access rejected with HTTP 403 Forbidden (`WRONG_CLASS_COHORT` or `INACTIVE_STUDENT`). Runner displays clear access-denied message.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  BLOCKED — Owner reports having access to only one student examination page.
   ```
 
 ---
@@ -1217,11 +1189,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Inspect exam header: title, duration, question counter, and instructions.
   2. Inspect question prompt rendering and option choices.
 - **Expected Result:** Instructions clearly displayed; objective questions formatted with radio buttons (single-choice/true-false) or checkboxes (multiple-choice).
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1235,11 +1206,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Select an answer option for Question 1.
   2. Observe saving indicator in runner header / palette.
 - **Expected Result:** Autosave indicator changes from "Saving..." to "Saved". Palette updates question status to "Answered". Answer persists on browser page reload.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1254,11 +1224,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Jump between questions by clicking numbers in the question palette.
   3. Observe remaining time countdown.
 - **Expected Result:** Navigation transitions smoothly without losing selected answers. Countdown timer decrements synchronously every second.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1273,11 +1242,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Review summary dialog showing answered vs. unanswered counts.
   3. Confirm submission.
 - **Expected Result:** Attempt transitions to `COMPLETED`; timer halts; runner locks inputs and transitions to result or completion confirmation screen.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1291,11 +1259,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. View result screen following submission.
   2. Verify total score, percentage, and passing status badge.
 - **Expected Result:** Auto-graded score displays immediately (e.g., 15.00 / 20.00 — 75.00% — Passed). Half-up rounding correctly applied.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1309,11 +1276,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Refresh the runner URL or click back button.
   2. Attempt to resubmit or change an answer.
 - **Expected Result:** Session remains in `COMPLETED` state. Form is locked; resubmission is rejected idempotently without altering score or creating duplicate rows.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026. Initial loading hang was caused by student session being logged out. Once logged back into Ada Lovelace account, examination loaded, submitted, and refreshed with score persisting as expected.
   ```
 
 ---
@@ -1328,11 +1294,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Inspect response payloads for `GET /attempts/:id` and `GET /attempts/:id/result`.
   3. Search payloads and DOM for `isCorrect` or `explanation`.
 - **Expected Result:** Zero matches found. No answer key data is sent to the client browser at any point during student sitting.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1347,11 +1312,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 - **Actions:**
   1. Sign in and open Approval Queue for School A1.
 - **Expected Result:** Approval queue displays examinations for School A1 with full administrative authority (`200 OK`).
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  BLOCKED — Owner reports that the question is not well understood.
   ```
 
 ---
@@ -1365,11 +1329,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Switch school context in URL/selector to School A2 within the same tenant.
   2. Attempt to view queue, approve, return, or alter policy for School A2.
 - **Expected Result:** Access strictly blocked with HTTP 403 Forbidden. UI displays access-denied banner. Cross-school leakage is completely prevented (DEF-CBT-02 resolution confirmed).
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  BLOCKED — Owner could not access School A2's approval queue.
   ```
 
 ---
@@ -1383,11 +1346,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Sign in as Principal.
   2. Inspect navigation options and attempt to access administrative queues or policy settings.
 - **Expected Result:** Administrative queues and settings links are hidden. Direct endpoint calls return HTTP 403 Forbidden (`ADMINISTRATIVE_AUTHORITY_REQUIRED`). DEF-AUTH-01 resolution confirmed.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: BLOCKED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  BLOCKED — Owner does not have Principal sign-in access.
   ```
 
 ---
@@ -1401,11 +1363,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. As the author administrator, view the Approval Queue.
   2. Inspect the "Approve" button state and attempt click.
 - **Expected Result:** Approve button is disabled with visual notice; backend API rejects any forced request with HTTP 403 `CANNOT_SELF_APPROVE_EXAMINATION`.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1420,11 +1381,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Inspect response payloads for `/start`, `/:id`, `/save-answer`, `/submit`, and `/result`.
   3. Search responses for strings: `isCorrect`, `correctOptionId`, `explanation`.
 - **Expected Result:** Zero matches found. No answer key data is sent to the client browser at any point during examination sitting.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1440,11 +1400,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Inspect all primary CBT views at full desktop width.
   2. Check layout margins, table columns, drawer panels, and whitespace.
 - **Expected Result:** Clean multi-column layouts; no awkward text truncation; comfortable padding and visual hierarchy.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1459,11 +1418,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Inspect question palette wrap on runner view.
   3. Verify table horizontal scroll behavior.
 - **Expected Result:** Sidebar collapses cleanly to hamburger menu; question palette wraps neatly; tables remain usable without breaking viewport width.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1478,11 +1436,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Inspect student runner question canvas, timer bar, and submit button.
   3. Test modal dialogs and bottom action bars.
 - **Expected Result:** Forms stack vertically; touch targets are at least $44\text{px}$; question text and options remain legible; zero horizontal page blow-out.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1496,11 +1453,10 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Inspect modal dialogs (Create Exam, Return Reason, Publish Confirm, Submit Confirm).
   2. Inspect dropdowns, tooltips, toast notifications, status badges, and button states (active, hover, disabled).
 - **Expected Result:** Modals center properly with backdrop darkening; dropdown menus stay within viewport; badges have high contrast; toasts dismiss cleanly.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: PENDING_OWNER_ACCEPTANCE)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Notes:
-  Screenshot / Time:
+  Verified PASS by project owner on 2 November 2026.
   ```
 
 ---
@@ -1519,7 +1475,7 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 | **Stage 5A** | Multi-Tenant & Security Penetration (DEF-CBT-02) | 34 / 34 (Penetration Suite) | **VERIFIED** | `e79b8a4` | `e79b8a4` |
 | **Stage 5B** | Concurrency & Transactional Resilience (DEF-CBT-03) | 12 / 12 (Concurrency Suite) | **VERIFIED** | `1d62923` | `1d62923` |
 | **Stage 5C** | Consolidated Acceptance Ledger Seal | N/A (Documentation & Audit) | **VERIFIED** | Current Checkpoint | Current Checkpoint |
-| **Stage 5D** | Owner Manual Browser Acceptance | 44 Protocol Cards (Section 13) | **READY FOR OWNER ACCEPTANCE** | Pending Owner Execution | Pending Owner Execution |
+| **Stage 5D** | Owner Manual Browser Acceptance | 44 Protocol Cards (Section 13) | **38 PASS / 6 BLOCKED / 0 FAIL** | 38 Cards Verified Pass (2 Nov 2026) | Reconciled Ledger |
 
 ---
 

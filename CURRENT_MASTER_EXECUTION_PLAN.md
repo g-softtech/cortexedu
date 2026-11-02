@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01, DEF-CBT-02, DEF-CBT-03, DEF-CBT-05 & DEF-CBT-06 Resolved; DEF-CBT-04 Implemented at Code Level (Awaiting Owner Acceptance) (8/8 Security + 34/34 Penetration + 12/12 Concurrency + 143/143 Regression across 9 Suites = 197/197 Tests Passing across 12 Test Files); Stage 5D OPEN FOR OWNER ACCEPTANCE
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01, DEF-CBT-02, DEF-CBT-03, DEF-CBT-04, DEF-CBT-05 & DEF-CBT-06 Resolved (DEF-CBT-04 Owner Browser Acceptance Passed 2 Nov 2026) (8/8 Security + 34/34 Penetration + 12/12 Concurrency + 143/143 Regression across 9 Suites = 197/197 Tests Passing across 12 Test Files); Stage 5D OPEN FOR OWNER ACCEPTANCE
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2555,7 +2555,16 @@ Following the formal closure of Step 5F, two distinct future work items are reco
       8. Authoring E2E: 25 (`cbt-authoring.e2e.test.js`)
       9. Attempt Engine E2E: 43 (`cbt-attempt.e2e.test.js`)
   - **Defect Remediation Status Ledger:**
-    - **DEF-CBT-04 (Teacher CBT Studio Subject Dropdown Gap):** Implemented at code level in `apps/web/src/app/dashboard/cbt/exams/page.tsx` via `api/v1/teacher-assignments/my-assignments` and verified in `cbt-studio.frontend.test.mjs` (Tests 7 & 8 passing). Status: **Awaiting Owner Browser Acceptance**.
+    - **DEF-CBT-04 (Teacher CBT Studio Subject Dropdown Gap):** **RESOLVED — OWNER BROWSER ACCEPTANCE PASSED**.
+      - **Verification Date:** 2 November 2026 (verified directly by project owner in browser).
+      - **Page:** `/dashboard/cbt/exams`
+      - **Role / Account:** Teacher — `tosinjaiyeoba@yahoo.com`
+      - **School:** Academic School A
+      - **Academic Context:** 2026/2027 Academic Session, Second Term
+      - **Cohort Scope:** Senior Secondary 1, Arm Gold
+      - **Expected Subject:** `Mathematics (Test) (MATH_1792954027378)`
+      - **Actual Result:** Subject appeared in the Subject dropdown and was selectable, without the admin-only subjects error.
+      - **Code Implementation:** Branched subject metadata retrieval in `apps/web/src/app/dashboard/cbt/exams/page.tsx` on `isAdmin` (`api/v1/teacher-assignments/my-assignments` vs `/api/v1/subjects`); verified by unit tests 7 & 8 in `cbt-studio.frontend.test.mjs`.
     - **DEF-CBT-05 (Attempt-Start Student Impersonation):** Resolved in Implementation Checkpoint `36584e67cd4b87380110b8962b21cce09bcee141`. Corrected `resolveStudentContext` in `apps/api/src/modules/cbt/services/cbt-attempt.service.ts`. Caller-supplied `studentId` can never override the authenticated student identity (`authenticatedStudentId = authUser?.studentId || userId`). Mismatched `studentId` is rejected immediately with HTTP 403 `STUDENT_ID_MISMATCH` before creating any examination attempts. Omitting `studentId` preserves self-service by resolving to `authenticatedStudentId`.
     - **DEF-CBT-06 (CBT Attempt Ownership Validation):** Resolved in Implementation Checkpoint `36584e67cd4b87380110b8962b21cce09bcee141`. In `getAttemptSession`, `saveAnswer`, `submitAttempt`, and `getAttemptResult`, runner operations strictly enforce that `attempt.studentId === authenticatedStudentId`. Mismatches throw HTTP 403 `STUDENT_ID_MISMATCH` before any answer mutation, timer state advancement, or score exposure. Staff and admin accounts attempting to call student runner endpoints are rejected with HTTP 403.
     - **Documentation Reconciliation Checkpoint:** `e781b39008a717bab2ed8dfcfb12071798772fe2` aligned test suite totals (197/197 across 12 test files), corrected checkpoint metadata, and established DEF-CBT-04 manual browser verification guidance.
@@ -2563,4 +2572,4 @@ Following the formal closure of Step 5F, two distinct future work items are reco
   - **TypeScript & Build Verification:** 0 compilation errors (`tsc --noEmit` for web and API); Next.js production build succeeded with 18/18 static/dynamic routes compiled.
   - **Database Baselines & Backup Integrity:** `schoolos_v2_test` verified at 46 public tables, 17 migration rows, 15 finished migrations, and 15 distinct migration names. Baseline `schoolos_v2_dev` frozen at 21 public tables and 5 finished migrations. Pre-cleanup backup dump `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump` verified with MD5 hash `A42F1BDE11F211294A453091BB8943F1`.
   - **Stage 5D Status:** **OPEN FOR OWNER ACCEPTANCE** (44-card manual browser walkthrough checklist in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13 remains open pending owner browser execution).
-  - **STRICT HARD GATE & NEXT AUTHORIZED ACTION:** Owner-led DEF-CBT-04 browser verification followed by Stage 5D manual browser acceptance walkthrough. Implementation of Step 5G (CBT-to-Gradebook Integration) and Student Direct-Browser Exam URL/Credentials remains strictly deferred.
+  - **STRICT HARD GATE & NEXT AUTHORIZED ACTION:** Owner-led Stage 5D manual browser acceptance walkthrough (44-card protocol). Implementation of Step 5G (CBT-to-Gradebook Integration) and Student Direct-Browser Exam URL/Credentials remains strictly deferred.

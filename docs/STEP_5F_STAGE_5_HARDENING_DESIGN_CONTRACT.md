@@ -1561,9 +1561,32 @@ $$\text{Total Automated Tests} = 34 + 12 + 141 = 187 \text{ (100\% Passing)}$$
    - **Remediation:** Replaced unconditional updates with atomic PostgreSQL Compare-And-Swap (CAS) queries (`updateMany`) asserting valid source status and expected version. Zero-row mutations throw HTTP 409 Conflict; transaction aborts cleanly with zero partial writes.
    - **Checkpoint:** Commit `1d629237c6df52f9f3b043bac157615243021b0e`
 4. **DEF-CBT-04: Teacher CBT Studio Subject Dropdown Integration Gap**
+   - **Status:** **RESOLVED — OWNER BROWSER ACCEPTANCE PASSED** (Verified 2 November 2026)
    - **Issue:** The Teacher CBT Studio subject dropdown failed to load subjects for teachers because `loadMetadata` unconditionally queried the administrative catalog (`/api/v1/subjects`), which correctly returns `403 Forbidden` for non-administrators. This left the subject dropdown empty, blocked teachers from creating exams for their assigned classes, and prevented the Gradebook Component Link dropdown from querying cohort components.
    - **Remediation:** In `apps/web/src/app/dashboard/cbt/exams/page.tsx`, branched subject metadata retrieval on `isAdmin`. Administrators continue to load the school-wide curriculum catalog via `/api/v1/subjects`, while teachers fetch their active teaching assignments via `/api/v1/teacher-assignments/my-assignments`. Deduplicated active assigned subjects by `subject.id`. Scoped class and arm selection to teacher assignments. Provided informative loading, empty, and error UI states, along with explicit prompts when a subject must be selected before gradebook components can be loaded.
-   - **Verification:** 8/8 tests in `cbt-studio.frontend.test.mjs` (2 new tests), full web test suite passing, clean TypeScript check (`tsc --noEmit`), and Next.js production build passing (18/18 static routes).
+   - **Automated Verification:** 8/8 tests in `cbt-studio.frontend.test.mjs` (Subtests 7 & 8 passing), full web test suite passing, clean TypeScript check (`tsc --noEmit`), and Next.js production build passing (18/18 static routes).
+   - **Owner Browser Acceptance Evidence:** Verified by the project owner on 2 November 2026:
+     - **Page:** `/dashboard/cbt/exams`
+     - **Role / Account:** Teacher — `tosinjaiyeoba@yahoo.com`
+     - **School:** Academic School A
+     - **Academic Session:** 2026/2027 Academic Session
+     - **Term:** Second Term
+     - **Class Cohort:** Senior Secondary 1
+     - **Arm:** Gold
+     - **Expected Subject:** `Mathematics (Test) (MATH_1792954027378)`
+     - **Actual Result:** Subject appeared in the Subject dropdown and was selectable, without the admin-only subjects error.
+
+5. **DEF-CBT-05: Attempt-Start Student Impersonation**
+   - **Status:** **RESOLVED — VERIFIED VIA DEDICATED SECURITY TEST SUITE** (Checkpoint `36584e67cd4b87380110b8962b21cce09bcee141`)
+   - **Issue:** Authenticated tenant member could supply an arbitrary `studentId` in `POST /api/v1/cbt/student/attempts/start` request body, overriding caller identity and starting exam attempts on behalf of other candidates.
+   - **Remediation:** Corrected `resolveStudentContext` in `cbt-attempt.service.ts` so authenticated JWT identity (`sub` / `userId`) is strictly authoritative. Any supplied `studentId` that does not match authenticated identity throws HTTP 403 `STUDENT_ID_MISMATCH` before database lookups or attempt creation.
+   - **Automated Verification:** Case 2 of `cbt-attempt-authorization.security.test.js` (PASSED).
+
+6. **DEF-CBT-06: CBT Attempt Ownership Validation Failure**
+   - **Status:** **RESOLVED — VERIFIED VIA DEDICATED SECURITY TEST SUITE** (Checkpoint `36584e67cd4b87380110b8962b21cce09bcee141`)
+   - **Issue:** Runner operations passed `attempt.studentId` as requested identifier to `resolveStudentContext`, causing ownership comparison to evaluate tautologically (`attempt.studentId === attempt.studentId`), permitting unauthorized sessions, answer tampering, and results viewing.
+   - **Remediation:** Derived caller student identity independently from authenticated JWT claims across all 4 runner operations (`getAttemptSession`, `saveAnswer`, `submitAttempt`, `getAttemptResult`). Rejecting mismatches with HTTP 403 `STUDENT_ID_MISMATCH` before data exposure, answer mutation, or grading. Blocked staff/admins from runner endpoints.
+   - **Automated Verification:** Cases 3–7 of `cbt-attempt-authorization.security.test.js` (PASSED).
 
 ---
 

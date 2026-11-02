@@ -1,8 +1,8 @@
 # SchoolOS v2 — Step 5G: CBT-to-Gradebook Integration — Authoritative Design Contract
 
-> **DOCUMENT STATUS:** **AUTHORITATIVE DESIGN CONTRACT (DESIGN & PLANNING ONLY — IMPLEMENTATION NOT YET AUTHORIZED)**  
+> **DOCUMENT STATUS:** **AUTHORITATIVE DESIGN CONTRACT (REVISED & RECONCILED — IMPLEMENTATION NOT YET AUTHORIZED)**  
 > **Target SchoolOS v2 Path:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2` (Active Workspace)  
-> **Preceding Baseline:** Branch `main` at commit [`8141aec`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2) (`docs(cbt): align latest checkpoint to a47b69c in master execution plan`)  
+> **Preceding Baseline:** Branch `main` at commit [`326dd75`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2) (`docs(cbt-gradebook): align latest checkpoint to 6d461b9 in master execution plan`)  
 > **Target Test Database:** `schoolos_v2_test` (46 tables verified; 15 applied migrations; `schoolos_v2_dev` frozen at 21 tables)  
 > **Automated Suite Baseline:** 197 / 197 passing tests across 12 test files  
 > **Stage 5D Disposition Baseline:** 39 PASS, 5 DEFERRED, 0 FAIL (Reconciled & Closed 2 November 2026)  
@@ -35,14 +35,18 @@ flowchart TD
     subgraph Step5G["Step 5G: CBT-to-Gradebook Integration Pipeline (This Contract)"]
         direction TB
         TRIGGER["Authoritative Ingestion Trigger<br/>(closeExam / Manual Re-sync API)"]
+        SETTLE["Active-Attempt Settlement Protocol<br/>(Sweep Expired / Guard Active)"]
         VALIDATOR["Pre-Ingestion Scoping & Component Validator<br/>(Tenant, School, Cohort, Lock Checks)"]
+        OVERRIDE_GUARD["Manual Override Protection Guard<br/>(Preserves CBT_MANUAL_OVERRIDE)"]
         SCALER["Decimal Math & Clamping Engine<br/>ROUND_HALF_UP (2 Decimal Places)"]
         INGEST_TX["Atomic CAS Transaction Boundary<br/>Lock Parent Class -> Upsert AssessmentScore"]
         AUDITOR["ScoreAuditLog Generator<br/>provenance = CBT / CBT_MANUAL_OVERRIDE"]
         RECALC["ResultsEngineService.recalculateSubjectResult(tx)<br/>Weighted Total, Classifications & Version Increments"]
 
-        TRIGGER --> VALIDATOR
-        VALIDATOR --> SCALER
+        TRIGGER --> SETTLE
+        SETTLE --> VALIDATOR
+        VALIDATOR --> OVERRIDE_GUARD
+        OVERRIDE_GUARD --> SCALER
         SCALER --> INGEST_TX
         INGEST_TX --> AUDITOR
         INGEST_TX --> RECALC
@@ -89,74 +93,48 @@ A comprehensive, read-only architectural inspection was performed across the Sch
    - `StudentEnrollment` (lines 743–779)
 
 2. **CBT Backend Implementation (`apps/api/src/modules/cbt/`):**
-   - `services/cbt-exam.service.ts`: Authoring, cohort assignment verification, `createDraftExam`, `updateDraftExam`, and `closeExam`.
-   - `services/cbt-attempt.service.ts`: `startAttempt`, `getAttemptSession`, `saveAnswer`, `submitAttempt`, `getAttemptResult`, and internal `gradeAttempt`.
+   - `services/cbt-exam.service.ts`: Authoring, cohort assignment verification, `createDraftExam`, `updateDraftExam`, and `closeExam` (lines 498–543).
+   - `services/cbt-attempt.service.ts`: `startAttempt`, `getAttemptSession`, `saveAnswer` (lines 270–340), `submitAttempt` (lines 343–423), `getAttemptResult`, and internal `gradeAttempt` (lines 486–571).
    - `services/cbt-approval.service.ts`: Workflow submission, administrative review, anti-self-approval checks, and pre-submission component binding validation.
    - `services/cbt-publication.service.ts`: `publishExam`, policy enforcement, and component maxScore equivalence check.
-   - `repositories/cbt.repository.ts`: Attempt lookups, CAS finalization (`finalizeAttemptCAS`), `closeExam` transaction, and student enrollment resolution.
+   - `repositories/cbt.repository.ts`: Attempt lookups, CAS finalization (`finalizeAttemptCAS`, lines 1221–1269), `closeExam` transaction (lines 944–1025), and student enrollment resolution (`findActiveEnrollment`, lines 1048–1061).
 
 3. **Gradebook Backend Implementation (`apps/api/src/modules/gradebook-config/`, `teacher-gradebook/`, `gradebook-workflow/`):**
-   - `gradebook-config/services/results-engine.service.ts`: Pure `computeSubjectTotal` and transactional `recalculateSubjectResult`.
+   - `gradebook-config/services/results-engine.service.ts`: Pure `computeSubjectTotal` (lines 60–246) and transactional `recalculateSubjectResult` (lines 282–465).
    - `gradebook-config/services/assessment-component.service.ts`: Component CRUD and cohort weight validation.
-   - `teacher-gradebook/services/teacher-gradebook.service.ts`: `getMatrix`, `saveDraft` (with parent class mutex locking, submission lock checks, score validation, and audit logging), and `submitGradebook`.
+   - `teacher-gradebook/services/teacher-gradebook.service.ts`: `getMatrix` (lines 136–225), `saveDraft` (lines 257–688 with parent class mutex locking, submission lock checks, score validation, and audit logging), and `submitGradebook`.
    - `teacher-gradebook/repositories/teacher-gradebook.repository.ts`: Student enrollment queries, class mutex locking (`SELECT 1 FROM acd_classes WHERE id = $1 FOR UPDATE`), and score persistence.
    - `gradebook-workflow/services/gradebook-workflow.service.ts`: Submission, administrative approval, rejection, and reopening.
 
 4. **Frontend UI Implementations (`apps/web/src/`):**
    - `components/gradebook/GradebookScoreMatrix.tsx`: Teacher gradebook score matrix with autosave, concurrency collision modal, and student score rows.
+   - `app/dashboard/teacher-assignments/page.tsx`: Teacher assignments portal embedding `GradebookScoreMatrix` modal via `open-gradebook-btn`.
    - `app/dashboard/cbt/exams/page.tsx`: Teacher CBT Studio with component linking dropdown and publish controls.
    - `app/dashboard/cbt/approvals/page.tsx`: Administrative CBT approval queue.
    - `app/cbt/runner/[attemptId]/page.tsx`: Student CBT exam sitting runner.
 
 ---
 
-### 2.2 Key Architectural Strengths Already in Place
+### 2.2 Forensic Analysis of the Active-Attempt Exam-Closure Gap
 
-The V2 architecture already contains several foundational design assets that Step 5G can leverage directly without redesign:
+Inspection of `apps/api/src/modules/cbt/repositories/cbt.repository.ts` (lines 966–1006) reveals a critical lifecycle finding:
+```ts
+const updated = await tx.cBTExam.update({
+  where: { id: examId },
+  data: {
+    status: CBTExamStatus.CLOSED,
+    version: { increment: 1 },
+  },
+});
+```
+**The existing `closeExam` implementation updates the parent `CBTExam` row only.** It does **not** query or update child `CBTAttempt` records.
+Consequently:
+- Changing the parent exam status to `CLOSED` does **not** automatically finalize child attempts.
+- If a candidate started an attempt and closed their browser or lost internet connectivity, their attempt record remains in `status: 'IN_PROGRESS'`.
+- In `cbt-attempt.service.ts`, `saveAnswer` and `submitAttempt` check `attempt.status !== IN_PROGRESS` and `serverNow >= attempt.deadline`, but do **not** check whether `attempt.exam.status === CLOSED`.
 
-1. **Pre-Existing 1:1 Relational Binding:**
-   - In `packages/database/prisma/schema.prisma`, `CBTExam` defines:
-     ```prisma
-     assessmentComponentId String?
-     assessmentComponent   AssessmentComponent? @relation(fields: [tenantId, schoolId, assessmentComponentId], references: [tenantId, schoolId, id], onDelete: Restrict)
-     @@unique([tenantId, schoolId, assessmentComponentId])
-     ```
-   - This database constraint strictly prevents two distinct CBT examinations from linking to the same `AssessmentComponent` within the same school and tenant.
-   - Foreign key constraint `onDelete: Restrict` prevents accidental deletion of an `AssessmentComponent` once a `CBTExam` is anchored to it.
-
-2. **Published Exam Invariants Already Enforced:**
-   - In `cbt-approval.service.ts` (lines 99–135) and `cbt-publication.service.ts` (lines 97–137), an examination cannot be submitted for approval or published without an authoritative `assessmentComponentId`.
-   - The publishing engine verifies that:
-     - The component belongs to the identical tenant and school.
-     - The component matches the exam's `academicYearId`, `termId`, and `subjectId`.
-     - The component matches the exam's `classId` (and `classArmId` if arm-scoped).
-     - The exam's `totalMarks` equals the component's `maxScore` (`Math.abs(examTotalMarks - compMaxScore) <= 0.01`).
-
-3. **Database Enum `ScoreProvenance` Already Provisioned:**
-   - PostgreSQL enum `ScoreProvenance` in database `schoolos_v2_test` already contains:
-     ```sql
-     'MANUAL', 'CBT', 'CBT_MANUAL_OVERRIDE'
-     ```
-   - `AssessmentScore.provenance` defaults to `MANUAL`, allowing clear differentiation of CBT-generated scores.
-
-4. **Production Calculation Engine Ready for Transaction Reuse:**
-   - `ResultsEngineService.recalculateSubjectResult(tx, { tenantId, schoolId, subjectResultId })` accepts a Prisma transaction client `tx` and performs the complete authoritative recalculation of weights, exemptions, decimal rounding (`ROUND_HALF_UP`), and grade scale boundary mapping.
-
----
-
-### 2.3 Confirmed Integration Gaps
-
-Despite the structural anchors above, the following integration gaps currently exist:
-
-| Architectural Area | Current State | Confirmed Gap |
-| :--- | :--- | :--- |
-| **Score Ingestion Code** | None | Zero lines of code exist to read completed `CBTAttempt` scores and write them to `AssessmentScore`. |
-| **Ingestion Trigger** | None | No event, webhook, background task, or controller endpoint exists to initiate score synchronization. |
-| **Score Provenance Setting** | Set to `MANUAL` only | `ScoreProvenance.CBT` and `ScoreProvenance.CBT_MANUAL_OVERRIDE` are never assigned anywhere in the codebase. |
-| **Gradebook UI Visibility** | Provenance hidden | `teacher-gradebook.service.ts` `getMatrix` does not return `provenance` in `scoresRecord`, so the web matrix cannot display CBT badges. |
-| **Manual Override Tracking** | Overwrites blindly | When a teacher edits an existing score in `teacher-gradebook.service.ts` `saveDraft`, it does not check if the score was originally `CBT` to transition `provenance` to `CBT_MANUAL_OVERRIDE`. |
-| **CBT Sync Status Visibility** | None | Neither `CBTExam` nor the CBT Studio UI displays whether attempt scores have been synchronized to the Gradebook. |
-| **Unattempted Student Handling** | Undefined | No policy or mechanism exists for dealing with enrolled students who never sat for the CBT exam when synchronizing scores. |
+**Architectural Consequence for Step 5G:**
+If an administrator closes an examination while attempts remain `IN_PROGRESS`, an ingestion pipeline that reads only `SUBMITTED` or `TIMED_OUT` attempts would **silently omit** those students from Gradebook scoring. Step 5G must formally define and implement the **Active-Attempt Settlement Protocol** prior to ingestion.
 
 ---
 
@@ -164,137 +142,92 @@ Despite the structural anchors above, the following integration gaps currently e
 
 ### 3.1 Trigger Options & Trade-Off Analysis
 
-A central architectural decision in CBT-to-Gradebook integration is determining **when** a student's CBT attempt score becomes eligible for Gradebook ingestion.
-
-Three models were evaluated:
-
-| Model | Description | Pros | Cons & System Risks |
+| Model | Mechanics | Evaluation & Trade-offs | Recommendation |
 | :--- | :--- | :--- | :--- |
-| **Option A: Real-Time Ingestion on Submit** | When candidate calls `submitAttempt`, the API immediately writes to `AssessmentScore` and recalculates `SubjectResult`. | Teacher sees scores in Gradebook matrix immediately as each student finishes sitting. | **Severe Concurrency Contention:** 40 students submitting within a 5-minute window compete for Class row locks and `SubjectResult` locks, causing transaction timeouts.<br/>**Premature Exposure:** If an exam question has a flaw and requires administrative annulment/rescoring mid-exam, partial Gradebook scores require complex rollbacks.<br/>**Fragmented Recalculation:** `SubjectResult` is recalculated 40 separate times instead of once per cohort. |
-| **Option B: Purely Asynchronous Background Cron** | A polling worker periodically queries closed exams and ingests attempts in the background. | Completely decoupled from user requests; non-blocking. | In introduces eventual consistency lag. Requires external queue or worker process (e.g. BullMQ/Redis) not currently part of the lean SchoolOS v2 stack. Teachers cannot immediately view results upon exam closure. |
-| **Option C: Exam Finalization / Closure Ingestion with On-Demand Re-Sync (RECOMMENDED)** | Scores are ingested when the examination reaches terminal status (`closeExam` or window closure). Additionally, an explicit, idempotent `POST /api/v1/cbt/exams/:id/sync-gradebook` endpoint is provided for authorized teachers and administrators. | **Zero In-Flight Contention:** All attempts are sealed before ingestion begins.<br/>**Cohort Completeness:** Exam is complete; missing/unattempted students are known and evaluated deterministically.<br/>**100% Idempotent & Recoverable:** If an ingestion fails or a teacher makes an authorized manual CBT score correction, the re-sync endpoint can be executed safely at any time.<br/>**Preserves Lean Stack:** Operates synchronously and reliably within standard NestJS services and PostgreSQL transactions without external queues. |
+| **Option A: Real-Time Ingestion on Submit** | When candidate calls `submitAttempt`, API immediately writes to `AssessmentScore` and recalculates `SubjectResult`. | **High Risk:** 40 students submitting in a 5-minute rush compete for Class row locks and `SubjectResult` locks, causing transaction timeouts. Incomplete class cohorts appear in Gradebook. If an exam question has an error and is cancelled mid-exam, partial Gradebook scores require complex rollbacks. | **REJECTED** |
+| **Option B: Pure Asynchronous Polling Cron** | Background daemon queries closed exams and ingests attempts periodically. | **High Complexity:** Introduces eventual consistency lag and requires external queue infrastructure (e.g. BullMQ/Redis) not in the lean V2 stack. Teachers cannot immediately view results upon exam closure. | **REJECTED** |
+| **Option C: Exam Finalization on Close with On-Demand Re-Sync** | Scores are ingested synchronously when the exam transitions to `CLOSED` (`closeExam`). Additionally, an explicit, idempotent `POST /api/v1/cbt/exams/:id/sync-gradebook` endpoint is provided for authorized teachers and admins. | **Zero In-Flight Contention:** All attempts are settled before ingestion starts.<br/>**Cohort Completeness:** Full class cohort evaluated deterministically.<br/>**100% Idempotent & Recoverable:** Re-running safely updates modified scores only.<br/>**Lean Architecture:** Runs synchronously in PostgreSQL transactions without external queues. | **RECOMMENDED & SEALED** |
 
 ---
 
-### 3.2 Recommended Authoritative Business Workflow
+### 3.2 Active-Attempt Settlement & Safe Examination Closure Protocol
 
-**Decision: Option C (Exam Finalization / Closure Ingestion with On-Demand Re-Sync) is selected as the authoritative integration trigger.**
+To prevent eligible candidates from being omitted or abandoned in an indefinite state when an exam is closed, `closeExam` and `syncExamScoresToGradebook` enforce the following explicit lifecycle settlement rules across all 5 candidate categories:
 
-The complete lifecycle from authoring to Gradebook availability follows seven formal phases:
-
-```
-[Phase 1: CBT Authoring]
-  Teacher creates CBTExam and links AssessmentComponent
-  Publishing invariants verified: Total Marks === Component Max Score (1:1)
-       │
-       ▼
-[Phase 2: Examination Sitting Window]
-  Exam is PUBLISHED. Candidates sit for examination.
-  Attempts transition: IN_PROGRESS ──> SUBMITTED / TIMED_OUT (Auto-graded)
-  Scores remain isolated in CBTAttempt. Zero Gradebook mutations occur.
-       │
-       ▼
-[Phase 3: Examination Closure (Primary Trigger)]
-  Teacher or Admin executes POST /api/v1/cbt/exams/:id/close
-  Exam transitions from PUBLISHED ──> CLOSED.
-  Automated synchronous invocation of CBTGradebookIntegrationService.syncExamScoresToGradebook().
-       │
-       ▼
-[Phase 4: Pre-Ingestion Invariant & Lock Verification]
-  Verify Exam is CLOSED and assessmentComponentId is valid.
-  Acquire row lock on parent Class (SELECT ... FOR UPDATE).
-  Verify GradebookSubmission status === DRAFT (reject if locked/submitted).
-       │
-       ▼
-[Phase 5: Atomic Cohort Ingestion Transaction]
-  For each enrolled student in the class cohort:
-    - If student has finalized CBTAttempt:
-        Scale score to component maxScore.
-        Upsert AssessmentScore with provenance = CBT.
-        Record ScoreAuditLog (reason: "CBT Exam [Title] Finalization").
-    - If student has NO attempt:
-        Leave score as NULL (unentered), preserving isIncomplete flag,
-        OR respect administrative absence policy.
-    - Recalculate SubjectResult via ResultsEngineService.recalculateSubjectResult(tx).
-       │
-       ▼
-[Phase 6: Audit & Operational Logging]
-  Increment CBTExam version.
-  Record CBTAuditLog (action: EXAM_CLOSED, metadata contains syncSummary).
-  Commit database transaction.
-       │
-       ▼
-[Phase 7: On-Demand Re-Sync Control (Exception & Recovery)]
-  If an attempt was manually corrected, or a late timeout was resolved,
-  authorized Teacher/Admin calls POST /api/v1/cbt/exams/:id/sync-gradebook.
-  Executes identical idempotent workflow; updates modified scores only.
+```mermaid
+flowchart TD
+    START([Initiate closeExam / syncGradebook]) --> QUERY[Query All Enrolled Students & CBT Attempts]
+    
+    QUERY --> CAT1{Attempt Status?}
+    
+    CAT1 -- "SUBMITTED" --> S1[Category 1: Already Sealed & Graded<br/>Proceed Directly to Score Scaling]
+    CAT1 -- "TIMED_OUT" --> S2[Category 2: Already Finalized at Deadline<br/>Proceed Directly to Score Scaling]
+    CAT1 -- "CANCELLED" --> S3[Category 3: Malpractice / Admin Void<br/>Strictly Ineligible for Ingestion]
+    CAT1 -- "NONE (No Attempt)" --> S4[Category 4: Unattempted Candidate<br/>Score = NULL, isIncomplete = true<br/>No Automated Penalty]
+    
+    CAT1 -- "IN_PROGRESS" --> CAT2{Deadline Passed?<br/>serverNow >= deadline}
+    
+    CAT2 -- Yes --> S5[Category 5A: Expired In-Progress<br/>Atomic Transactional Sweep:<br/>Transition to TIMED_OUT<br/>Auto-Grade Saved Responses<br/>Proceed to Score Scaling]
+    
+    CAT2 -- No --> CAT3{forceClose === true?<br/>Admin Authority Required}
+    CAT3 -- No --> ERR[Category 5B: Unexpired Active Attempt<br/>REJECT with 409 ACTIVE_ATTEMPTS_RUNNING<br/>Protect Candidate Sitting]
+    CAT3 -- Yes --> S6[Category 5C: Forced Admin Cutoff<br/>Transition to TIMED_OUT at serverNow<br/>Auto-Grade Saved Responses<br/>Log Mandatory Audit Reason<br/>Proceed to Score Scaling]
+    
+    S1 --> INGEST([Proceed to AssessmentScore Ingestion])
+    S2 --> INGEST
+    S5 --> INGEST
+    S6 --> INGEST
 ```
 
----
+#### Detailed Categorical Specifications
 
-### 3.3 Detailed Lifecycle Questions & Explicit Resolutions
+1. **Category 1: `SUBMITTED` Attempts:**
+   - The candidate finished within their deadline and successfully invoked `submitAttempt`.
+   - The attempt is sealed and auto-graded (`awardedScore` persisted on all answers, `totalScore` computed).
+   - Ingestion scales `totalScore` to the component `maxScore` and upserts `AssessmentScore`.
 
-1. **When should a CBT result become eligible for Gradebook ingestion?**
-   - A CBT result becomes eligible **only** when the individual attempt is finalized (`status === 'SUBMITTED'` or `'TIMED_OUT'`) **and** the parent examination has reached `status === 'CLOSED'` (or an authorized manual re-sync is initiated by a teacher/admin).
-   - In-progress attempts (`IN_PROGRESS`) and cancelled attempts (`CANCELLED`) are **strictly ineligible**.
+2. **Category 2: `TIMED_OUT` Attempts:**
+   - The candidate's timer expired while sitting or autosaving.
+   - The attempt is sealed and auto-graded up to the deadline.
+   - Ingestion scales `totalScore` and upserts `AssessmentScore`.
 
-2. **Should a successfully submitted attempt be ingested immediately, or should ingestion wait until the examination is closed?**
-   - **Ingestion must wait until the examination is closed.** As established in the trade-off analysis, waiting until exam closure eliminates lock contention during sitting rush hours, prevents premature Gradebook recalculations, and guarantees that student scores cannot be invalidated by mid-exam question cancellations.
+3. **Category 3: `IN_PROGRESS` Attempts (Active-Attempt Settlement Protocol):**
+   - **Case 3A: Expired In-Progress (`serverNow >= attempt.deadline`):**
+     If candidate's timer expired while offline or disconnected, the closure transaction executes an **automatic transactional sweep**:
+     - Transitions attempt status to `TIMED_OUT` with `submittedAt = attempt.deadline`.
+     - Invokes `gradeAttempt(attempt)` against authoritative `publishedPayload`.
+     - Updates all `CBTAttemptAnswer` rows (`awardedScore`, `isCorrect`).
+     - Logs `CBTAuditLog` with action `EXAM_CLOSED` (reason: `"Automatic timeout sweep during exam closure"`).
+     - The attempt is now settled and proceeds immediately to Gradebook score scaling in the same transaction.
+   - **Case 3B: Unexpired In-Progress (`serverNow < attempt.deadline`):**
+     - **Default Safe Closure Policy (Candidate Protection):** The closure request is **REJECTED** with HTTP `409 Conflict: ACTIVE_ATTEMPTS_RUNNING`:
+       ```json
+       {
+         "statusCode": 409,
+         "error": "Conflict",
+         "code": "ACTIVE_ATTEMPTS_RUNNING",
+         "message": "Cannot close examination: 2 candidate(s) currently have active sittings with remaining time. Closure cannot proceed until student deadlines expire or attempts are finalized.",
+         "activeAttemptsCount": 2,
+         "latestDeadline": "2026-11-02T14:15:00.000Z"
+       }
+       ```
+     - **Administrative Force-Close Option (`forceClose: true`):** If an administrator must terminate the exam prematurely for institutional reasons (e.g. emergency or scheduled period cutoff), an authorized administrator (`SCHOOL_ADMIN`, `TENANT_ADMIN`) may pass `forceClose: true` with a mandatory `reason`. This immediately transitions all unexpired in-progress attempts to `TIMED_OUT`, grades answers autosaved up to that second, logs an audit entry, and ingests the scores.
 
-3. **How should the system handle an examination with candidates who have not yet attempted it?**
-   - Enrolled students who never started an attempt will have **no `CBTAttempt` record**.
-   - **Default Policy (Conservative Integrity):** The ingestion engine leaves the student's `AssessmentScore` row for that component as **unentered (`score: null`, `isAbsent: false`)**, leaving `SubjectResult.isIncomplete = true`.
-   - The teacher retains the manual Gradebook capability to mark the student as `isAbsent: true` (awarding 0.00) or enter an excused exemption (`isExempt: true`).
-   - The system **must not fabricate an absence or a zero score** automatically, preventing irreversible penalties for students with legitimate medical or administrative excuses.
+4. **Category 4: Candidates Who Never Started an Attempt:**
+   - Enrolled cohort students with zero `CBTAttempt` records.
+   - Handled via Gradebook integrity policy: `AssessmentScore` is recorded as **unentered (`score: null`, `isAbsent: false`, `isExempt: false`)**, leaving `SubjectResult.isIncomplete = true`.
+   - **Zero Automated Penalty Guarantee:** The system **never fabricates a zero score or absence automatically**. The teacher retains full discretion in the Gradebook matrix to mark the candidate absent (`isAbsent: true`, contributing 0.00) or exempt (`isExempt: true`).
 
-4. **How should late submissions, cancellations, and administrative corrections be handled?**
-   - **Late Submissions / Timeouts:** If a student's sitting crosses the deadline while offline, server timeout finalization transitions the attempt to `TIMED_OUT` and awards the auto-graded score. If this occurs after exam closure, the teacher runs the on-demand re-sync endpoint to ingest the late timeout.
-   - **Cancellations:** If an attempt is `CANCELLED` by an administrator (e.g. for malpractice), its score is marked null/void in CBT. If previously ingested into Gradebook, re-syncing clears the `AssessmentScore` (`score: null`) and logs a `ScoreAuditLog` with reason `"CBT attempt cancelled"`.
-   - **Administrative Question Corrections:** If an admin corrects a question point value or answer key post-exam and re-grades attempts, executing the on-demand re-sync endpoint atomically updates `AssessmentScore`, increments the version, and recalculates `SubjectResult`.
-
-5. **What happens when an examination is reopened, if reopening is supported?**
-   - In SchoolOS v2 CBT, **reopening a closed exam is strictly prohibited** (`exam.status === CLOSED` throws `ConflictException("Exam is already closed.")`). Once closed, an exam's questions, attempts, and answers are permanently immutable.
-   - If a future phase ever authorizes an administrative reopen workflow, that workflow must acquire the parent Class lock and mark linked `AssessmentScore` records with a warning flag.
-
-6. **What happens when a previously submitted result is corrected or invalidated?**
-   - Re-syncing compares the existing `AssessmentScore.score` against the new scaled score.
-   - If different, it updates `AssessmentScore.score`, sets `provenance = ScoreProvenance.CBT`, increments `version`, creates a `ScoreAuditLog`, and invokes `ResultsEngineService.recalculateSubjectResult(tx)`.
-
-7. **How should failed ingestion be retried?**
-   - Ingestion is **100% idempotent**. Re-running `POST /api/v1/cbt/exams/:id/sync-gradebook` re-evaluates all enrolled candidates against their finalized attempts. Any score already matching the database is skipped without redundant audit logs or version increments.
-
-8. **How can administrators and teachers determine whether a result was successfully synchronized?**
-   - In CBT Studio (`/dashboard/cbt/exams`): An Ingestion Status Banner displays `SYNCED` (with timestamp and count of ingested scores) or `SYNC_PENDING` / `SYNC_FAILED`.
-   - In Gradebook Matrix (`/dashboard/teacher-gradebook`): Cells populated via CBT display a distinct `CBT` provenance pill. Hovering displays the exam title and sync timestamp.
+5. **Category 5: `CANCELLED` Attempts:**
+   - Attempts cancelled by an administrator (e.g. for exam malpractice).
+   - Ineligible for score ingestion.
+   - If an attempt is cancelled **after** initial ingestion, see Section 10 for safe cancellation rules.
 
 ---
 
 ## 4. Assessment Component Integrity & Scoping Rules
 
-To guarantee that scores are never injected into an illegitimate or mismatched Gradebook structure, the ingestion engine must verify eight strict pre-ingestion invariants:
-
-```mermaid
-flowchart TD
-    START([Start Ingestion Check]) --> C1{Component Exists?}
-    C1 -- No --> ERR1[Fail: ASSESSMENT_COMPONENT_NOT_FOUND]
-    C1 -- Yes --> C2{Tenant & School Match?}
-    C2 -- No --> ERR2[Fail: TENANT_OR_SCHOOL_MISMATCH]
-    C2 -- Yes --> C3{Academic Year & Term Match?}
-    C3 -- No --> ERR3[Fail: ACADEMIC_CYCLE_MISMATCH]
-    C3 -- Yes --> C4{Subject Matches Exam?}
-    C4 -- No --> ERR4[Fail: SUBJECT_MISMATCH]
-    C4 -- Yes --> C5{Class & Arm Match?}
-    C5 -- No --> ERR5[Fail: COHORT_MISMATCH]
-    C5 -- Yes --> C6{Component MaxScore > 0?}
-    C6 -- No --> ERR6[Fail: INVALID_COMPONENT_MAX_SCORE]
-    C6 -- Yes --> C7{AssessmentType Active?}
-    C7 -- No --> ERR7[Fail: ASSESSMENT_TYPE_INACTIVE]
-    C7 -- Yes --> C8{Gradebook Unlocked?}
-    C8 -- No --> ERR8[Fail: GRADEBOOK_LOCKED]
-    C8 -- Yes --> PASS([All Invariants Passed: Proceed to Ingestion])
-```
-
-### Detailed Invariant Specifications
+Pre-ingestion validation enforces eight strict invariants:
 
 1. **Existence Invariant (`ASSESSMENT_COMPONENT_NOT_FOUND`):**
    - `CBTExam.assessmentComponentId` must be non-null and resolve to an active row in `acd_assessment_components`.
@@ -312,7 +245,7 @@ flowchart TD
 7. **Active Assessment Type (`ASSESSMENT_TYPE_INACTIVE`):**
    - `component.assessmentType.isActive === true`.
 8. **Gradebook Lock Guardrail (`GRADEBOOK_LOCKED`):**
-   - The corresponding `GradebookSubmission` for that class/arm and subject must be in status `DRAFT` or `REJECTED`. If it is `SUBMITTED`, `APPROVED`, or `PUBLISHED`, score mutation is strictly blocked.
+   - Associated `GradebookSubmission.status` must be `DRAFT` or `REJECTED`. If `SUBMITTED`, `APPROVED`, or `PUBLISHED`, score mutation is strictly blocked.
 
 ---
 
@@ -329,7 +262,7 @@ Where:
 - $M_{\text{CBT}}$ = Total marks configured on the examination (`CBTExam.totalMarks`).
 - $M_{\text{comp}}$ = Maximum score configured on the linked Gradebook component (`AssessmentComponent.maxScore`).
 
-### 5.2 Equivalence Invariant & Scaling Generalization
+### 5.2 Equivalence Baseline & Scaling Generalization
 Under the baseline publishing invariants verified in Step 5F (`cbt-publication.service.ts` line 132):
 $$M_{\text{CBT}} = M_{\text{comp}} \quad (\text{tolerance: } \pm 0.01)$$
 
@@ -343,30 +276,22 @@ However, the mathematical scaling engine **must still evaluate the full formula*
 ### 5.3 Edge Cases, Clamping, and Rounding Rules
 
 1. **Zero Denominator Guard:**
-   - If $M_{\text{CBT}} \le 0$, the calculation halts with `INVALID_EXAM_TOTAL_MARKS`.
+   - If $M_{\text{CBT}} \le 0$, calculation halts with `INVALID_EXAM_TOTAL_MARKS`.
 2. **Zero Score Handling:**
-   - If $S_{\text{CBT}} = 0$, the ingested score is strictly `0.00` (Decimal).
+   - If $S_{\text{CBT}} = 0$, ingested score is strictly `0.00` (Decimal).
 3. **Maximum Score Handling:**
-   - If $S_{\text{CBT}} = M_{\text{CBT}}$, the ingested score is exactly equal to $M_{\text{comp}}$.
+   - If $S_{\text{CBT}} = M_{\text{CBT}}$, ingested score equals exact $M_{\text{comp}}$.
 4. **Range Clamping:**
-   - The calculated score must be clamped to the closed interval $[0.00, M_{\text{comp}}]$:
+   - Score is clamped to $[0.00, M_{\text{comp}}]$:
      $$\text{Clamped Score} = \max\left(0, \min\left(\text{Ingested Score}, M_{\text{comp}}\right)\right)$$
 5. **Canonical Rounding Utility:**
-   - Rounding must use **`Prisma.Decimal.ROUND_HALF_UP` to two decimal places**, exactly matching `ResultsEngineService`:
-     ```ts
-     const scaledScore = new Prisma.Decimal(rawAttemptScore)
-       .dividedBy(examTotalMarks)
-       .times(componentMaxScore)
-       .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-     ```
+   - Rounding must use **`Prisma.Decimal.ROUND_HALF_UP` to two decimal places**, matching `ResultsEngineService`.
 
 ---
 
 ## 6. Idempotency, Concurrency & Transaction Integrity
 
 ### 6.1 Authoritative Relational Keys & Uniqueness Constraints
-
-To guarantee zero duplicate score rows, the integration relies on existing schema constraints:
 
 | Entity | Composite Unique Constraint | Enforcement Guarantee |
 | :--- | :--- | :--- |
@@ -377,142 +302,53 @@ To guarantee zero duplicate score rows, the integration relies on existing schem
 
 ### 6.2 Transaction Boundaries & Mutual Exclusion
 
-Ingestion operations must execute within a strict **PostgreSQL database transaction** (`db.$transaction`) adhering to the following concurrency protocol:
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Caller as Teacher / Admin
-    participant Service as CBTGradebookIntegrationService
-    participant DB as PostgreSQL (Transaction tx)
-    participant Engine as ResultsEngineService
-
-    Caller->>Service: syncExamScoresToGradebook(examId)
-    Service->>DB: BEGIN TRANSACTION (tx)
-    
-    %% 1. Parent Class Mutex Lock
-    Note over Service,DB: 1. Acquire Class Mutex Lock
-    Service->>DB: SELECT 1 FROM acd_classes WHERE id = $classId FOR UPDATE
-    
-    %% 2. Verify Gradebook Lock State
-    Note over Service,DB: 2. Verify Submission Status Under Lock
-    Service->>DB: SELECT status FROM acd_gradebook_submissions WHERE ...
-    alt Gradebook is SUBMITTED or APPROVED
-        Service-->>Caller: ABORT: 409 GRADEBOOK_LOCKED
-    end
-
-    %% 3. Iterate Cohort Enrollments
-    Note over Service,DB: 3. Process Cohort Students
-    loop For each Enrolled Student in Cohort
-        Service->>DB: Find or Create SubjectResult
-        Service->>DB: Query Finalized CBTAttempt (if any)
-        
-        alt Attempt Exists & Finalized
-            Service->>DB: Upsert AssessmentScore (provenance: CBT)
-            Service->>DB: Insert ScoreAuditLog (reason: CBT Finalization)
-            Service->>Engine: recalculateSubjectResult(tx, subjectResultId)
-            Engine->>DB: Update SubjectResult (totalScore, grade, version++)
-        else No Attempt
-            Note over Service,DB: Leave score unentered (isIncomplete: true)
-        end
-    end
-
-    %% 4. Update Exam Audit & Version
-    Service->>DB: Update CBTExam (version++)
-    Service->>DB: Insert CBTAuditLog (action: EXAM_CLOSED, metadata)
-    Service->>DB: COMMIT TRANSACTION
-    Service-->>Caller: 200 OK (syncSummary)
-```
-
-### 6.3 Concurrency Scenarios & Safe Resolutions
-
-1. **Repeated Ingestion Requests / Duplicate Clicks:**
-   - Protected by the parent Class mutex lock (`SELECT ... FOR UPDATE`). Competing requests queue on the row lock; the second request reads already-ingested scores with identical values and performs zero mutations.
-2. **Teacher Draft Edit Racing with CBT Ingestion:**
-   - Both `saveDraft` in `teacher-gradebook.service.ts` and `syncExamScoresToGradebook` acquire the same parent Class lock (`lockParentClass(tx, classId)`). They serialize safely.
-3. **Worker Retries / Process Interruption:**
-   - Because the entire batch commits atomically, process interruption results in full PostgreSQL rollback. Zero orphaned or partially recalculated records remain.
-4. **Manual Teacher Override of CBT Score:**
-   - When a teacher later adjusts a score in the Gradebook matrix, `teacher-gradebook.service.ts` will detect `existingScore.provenance === 'CBT'` and update `provenance` to `ScoreProvenance.CBT_MANUAL_OVERRIDE`, creating an audit log.
+Ingestion operations execute within a strict **PostgreSQL database transaction** (`db.$transaction`):
+1. **Parent Class Mutex Lock:** `SELECT 1 FROM acd_classes WHERE id = $classId FOR UPDATE`. Serializes CBT sync with concurrent teacher draft edits (`saveDraft`).
+2. **Gradebook Lock Verification:** Verifies `GradebookSubmission.status` under lock.
+3. **Batch Student Iteration:**
+   - Upsert `SubjectResult` and `AssessmentScore`.
+   - Log `ScoreAuditLog`.
+   - Invoke `ResultsEngineService.recalculateSubjectResult(tx)`.
+4. **Audit & Commit:** Increment `CBTExam.version`, record `CBTAuditLog`.
 
 ---
 
 ## 7. Gradebook Recalculation Engine Integration
 
-### 7.1 Single Engine Invariant
-Step 5G **must not introduce a competing calculation engine**. All score totals, weighted contributions, exemption renormalizations, and grading scale classifications must be executed by the existing, verified `ResultsEngineService`.
-
-### 7.2 Transactional Invocation
-Recalculation must occur **inside the ingestion transaction**:
-```ts
-const calcResult = await this.resultsEngine.recalculateSubjectResult(tx, {
-  tenantId: exam.tenantId,
-  schoolId: exam.schoolId,
-  subjectResultId: subjectResult.id,
-});
-```
-
-**Benefits of In-Transaction Recalculation:**
-1. **Atomicity:** A failure in grading scale lookup or component configuration rolls back the score insertion, preventing orphaned score records.
-2. **Consistency:** Teachers opening the Gradebook matrix immediately see up-to-date weighted totals and letter grades.
-3. **Audit Trail:** `SubjectResult.version` is incremented synchronously alongside `AssessmentScore.version`.
+- **Single Engine Invariant:** Step 5G introduces **zero competing calculation engines**.
+- **Transactional Invocation:** `ResultsEngineService.recalculateSubjectResult(tx, { tenantId, schoolId, subjectResultId })` is called directly on the active transaction client `tx` for each student.
+- **Immediate Consistency:** Student weighted totals, letter grades, and remarks are updated synchronously upon score ingestion.
 
 ---
 
 ## 8. Multi-Tenant Security, Scoping & RBAC
 
-### 8.1 Multi-Tenant Isolation
-Every query, join, and transaction must be strictly scoped by `tenantId` and `schoolId`:
-- Cross-tenant or cross-school lookups are blocked by compound keys `[tenantId, schoolId, id]`.
-- An administrator from School A1 cannot trigger score synchronization for an exam in School A2 (enforced by `UserSchoolAccess` scoping).
-
-### 8.2 Role-Based Access Control (RBAC)
-Authorization to trigger CBT score synchronization is restricted to:
-1. **The Exam Author (Teacher):**
-   - Must hold an active `PRIMARY` teacher assignment for that subject, academic year, class, and class arm.
-2. **Authorized School Administrators:**
-   - Roles `SCHOOL_ADMIN`, `TENANT_ADMIN`, or `SUPER_ADMIN` with active administrative access to that school.
-3. **Principals & Non-Admin Staff:**
-   - Principals without school administrative delegations cannot mutate or trigger synchronization (DEF-AUTH-01 enforcement).
+- **Tenant Scoping:** All queries enforce compound keys `[tenantId, schoolId, ...]`. Cross-school leakage is blocked at the database layer.
+- **Role Permissions:** Ingestion trigger is restricted to:
+  - **Exam Author (Teacher):** Must hold an active `PRIMARY` teacher assignment for the subject, academic year, class, and arm.
+  - **School Administrators:** Roles `SCHOOL_ADMIN`, `TENANT_ADMIN`, `SUPER_ADMIN` with active `UserSchoolAccess`.
+  - **Principal Scoping:** Principals without school administrative delegations are rejected (`DEF-AUTH-01`).
 
 ---
 
 ## 9. Failure Recovery, Error Codes & Operational Visibility
 
-### 9.1 Error Code Registry
-
-| Error Code | HTTP Status | Trigger Condition | Remediation Guidance |
+| Error Code | HTTP Status | Condition | Action |
 | :--- | :---: | :--- | :--- |
-| `EXAM_NOT_CLOSED` | 400 | Attempted sync on exam in `DRAFT`, `PENDING_APPROVAL`, or `PUBLISHED` status. | Close the examination before synchronizing scores. |
-| `ASSESSMENT_COMPONENT_NOT_LINKED` | 400 | Exam has no `assessmentComponentId`. | Link an AssessmentComponent in CBT Studio. |
-| `ASSESSMENT_COMPONENT_NOT_FOUND` | 404 | Linked component does not exist in this school. | Check Gradebook Configuration. |
-| `GRADEBOOK_LOCKED` | 409 | Gradebook is in `SUBMITTED`, `APPROVED`, or `PUBLISHED` status. | Gradebook must be reopened before synchronizing scores. |
-| `COMPONENT_SCOPE_MISMATCH` | 422 | Component subject/term/class does not match exam. | Realign component link in CBT Studio. |
-| `INVALID_EXAM_TOTAL_MARKS` | 422 | Exam `totalMarks` is 0 or negative. | Correct question marks in CBT Studio. |
-| `UNAUTHORIZED_SYNC_REQUEST` | 403 | Caller is neither the primary teacher author nor an admin. | Authorize primary teacher or school admin. |
-
-### 9.2 Operational Logging & Ingestion Summary
-
-Upon successful synchronization, an operational summary is logged and returned:
-```json
-{
-  "success": true,
-  "examId": "46c1532c-41af-4136-a019-6f0b913c9fe9",
-  "assessmentComponentId": "db016c13-7f21-4c15-905b-4b129286b310",
-  "totalEnrolled": 25,
-  "scoresIngested": 23,
-  "scoresUpdated": 0,
-  "unattemptedStudents": 2,
-  "failedStudents": 0,
-  "syncedAt": "2026-11-02T13:30:00.000Z"
-}
-```
+| `ACTIVE_ATTEMPTS_RUNNING` | 409 | Attempts are currently in progress with unexpired deadlines. | Wait for timer expiration or pass `forceClose: true`. |
+| `EXAM_NOT_CLOSED` | 400 | Exam is not in `CLOSED` status. | Close exam before synchronizing. |
+| `ASSESSMENT_COMPONENT_NOT_LINKED` | 400 | Exam has no `assessmentComponentId`. | Link component in CBT Studio. |
+| `ASSESSMENT_COMPONENT_NOT_FOUND` | 404 | Component does not exist. | Verify Gradebook configuration. |
+| `GRADEBOOK_LOCKED` | 409 | Gradebook is `SUBMITTED`, `APPROVED`, or `PUBLISHED`. | Reopen gradebook before sync. |
+| `COMPONENT_SCOPE_MISMATCH` | 422 | Component subject/class does not match exam. | Realign component in CBT Studio. |
+| `INVALID_EXAM_TOTAL_MARKS` | 422 | Exam `totalMarks` $\le 0$. | Correct question points in Studio. |
+| `UNAUTHORIZED_SYNC_REQUEST` | 403 | Caller is neither primary teacher nor admin. | Verify assignment / role access. |
 
 ---
 
-## 10. Auditability & Provenance Transitions
+## 10. Manual Score Override Protection & Safe Cancellation Protocol
 
-### 10.1 Provenance Lifecycle State Machine
+### 10.1 Provenance State Machine & Immutability Rules
 
 ```mermaid
 stateDiagram-v2
@@ -520,127 +356,113 @@ stateDiagram-v2
     [*] --> CBT: Exam finalized / Ingestion pipeline runs
     
     CBT --> CBT_MANUAL_OVERRIDE: Teacher manually edits CBT score in Gradebook Matrix
-    CBT_MANUAL_OVERRIDE --> CBT: Teacher clicks "Re-sync from CBT" (Optional Reset)
     
-    MANUAL --> CBT: CBT exam linked & synchronized (Overwrites manual draft)
+    CBT_MANUAL_OVERRIDE --> CBT_MANUAL_OVERRIDE: Subsequent CBT re-sync runs (PRESERVED BY DEFAULT)
+    CBT_MANUAL_OVERRIDE --> CBT: Explicit Authorized Force-Sync (overwriteManualOverrides: true)
+    
+    MANUAL --> CBT: CBT exam linked & synchronized (Overwrites unlinked manual draft)
 ```
 
-### 10.2 Append-Only Audit Records
-1. **`ScoreAuditLog`:**
-   - `actorUserId`: User who triggered synchronization (or system actor).
-   - `actorRole`: `TEACHER` or `SCHOOL_ADMIN`.
-   - `previousScore`: Null (on initial insert) or previous Decimal value.
-   - `newScore`: Ingested scaled score.
-   - `reason`: `"CBT Examination Sync: [Exam Title] (Attempt [ID])"`.
-2. **`CBTAuditLog`:**
-   - Action: `EXAM_CLOSED`.
-   - Metadata: Records `syncedScoresCount`, `unattemptedCount`, and `timestamp`.
+### 10.2 Re-Synchronization Behavioral Invariants
+
+1. **Protection of Manual Overrides:**
+   - When a re-sync executes, any `AssessmentScore` with `provenance === 'CBT_MANUAL_OVERRIDE'` is **preserved intact by default**.
+   - The sync engine skips mutating the score, increments zero versions on that record, and records the student in the response summary under `skippedOverrides`.
+2. **Explicit Authorized Overwrite Process:**
+   - A manual override may only be replaced if the caller explicitly supplies `overwriteManualOverrides: true` and a mandatory `reason`.
+   - Requires `SCHOOL_ADMIN` authority or the primary teacher who made the override.
+   - Logs `ScoreAuditLog` with `previousScore` (the manual override), `newScore` (the newly scaled CBT score), and `reason: "Explicit CBT re-sync overwrite of manual override: " + reason`.
+3. **Safe Cancellation of Ingested Attempts:**
+   - If an attempt is cancelled after scores have been ingested:
+     - **Case A (`provenance === CBT`):** Score is cleared (`score: null`, `isAbsent: false`), returning the student to unentered status, and logging `ScoreAuditLog` (`"CBT attempt cancelled by administrator"`).
+     - **Case B (`provenance === CBT_MANUAL_OVERRIDE`):** **DO NOT ERASE.** The teacher explicitly assigned this score in the Gradebook. The score remains untouched; the cancellation is noted in the audit log.
+4. **Gradebook Lock State Protection:**
+   - If the Gradebook is in `SUBMITTED`, `APPROVED`, or `PUBLISHED` status:
+     - Any re-sync or attempt cancellation attempting to alter Gradebook scores is **BLOCKED** with `409 Conflict: GRADEBOOK_LOCKED`.
+     - An authorized administrator must formally reopen the Gradebook before any CBT adjustments or cancellations can mutate academic records.
 
 ---
 
-## 11. Schema & Migration Decision
+## 11. Forensic Verification of Paper-Examination & Manual Score-Entry Workflow
 
-### 11.1 Conclusion: 100% Zero-Migration Architecture
+### 11.1 Forensic Code Inspection & Verification Evidence
+
+An architectural review of the existing Step 5E implementation confirms that **SchoolOS v2 already fully supports paper examinations and manual score entry without requiring a CBT exam**:
+
+1. **Teacher Score Entry UI:**
+   - Mounted via `GradebookScoreMatrix` inside `apps/web/src/app/dashboard/teacher-assignments/page.tsx` (lines 1870–1885).
+   - Teachers click "Gradebook" (`id="open-gradebook-btn-${a.id}"`) on any active teaching assignment to open the score matrix.
+2. **Backend API Endpoints:**
+   - `GET /api/v1/academics/teacher-gradebook/matrix`: Retrieves enrolled students, active components, and current scores.
+   - `POST /api/v1/academics/teacher-gradebook/save-draft`: Validates ranges $[0, \text{maxScore}]$, checks absent/exempt consistency, acquires parent Class mutex lock (`SELECT 1 FROM acd_classes WHERE id = $1 FOR UPDATE`), checks submission locks, upserts `AssessmentScore` with `provenance: MANUAL`, records `ScoreAuditLog`, and calls `ResultsEngineService.recalculateSubjectResult(tx)`.
+   - `POST /api/v1/academics/teacher-gradebook/submit`: Enforces completeness and transitions `GradebookSubmission` to `SUBMITTED`.
+3. **Ordinary Paper Examination Support:**
+   - Any component configured in `AssessmentComponent` (e.g. "Written Exam", "Midterm Test", "Paper Exam", "Practical") is populated directly and manually by teachers.
+   - Fully independent of CBT: `CBTExam` is completely optional.
+   - Verified by 22/22 automated E2E tests in `apps/api/test/teacher-gradebook.e2e.test.js` and 6/6 frontend unit tests in `apps/web/test/teacher-gradebook.frontend.test.mjs`.
+
+### 11.2 Usability Enhancement Registered on Roadmap
+While the core scoring engine and UI modal are 100% complete, a dedicated top-level route `/dashboard/teacher-gradebook` (in addition to the current modal in `/dashboard/teacher-assignments`) is registered on the roadmap under **Post-5G Gradebook Usability Completion** as an ergonomic enhancement.
+
+---
+
+## 12. Downstream Milestone: School-Branded Results & Individualized Performance Comments
+
+### 12.1 School-Specific Report Card Branding
+- **Tenant & School Scoping:** Every school within a tenant must have its own isolated branding configuration (`acd_school_report_branding`). One school's branding never affects another.
+- **Visual Assets & Metadata:** Configurable school logo URL, primary/secondary school colors, official school name, postal address, motto, institutional accreditation badges, and digital signature/stamp placeholders for Principal and Form Teacher.
+- **Authoritative Data Source:** Generated strictly from published Gradebook results (`SubjectResult`, `AssessmentScore`, `GradingScale`, `classRank`, `armRank`).
+- **Output Formats:** High-fidelity print stylesheet (`@media print`) and downloadable PDF document formats.
+- **Configurable Layouts:** Layout options (e.g., standard Nigerian Secondary termly format, continuous assessment breakdown table, attendance ledger summary) without altering underlying calculation formulas.
+
+### 12.2 Individualized Student Performance Comments
+- **Evidence-Grounded Insights:** Remarks must reflect the student's actual performance evidence (e.g. highest-scoring subjects, subjects below pass mark, term-over-term improvement, ranking position).
+- **Anti-Boilerplate Standard:** Strictly prohibits identical copy-pasted comments across an entire class.
+- **Zero Invention Standard:** If insufficient academic evidence exists, the system states strictly factual remarks; it never invents performance claims.
+- **Teacher/Admin Review & Editing:** Authorized teachers and administrators may review, edit, or customize generated comments in the UI.
+- **Audit History:** Edits to remarks must record `previousRemark`, `newRemark`, `actorUserId`, and timestamp.
+- **Relational Binding:** Scoped strictly to student enrollment, academic session, term, and school.
+
+---
+
+## 13. Schema & Migration Decision
+
+### 13.1 Conclusion: 100% Zero-Migration Architecture
 
 **Decision: Step 5G can and will be implemented with ZERO database schema changes and ZERO Prisma migrations.**
 
-### 11.2 Forensic Justification
-1. **Relational Links Exist:** `CBTExam.assessmentComponentId` and `AssessmentScore.assessmentComponentId` are fully indexed and constrained.
-2. **Enum Values Provisioned:** `ScoreProvenance` in PostgreSQL already contains `'MANUAL'`, `'CBT'`, and `'CBT_MANUAL_OVERRIDE'`.
-3. **Audit Structures Ready:** `ScoreAuditLog` and `CBTAuditLog` have flexible metadata and reason fields capable of storing full sync traces.
-4. **Zero Migration Risk:** By avoiding database schema mutations, the verified baselines of `schoolos_v2_test` (46 tables, 15 migrations) and `schoolos_v2_dev` (21 tables, 5 migrations) remain 100% protected against schema corruption or drift.
+- Relational links and indexes already exist in `schema.prisma`.
+- PostgreSQL enum `ScoreProvenance` already contains `'MANUAL'`, `'CBT'`, and `'CBT_MANUAL_OVERRIDE'`.
+- Audit logs and reason fields already accommodate full sync traces.
+- `schoolos_v2_test` (46 tables, 15 migrations) and `schoolos_v2_dev` (21 tables, 5 migrations) remain 100% protected against schema drift.
 
 ---
 
-## 12. Frontend & User Experience Requirements
+## 14. Comprehensive Automated Test Strategy
 
-### 12.1 CBT Studio (`/dashboard/cbt/exams`)
-- **"Close & Sync to Gradebook" Button:** In the exam management header, replacing or complementing the current Close Exam button for published exams.
-- **Sync Status Pill:** Displays `Gradebook: Synced (23/25)` with a green checkmark or `Gradebook: Not Linked` if standalone.
-- **"Re-sync Gradebook" Action:** Available for closed exams, allowing teachers to safely re-trigger synchronization.
-
-### 12.2 Teacher Gradebook Matrix (`/dashboard/teacher-gradebook`)
-- **CBT Provenance Pill:** Cells whose score was ingested from CBT display a subtle purple `CBT` badge next to the numeric value.
-- **CBT Manual Override Indicator:** Cells manually edited after CBT ingestion display an amber `CBT (Edited)` badge.
-- **API Response Enrichment:** `teacher-gradebook.service.ts` `getMatrix` is updated to include `provenance` in `scoresRecord`:
-  ```ts
-  scoresRecord[s.assessmentComponentId] = {
-    id: s.id,
-    score: s.score !== null ? Number(s.score) : null,
-    provenance: s.provenance, // EXPOSED IN STEP 5G
-    // ...
-  };
-  ```
+Dedicated test suite to be created during implementation: `apps/api/test/cbt-gradebook-integration.e2e.test.js` (18 test cases):
+- **Active-Attempt Settlement (2 tests):** Automatic settlement of expired in-progress attempts on closure; rejection of closure when active unexpired attempts exist (`409 ACTIVE_ATTEMPTS_RUNNING`).
+- **Functional Ingestion (5 tests):** Score scaling, zero score (0.00), perfect score, fractional half-up rounding, unattempted candidate handling (`score: null`).
+- **Eligibility & Locks (3 tests):** Missing component, locked gradebook rejection (`409 GRADEBOOK_LOCKED`), scope mismatch (`422 COMPONENT_SCOPE_MISMATCH`).
+- **Idempotency & Concurrency (4 tests):** Repeated sync execution (zero duplicates), score correction re-sync, simultaneous sync and draft save (Class mutex serialization), atomic transaction rollback on simulated fault.
+- **Override Protection & Cancellation (2 tests):** Re-sync preserves `CBT_MANUAL_OVERRIDE`; attempt cancellation preserves manual override while resetting non-overridden scores.
+- **Recalculation & Security (2 tests):** Automatic `SubjectResult` recalculation; cross-tenant/school sync rejection.
 
 ---
 
-## 13. Comprehensive Automated Test Strategy
+## 15. Implementation Plan (7 Small, Verifiable Stages)
 
-Implementation will require a dedicated test suite: `apps/api/test/cbt-gradebook-integration.e2e.test.js`.
-
-### 13.1 Test Case Matrix
-
-| Suite Group | Test Case ID | Description | Expected Outcome |
-| :--- | :--- | :--- | :--- |
-| **Functional** | `TC-INT-01` | Successful score ingestion on exam close | Attempt score accurately scaled and persisted in `AssessmentScore` with `provenance = CBT`. |
-| | `TC-INT-02` | Zero score ingestion | Candidate scoring 0 receives `score: 0.00`, `isAbsent: false`. |
-| | `TC-INT-03` | Perfect score ingestion | Candidate scoring total marks receives exact `component.maxScore`. |
-| | `TC-INT-04` | Fractional score & half-up rounding | Score with repeating decimals rounds cleanly with `ROUND_HALF_UP` to 2 places. |
-| | `TC-INT-05` | Unattempted candidate handling | Student without attempt remains unentered (`score: null`), `isIncomplete: true`. |
-| **Eligibility** | `TC-INT-06` | Missing component rejection | Exam without linked component skips ingestion gracefully with warning. |
-| | `TC-INT-07` | Locked Gradebook rejection | Ingestion on `SUBMITTED` gradebook throws `409 GRADEBOOK_LOCKED`. |
-| | `TC-INT-08` | Scope mismatch rejection | Component with mismatched subject or class is rejected with `422 COMPONENT_SCOPE_MISMATCH`. |
-| **Idempotency** | `TC-INT-09` | Repeated sync execution | Running sync twice produces identical score values, zero duplicate rows, zero duplicate audit logs. |
-| | `TC-INT-10` | Score correction re-sync | Updating a CBT attempt score and re-syncing updates `AssessmentScore` and increments version. |
-| **Concurrency** | `TC-INT-11` | Simultaneous sync and draft save | Ingestion acquires Class mutex lock; draft save serializes cleanly without deadlock. |
-| | `TC-INT-12` | Atomic transaction rollback | Simulated fault during student 24 rolls back all 23 previous score writes completely. |
-| **Recalculation**| `TC-INT-13` | Automatic SubjectResult recalculation | `SubjectResult.totalScore`, `letterGrade`, and `remark` update immediately upon ingestion. |
-| **Provenance** | `TC-INT-14` | Teacher override marks CBT_MANUAL_OVERRIDE | Editing an ingested CBT score in Gradebook matrix sets `provenance = CBT_MANUAL_OVERRIDE`. |
-| **Security** | `TC-INT-15` | Cross-tenant / cross-school rejection | Sync request targeting another school's exam returns `403 Forbidden` / `404 Not Found`. |
-| | `TC-INT-16` | Unauthorized user rejection | Non-primary teacher and non-admin callers receive `403 Forbidden`. |
+- **Stage 1: Core Ingestion Service & Math Engine:** Create `CBTGradebookIntegrationService`, implement pure scaling, clamping, and `ROUND_HALF_UP` math with unit tests.
+- **Stage 2: Active-Attempt Settlement & Transactional Ingestion:** Implement expired attempt sweep, parent Class mutex locking, component validation, cohort enrollment iteration, `AssessmentScore` upsert, and `ResultsEngineService.recalculateSubjectResult(tx)`.
+- **Stage 3: CBT Integration Controller & Manual Re-sync API:** Add `POST /api/v1/cbt/exams/:id/sync-gradebook` endpoint and hook trigger into `closeExam`.
+- **Stage 4: Gradebook Matrix CBT Provenance Exposure & Override Handling:** Expose `provenance` in `getMatrix` and transition `CBT` to `CBT_MANUAL_OVERRIDE` in `saveDraft`.
+- **Stage 5: Comprehensive Automated Integration & Concurrency Test Suites:** Execute 18-test E2E suite and run full regression suites (Gradebook 5E + CBT 5F + Concurrency 5B).
+- **Stage 6: Frontend Integration:** Add Sync Status pill and buttons to CBT Studio; add `CBT` and `CBT (Edited)` badges to `GradebookScoreMatrix.tsx`.
+- **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.
 
 ---
 
-## 14. Implementation Plan (Small, Verifiable Stages)
-
-Implementation of Step 5G will be executed in **7 discrete, independently verifiable stages**:
-
-### Stage 1: Core Ingestion Service & Math Engine (Backend Service)
-- Create `apps/api/src/modules/cbt/services/cbt-gradebook-integration.service.ts`.
-- Implement pure score scaling, clamping, and `ROUND_HALF_UP` logic.
-- Unit tests for arithmetic edge cases (0 score, max score, fractional score, zero denominator).
-
-### Stage 2: Transactional Ingestion & ResultsEngine Recalculation (Backend Repository)
-- Implement `syncExamScoresToGradebook(examId, actorUserId, actorRole)` in `CBTGradebookIntegrationService`.
-- Implement parent Class mutex locking, component validation, and enrollment iteration.
-- Integrate with `ResultsEngineService.recalculateSubjectResult(tx)`.
-- Write append-only `ScoreAuditLog` records.
-
-### Stage 3: CBT Integration Controller & Manual Re-sync API
-- Add `POST /api/v1/cbt/exams/:id/sync-gradebook` endpoint in `cbt-exam.controller.ts`.
-- Hook synchronous ingestion trigger into `closeExam` in `cbt-exam.service.ts`.
-- Add RBAC guards (`PrimaryTeacherAssignmentGuard`, `AdminAuthorityGuard`).
-
-### Stage 4: Gradebook Matrix CBT Provenance Exposure & Override Handling
-- Update `teacher-gradebook.service.ts` `getMatrix` to expose `provenance`.
-- Update `saveDraft` in `teacher-gradebook.service.ts` to transition `provenance` from `CBT` to `CBT_MANUAL_OVERRIDE` when a teacher edits an ingested score.
-
-### Stage 5: Comprehensive Automated Integration & Concurrency Test Suites
-- Create and execute `apps/api/test/cbt-gradebook-integration.e2e.test.js` covering all 16 test cases in Section 13.
-- Run full regression suites (Gradebook 5E + CBT 5F + Concurrency 5B).
-
-### Stage 6: Frontend Integration
-- Update CBT Studio (`/dashboard/cbt/exams`) with Sync Status pill, "Close & Sync" action, and "Re-sync" button.
-- Update `GradebookScoreMatrix.tsx` with `CBT` and `CBT (Edited)` provenance badges.
-- Frontend component tests (`cbt-gradebook.frontend.test.mjs`).
-
-### Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal
-- Execute end-to-end browser walkthrough: Author exam -> Sit attempt -> Close & Sync -> Verify Gradebook Matrix -> Edit score -> Verify override badge.
-- Reconcile and seal Step 5G in `CURRENT_MASTER_EXECUTION_PLAN.md`.
-
----
-
-## 15. Implementation Gate & Strict Stop Condition
+## 16. Implementation Gate & Strict Stop Condition
 
 > [!CAUTION]
 > **STOP CONDITION: DESIGN AND PLANNING ONLY.**  

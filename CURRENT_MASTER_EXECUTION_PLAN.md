@@ -10,7 +10,10 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Implementation Commit `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main` (`working tree clean`).
+- **Current Git Checkpoint:** Documentation Reconciliation Checkpoint `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main` (`working tree clean`).
+- **Key CBT Checkpoints:**
+  - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
+  - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
@@ -2553,8 +2556,9 @@ Following the formal closure of Step 5F, two distinct future work items are reco
       9. Attempt Engine E2E: 43 (`cbt-attempt.e2e.test.js`)
   - **Defect Remediation Status Ledger:**
     - **DEF-CBT-04 (Teacher CBT Studio Subject Dropdown Gap):** Implemented at code level in `apps/web/src/app/dashboard/cbt/exams/page.tsx` via `api/v1/teacher-assignments/my-assignments` and verified in `cbt-studio.frontend.test.mjs` (Tests 7 & 8 passing). Status: **Awaiting Owner Browser Acceptance**.
-    - **DEF-CBT-05 (Attempt-Start Student Impersonation):** Resolved in Commit `36584e67cd4b87380110b8962b21cce09bcee141`. Corrected `resolveStudentContext` in `apps/api/src/modules/cbt/services/cbt-attempt.service.ts`. Caller-supplied `studentId` can never override the authenticated student identity (`authenticatedStudentId = authUser?.studentId || userId`). Mismatched `studentId` is rejected immediately with HTTP 403 `STUDENT_ID_MISMATCH` before creating any examination attempts. Omitting `studentId` preserves self-service by resolving to `authenticatedStudentId`.
-    - **DEF-CBT-06 (CBT Attempt Ownership Validation):** Resolved in Commit `36584e67cd4b87380110b8962b21cce09bcee141`. In `getAttemptSession`, `saveAnswer`, `submitAttempt`, and `getAttemptResult`, runner operations strictly enforce that `attempt.studentId === authenticatedStudentId`. Mismatches throw HTTP 403 `STUDENT_ID_MISMATCH` before any answer mutation, timer state advancement, or score exposure. Staff and admin accounts attempting to call student runner endpoints are rejected with HTTP 403.
+    - **DEF-CBT-05 (Attempt-Start Student Impersonation):** Resolved in Implementation Checkpoint `36584e67cd4b87380110b8962b21cce09bcee141`. Corrected `resolveStudentContext` in `apps/api/src/modules/cbt/services/cbt-attempt.service.ts`. Caller-supplied `studentId` can never override the authenticated student identity (`authenticatedStudentId = authUser?.studentId || userId`). Mismatched `studentId` is rejected immediately with HTTP 403 `STUDENT_ID_MISMATCH` before creating any examination attempts. Omitting `studentId` preserves self-service by resolving to `authenticatedStudentId`.
+    - **DEF-CBT-06 (CBT Attempt Ownership Validation):** Resolved in Implementation Checkpoint `36584e67cd4b87380110b8962b21cce09bcee141`. In `getAttemptSession`, `saveAnswer`, `submitAttempt`, and `getAttemptResult`, runner operations strictly enforce that `attempt.studentId === authenticatedStudentId`. Mismatches throw HTTP 403 `STUDENT_ID_MISMATCH` before any answer mutation, timer state advancement, or score exposure. Staff and admin accounts attempting to call student runner endpoints are rejected with HTTP 403.
+    - **Documentation Reconciliation Checkpoint:** `e781b39008a717bab2ed8dfcfb12071798772fe2` aligned test suite totals (197/197 across 12 test files), corrected checkpoint metadata, and established DEF-CBT-04 manual browser verification guidance.
     - **Dedicated Security Test Suite:** 8 / 8 tests passing in `apps/api/test/cbt-attempt-authorization.security.test.js` using standard production JWT claims without synthetic `studentId` properties.
   - **TypeScript & Build Verification:** 0 compilation errors (`tsc --noEmit` for web and API); Next.js production build succeeded with 18/18 static/dynamic routes compiled.
   - **Database Baselines & Backup Integrity:** `schoolos_v2_test` verified at 46 public tables, 17 migration rows, 15 finished migrations, and 15 distinct migration names. Baseline `schoolos_v2_dev` frozen at 21 public tables and 5 finished migrations. Pre-cleanup backup dump `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump` verified with MD5 hash `A42F1BDE11F211294A453091BB8943F1`.

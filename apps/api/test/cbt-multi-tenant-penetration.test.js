@@ -473,8 +473,10 @@ async function runSuite() {
   });
 
   // Students in School A1
+  const studentA1Id = crypto.randomUUID();
   const userStudentA1 = await prisma.user.create({
     data: {
+      id: studentA1Id,
       email: `student_a1_${runSuffix}@schoolos.test`,
       passwordHash: 'dummy',
       firstName: 'Student',
@@ -485,6 +487,7 @@ async function runSuite() {
   });
   const studentA1 = await prisma.student.create({
     data: {
+      id: studentA1Id,
       tenantId: tenantA.id,
       schoolId: schoolA1.id,
       studentNumber: `STU_A1_${runSuffix}`.slice(0, 16),
@@ -505,15 +508,17 @@ async function runSuite() {
       status: EnrollmentStatus.ACTIVE,
     },
   });
-  const tokenStudentA1 = createTestToken({ sub: userStudentA1.id, email: userStudentA1.email, studentId: studentA1.id });
+  const tokenStudentA1 = createTestToken({ sub: studentA1Id, email: userStudentA1.email, platformRole: PlatformRole.USER });
 
   // --- Users in Tenant B ---
   const tenantAdminB = await setupUser(tenantB.id, schoolB1.id, campusB1.id, 'TenantAdminB', [tenantAdminRole.id]);
   const schoolAdminB1 = await setupUser(tenantB.id, schoolB1.id, campusB1.id, 'SchoolAdminB1', [schoolAdminRole.id]);
   const teacherB1 = await setupUser(tenantB.id, schoolB1.id, campusB1.id, 'TeacherB1', [teacherRole.id]);
 
+  const studentB1Id = crypto.randomUUID();
   const userStudentB1 = await prisma.user.create({
     data: {
+      id: studentB1Id,
       email: `student_b1_${runSuffix}@schoolos.test`,
       passwordHash: 'dummy',
       firstName: 'Student',
@@ -524,6 +529,7 @@ async function runSuite() {
   });
   const studentB1 = await prisma.student.create({
     data: {
+      id: studentB1Id,
       tenantId: tenantB.id,
       schoolId: schoolB1.id,
       studentNumber: `STU_B1_${runSuffix}`.slice(0, 16),
@@ -532,7 +538,7 @@ async function runSuite() {
       status: StudentStatus.ACTIVE,
     },
   });
-  const tokenStudentB1 = createTestToken({ sub: userStudentB1.id, email: userStudentB1.email, studentId: studentB1.id });
+  const tokenStudentB1 = createTestToken({ sub: studentB1Id, email: userStudentB1.email, platformRole: PlatformRole.USER });
 
   // 3. Establish Baseline Examinations in School A1
   // Configure Policy in School A1 to REQUIRE_APPROVAL

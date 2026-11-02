@@ -352,8 +352,10 @@ async function runSuite() {
   // Student 1 & 2 Setup Helper
   let studentSeq = 1;
   async function setupStudent(prefix) {
+    const studentId = crypto.randomUUID();
     const studentUser = await prisma.user.create({
       data: {
+        id: studentId,
         email: `${prefix.toLowerCase()}_${runSuffix}@schoolos.test`,
         passwordHash: 'dummy-hash',
         firstName: prefix,
@@ -377,6 +379,7 @@ async function runSuite() {
 
     const studentProfile = await prisma.student.create({
       data: {
+        id: studentId,
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         studentNumber: `STU_${studentSeq++}_${Date.now().toString().slice(-6)}`.slice(0, 16),
@@ -401,9 +404,9 @@ async function runSuite() {
     });
 
     const token = createTestToken({
-      sub: studentUser.id,
-      studentId: studentProfile.id,
+      sub: studentId,
       email: studentUser.email,
+      platformRole: PlatformRole.USER,
     });
 
     return { user: studentUser, profile: studentProfile, token };
@@ -758,8 +761,10 @@ async function runSuite() {
 
   await test('C7. Autosave Racing Deadline Expiration: Late save rejected with 403 Forbidden and triggers TIMED_OUT', async () => {
     // 1. Create a dedicated candidate identity and enrollment
+    const expStudentId = crypto.randomUUID();
     const expStudentUser = await prisma.user.create({
       data: {
+        id: expStudentId,
         email: `exp_student_${runSuffix}@schoolos.test`,
         passwordHash: 'dummy',
         firstName: 'Expired',
@@ -772,6 +777,7 @@ async function runSuite() {
     });
     const expStudent = await prisma.student.create({
       data: {
+        id: expStudentId,
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         studentNumber: `STU_EXP_${Date.now().toString().slice(-6)}`.slice(0, 16),
@@ -793,7 +799,7 @@ async function runSuite() {
         enrollmentDate: new Date(),
       },
     });
-    const expToken = createTestToken({ sub: expStudentUser.id, studentId: expStudent.id });
+    const expToken = createTestToken({ sub: expStudentId, email: expStudentUser.email, platformRole: PlatformRole.USER });
 
     // 2. Create an expired attempt directly in database for this student with pre-allocated answers
     const expiredAttempt = await prisma.cBTAttempt.create({

@@ -314,8 +314,10 @@ async function runTests() {
     cleanupIds.subjectIds.push(subjectA.id);
 
     // 4. Eligible Candidate: Student 1 (Enrolled in SS1-Gold)
+    const student1Id = crypto.randomUUID();
     const userStudent1 = await prisma.user.create({
       data: {
+        id: student1Id,
         email: `student1.${runSuffix}@schoolos.test`,
         passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$dummy',
         firstName: 'Emeka',
@@ -333,6 +335,7 @@ async function runTests() {
 
     const student1 = await prisma.student.create({
       data: {
+        id: student1Id,
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         studentNumber: `STU-1-${runSuffix}`,
@@ -357,8 +360,10 @@ async function runTests() {
     });
 
     // 5. Eligible Candidate: Student 2 (Also in SS1-Gold, for concurrent tests)
+    const student2Id = crypto.randomUUID();
     const userStudent2 = await prisma.user.create({
       data: {
+        id: student2Id,
         email: `student2.${runSuffix}@schoolos.test`,
         passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$dummy',
         firstName: 'Chidi',
@@ -376,6 +381,7 @@ async function runTests() {
 
     const student2 = await prisma.student.create({
       data: {
+        id: student2Id,
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         studentNumber: `STU-2-${runSuffix}`,
@@ -400,8 +406,10 @@ async function runTests() {
     });
 
     // 6. Ineligible Candidate: Student 3 (Enrolled in SS2, wrong class)
+    const student3Id = crypto.randomUUID();
     const userStudent3 = await prisma.user.create({
       data: {
+        id: student3Id,
         email: `student3.${runSuffix}@schoolos.test`,
         passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$dummy',
         firstName: 'Amina',
@@ -419,6 +427,7 @@ async function runTests() {
 
     const student3 = await prisma.student.create({
       data: {
+        id: student3Id,
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         studentNumber: `STU-3-${runSuffix}`,
@@ -442,8 +451,10 @@ async function runTests() {
     });
 
     // 7. Ineligible Candidate: Student 4 (Enrolled in SS1-Silver, wrong arm)
+    const student4Id = crypto.randomUUID();
     const userStudent4 = await prisma.user.create({
       data: {
+        id: student4Id,
         email: `student4.${runSuffix}@schoolos.test`,
         passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$dummy',
         firstName: 'Zainab',
@@ -461,6 +472,7 @@ async function runTests() {
 
     const student4 = await prisma.student.create({
       data: {
+        id: student4Id,
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         studentNumber: `STU-4-${runSuffix}`,
@@ -485,8 +497,10 @@ async function runTests() {
     });
 
     // 8. Ineligible Candidate: Student 5 (Inactive / Withdrawn Enrollment)
+    const student5Id = crypto.randomUUID();
     const userStudent5 = await prisma.user.create({
       data: {
+        id: student5Id,
         email: `student5.${runSuffix}@schoolos.test`,
         passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$dummy',
         firstName: 'Femi',
@@ -504,6 +518,7 @@ async function runTests() {
 
     const student5 = await prisma.student.create({
       data: {
+        id: student5Id,
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         studentNumber: `STU-5-${runSuffix}`,
@@ -528,8 +543,10 @@ async function runTests() {
     });
 
     // 9. Cross-Tenant Candidate: Student 6 in Tenant B
+    const studentBId = crypto.randomUUID();
     const userTenantB = await prisma.user.create({
       data: {
+        id: studentBId,
         email: `studentB.${runSuffix}@schoolos.test`,
         passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$dummy',
         firstName: 'Foreign',
@@ -547,6 +564,7 @@ async function runTests() {
 
     const studentB = await prisma.student.create({
       data: {
+        id: studentBId,
         tenantId: tenantB.id,
         schoolId: schoolB.id,
         studentNumber: `STU-B-${runSuffix}`,
@@ -557,13 +575,13 @@ async function runTests() {
     });
     cleanupIds.studentIds.push(studentB.id);
 
-    // Tokens
-    const tokenStudent1 = createTestToken({ sub: userStudent1.id, email: userStudent1.email, studentId: student1.id });
-    const tokenStudent2 = createTestToken({ sub: userStudent2.id, email: userStudent2.email, studentId: student2.id });
-    const tokenStudent3 = createTestToken({ sub: userStudent3.id, email: userStudent3.email, studentId: student3.id });
-    const tokenStudent4 = createTestToken({ sub: userStudent4.id, email: userStudent4.email, studentId: student4.id });
-    const tokenStudent5 = createTestToken({ sub: userStudent5.id, email: userStudent5.email, studentId: student5.id });
-    const tokenStudentB = createTestToken({ sub: userTenantB.id, email: userTenantB.email, studentId: studentB.id });
+    // Production-Realistic Standard JWT Tokens (NO synthetic studentId claim)
+    const tokenStudent1 = createTestToken({ sub: student1Id, email: userStudent1.email, platformRole: PlatformRole.USER });
+    const tokenStudent2 = createTestToken({ sub: student2Id, email: userStudent2.email, platformRole: PlatformRole.USER });
+    const tokenStudent3 = createTestToken({ sub: student3Id, email: userStudent3.email, platformRole: PlatformRole.USER });
+    const tokenStudent4 = createTestToken({ sub: student4Id, email: userStudent4.email, platformRole: PlatformRole.USER });
+    const tokenStudent5 = createTestToken({ sub: student5Id, email: userStudent5.email, platformRole: PlatformRole.USER });
+    const tokenStudentB = createTestToken({ sub: studentBId, email: userTenantB.email, platformRole: PlatformRole.USER });
 
     // 10. Staff Profile for Exam Author Attribution
     const userTeacher = await prisma.user.create({
@@ -1468,8 +1486,10 @@ async function runTests() {
 
     // Helper to create a disposable student candidate in SS1-Gold
     async function createDisposableCandidate(label) {
+      const studentId = crypto.randomUUID();
       const u = await prisma.user.create({
         data: {
+          id: studentId,
           email: `${label}.${runSuffix}@schoolos.test`,
           passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$dummy',
           firstName: 'Candidate',
@@ -1484,6 +1504,7 @@ async function runTests() {
 
       const s = await prisma.student.create({
         data: {
+          id: studentId,
           tenantId: tenantA.id,
           schoolId: schoolA.id,
           studentNumber: `STU-${label}-${runSuffix}`,
@@ -1507,7 +1528,7 @@ async function runTests() {
         },
       });
 
-      const token = createTestToken({ sub: u.id, email: u.email, studentId: s.id });
+      const token = createTestToken({ sub: studentId, email: u.email, platformRole: PlatformRole.USER });
       return { user: u, student: s, token };
     }
 

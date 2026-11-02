@@ -62,17 +62,21 @@ export class CBTAttemptService {
       }
     }
 
-    // Determine target student ID
-    // 1. If studentId is embedded in JWT / user claims (e.g. authUser.studentId)
-    const tokenStudentId = typeof authUser === "object" ? authUser?.studentId : undefined;
-    if (tokenStudentId && requestedStudentId && tokenStudentId !== requestedStudentId) {
+    // Determine authoritative student identity strictly from caller session
+    const authenticatedStudentId =
+      typeof authUser === "object" && authUser?.studentId
+        ? authUser.studentId
+        : userId;
+
+    // Reject any requested student ID that does not match authenticated identity (DEF-CBT-05 & DEF-CBT-06)
+    if (requestedStudentId && requestedStudentId !== authenticatedStudentId) {
       throw new ForbiddenException({
         code: "STUDENT_ID_MISMATCH",
         message: "You cannot perform attempt operations for a different student identifier.",
       });
     }
 
-    const targetStudentId = tokenStudentId || requestedStudentId || userId;
+    const targetStudentId = authenticatedStudentId;
 
     // Authoritative Student Profile Lookup
     const student = await this.repo.findStudentById(targetStudentId, schoolId);
@@ -242,7 +246,10 @@ export class CBTAttemptService {
 
     const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId);
     if (attempt.studentId !== ctx.student.id) {
-      throw new ForbiddenException("You are not authorized to view another student's attempt.");
+      throw new ForbiddenException({
+        code: "STUDENT_ID_MISMATCH",
+        message: "You are not authorized to view another student's attempt.",
+      });
     }
 
     const serverNow = new Date();
@@ -264,7 +271,10 @@ export class CBTAttemptService {
 
     const ctx = await this.resolveStudentContext(authUser, dto.schoolId, attempt.studentId);
     if (attempt.studentId !== ctx.student.id) {
-      throw new ForbiddenException("You cannot modify another student's attempt answers.");
+      throw new ForbiddenException({
+        code: "STUDENT_ID_MISMATCH",
+        message: "You cannot modify another student's attempt answers.",
+      });
     }
 
     // 1. Status Check
@@ -338,7 +348,10 @@ export class CBTAttemptService {
 
     const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId);
     if (attempt.studentId !== ctx.student.id) {
-      throw new ForbiddenException("You cannot submit another student's attempt.");
+      throw new ForbiddenException({
+        code: "STUDENT_ID_MISMATCH",
+        message: "You cannot submit another student's attempt.",
+      });
     }
 
     // 1. Idempotency: If already finalized, return stored result without re-grading
@@ -420,7 +433,10 @@ export class CBTAttemptService {
 
     const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId);
     if (attempt.studentId !== ctx.student.id) {
-      throw new ForbiddenException("You cannot view another student's attempt results.");
+      throw new ForbiddenException({
+        code: "STUDENT_ID_MISMATCH",
+        message: "You cannot view another student's attempt results.",
+      });
     }
 
     if (attempt.status === CBTAttemptStatus.IN_PROGRESS) {

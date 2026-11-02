@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01, DEF-CBT-02, DEF-CBT-03 & DEF-CBT-04 Resolved (12/12 Concurrency + 34/34 Penetration + 143/143 Regression across 9 Suites = 189/189 Tests Passing); Stage 5D READY FOR OWNER ACCEPTANCE
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01, DEF-CBT-02, DEF-CBT-03, DEF-CBT-04, DEF-CBT-05 & DEF-CBT-06 Resolved (8/8 Security + 12/12 Concurrency + 34/34 Penetration + 141/141 Regression across 9 Suites = 195/195 Tests Passing); Stage 5D READY FOR OWNER ACCEPTANCE
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2537,10 +2537,11 @@ Following the formal closure of Step 5F, two distinct future work items are reco
   - **Stage 5A Status (COMPLETED & VERIFIED):** Multi-tenant and cross-school security penetration suite implemented (`apps/api/test/cbt-multi-tenant-penetration.test.js`, 34/34 passing). Discovered and resolved **DEF-CBT-02: Cross-School Boundary Leakage for SCHOOL_ADMIN** (Checkpoint `e79b8a4e928f16afef83f1bdd038645257d90442`). Active `UserSchoolAccess` checks strictly enforced across CBT authorization pathways.
   - **Stage 5B Status (COMPLETED & VERIFIED):** Concurrency, race condition, and transactional resilience suite implemented (`apps/api/test/cbt-concurrency-resilience.test.js`, 12/12 passing). Discovered and resolved **DEF-CBT-03: Concurrent CBT Examination Lifecycle State Transitions** (Checkpoint `1d629237c6df52f9f3b043bac157615243021b0e`) via atomic PostgreSQL Compare-And-Swap (CAS) `updateMany` queries with strict version and status predicates.
   - **Stage 5C Status (COMPLETED & VERIFIED):** Consolidated Acceptance Ledger reconciled and sealed in canonical design contract. Test totals, database invariants, pre-cleanup backup hash, and build artifacts verified. Stage 5D Owner Manual Browser Acceptance Protocol established with 44 structured test cards across 7 operational areas.
-  - **Total Monorepo CBT Test Suite Count:** **189 / 189 tests passing (100% pass rate)**:
+  - **Total Monorepo CBT Test Suite Count:** **197 / 197 tests passing (100% pass rate)**:
+    - Dedicated Security Suite: 8 tests (`cbt-attempt-authorization.security.test.js`)
     - Stage 5A Penetration: 34 tests (`cbt-multi-tenant-penetration.test.js`)
     - Stage 5B Concurrency: 12 tests (`cbt-concurrency-resilience.test.js`)
-    - Baseline Regression: 141 tests across exactly 9 suites:
+    - Baseline Regression: 143 tests across exactly 9 suites:
       1. CBT Role Authorization: 6 (`cbt-role-authorization.test.js`)
       2. Stage 4 Frontend: 11 (`cbt-stage4.frontend.test.mjs`)
       3. Approval Frontend: 6 (`cbt-approval.frontend.test.mjs`)
@@ -2550,6 +2551,10 @@ Following the formal closure of Step 5F, two distinct future work items are reco
       7. Approval E2E: 12 (`cbt-approval.e2e.test.js`)
       8. Authoring E2E: 25 (`cbt-authoring.e2e.test.js`)
       9. Attempt Engine E2E: 43 (`cbt-attempt.e2e.test.js`)
+  - **Security Remediation Ledger (DEF-CBT-05 & DEF-CBT-06 Resolved):**
+    - **DEF-CBT-05 (Attempt-Start Student Impersonation):** Corrected `resolveStudentContext` in `apps/api/src/modules/cbt/services/cbt-attempt.service.ts`. Caller-supplied `studentId` can never override the authenticated student identity (`authenticatedStudentId = authUser?.studentId || userId`). If a caller supplies a `studentId` that mismatches their authenticated identity, the request is rejected immediately with HTTP 403 `STUDENT_ID_MISMATCH` before creating any examination attempts. Omitting `studentId` preserves self-service by resolving to `authenticatedStudentId`.
+    - **DEF-CBT-06 (CBT Attempt Ownership Validation):** In `getAttemptSession`, `saveAnswer`, `submitAttempt`, and `getAttemptResult`, runner operations strictly enforce that `attempt.studentId === authenticatedStudentId`. Mismatches throw HTTP 403 `STUDENT_ID_MISMATCH` before any answer mutation, timer state advancement, or score exposure. Staff and admin accounts attempting to call student runner endpoints are rejected with HTTP 403.
+    - **Test Coverage:** Verified via new dedicated security suite `apps/api/test/cbt-attempt-authorization.security.test.js` (8/8 passing) using standard JWT claims without synthetic `studentId` properties.
   - **TypeScript & Build Verification:** 0 compilation errors (`tsc --noEmit` for web and API); Next.js production build succeeded with 18/18 static/dynamic routes compiled.
   - **Database Baselines & Backup Integrity:** `schoolos_v2_test` verified at 46 public tables, 17 migration rows, 15 finished migrations, and 15 distinct migration names. Baseline `schoolos_v2_dev` frozen at 21 public tables and 5 finished migrations. Pre-cleanup backup dump `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump` verified with MD5 hash `A42F1BDE11F211294A453091BB8943F1`.
   - **Stage 5D Status:** **READY FOR OWNER ACCEPTANCE** (Manual Browser Walkthrough protocol documented in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13).

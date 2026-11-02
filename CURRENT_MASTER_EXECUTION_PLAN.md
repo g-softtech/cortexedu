@@ -10,10 +10,11 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Documentation Reconciliation Checkpoint `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main` (`working tree clean`).
+- **Current Git Checkpoint:** DEF-CBT-04 Owner Acceptance Checkpoint `fd0898dc3e6c3e95d6540cb89c6f48479f98a96e` on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
+  - DEF-CBT-04 Owner Acceptance Checkpoint: `fd0898dc3e6c3e95d6540cb89c6f48479f98a96e` on branch `main`
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
@@ -2571,5 +2572,31 @@ Following the formal closure of Step 5F, two distinct future work items are reco
     - **Dedicated Security Test Suite:** 8 / 8 tests passing in `apps/api/test/cbt-attempt-authorization.security.test.js` using standard production JWT claims without synthetic `studentId` properties.
   - **TypeScript & Build Verification:** 0 compilation errors (`tsc --noEmit` for web and API); Next.js production build succeeded with 18/18 static/dynamic routes compiled.
   - **Database Baselines & Backup Integrity:** `schoolos_v2_test` verified at 46 public tables, 17 migration rows, 15 finished migrations, and 15 distinct migration names. Baseline `schoolos_v2_dev` frozen at 21 public tables and 5 finished migrations. Pre-cleanup backup dump `scratch/backups/schoolos_v2_test_pre_cleanup_2026-10-25T08-15-18-181Z.dump` verified with MD5 hash `A42F1BDE11F211294A453091BB8943F1`.
-  - **Stage 5D Status:** **OPEN FOR OWNER ACCEPTANCE** (44-card manual browser walkthrough checklist in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13 remains open pending owner browser execution).
+  - **Stage 5D Preparation & Candidate Test Setup (COMPLETED 2 NOV 2026):**
+    - **Isolated Candidate Account Provisioned:** Existing student Ada Lovelace (`a906df87-2800-4981-a8ae-8c6e9b6bb9a9`, SS1 Gold, Student Number `ST4_001_2328`, Academic School A) preserved intact. Linked 1:1 to isolated dev/test user (`id: a906df87-2800-4981-a8ae-8c6e9b6bb9a9`, `email: ada.lovelace@schoolos.test`, Argon2id hash of `AdaTestPass2026!`, `platformRole: USER`, `isActive: true`). Active `TenantMembership` (`3b72e393-6f1f-49ea-b2c7-e86f52dcdb75`) and `UserSchoolAccess` (`662aa899-2406-42a9-9b71-5d2592cefd55`, campus `8217d308-67aa-4cb4-b027-bed1be635353`).
+    - **Dev Login Support:** Development-only quick login pill added to `apps/web/src/app/api/dev/test-accounts/route.ts` with strict production runtime lockout (`NODE_ENV === 'production'` 404 guard).
+    - **Dedicated Test Examination Authored & Published:**
+      - Title: `STAGE 5D — ADA LOVELACE TEST EXAM`
+      - ID: `46c1532c-41af-4136-a019-6f0b913c9fe9`
+      - Author: Teacher Gbemisola Jayeoba (`tosinjaiyeoba@yahoo.com`) via standard API workflow (`POST /api/v1/cbt/exams`)
+      - Academic Cohort: 2026/2027 Academic Session (`f707e7c7-6662-4680-93fa-928514e25abf`), Second Term (`7acc9a1b-24a4-448f-b866-1969e790cd48`), Subject `Mathematics (Test)` (`10b202b9-e0a4-44ec-8004-f7989e34c0dc`), Class `Senior Secondary 1` (`b34d315e-ca6a-4c97-9ca4-dcceb2822d33`), Arm `Gold` (`db3cbfd9-0ddf-4276-9ce6-f2a21763ec5c`)
+      - Assessment Component: Dedicated `STAGE 5D TEST EXAM COMPONENT` (`db016c13-7f21-4c15-905b-4b129286b310`, maxScore 20)
+      - Synchronized Questions: 2 objective single-choice questions (10 points each, total 20 marks, pass 10 marks) via `PUT /api/v1/cbt/exams/:id/questions`
+      - Governance & Lifecycle: Submitted by teacher (`POST /exams/:id/submit`), approved by administrator (`POST /exams/:id/approve`), published to `PUBLISHED` (`POST /exams/:id/publish`)
+      - Examination Window: `2026-11-02T10:37:54.613Z` to `2026-11-09T10:42:54.613Z` (7-day window, active and open)
+      - Non-Regression: Expired `MATHEMATICS EXAM` (`e88105fd-9300-4789-8be1-0f9747780205`) preserved 100% untouched
+    - **Exactly One Active Examination Attempt Initialized:**
+      - Attempt ID: `b22b5c07-8cca-458f-8f09-0803925ec324`
+      - Status: `IN_PROGRESS`
+      - Candidate: Ada Lovelace (`a906df87-2800-4981-a8ae-8c6e9b6bb9a9`)
+      - Started: `2026-11-02T10:45:15.494Z`
+      - Authoritative Deadline: `2026-11-02T11:30:15.494Z` (45 minutes duration)
+      - Submission State: Untouched (0 questions submitted, 0 answers saved, timer untampered)
+      - Secrecy Verification: 0 answer keys leaked in runner payload
+    - **Live Runner & Security Verification:**
+      - Ada session retrieval (`GET /api/v1/cbt/student/attempts/:id`): HTTP 200 OK
+      - Boundary defense (DEF-CBT-06): Teacher access rejected with HTTP 403 `STUDENT_ID_MISMATCH`
+      - Boundary defense (DEF-CBT-05): Student ID impersonation on start rejected with HTTP 403 `STUDENT_ID_MISMATCH`
+      - Security test suite: 8/8 passed in `apps/api/test/cbt-attempt-authorization.security.test.js`
+  - **Stage 5D Status:** **OPEN FOR OWNER ACCEPTANCE** (Candidate test account and active attempt prepared; 44-card manual browser walkthrough checklist in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13 is ready for owner browser execution).
   - **STRICT HARD GATE & NEXT AUTHORIZED ACTION:** Owner-led Stage 5D manual browser acceptance walkthrough (44-card protocol). Implementation of Step 5G (CBT-to-Gradebook Integration) and Student Direct-Browser Exam URL/Credentials remains strictly deferred.

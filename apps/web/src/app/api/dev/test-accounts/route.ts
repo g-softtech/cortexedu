@@ -52,6 +52,15 @@ export async function GET() {
       password: process.env.DEV_TEST_TEACHER_PASSWORD || 'password123',
       isDefault: false,
     },
+    {
+      id: 'student-ada',
+      label: 'Student',
+      roleBadge: 'CBT Candidate',
+      roleDescription: 'Academic School A • Ada Lovelace (SS1 Gold)',
+      email: 'ada.lovelace@schoolos.test',
+      password: process.env.DEV_TEST_STUDENT_PASSWORD || 'AdaTestPass2026!',
+      isDefault: false,
+    },
   ];
 
   return NextResponse.json(

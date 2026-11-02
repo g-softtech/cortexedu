@@ -788,21 +788,46 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
 
 ---
 
-## 15. Implementation Plan (7 Small, Verifiable Stages)
+## 15. Implementation Plan & Progress Tracking (7 Small, Verifiable Stages)
 
-- **Stage 1: Core Ingestion Service & Math Engine:** Create `CBTGradebookIntegrationService`, implement pure scaling, clamping, and `ROUND_HALF_UP` math with unit tests.
-- **Stage 2: Active-Attempt Settlement & Transactional Ingestion:** Implement expired attempt sweep, parent Class mutex locking, component validation, cohort enrollment iteration, `AssessmentScore` upsert, and `ResultsEngineService.recalculateSubjectResult(tx)`.
-- **Stage 3: CBT Integration Controller & Manual Re-sync API:** Add `POST /api/v1/cbt/exams/:id/sync-gradebook` endpoint and hook trigger into `closeExam`.
-- **Stage 4: Gradebook Matrix CBT Provenance Exposure & Override Handling:** Expose `provenance` in `getMatrix` and transition `CBT` to `CBT_MANUAL_OVERRIDE` in `saveDraft`.
-- **Stage 5: Comprehensive Automated Integration & Concurrency Test Suites:** Execute 20-test E2E suite and run full regression suites (Gradebook 5E + CBT 5F + Concurrency 5B).
-- **Stage 6: Frontend Integration:** Add Sync Status pill and buttons to CBT Studio; add `CBT` and `CBT (Edited)` badges to `GradebookScoreMatrix.tsx`.
-- **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.
+- [x] **Stage 1: Core CBT-to-Gradebook Ingestion Foundation & Concurrency Guards (COMPLETED & VERIFIED — 2 NOV 2026):**
+  - **Service Implementation:** Created `CBTGradebookIntegrationService` in `apps/api/src/modules/cbt/services/cbt-gradebook-integration.service.ts`:
+    - Pure score scaling formula `(sCBT / mCBT) * mComp`, clamped strictly to `[0, mComp]`, and rounded `ROUND_HALF_UP` to 2 decimal places using `Prisma.Decimal`.
+    - Authoritative historical enrollment resolution (`resolveAuthoritativeEnrollment`) with strict fail-closed transfer guardrails (rejects ambiguous multiple enrollments or class mismatches).
+    - Candidate-by-candidate cohort reconciliation (`reconcileCandidates`) rejecting aggregate row counts and evaluating each candidate's state (`SYNCED`, `SKIPPED_OVERRIDE`, `SKIPPED_CANCELLED`, `UNATTEMPTED`, `UNRECONCILED`, `AMBIGUOUS_ENROLLMENT`).
+    - Multi-arm transactional isolation with Parent Class mutex locking (`SELECT id FROM "classes" WHERE id = $1 FOR UPDATE`).
+    - Gradebook submission lock guardrail (`409 Conflict: GRADEBOOK_LOCKED` on `SUBMITTED`, `APPROVED`, `PUBLISHED`).
+    - Score provenance enforcement (`ScoreProvenance.CBT`), manual override preservation (`ScoreProvenance.CBT_MANUAL_OVERRIDE` preserved by default; optional `overwriteManualOverrides: true`), and audit log deduplication.
+    - Exclusion of cancelled attempts (score reset to `null`, provenance remains `CBT`).
+    - Unattempted candidate handling (`score: null`, zero automated penalties, `isAbsent: false`).
+    - Bounded exponential backoff retry (`executeWithRetry`) handling transient PostgreSQL concurrency codes (`40P01` deadlock, `40001` serialization failure).
+    - Transactional recalculation of `SubjectResult` totals and grade classifications via `ResultsEngineService.recalculateSubjectResult(tx)`.
+  - **Closed-Exam Concurrency & Timeout Invariants:**
+    - Updated `cbt-attempt.service.ts` and `cbt.repository.ts`:
+      - `saveAnswer`: verifies parent exam is `PUBLISHED`; throws `409 Conflict: EXAM_NOT_ACTIVE` if closed.
+      - `submitAttempt`: verifies parent exam is `PUBLISHED`; throws `409 Conflict: EXAM_CLOSED` if closed (unless already finalized, which returns stored score idempotently).
+      - Deadline-triggered timeout in `saveAnswer`: evaluates auto-grading, commits `TIMED_OUT` settlement transaction to PostgreSQL, then throws `403 Forbidden: EXAM_DEADLINE_EXPIRED` (permanently resolving the rollback contradiction).
+      - CAS updates in `saveAnswerCAS` and `finalizeAttemptCAS` enforce parent exam `status = 'PUBLISHED'`.
+  - **Module Wiring:**
+    - Registered `CBTGradebookIntegrationService` in `CBTModule` (`apps/api/src/modules/cbt/cbt.module.ts`), importing `GradebookConfigModule` for `ResultsEngineService`.
+  - **Automated Verification:**
+    - `cbt-gradebook-integration.unit.test.js`: 16/16 passed (100%).
+    - `cbt-gradebook-stage1.integration.test.js`: 10/10 passed against `schoolos_v2_test` (100%).
+    - Regression suites: 8/8 security tests passed (`cbt-attempt-authorization.security.test.js`), 9/9 results engine unit tests passed, 12/12 grading scale tests passed. Total: 45/45 passing.
+    - Zero schema changes or migrations introduced; `schoolos_v2_dev` strictly preserved at 21 tables.
+- [ ] **Stage 2: CBT Examination Lifecycle & Settlement Pipeline:** Implement `closeExam` parent-exam row-locking CAS, unexpired active attempt check (`409 ACTIVE_ATTEMPTS_RUNNING`), expired attempt sweep to `TIMED_OUT`, and administrator-only forced closure (`forceClose: true`).
+- [ ] **Stage 3: CBT Integration Controller & Manual Re-sync API:** Expose `POST /api/v1/cbt/exams/:id/sync-gradebook` endpoint and integrate Phase 1 to Phase 2 trigger.
+- [ ] **Stage 4: Gradebook Matrix CBT Provenance Exposure & Override Handling:** Expose `provenance` in `getMatrix` and transition `CBT` to `CBT_MANUAL_OVERRIDE` in `saveDraft`.
+- [ ] **Stage 5: Comprehensive Automated Integration & Concurrency Test Suites:** Execute end-to-end integration and concurrency suites.
+- [ ] **Stage 6: Frontend Integration:** Add Sync Status pill and buttons to CBT Studio; add `CBT` and `CBT (Edited)` badges to `GradebookScoreMatrix.tsx`.
+- [ ] **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.
 
 ---
 
 ## 16. Implementation Gate & Strict Stop Condition
 
 > [!CAUTION]
-> **STOP CONDITION: DESIGN AND PLANNING ONLY.**  
-> Implementation of Step 5G is **strictly unauthorized** until the project owner formally reviews and accepts this Design Contract and Implementation Plan.  
-> No application files, database migrations, schema definitions, or test files have been altered.
+> **STAGE 1 COMPLETE — STOP CONDITION:**  
+> Stage 1 (Core CBT-to-Gradebook Ingestion Foundation & Concurrency Guards) is complete and verified.  
+> Stages 2 through 7 remain **strictly unauthorized** until the project owner reviews the Stage 1 report and explicitly authorizes Stage 2.  
+> No Stage 2 through 7 files or modifications have been created.

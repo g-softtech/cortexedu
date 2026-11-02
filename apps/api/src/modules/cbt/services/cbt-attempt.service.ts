@@ -285,14 +285,25 @@ export class CBTAttemptService {
       });
     }
 
+    // 1b. Parent Exam Status Check: Closed exams accept zero student answer writes
+    if (attempt.exam.status !== CBTExamStatus.PUBLISHED) {
+      throw new ConflictException({
+        code: "EXAM_NOT_ACTIVE",
+        message: `Cannot save answer: Examination is in '${attempt.exam.status}' status (must be PUBLISHED).`,
+      });
+    }
+
     // 2. Server-Authoritative Timer Check (Zero Grace Period)
+    // Resolution of Rollback Contradiction: Commit TIMED_OUT settlement to DB first, then throw 403.
     const serverNow = new Date();
     if (serverNow.getTime() >= new Date(attempt.deadline).getTime()) {
       this.logger.warn(`[CBT TIMEOUT] Save rejected. Attempt ${attemptId} passed deadline ${attempt.deadline.toISOString()}. Finalizing as TIMED_OUT.`);
-      await this.internalFinalizeTimeout(attempt, attempt.exam);
+      const settled = await this.internalFinalizeTimeout(attempt, attempt.exam);
       throw new ForbiddenException({
         code: "EXAM_DEADLINE_EXPIRED",
-        message: "Examination deadline has expired. This attempt has been closed and submitted.",
+        message: "Examination deadline has expired. This attempt has been closed and submitted with saved answers evaluated.",
+        attemptStatus: CBTAttemptStatus.TIMED_OUT,
+        totalScore: settled.totalScore,
       });
     }
 
@@ -315,6 +326,12 @@ export class CBTAttemptService {
 
     if (!casResult.success) {
       const freshAttempt = await this.repo.findAttemptById(attemptId);
+      if (freshAttempt && freshAttempt.exam.status !== CBTExamStatus.PUBLISHED) {
+        throw new ConflictException({
+          code: "EXAM_NOT_ACTIVE",
+          message: `Cannot save answer: Examination is in '${freshAttempt.exam.status}' status (must be PUBLISHED).`,
+        });
+      }
       if (freshAttempt && freshAttempt.status !== CBTAttemptStatus.IN_PROGRESS) {
         throw new ConflictException({
           code: "ATTEMPT_ALREADY_FINALIZED",
@@ -376,6 +393,14 @@ export class CBTAttemptService {
       });
     }
 
+    // 1b. Parent Exam Status Check: Closed exams accept zero student submissions
+    if (attempt.exam.status !== CBTExamStatus.PUBLISHED) {
+      throw new ConflictException({
+        code: "EXAM_CLOSED",
+        message: `Cannot submit attempt: Examination is in '${attempt.exam.status}' status (must be PUBLISHED).`,
+      });
+    }
+
     // 2. Evaluate Deadline for State (SUBMITTED vs TIMED_OUT)
     const serverNow = new Date();
     const isLate = serverNow.getTime() >= new Date(attempt.deadline).getTime();
@@ -397,8 +422,18 @@ export class CBTAttemptService {
     });
 
     if (!casResult.won) {
-      // A competing submission or timeout won: reread committed attempt
+      // A competing submission, timeout settlement, or exam closure won: reread committed attempt
       const finalized = await this.repo.findAttemptById(attemptId);
+      if (
+        finalized &&
+        finalized.exam.status !== CBTExamStatus.PUBLISHED &&
+        finalized.status === CBTAttemptStatus.IN_PROGRESS
+      ) {
+        throw new ConflictException({
+          code: "EXAM_CLOSED",
+          message: `Cannot submit attempt: Examination is in '${finalized.exam.status}' status.`,
+        });
+      }
       return {
         success: true,
         status: finalized?.status || targetStatus,

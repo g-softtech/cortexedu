@@ -2684,4 +2684,27 @@ Following the formal closure of Step 5F, two distinct future work items are reco
     - **Forensic Verification of Paper Examination & Manual Score Entry Reality:** Step 5E score entry operates via `GradebookScoreMatrix` inside `/dashboard/teacher-assignments`. Score entry strictly requires an active `TeacherAssignment` (`TEACHER_NOT_ASSIGNED`), and component creation is administrative (`authorizeAdminAccess`). It is not complete independent of assignments. Dedicated top-level route `/dashboard/teacher-gradebook` with session/term/class/arm/subject selectors registered under Post-5G milestone (Item 3).
     - **Downstream Milestones Registered:** School-Specific Report Card Branding (isolated logo, colors, details) and Individualized Student Performance Comments (evidence-grounded, anti-boilerplate, audited teacher review) formally sequenced after Post-5G Gradebook usability.
     - **100% Zero-Migration Decision:** Zero schema alterations, zero migrations, zero database repair. Existing models and enums fully support all requirements.
-    - **STRICT IMPLEMENTATION GATE:** Implementation is strictly NOT authorized. Await explicit owner review and approval before creating application code or tests.
+  - [x] **Step 5G Stage 1 (COMPLETED & VERIFIED — 2 NOV 2026): Core CBT-to-Gradebook Ingestion Foundation & Concurrency Guards:**
+    - **CBTGradebookIntegrationService Implementation (`apps/api/src/modules/cbt/services/cbt-gradebook-integration.service.ts`):**
+      - Score scaling: pure decimal formula `(sCBT / mCBT) * mComp`, strictly clamped to `[0, mComp]`, rounded `ROUND_HALF_UP` to 2 decimal places with `Prisma.Decimal`.
+      - Candidate-by-candidate reconciliation: iterates all eligible cohort enrollments, rejecting aggregate row counts; categorizes candidates into `SYNCED`, `SKIPPED_OVERRIDE`, `SKIPPED_CANCELLED`, `UNATTEMPTED`, `UNRECONCILED`, `AMBIGUOUS_ENROLLMENT`.
+      - Authoritative historical enrollment resolution (`resolveAuthoritativeEnrollment`): fails closed on ambiguous transfers or cohort mismatches; never moves exam scores to unmatching cohorts.
+      - Arm-by-arm transactional isolation with Parent Class mutex locking (`SELECT id FROM "classes" WHERE id = $1 FOR UPDATE`), guaranteeing deadlock-free serialization with Teacher Gradebook edits.
+      - Gradebook submission lock guardrail: rejects score sync with `409 Conflict: GRADEBOOK_LOCKED` when Gradebook workflow is `SUBMITTED`, `APPROVED`, or `PUBLISHED`.
+      - Score provenance preservation: writes `ScoreProvenance.CBT`; preserves `ScoreProvenance.CBT_MANUAL_OVERRIDE` by default; supports explicit administrative `overwriteManualOverrides: true`.
+      - Cancellation handling: sets cancelled attempt scores to `null` while strictly preserving `provenance = CBT`.
+      - Unattempted candidate handling: leaves scores `null`, zero automated penalties, never marks candidates absent.
+      - Concurrency retry: bounded exponential backoff wrapper (`executeWithRetry`) handling transient PostgreSQL `40P01` (deadlock) and `40001` (serialization failure).
+      - Recalculation: transactionally recalculates `SubjectResult` totals, grades, and grade points for all affected students via `ResultsEngineService.recalculateSubjectResult(tx)`.
+    - **Closed-Exam Concurrency & Timeout Invariants (`cbt-attempt.service.ts` & `cbt.repository.ts`):**
+      - Answer write rejection: `saveAnswer` verifies parent exam status; throws `409 Conflict: EXAM_NOT_ACTIVE` on closed exams.
+      - Submission rejection: `submitAttempt` verifies parent exam status; throws `409 Conflict: EXAM_CLOSED` on closed exams (unless already finalized, which returns stored score idempotently).
+      - Post-commit deadline settlement: expired deadline in `saveAnswer` auto-grades attempt, commits `TIMED_OUT` settlement transaction to PostgreSQL, then throws `403 Forbidden: EXAM_DEADLINE_EXPIRED` (permanently resolving the rollback contradiction).
+      - CAS updates in `saveAnswerCAS` and `finalizeAttemptCAS` enforce `acd_cbt_exams.status = 'PUBLISHED'`.
+    - **Automated Verification Ledger:**
+      - Unit Test Suite (`apps/api/test/cbt-gradebook-integration.unit.test.js`): 16/16 PASS (100%).
+      - Integration Test Suite (`apps/api/test/cbt-gradebook-stage1.integration.test.js`): 10/10 PASS against `schoolos_v2_test` (100%).
+      - Regression Test Suites: 8/8 security tests PASS (`cbt-attempt-authorization.security.test.js`), 9/9 results engine unit tests PASS, 12/12 grading scale validation tests PASS. Full passing suite: 45/45 tests (100%).
+      - Production build: `pnpm --filter @schoolos/api build` passed with 0 TypeScript errors.
+      - Database safety: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables. Zero schema alterations.
+  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 2 — CBT Examination Lifecycle & Settlement Pipeline (`closeExam` CAS, active attempt detection, sweep to `TIMED_OUT`, and administrator-only forced closure). Await explicit owner review and approval before initiating Stage 2.

@@ -1174,7 +1174,8 @@ export class CBTRepository {
 
   /**
    * Optimistic Concurrency CAS Answer Update:
-   * Only updates row if version matches expectedVersion AND parent attempt is currently IN_PROGRESS.
+   * Only updates row if version matches expectedVersion, parent attempt is IN_PROGRESS,
+   * AND parent CBT exam is currently PUBLISHED.
    * Increments version monotonically.
    */
   async saveAnswerCAS(params: {
@@ -1193,7 +1194,8 @@ export class CBTRepository {
       WHERE "attemptId" = ${params.attemptId}
         AND "questionId" = ${params.questionId}
         AND "version" = ${params.expectedVersion}
-        AND (SELECT "status" FROM "acd_cbt_attempts" WHERE "id" = ${params.attemptId}) = 'IN_PROGRESS'::"CBTAttemptStatus"
+        AND (SELECT a."status" FROM "acd_cbt_attempts" a WHERE a."id" = ${params.attemptId}) = 'IN_PROGRESS'::"CBTAttemptStatus"
+        AND (SELECT e."status" FROM "acd_cbt_exams" e JOIN "acd_cbt_attempts" a ON a."examId" = e."id" WHERE a."id" = ${params.attemptId}) = 'PUBLISHED'::"CBTExamStatus"
     `;
 
     if (updatedCount === 1) {
@@ -1215,7 +1217,7 @@ export class CBTRepository {
 
   /**
    * Atomic CAS Submission / Timeout Finalization:
-   * Only updates if status is currently IN_PROGRESS.
+   * Only updates if status is currently IN_PROGRESS (and parent exam is PUBLISHED unless allowClosedExam=true).
    * Atomically sets terminal status, scores, and updates question answer records.
    */
   async finalizeAttemptCAS(params: {
@@ -1230,19 +1232,35 @@ export class CBTRepository {
       awardedScore: Prisma.Decimal;
       isCorrect: boolean;
     }>;
+    allowClosedExam?: boolean;
   }): Promise<{ won: boolean }> {
     return db.$transaction(async (tx) => {
       // 1. Atomic compare-and-swap on attempt status
-      const updatedCount = await tx.$executeRaw`
-        UPDATE "acd_cbt_attempts"
-        SET "status" = ${params.targetStatus}::"CBTAttemptStatus",
-            "submittedAt" = ${params.submittedAt},
-            "totalScore" = ${params.totalScore},
-            "percentage" = ${params.percentage},
-            "isPassed" = ${params.isPassed}
-        WHERE "id" = ${params.attemptId}
-          AND "status" = 'IN_PROGRESS'::"CBTAttemptStatus"
-      `;
+      let updatedCount: number;
+      if (params.allowClosedExam) {
+        updatedCount = await tx.$executeRaw`
+          UPDATE "acd_cbt_attempts"
+          SET "status" = ${params.targetStatus}::"CBTAttemptStatus",
+              "submittedAt" = ${params.submittedAt},
+              "totalScore" = ${params.totalScore},
+              "percentage" = ${params.percentage},
+              "isPassed" = ${params.isPassed}
+          WHERE "id" = ${params.attemptId}
+            AND "status" = 'IN_PROGRESS'::"CBTAttemptStatus"
+        `;
+      } else {
+        updatedCount = await tx.$executeRaw`
+          UPDATE "acd_cbt_attempts"
+          SET "status" = ${params.targetStatus}::"CBTAttemptStatus",
+              "submittedAt" = ${params.submittedAt},
+              "totalScore" = ${params.totalScore},
+              "percentage" = ${params.percentage},
+              "isPassed" = ${params.isPassed}
+          WHERE "id" = ${params.attemptId}
+            AND "status" = 'IN_PROGRESS'::"CBTAttemptStatus"
+            AND (SELECT e."status" FROM "acd_cbt_exams" e WHERE e."id" = "acd_cbt_attempts"."examId") = 'PUBLISHED'::"CBTExamStatus"
+        `;
+      }
 
       if (updatedCount !== 1) {
         return { won: false };

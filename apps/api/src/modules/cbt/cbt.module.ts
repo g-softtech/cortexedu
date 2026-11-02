@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { IdentityModule } from "../identity/identity.module.js";
+import { GradebookConfigModule } from "../gradebook-config/gradebook-config.module.js";
 import { CBTExamController } from "./controllers/cbt-exam.controller.js";
 import { CBTStudentController } from "./controllers/cbt-student.controller.js";
 import { CBTConfigController } from "./controllers/cbt-config.controller.js";
@@ -11,9 +12,10 @@ import { CBTAttemptService } from "./services/cbt-attempt.service.js";
 import { CBTRandomizerService } from "./services/cbt-randomizer.service.js";
 import { CBTConfigService } from "./services/cbt-config.service.js";
 import { CBTApprovalService } from "./services/cbt-approval.service.js";
+import { CBTGradebookIntegrationService } from "./services/cbt-gradebook-integration.service.js";
 
 @Module({
-  imports: [IdentityModule],
+  imports: [IdentityModule, GradebookConfigModule],
   controllers: [CBTExamController, CBTStudentController, CBTConfigController],
   providers: [
     CBTRepository,
@@ -24,6 +26,7 @@ import { CBTApprovalService } from "./services/cbt-approval.service.js";
     CBTRandomizerService,
     CBTConfigService,
     CBTApprovalService,
+    CBTGradebookIntegrationService,
   ],
   exports: [
     CBTRepository,
@@ -34,6 +37,7 @@ import { CBTApprovalService } from "./services/cbt-approval.service.js";
     CBTRandomizerService,
     CBTConfigService,
     CBTApprovalService,
+    CBTGradebookIntegrationService,
   ],
 })
 export class CBTModule {}

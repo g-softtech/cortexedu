@@ -650,6 +650,7 @@ export class CBTGradebookIntegrationService {
     actorUserId: string;
     actorRole: string;
     overwriteManualOverrides?: boolean;
+    overrideReason?: string;
     classArmIdFilter?: string | null;
   }): Promise<IngestionResult> {
     const {
@@ -659,6 +660,7 @@ export class CBTGradebookIntegrationService {
       actorUserId,
       actorRole,
       overwriteManualOverrides = false,
+      overrideReason,
       classArmIdFilter,
     } = params;
 
@@ -738,6 +740,7 @@ export class CBTGradebookIntegrationService {
           actorUserId,
           actorRole,
           overwriteManualOverrides,
+          overrideReason,
         });
       });
     }
@@ -795,6 +798,7 @@ export class CBTGradebookIntegrationService {
     actorUserId: string;
     actorRole: string;
     overwriteManualOverrides: boolean;
+    overrideReason?: string;
   }) {
     const {
       tenantId,
@@ -805,6 +809,7 @@ export class CBTGradebookIntegrationService {
       actorUserId,
       actorRole,
       overwriteManualOverrides,
+      overrideReason,
     } = params;
 
     await db.$transaction(
@@ -1069,7 +1074,10 @@ export class CBTGradebookIntegrationService {
                   newIsAbsent: false,
                   previousIsExempt: existingScore.isExempt,
                   newIsExempt: false,
-                  reason: `CBT attempt ${attempt.id} score synchronization (${attempt.status})`,
+                  reason:
+                    existingScore.provenance === ScoreProvenance.CBT_MANUAL_OVERRIDE && overrideReason
+                      ? `CBT manual override replacement: ${overrideReason}`
+                      : `CBT attempt ${attempt.id} score synchronization (${attempt.status})`,
                 },
               });
 

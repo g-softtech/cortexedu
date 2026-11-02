@@ -846,7 +846,24 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
     - Dedicated Stage 2 integration test suite (`apps/api/test/cbt-exam-lifecycle-stage2.integration.test.js`): **11/11 PASS** (100%).
     - Zero regressions across existing suites: **73/73 tests PASS** (11 Stage 2 + 13 Stage 1 + 20 Gradebook unit + 8 security + 9 results engine + 12 grading scale).
     - Database safety verified: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables; 0 migrations.
-- [ ] **Stage 3: CBT Integration Controller & Manual Re-sync API:** Expose `POST /api/v1/cbt/exams/:id/sync-gradebook` endpoint and integrate Phase 1 to Phase 2 trigger.
+- [x] **Stage 3: CBT Integration Controller & Manual Re-sync API (COMPLETED & VERIFIED):**
+  - **DTO Definition (`apps/api/src/modules/cbt/dto/sync-gradebook.dto.ts`):** Created `SyncGradebookDto` supporting optional `schoolId`, `overwriteManualOverrides`, `overrideReason`, and `classArmId`.
+  - **Endpoint Implementation (`POST /api/v1/cbt/exams/:id/sync-gradebook`):** Exposed in `CBTExamController` with authenticated user context and school query parameter support.
+  - **Service Authorization & Synchronization Gate (`CBTExamService.syncGradebook`):**
+    - Enforces tenant and school boundary validation via `UserSchoolAccess` / tenant membership.
+    - Rejects non-closed examinations with `400 BadRequest: EXAM_NOT_CLOSED`.
+    - Restricts access strictly to authorized administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`) and primary teacher authors holding active assignments; strictly rejects principal-only users and non-authors with `403 Forbidden: AUTHOR_OR_ADMIN_REQUIRED`.
+    - Mandatory override justification: explicit override (`overwriteManualOverrides: true`) requires `overrideReason.trim().length >= 5`; otherwise rejects with `400 BadRequest: OVERRIDE_REASON_REQUIRED`.
+    - Subordinate delegation: calls `CBTGradebookIntegrationService.syncGradebookForExam` without duplicating score-writing logic.
+    - Gradebook lock protection: rejects synchronization with `409 Conflict: GRADEBOOK_LOCKED` on `SUBMITTED`, `APPROVED`, or `PUBLISHED` gradebook workflows.
+  - **Phase 1 to Phase 2 Automatic Trigger (`CBTExamService.closeExam`):**
+    - Following successful Phase 1 exam closure and attempt settlement transaction commit, automatically invokes Phase 2 score ingestion if `exam.assessmentComponentId` is configured.
+    - Try/catch isolation ensures Phase 1 closure is never rolled back if Gradebook locks or downstream issues occur.
+    - Populates and returns `syncResult?: IngestionResult` in `ExamCloseResult`.
+  - **Automated Verification:**
+    - Dedicated Stage 3 integration test suite (`apps/api/test/cbt-gradebook-stage3.integration.test.js`): **14/14 PASS** (100%).
+    - Full regression suites across system: **87/87 tests PASS** (14 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook unit + 8 security + 9 results engine + 12 grading scale).
+    - Database safety verified: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables; 0 migrations.
 - [ ] **Stage 4: Gradebook Matrix CBT Provenance Exposure & Override Handling:** Expose `provenance` in `getMatrix` and transition `CBT` to `CBT_MANUAL_OVERRIDE` in `saveDraft`.
 - [ ] **Stage 5: Comprehensive Automated Integration & Concurrency Test Suites:** Execute end-to-end integration and concurrency suites.
 - [ ] **Stage 6: Frontend Integration:** Add Sync Status pill and buttons to CBT Studio; add `CBT` and `CBT (Edited)` badges to `GradebookScoreMatrix.tsx`.
@@ -857,9 +874,7 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
 ## 16. Implementation Gate & Strict Stop Condition
 
 > [!CAUTION]
-> **STAGE 2 COMPLETE — STOP CONDITION:**  
-> Stage 2 (CBT Examination Lifecycle & Settlement Pipeline) is complete, verified, and sealed.  
-> Stages 3 through 7 remain **strictly unauthorized** until the project owner reviews the Stage 2 report and explicitly authorizes Stage 3.  
-> No Stage 3 through 7 files or modifications have been created.
-> Stages 2 through 7 remain **strictly unauthorized** until the project owner reviews the Stage 1 report and explicitly authorizes Stage 2.  
-> No Stage 2 through 7 files or modifications have been created.
+> **STAGE 3 COMPLETE — STOP CONDITION:**  
+> Stage 3 (CBT Integration Controller & Manual Re-sync API) is complete, verified, and sealed.  
+> Stages 4 through 7 remain **strictly unauthorized** until the project owner reviews the Stage 3 report and explicitly authorizes Stage 4.  
+> No Stage 4 through 7 files or modifications have been created.

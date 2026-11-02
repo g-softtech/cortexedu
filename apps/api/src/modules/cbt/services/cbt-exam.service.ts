@@ -5,14 +5,17 @@ import {
   BadRequestException,
   ConflictException,
   Logger,
+  Optional,
 } from "@nestjs/common";
 import {
   CBTRepository,
   TeacherAssignmentLookupParams,
 } from "../repositories/cbt.repository.js";
+import { CBTGradebookIntegrationService, IngestionResult } from "./cbt-gradebook-integration.service.js";
 import { CreateExamDto } from "../dto/create-exam.dto.js";
 import { UpdateExamDto } from "../dto/update-exam.dto.js";
 import { QueryExamsDto } from "../dto/query-exams.dto.js";
+import { SyncGradebookDto } from "../dto/sync-gradebook.dto.js";
 import {
   CBTExamStatus,
   PlatformRole,
@@ -33,7 +36,10 @@ export interface CBTAuthContext {
 export class CBTExamService {
   private readonly logger = new Logger(CBTExamService.name);
 
-  constructor(private readonly repo: CBTRepository) {}
+  constructor(
+    private readonly repo: CBTRepository,
+    @Optional() private readonly integrationService?: CBTGradebookIntegrationService
+  ) {}
 
   /**
    * Authorizes the user and establishes their administrative or primary teacher scope.
@@ -569,7 +575,125 @@ export class CBTExamService {
     );
 
     this.logger.log(`[CBT AUDIT] Exam closed: ${examId} by user ${userId} (${actorRole}) forceClose=${!!options?.forceClose}`);
-    return closed;
+
+    // Phase 2: Immediate score ingestion attempt if linked to an AssessmentComponent
+    let syncResult: any = null;
+    if (exam.assessmentComponentId && this.integrationService) {
+      try {
+        syncResult = await this.integrationService.syncGradebookForExam({
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          examId,
+          actorUserId: userId,
+          actorRole,
+          overwriteManualOverrides: false,
+        });
+        this.logger.log(`[CBT SYNC] Automatic Phase 2 ingestion completed for exam ${examId}: status=${syncResult.status}`);
+      } catch (syncErr: any) {
+        // Two-phase guarantee: Phase 1 exam closure NEVER rolls back if Phase 2 encounters an error (e.g. locked gradebook)
+        this.logger.warn(`[CBT SYNC] Automatic Phase 2 ingestion deferred/skipped for exam ${examId}: ${syncErr.message}`);
+      }
+    }
+
+    return {
+      ...closed,
+      syncResult,
+    };
+  }
+
+  /**
+   * Synchronize finalized examination scores into the Gradebook assessment component.
+   * Enforces role authorization, examination ownership, CLOSED status, and manual override guards.
+   */
+  async syncGradebook(
+    userId: string,
+    schoolId: string,
+    examId: string,
+    dto?: SyncGradebookDto
+  ): Promise<IngestionResult> {
+    const auth = await this.authorizeUser(userId, schoolId);
+    const exam = await this.repo.findExamById(examId);
+
+    if (!exam || exam.tenantId !== auth.tenantId || exam.schoolId !== auth.schoolId) {
+      throw new NotFoundException({
+        code: "CBT_EXAM_NOT_FOUND",
+        message: "CBT exam not found in this school context.",
+      });
+    }
+
+    // 1. Exam status check: Must be CLOSED
+    if (exam.status !== CBTExamStatus.CLOSED) {
+      throw new BadRequestException({
+        code: "EXAM_NOT_CLOSED",
+        message: `Cannot synchronize Gradebook: Examination is in '${exam.status}' status (must be CLOSED).`,
+      });
+    }
+
+    // 2. Role / Examination Ownership verification
+    if (!auth.isAdmin) {
+      if (exam.authorId !== auth.staffProfileId) {
+        throw new ForbiddenException({
+          code: "AUTHOR_OR_ADMIN_REQUIRED",
+          message: "Only the examination author or an administrator can synchronize scores to Gradebook.",
+        });
+      }
+      const assignment = await this.repo.findPrimaryTeacherAssignment({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        userId,
+        academicYearId: exam.academicYearId,
+        subjectId: exam.subjectId,
+        classId: exam.classId,
+        classArmId: exam.classArmId,
+      });
+      if (!assignment) {
+        throw new ForbiddenException({
+          code: "PRIMARY_TEACHER_ASSIGNMENT_REQUIRED",
+          message: "You no longer hold an active primary teacher assignment for this cohort.",
+        });
+      }
+    }
+
+    // 3. Manual override options protection
+    if (dto?.overwriteManualOverrides) {
+      if (!auth.isAdmin && !auth.isPrimaryTeacher) {
+        throw new ForbiddenException({
+          code: "OVERRIDE_AUTHORIZATION_REQUIRED",
+          message: "Only administrators or the authorized primary teacher can overwrite manual gradebook overrides.",
+        });
+      }
+      if (!dto.overrideReason || dto.overrideReason.trim().length < 5) {
+        throw new BadRequestException({
+          code: "OVERRIDE_REASON_REQUIRED",
+          message: "A meaningful justification (at least 5 characters) is required to overwrite manual gradebook overrides.",
+        });
+      }
+    }
+
+    if (!this.integrationService) {
+      throw new BadRequestException({
+        code: "INTEGRATION_SERVICE_UNAVAILABLE",
+        message: "CBTGradebookIntegrationService is not available.",
+      });
+    }
+
+    const actorRole = auth.role || (auth.isAdmin ? "SCHOOL_ADMIN" : "TEACHER");
+    const result = await this.integrationService.syncGradebookForExam({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      examId,
+      actorUserId: userId,
+      actorRole,
+      overwriteManualOverrides: dto?.overwriteManualOverrides,
+      overrideReason: dto?.overrideReason,
+      classArmIdFilter: dto?.classArmId,
+    });
+
+    this.logger.log(
+      `[CBT GRADEBOOK SYNC] Exam ${examId} synchronized by ${userId} (${actorRole}) - Status: ${result.status}, Synced: ${result.syncedCount}, Overrides: ${result.skippedOverridesCount}, Issues: ${result.issueCount}`
+    );
+
+    return result;
   }
 
   /**

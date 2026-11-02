@@ -26,6 +26,7 @@ import {
   ReturnExamDto,
   QueryApprovalQueueDto,
 } from "../dto/workflow-actions.dto.js";
+import { SyncGradebookDto } from "../dto/sync-gradebook.dto.js";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 
 @Controller("api/v1/cbt/exams")
@@ -239,6 +240,29 @@ export class CBTExamController {
       reason: body?.reason,
       expectedVersion: body?.expectedVersion,
     });
+    return { success: true, data };
+  }
+
+  @Post(":id/sync-gradebook")
+  @HttpCode(HttpStatus.OK)
+  async syncGradebook(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Body() body?: SyncGradebookDto,
+    @Query("schoolId") querySchoolId?: string
+  ) {
+    const schoolId = body?.schoolId || querySchoolId;
+    if (!schoolId) {
+      throw new BadRequestException(
+        "Parameter 'schoolId' is required in request body or query."
+      );
+    }
+    const data = await this.examService.syncGradebook(
+      req.user.sub,
+      schoolId,
+      id,
+      body
+    );
     return { success: true, data };
   }
 }

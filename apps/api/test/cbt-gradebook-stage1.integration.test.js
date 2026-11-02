@@ -1034,6 +1034,345 @@ async function runStage1IntegrationTests() {
       assert.strictEqual(updatedScore1.provenance, ScoreProvenance.CBT, "Provenance must remain CBT");
     });
 
+    // Test 11: Authoritative Historical Resolution: Post-exam arm transfer persists score strictly to historical arm
+    await test("syncGradebookForExam binds post-exam arm transfer candidate score strictly to historical arm", async () => {
+      // 1. Create Arm B (Silver)
+      const armB = await prisma.classArm.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: school.id,
+          classId: cls.id,
+          campusId: campus.id,
+          name: `Silver-${runSuffix}`,
+          code: `SLV_${runSuffix}`.slice(0, 16),
+        },
+      });
+      cleanup.classArmIds.push(armB.id);
+
+      // 2. Create Student 6
+      const student6Id = crypto.randomUUID();
+      const user6 = await prisma.user.create({
+        data: {
+          id: student6Id,
+          email: `student6-${runSuffix}@schoolos.test`,
+          passwordHash: "$argon2id$v=19$m=65536,t=3,p=4$dummy",
+          firstName: "Student6",
+          lastName: "ArmTransfer",
+          platformRole: PlatformRole.USER,
+          tenantMemberships: { create: { tenantId: tenant.id, status: "ACTIVE" } },
+          schoolAccess: { create: { tenantId: tenant.id, schoolId: school.id, status: "ACTIVE" } },
+        },
+      });
+      cleanup.userIds.push(user6.id);
+
+      const stud6 = await prisma.student.create({
+        data: {
+          id: student6Id,
+          tenantId: tenant.id,
+          schoolId: school.id,
+          studentNumber: `STU-${runSuffix}-6`,
+          firstName: "Student6",
+          lastName: "ArmTransfer",
+          status: StudentStatus.ACTIVE,
+        },
+      });
+      cleanup.studentIds.push(stud6.id);
+
+      // Historical enrollment in Arm A (Gold) during exam
+      const enr6Historical = await prisma.studentEnrollment.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: school.id,
+          studentId: stud6.id,
+          academicYearId: academicYear.id,
+          classId: cls.id,
+          classArmId: arm.id, // Gold
+          campusId: campus.id,
+          enrollmentDate: new Date("2026-09-01T08:00:00Z"),
+          exitDate: new Date("2026-10-15T00:00:00Z"), // Transferred to Arm B on Oct 15
+          status: EnrollmentStatus.TRANSFERRED,
+        },
+      });
+
+      // New active enrollment in Arm B (Silver) after exam
+      const enr6Active = await prisma.studentEnrollment.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: school.id,
+          studentId: stud6.id,
+          academicYearId: academicYear.id,
+          classId: cls.id,
+          classArmId: armB.id, // Silver
+          campusId: campus.id,
+          enrollmentDate: new Date("2026-10-15T00:00:00Z"),
+          exitDate: null,
+          status: EnrollmentStatus.ACTIVE,
+        },
+      });
+
+      // Attempt taken on 2026-10-10 while student was in Arm A (Gold)
+      const attStud6 = await prisma.cBTAttempt.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: school.id,
+          examId: testExam2.id,
+          studentId: stud6.id,
+          status: CBTAttemptStatus.SUBMITTED,
+          startedAt: new Date("2026-10-10T09:00:00Z"),
+          deadline: new Date("2026-10-10T10:00:00Z"),
+          submittedAt: new Date("2026-10-10T09:40:00Z"),
+          totalScore: new Prisma.Decimal("80.00"),
+          percentage: new Prisma.Decimal("80.00"),
+          isPassed: true,
+          seed: "88888",
+        },
+      });
+      cleanup.attemptIds.push(attStud6.id);
+
+      // Run sync across arms
+      await integrationService.syncGradebookForExam({
+        tenantId: tenant.id,
+        schoolId: school.id,
+        examId: testExam2.id,
+        actorUserId: teacherUser.id,
+        actorRole: "TEACHER",
+      });
+
+      // Verify score is written ONLY to Arm A's historical enrollment
+      const subResHistorical = await prisma.subjectResult.findFirst({
+        where: {
+          enrollmentId: enr6Historical.id,
+          subjectId: subject.id,
+        },
+        include: { scores: true },
+      });
+      assert(subResHistorical, "SubjectResult must exist for historical Arm A enrollment");
+      const scoreInHistorical = subResHistorical.scores.find(
+        (s) => s.assessmentComponentId === examComp.id
+      );
+      assert(scoreInHistorical, "AssessmentScore must exist on historical Arm A enrollment");
+      assert.strictEqual(Number(scoreInHistorical.score), 48.0); // 80/100 * 60 = 48.00
+      assert.strictEqual(scoreInHistorical.provenance, ScoreProvenance.CBT);
+
+      // Verify Arm B (new active arm) has NO score written for this exam
+      const subResActive = await prisma.subjectResult.findFirst({
+        where: {
+          enrollmentId: enr6Active.id,
+          subjectId: subject.id,
+        },
+        include: { scores: true },
+      });
+      if (subResActive) {
+        const scoreInActive = subResActive.scores.find(
+          (s) => s.assessmentComponentId === examComp.id
+        );
+        assert.strictEqual(scoreInActive, undefined, "Score must NEVER be written to the new arm");
+      }
+    });
+
+    // Test 12: Authoritative Historical Resolution: Withdrawn student with valid attempt is ingested into historical gradebook
+    await test("syncGradebookForExam ingests score for withdrawn student with valid completed attempt", async () => {
+      const student7Id = crypto.randomUUID();
+      const user7 = await prisma.user.create({
+        data: {
+          id: student7Id,
+          email: `student7-${runSuffix}@schoolos.test`,
+          passwordHash: "$argon2id$v=19$m=65536,t=3,p=4$dummy",
+          firstName: "Student7",
+          lastName: "Withdrawn",
+          platformRole: PlatformRole.USER,
+          tenantMemberships: { create: { tenantId: tenant.id, status: "ACTIVE" } },
+          schoolAccess: { create: { tenantId: tenant.id, schoolId: school.id, status: "ACTIVE" } },
+        },
+      });
+      cleanup.userIds.push(user7.id);
+
+      const stud7 = await prisma.student.create({
+        data: {
+          id: student7Id,
+          tenantId: tenant.id,
+          schoolId: school.id,
+          studentNumber: `STU-${runSuffix}-7`,
+          firstName: "Student7",
+          lastName: "Withdrawn",
+          status: StudentStatus.WITHDRAWN,
+        },
+      });
+      cleanup.studentIds.push(stud7.id);
+
+      // Student was enrolled on Sept 1, completed exam on Oct 10, withdrew on Oct 20
+      const enr7 = await prisma.studentEnrollment.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: school.id,
+          studentId: stud7.id,
+          academicYearId: academicYear.id,
+          classId: cls.id,
+          classArmId: arm.id,
+          campusId: campus.id,
+          enrollmentDate: new Date("2026-09-01T08:00:00Z"),
+          exitDate: new Date("2026-10-20T00:00:00Z"),
+          status: EnrollmentStatus.WITHDRAWN,
+        },
+      });
+
+      const attStud7 = await prisma.cBTAttempt.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: school.id,
+          examId: testExam2.id,
+          studentId: stud7.id,
+          status: CBTAttemptStatus.SUBMITTED,
+          startedAt: new Date("2026-10-10T11:00:00Z"),
+          deadline: new Date("2026-10-10T12:00:00Z"),
+          submittedAt: new Date("2026-10-10T11:45:00Z"),
+          totalScore: new Prisma.Decimal("90.00"),
+          percentage: new Prisma.Decimal("90.00"),
+          isPassed: true,
+          seed: "77777",
+        },
+      });
+      cleanup.attemptIds.push(attStud7.id);
+
+      // Run sync
+      await integrationService.syncGradebookForExam({
+        tenantId: tenant.id,
+        schoolId: school.id,
+        examId: testExam2.id,
+        actorUserId: teacherUser.id,
+        actorRole: "TEACHER",
+      });
+
+      // Verify score was ingested into historical enrollment: 90 / 100 * 60 = 54.00
+      const subRes7 = await prisma.subjectResult.findFirst({
+        where: {
+          enrollmentId: enr7.id,
+          subjectId: subject.id,
+        },
+        include: { scores: true },
+      });
+      assert(subRes7, "SubjectResult must exist for withdrawn student's historical enrollment");
+      const score7 = subRes7.scores.find((s) => s.assessmentComponentId === examComp.id);
+      assert(score7, "AssessmentScore must exist for withdrawn student");
+      assert.strictEqual(Number(score7.score), 54.0);
+      assert.strictEqual(score7.provenance, ScoreProvenance.CBT);
+    });
+
+    // Test 13: Authoritative Historical Resolution: Ambiguous overlapping placement fails closed, preserves CBT attempt/score, and reports SYNC_PARTIAL
+    await test("syncGradebookForExam fails closed on ambiguous overlapping enrollments and preserves CBT raw attempt", async () => {
+      const student8Id = crypto.randomUUID();
+      const user8 = await prisma.user.create({
+        data: {
+          id: student8Id,
+          email: `student8-${runSuffix}@schoolos.test`,
+          passwordHash: "$argon2id$v=19$m=65536,t=3,p=4$dummy",
+          firstName: "Student8",
+          lastName: "Ambiguous",
+          platformRole: PlatformRole.USER,
+          tenantMemberships: { create: { tenantId: tenant.id, status: "ACTIVE" } },
+          schoolAccess: { create: { tenantId: tenant.id, schoolId: school.id, status: "ACTIVE" } },
+        },
+      });
+      cleanup.userIds.push(user8.id);
+
+      const stud8 = await prisma.student.create({
+        data: {
+          id: student8Id,
+          tenantId: tenant.id,
+          schoolId: school.id,
+          studentNumber: `STU-${runSuffix}-8`,
+          firstName: "Student8",
+          lastName: "Ambiguous",
+          status: StudentStatus.ACTIVE,
+        },
+      });
+      cleanup.studentIds.push(stud8.id);
+
+      // Two overlapping enrollments covering 2026-10-10 in the same arm:
+      // Enrollment A: Sept 1 to Oct 20 (status: TRANSFERRED)
+      // Enrollment B: Sept 15 to ongoing (status: ACTIVE)
+      // Both windows contain attempt date 2026-10-10, creating an ambiguous historical overlap.
+      // System MUST NOT guess using status: ACTIVE, and must fail closed.
+      await prisma.studentEnrollment.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: school.id,
+          studentId: stud8.id,
+          academicYearId: academicYear.id,
+          classId: cls.id,
+          classArmId: arm.id,
+          campusId: campus.id,
+          enrollmentDate: new Date("2026-09-01T08:00:00Z"),
+          exitDate: new Date("2026-10-20T00:00:00Z"),
+          status: EnrollmentStatus.TRANSFERRED,
+        },
+      });
+
+      await prisma.studentEnrollment.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: school.id,
+          studentId: stud8.id,
+          academicYearId: academicYear.id,
+          classId: cls.id,
+          classArmId: arm.id,
+          campusId: campus.id,
+          enrollmentDate: new Date("2026-09-15T08:00:00Z"),
+          exitDate: null,
+          status: EnrollmentStatus.ACTIVE,
+        },
+      });
+
+      const attStud8 = await prisma.cBTAttempt.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: school.id,
+          examId: testExam2.id,
+          studentId: stud8.id,
+          status: CBTAttemptStatus.SUBMITTED,
+          startedAt: new Date("2026-10-10T14:00:00Z"),
+          deadline: new Date("2026-10-10T15:00:00Z"),
+          submittedAt: new Date("2026-10-10T14:35:00Z"),
+          totalScore: new Prisma.Decimal("70.00"),
+          percentage: new Prisma.Decimal("70.00"),
+          isPassed: true,
+          seed: "99999",
+        },
+      });
+      cleanup.attemptIds.push(attStud8.id);
+
+      // Run sync
+      const result = await integrationService.syncGradebookForExam({
+        tenantId: tenant.id,
+        schoolId: school.id,
+        examId: testExam2.id,
+        actorUserId: teacherUser.id,
+        actorRole: "TEACHER",
+      });
+
+      // 1. Verify CBT raw score and attempt are intact in DB
+      const attemptAfter = await prisma.cBTAttempt.findUnique({
+        where: { id: attStud8.id },
+      });
+      assert(attemptAfter, "CBT attempt must remain preserved");
+      assert.strictEqual(Number(attemptAfter.totalScore), 70.0);
+      assert.strictEqual(attemptAfter.status, CBTAttemptStatus.SUBMITTED);
+
+      // 2. Verify reconcileCandidates identified the ambiguous candidate
+      const cand8 = result.candidates.find((c) => c.studentId === stud8.id);
+      assert(cand8, "Candidate 8 must be present in candidate results");
+      assert.strictEqual(cand8.status, "AMBIGUOUS_ENROLLMENT");
+      assert.strictEqual(cand8.rawAttemptScore, 70.0);
+      assert.strictEqual(cand8.scaledScore, null);
+
+      // 3. Overall status CANNOT be FULLY_SYNCED
+      assert(
+        result.status === "SYNC_PARTIAL" || result.status === "SYNC_PENDING",
+        `Overall status must be SYNC_PARTIAL or SYNC_PENDING (got ${result.status})`
+      );
+      assert(result.issueCount > 0, "Issue count must reflect ambiguous placement");
+    });
+
     console.log(`\n=== STAGE 1 INTEGRATION TESTS COMPLETED: ${passedTests}/${totalTests} PASSED ===`);
   } finally {
     console.log("[TEARDOWN] Cleaning up test fixtures in schoolos_v2_test...");

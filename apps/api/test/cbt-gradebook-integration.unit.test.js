@@ -101,7 +101,7 @@ async function runUnitTests() {
   // --------------------------------------------------------------------------
   // 2. Authoritative Historical Enrollment Resolution Tests
   // --------------------------------------------------------------------------
-  console.log("\n--- 2. Authoritative Enrollment Resolution (resolveAuthoritativeEnrollment) ---");
+  console.log("\n--- 2. Authoritative Historical Enrollment Resolution (resolveAuthoritativeEnrollment) ---");
 
   const targetAcademicYearId = "ay-2026-2027";
   const targetClassId = "class-ss2";
@@ -115,9 +115,9 @@ async function runUnitTests() {
     classArmId: targetArmId,
   };
 
-  // Test 2.1: Single valid active enrollment in target class
+  // Test 2.1: Single valid historical enrollment matching attempt date
   {
-    console.log("Test 2.1: Resolves single valid active enrollment");
+    console.log("Test 2.1: Resolves single valid historical enrollment with effective date");
     const mockTx = {
       studentEnrollment: {
         findMany: async () => [
@@ -127,6 +127,8 @@ async function runUnitTests() {
             academicYearId: targetAcademicYearId,
             classId: targetClassId,
             classArmId: targetArmId,
+            enrollmentDate: new Date("2026-09-01T08:00:00Z"),
+            exitDate: null,
             status: EnrollmentStatus.ACTIVE,
           },
         ],
@@ -135,12 +137,13 @@ async function runUnitTests() {
     const res = await service.resolveAuthoritativeEnrollment(
       mockTx,
       "student-1",
-      mockExamContext
+      mockExamContext,
+      new Date("2026-10-10T10:00:00Z")
     );
     assert.strictEqual(res.issue, null);
     assert.strictEqual(res.enrollment.id, "enr-1");
     assert.strictEqual(res.enrollment.classArmId, targetArmId);
-    console.log("  ✓ Correctly resolved active enrollment for student-1");
+    console.log("  ✓ Correctly resolved active enrollment for student-1 on attempt date");
   }
 
   // Test 2.2: Student not enrolled in academic year
@@ -154,60 +157,157 @@ async function runUnitTests() {
     const res = await service.resolveAuthoritativeEnrollment(
       mockTx,
       "student-2",
-      mockExamContext
+      mockExamContext,
+      new Date("2026-10-10T10:00:00Z")
     );
     assert.strictEqual(res.enrollment, null);
     assert.strictEqual(res.issue, "NO_ENROLLMENT_FOUND");
     console.log("  ✓ Correctly rejected with NO_ENROLLMENT_FOUND");
   }
 
-  // Test 2.3: Cohort mismatch (enrolled in another class)
+  // Test 2.3: Post-exam class transfer (SS1 -> SS2)
   {
-    console.log("Test 2.3: Fails closed when student is enrolled in a different class");
+    console.log("Test 2.3: Post-exam class transfer: resolves to historical SS1 enrollment, never SS2");
     const mockTx = {
       studentEnrollment: {
         findMany: async () => [
           {
-            id: "enr-other-class",
-            studentId: "student-3",
+            id: "enr-ss1-historical",
+            studentId: "student-transfer-class",
             academicYearId: targetAcademicYearId,
-            classId: "class-ss3", // Different class
-            classArmId: "arm-ss3-blue",
+            classId: "class-ss1", // Historical class
+            classArmId: "arm-ss1-gold",
+            enrollmentDate: new Date("2026-09-01T08:00:00Z"),
+            exitDate: new Date("2026-10-15T00:00:00Z"), // Transferred after exam
+            status: EnrollmentStatus.TRANSFERRED,
+          },
+          {
+            id: "enr-ss2-active",
+            studentId: "student-transfer-class",
+            academicYearId: targetAcademicYearId,
+            classId: "class-ss2", // New class
+            classArmId: "arm-ss2-gold",
+            enrollmentDate: new Date("2026-10-15T00:00:00Z"),
+            exitDate: null,
             status: EnrollmentStatus.ACTIVE,
           },
         ],
       },
     };
-    const res = await service.resolveAuthoritativeEnrollment(
+
+    // When syncing SS1 exam (taken on 2026-10-10):
+    const ss1ExamContext = {
+      tenantId: "tenant-1",
+      schoolId: "school-1",
+      academicYearId: targetAcademicYearId,
+      classId: "class-ss1",
+      classArmId: null, // class-wide SS1 exam
+    };
+    const resHistorical = await service.resolveAuthoritativeEnrollment(
       mockTx,
-      "student-3",
-      mockExamContext
+      "student-transfer-class",
+      ss1ExamContext,
+      new Date("2026-10-10T10:00:00Z")
     );
-    assert.strictEqual(res.enrollment, null);
-    assert.strictEqual(res.issue, "ENROLLMENT_COHORT_MISMATCH");
-    console.log("  ✓ Correctly rejected with ENROLLMENT_COHORT_MISMATCH");
+    assert.strictEqual(resHistorical.issue, null);
+    assert.strictEqual(resHistorical.enrollment.id, "enr-ss1-historical");
+    assert.strictEqual(resHistorical.enrollment.classId, "class-ss1");
+
+    // Conversely, if evaluated against an SS2 exam, attempt on 2026-10-10 MUST fail closed:
+    const ss2ExamContext = {
+      tenantId: "tenant-1",
+      schoolId: "school-1",
+      academicYearId: targetAcademicYearId,
+      classId: "class-ss2",
+      classArmId: null,
+    };
+    const resSS2Mismatch = await service.resolveAuthoritativeEnrollment(
+      mockTx,
+      "student-transfer-class",
+      ss2ExamContext,
+      new Date("2026-10-10T10:00:00Z")
+    );
+    assert.strictEqual(resSS2Mismatch.enrollment, null);
+    assert.strictEqual(resSS2Mismatch.issue, "ENROLLMENT_COHORT_MISMATCH");
+    console.log("  ✓ Correctly bound exam to historical SS1 enrollment and rejected SS2 write");
   }
 
-  // Test 2.4: Ambiguous transfer enrollments (2 active enrollments in academic year matching cohort)
+  // Test 2.4: Post-exam arm transfer (SS2 Gold -> SS2 Silver)
   {
-    console.log("Test 2.4: Fails closed on ambiguous multiple active enrollments");
+    console.log("Test 2.4: Post-exam arm transfer: resolves to historical Arm A, never new Arm B");
     const mockTx = {
       studentEnrollment: {
         findMany: async () => [
           {
-            id: "enr-arm-a",
-            studentId: "student-4",
+            id: "enr-gold-historical",
+            studentId: "student-transfer-arm",
             academicYearId: targetAcademicYearId,
             classId: targetClassId,
-            classArmId: targetArmId,
-            status: EnrollmentStatus.ACTIVE,
+            classArmId: "arm-gold",
+            enrollmentDate: new Date("2026-09-01T08:00:00Z"),
+            exitDate: new Date("2026-10-15T00:00:00Z"),
+            status: EnrollmentStatus.TRANSFERRED,
           },
           {
-            id: "enr-arm-b",
-            studentId: "student-4",
+            id: "enr-silver-active",
+            studentId: "student-transfer-arm",
+            academicYearId: targetAcademicYearId,
+            classId: targetClassId,
+            classArmId: "arm-silver",
+            enrollmentDate: new Date("2026-10-15T00:00:00Z"),
+            exitDate: null,
+            status: EnrollmentStatus.ACTIVE,
+          },
+        ],
+      },
+    };
+
+    // Class-wide exam on SS2, attempt timestamp 2026-10-10:
+    const classWideExam = {
+      tenantId: "tenant-1",
+      schoolId: "school-1",
+      academicYearId: targetAcademicYearId,
+      classId: targetClassId,
+      classArmId: null,
+    };
+    const res = await service.resolveAuthoritativeEnrollment(
+      mockTx,
+      "student-transfer-arm",
+      classWideExam,
+      new Date("2026-10-10T10:00:00Z")
+    );
+    assert.strictEqual(res.issue, null);
+    assert.strictEqual(res.enrollment.id, "enr-gold-historical");
+    assert.strictEqual(res.enrollment.classArmId, "arm-gold");
+    console.log("  ✓ Correctly resolved historical arm (arm-gold) instead of active arm (arm-silver)");
+  }
+
+  // Test 2.5: Campus change: historical enrollment with original campus is resolved
+  {
+    console.log("Test 2.5: Campus change: binds to historical enrollment with original campus");
+    const mockTx = {
+      studentEnrollment: {
+        findMany: async () => [
+          {
+            id: "enr-campus-north",
+            studentId: "student-campus-change",
             academicYearId: targetAcademicYearId,
             classId: targetClassId,
             classArmId: targetArmId,
+            campusId: "campus-north",
+            enrollmentDate: new Date("2026-09-01T08:00:00Z"),
+            exitDate: new Date("2026-10-15T00:00:00Z"),
+            status: EnrollmentStatus.TRANSFERRED,
+          },
+          {
+            id: "enr-campus-south",
+            studentId: "student-campus-change",
+            academicYearId: targetAcademicYearId,
+            classId: targetClassId,
+            classArmId: targetArmId,
+            campusId: "campus-south",
+            enrollmentDate: new Date("2026-10-15T00:00:00Z"),
+            exitDate: null,
             status: EnrollmentStatus.ACTIVE,
           },
         ],
@@ -215,12 +315,115 @@ async function runUnitTests() {
     };
     const res = await service.resolveAuthoritativeEnrollment(
       mockTx,
-      "student-4",
-      mockExamContext
+      "student-campus-change",
+      mockExamContext,
+      new Date("2026-10-10T10:00:00Z")
+    );
+    assert.strictEqual(res.issue, null);
+    assert.strictEqual(res.enrollment.id, "enr-campus-north");
+    assert.strictEqual(res.enrollment.campusId, "campus-north");
+    console.log("  ✓ Score correctly bound to historical campus (campus-north)");
+  }
+
+  // Test 2.6: Withdrawn / deactivated student with completed attempt
+  {
+    console.log("Test 2.6: Withdrawn / deactivated student with valid attempt is NOT discarded");
+    const mockTx = {
+      studentEnrollment: {
+        findMany: async () => [
+          {
+            id: "enr-withdrawn",
+            studentId: "student-withdrawn",
+            academicYearId: targetAcademicYearId,
+            classId: targetClassId,
+            classArmId: targetArmId,
+            enrollmentDate: new Date("2026-09-01T08:00:00Z"),
+            exitDate: new Date("2026-10-20T00:00:00Z"),
+            status: EnrollmentStatus.WITHDRAWN,
+          },
+        ],
+      },
+    };
+    const res = await service.resolveAuthoritativeEnrollment(
+      mockTx,
+      "student-withdrawn",
+      mockExamContext,
+      new Date("2026-10-10T10:00:00Z")
+    );
+    assert.strictEqual(res.issue, null);
+    assert.strictEqual(res.enrollment.id, "enr-withdrawn");
+    assert.strictEqual(res.enrollment.status, EnrollmentStatus.WITHDRAWN);
+    console.log("  ✓ Correctly resolved historical enrollment for withdrawn student");
+  }
+
+  // Test 2.7: Overlapping multiple enrollments on attempt date (ambiguous)
+  {
+    console.log("Test 2.7: Fails closed on ambiguous overlapping enrollments (zero guessing, no ACTIVE tie-breaker)");
+    const mockTx = {
+      studentEnrollment: {
+        findMany: async () => [
+          {
+            id: "enr-overlap-1",
+            studentId: "student-ambiguous",
+            academicYearId: targetAcademicYearId,
+            classId: targetClassId,
+            classArmId: targetArmId,
+            enrollmentDate: new Date("2026-09-01T08:00:00Z"),
+            exitDate: null,
+            status: EnrollmentStatus.ACTIVE,
+          },
+          {
+            id: "enr-overlap-2",
+            studentId: "student-ambiguous",
+            academicYearId: targetAcademicYearId,
+            classId: targetClassId,
+            classArmId: targetArmId,
+            enrollmentDate: new Date("2026-09-15T08:00:00Z"),
+            exitDate: null,
+            status: EnrollmentStatus.ACTIVE,
+          },
+        ],
+      },
+    };
+    const res = await service.resolveAuthoritativeEnrollment(
+      mockTx,
+      "student-ambiguous",
+      mockExamContext,
+      new Date("2026-10-10T10:00:00Z")
     );
     assert.strictEqual(res.enrollment, null);
     assert.strictEqual(res.issue, "AMBIGUOUS_HISTORICAL_ENROLLMENT");
-    console.log("  ✓ Correctly rejected with AMBIGUOUS_HISTORICAL_ENROLLMENT (zero guessing)");
+    console.log("  ✓ Correctly rejected with AMBIGUOUS_HISTORICAL_ENROLLMENT without guessing");
+  }
+
+  // Test 2.8: Attempt timestamp outside enrollment validity window
+  {
+    console.log("Test 2.8: Fails closed when attempt timestamp is outside enrollment window");
+    const mockTx = {
+      studentEnrollment: {
+        findMany: async () => [
+          {
+            id: "enr-late",
+            studentId: "student-late",
+            academicYearId: targetAcademicYearId,
+            classId: targetClassId,
+            classArmId: targetArmId,
+            enrollmentDate: new Date("2026-10-25T08:00:00Z"), // Enrolled after exam
+            exitDate: null,
+            status: EnrollmentStatus.ACTIVE,
+          },
+        ],
+      },
+    };
+    const res = await service.resolveAuthoritativeEnrollment(
+      mockTx,
+      "student-late",
+      mockExamContext,
+      new Date("2026-10-10T10:00:00Z") // Exam attempt was 15 days before enrollment
+    );
+    assert.strictEqual(res.enrollment, null);
+    assert.strictEqual(res.issue, "ENROLLMENT_COHORT_MISMATCH");
+    console.log("  ✓ Correctly rejected with ENROLLMENT_COHORT_MISMATCH for out-of-window attempt");
   }
 
   // --------------------------------------------------------------------------

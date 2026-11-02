@@ -2701,10 +2701,13 @@ Following the formal closure of Step 5F, two distinct future work items are reco
       - Submission rejection: `submitAttempt` verifies parent exam status; throws `409 Conflict: EXAM_CLOSED` on closed exams (unless already finalized, which returns stored score idempotently).
       - Post-commit deadline settlement: expired deadline in `saveAnswer` auto-grades attempt, commits `TIMED_OUT` settlement transaction to PostgreSQL, then throws `403 Forbidden: EXAM_DEADLINE_EXPIRED` (permanently resolving the rollback contradiction).
       - CAS updates in `saveAnswerCAS` and `finalizeAttemptCAS` enforce `acd_cbt_exams.status = 'PUBLISHED'`.
-    - **Automated Verification Ledger:**
-      - Unit Test Suite (`apps/api/test/cbt-gradebook-integration.unit.test.js`): 16/16 PASS (100%).
-      - Integration Test Suite (`apps/api/test/cbt-gradebook-stage1.integration.test.js`): 10/10 PASS against `schoolos_v2_test` (100%).
-      - Regression Test Suites: 8/8 security tests PASS (`cbt-attempt-authorization.security.test.js`), 9/9 results engine unit tests PASS, 12/12 grading scale validation tests PASS. Full passing suite: 45/45 tests (100%).
+    - **Automated Verification Ledger & Reconciled Test Arithmetic:**
+      - Unit Test Suite (`apps/api/test/cbt-gradebook-integration.unit.test.js`): 20/20 PASS (100%), including 8 authoritative historical resolution tests.
+      - Integration Test Suite (`apps/api/test/cbt-gradebook-stage1.integration.test.js`): 13/13 PASS against `schoolos_v2_test` (100%), including live database tests for post-exam arm transfers, withdrawn student ingestion, and ambiguous placement fail-closed behavior.
+      - Regression Test Suites: 8/8 security tests PASS (`cbt-attempt-authorization.security.test.js`), 9/9 results engine unit tests PASS, 12/12 grading scale validation tests PASS. Full passing suite: 62/62 tests (100%).
+      - Reconciled Test Arithmetic: Previously reported 45 tests was an arithmetic typo for 55 (16 + 10 + 8 + 9 + 12 = 55); current expanded suite with Stage 1 reconciliation is 62 tests (20 + 13 + 8 + 9 + 12 = 62).
+      - Database Connectivity: Direct TCP loopback to PostgreSQL on localhost:5432 requires unsandboxed execution mode (BypassSandbox: true) due to sandbox network isolation.
       - Production build: `pnpm --filter @schoolos/api build` passed with 0 TypeScript errors.
-      - Database safety: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables. Zero schema alterations.
+      - Database safety: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables. Zero schema alterations. Discovered PostgreSQL partial unique index `student_enrollments_single_active_idx` on `(studentId, academicYearId) WHERE status = 'ACTIVE'`.
+      - Historical Enrollment Invariants: Uses `[enrollmentDate, exitDate ?? Infinity)` matching attempt timestamp `attempt.startedAt`. Present-day `status === ACTIVE` tie-breaker completely removed; never used as historical proof. Fails closed with `AMBIGUOUS_HISTORICAL_ENROLLMENT` on overlapping records; sets rollup status to `SYNC_PARTIAL` (never `FULLY_SYNCED`). Post-exam transfers to new class or arm are never written into the new cohort; scores are anchored strictly to the historical enrollment.
   - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 2 — CBT Examination Lifecycle & Settlement Pipeline (`closeExam` CAS, active attempt detection, sweep to `TIMED_OUT`, and administrator-only forced closure). Await explicit owner review and approval before initiating Stage 2.

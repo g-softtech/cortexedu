@@ -810,11 +810,15 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
       - CAS updates in `saveAnswerCAS` and `finalizeAttemptCAS` enforce parent exam `status = 'PUBLISHED'`.
   - **Module Wiring:**
     - Registered `CBTGradebookIntegrationService` in `CBTModule` (`apps/api/src/modules/cbt/cbt.module.ts`), importing `GradebookConfigModule` for `ResultsEngineService`.
-  - **Automated Verification:**
-    - `cbt-gradebook-integration.unit.test.js`: 16/16 passed (100%).
-    - `cbt-gradebook-stage1.integration.test.js`: 10/10 passed against `schoolos_v2_test` (100%).
-    - Regression suites: 8/8 security tests passed (`cbt-attempt-authorization.security.test.js`), 9/9 results engine unit tests passed, 12/12 grading scale tests passed. Total: 45/45 passing.
-    - Zero schema changes or migrations introduced; `schoolos_v2_dev` strictly preserved at 21 tables.
+  - **Automated Verification & Reconciled Test Arithmetic:**
+    - `cbt-gradebook-integration.unit.test.js`: **20/20 PASS** (100%), including 8 authoritative historical resolution tests.
+    - `cbt-gradebook-stage1.integration.test.js`: **13/13 PASS** against `schoolos_v2_test` (100%), including post-exam arm transfers, withdrawn student ingestion, and ambiguous placement fail-closed behavior.
+    - Regression suites: **8/8 PASS** security tests (`cbt-attempt-authorization.security.test.js`), **9/9 PASS** results engine unit tests, **12/12 PASS** grading scale tests.
+    - **Total Passing Automated Suite:** **62/62 tests PASS** (100%).
+    - **Test Arithmetic Explanation:** The prior summary referenced "45 tests passing", which was an inadvertent arithmetic typo for 55 ($16 + 10 + 8 + 9 + 12 = 55$). With the addition of 4 new historical resolution unit tests and 3 new integration tests in this acceptance reconciliation, the total is now **62 tests** ($20 + 13 + 8 + 9 + 12 = 62$).
+    - **Database Connectivity:** Direct TCP loopback to PostgreSQL on `localhost:5432` requires unsandboxed execution mode (`BypassSandbox: true`) due to sandbox network isolation.
+    - **Database Baseline & Zero-Migration Enforcement:** Zero schema changes or migrations introduced; `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` verified at 46 tables. Discovered PostgreSQL partial unique index `student_enrollments_single_active_idx` on `(studentId, academicYearId) WHERE status = 'ACTIVE'`.
+    - **Historical Enrollment Invariant:** Uses `[enrollmentDate, exitDate ?? Infinity)` matching attempt timestamp `attempt.startedAt`. The present-day `status === ACTIVE` tie-breaker was completely removed. Fails closed with `AMBIGUOUS_HISTORICAL_ENROLLMENT` on overlapping records; sets rollup status to `SYNC_PARTIAL` (never `FULLY_SYNCED`). Post-exam transfers to new class or arm are never written into the new cohort; scores are anchored strictly to the historical enrollment.
 - [ ] **Stage 2: CBT Examination Lifecycle & Settlement Pipeline:** Implement `closeExam` parent-exam row-locking CAS, unexpired active attempt check (`409 ACTIVE_ATTEMPTS_RUNNING`), expired attempt sweep to `TIMED_OUT`, and administrator-only forced closure (`forceClose: true`).
 - [ ] **Stage 3: CBT Integration Controller & Manual Re-sync API:** Expose `POST /api/v1/cbt/exams/:id/sync-gradebook` endpoint and integrate Phase 1 to Phase 2 trigger.
 - [ ] **Stage 4: Gradebook Matrix CBT Provenance Exposure & Override Handling:** Expose `provenance` in `getMatrix` and transition `CBT` to `CBT_MANUAL_OVERRIDE` in `saveDraft`.

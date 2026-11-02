@@ -118,10 +118,25 @@ export class CBTGradebookIntegrationService {
 
   /**
    * Resolves the student's authoritative historical enrollment for the examination cohort.
-   * Enforces the mandatory transfer & enrollment guardrail:
-   * - Never uses a student's current class/arm as substitute for the exam's cohort.
-   * - Never moves an exam score to a new cohort following a transfer.
-   * - Returns an explicit issue if historical enrollment cannot be established unambiguously.
+   *
+   * Enforces the mandatory transfer & enrollment guardrails:
+   * 1. Historical Validity Window: Uses schema fields [enrollmentDate, exitDate ?? Infinity)
+   *    evaluated against the attempt timestamp (or exam start timestamp).
+   * 2. Cohort Scoping:
+   *    - If exam has classId: historical enrollment MUST match classId.
+   *    - If exam has classArmId: historical enrollment MUST match classArmId.
+   *    - If exam is class-wide (classArmId is null): historical enrollment MUST match classId,
+   *      and its historical classArmId deterministically determines which arm Gradebook receives the score.
+   * 3. Deactivated / Withdrawn Candidates:
+   *    If a student was legitimately enrolled at the time of the exam attempt, their historical
+   *    enrollment is resolved and their score is ingested, even if their status later became WITHDRAWN or INACTIVE.
+   * 4. Post-Exam Transfers:
+   *    Scores are NEVER written to a new class or new arm following a transfer.
+   * 5. Strict Fail-Closed Guarantee:
+   *    Never inspect current status === ACTIVE as historical proof or tie-breaker.
+   *    If multiple enrollments overlap the effective date window, or if no enrollment matches,
+   *    fails closed with AMBIGUOUS_HISTORICAL_ENROLLMENT or ENROLLMENT_COHORT_MISMATCH.
+   *    Zero migrations, zero guessing.
    */
   async resolveAuthoritativeEnrollment(
     tx: Prisma.TransactionClient,
@@ -132,7 +147,8 @@ export class CBTGradebookIntegrationService {
       academicYearId: string;
       classId: string | null;
       classArmId: string | null;
-    }
+    },
+    effectiveDate?: Date | null
   ): Promise<{
     enrollment: any | null;
     issue: string | null;
@@ -145,11 +161,13 @@ export class CBTGradebookIntegrationService {
         academicYearId: exam.academicYearId,
       },
       include: {
+        student: true,
         class: true,
         classArm: true,
+        campus: true,
       },
       orderBy: {
-        enrollmentDate: "desc",
+        enrollmentDate: "asc",
       },
     });
 
@@ -160,8 +178,35 @@ export class CBTGradebookIntegrationService {
       };
     }
 
-    // Filter enrollments matching the examination cohort
-    const cohortMatching = enrollments.filter((e) => {
+    const targetDate = effectiveDate ? new Date(effectiveDate) : null;
+    let candidateEnrollments = enrollments;
+
+    if (targetDate) {
+      // Filter enrollments whose validity window [enrollmentDate, exitDate ?? Infinity) contains targetDate
+      candidateEnrollments = enrollments.filter((e) => {
+        const startDate = new Date(e.enrollmentDate);
+        if (startDate > targetDate) {
+          return false;
+        }
+        if (e.exitDate) {
+          const endDate = new Date(e.exitDate);
+          if (targetDate >= endDate) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+      if (candidateEnrollments.length === 0) {
+        return {
+          enrollment: null,
+          issue: "ENROLLMENT_COHORT_MISMATCH",
+        };
+      }
+    }
+
+    // Filter enrollments matching the examination cohort scope
+    const cohortMatching = candidateEnrollments.filter((e) => {
       if (exam.classId && e.classId !== exam.classId) {
         return false;
       }
@@ -185,18 +230,8 @@ export class CBTGradebookIntegrationService {
       };
     }
 
-    // Multiple matching enrollments: inspect active status
-    const activeMatching = cohortMatching.filter(
-      (e) => e.status === EnrollmentStatus.ACTIVE
-    );
-    if (activeMatching.length === 1) {
-      return {
-        enrollment: activeMatching[0],
-        issue: null,
-      };
-    }
-
-    // Ambiguous historical placement
+    // Multiple matching enrollments in the same historical window:
+    // Strictly fail closed. NEVER use current status === ACTIVE as tie-breaker.
     return {
       enrollment: null,
       issue: "AMBIGUOUS_HISTORICAL_ENROLLMENT",
@@ -266,20 +301,6 @@ export class CBTGradebookIntegrationService {
       orderBy: [{ classArmId: "asc" }, { studentId: "asc" }],
     });
 
-    // Group enrollments by student
-    const studentEnrollmentMap = new Map<string, any>();
-    for (const enr of cohortEnrollments) {
-      if (!studentEnrollmentMap.has(enr.studentId) || enr.status === EnrollmentStatus.ACTIVE) {
-        studentEnrollmentMap.set(enr.studentId, enr);
-      }
-    }
-
-    // Build attempt map
-    const attemptMap = new Map<string, any>();
-    for (const att of exam.attempts) {
-      attemptMap.set(att.studentId, att);
-    }
-
     // Query existing Gradebook AssessmentScores
     const existingScores = await db.assessmentScore.findMany({
       where: {
@@ -297,6 +318,23 @@ export class CBTGradebookIntegrationService {
       studentScoreMap.set(sc.subjectResult.enrollmentId, sc);
     }
 
+    // Build attempt map
+    const attemptMap = new Map<string, any>();
+    for (const att of exam.attempts) {
+      attemptMap.set(att.studentId, att);
+    }
+
+    // Gather candidate student IDs from both cohort enrollments AND exam attempts
+    const candidateStudentIds = new Set<string>();
+    for (const att of exam.attempts) {
+      candidateStudentIds.add(att.studentId);
+    }
+    for (const enr of cohortEnrollments) {
+      candidateStudentIds.add(enr.studentId);
+    }
+
+    const sortedStudentIds = Array.from(candidateStudentIds).sort();
+
     const candidateResults: CandidateSyncResult[] = [];
     const armMap = new Map<string, ArmSyncResult>();
 
@@ -307,16 +345,78 @@ export class CBTGradebookIntegrationService {
     let totalUnreconciled = 0;
     let totalIssues = 0;
 
-    for (const [studentId, enrollment] of studentEnrollmentMap.entries()) {
-      const armId = enrollment.classArmId;
+    for (const studentId of sortedStudentIds) {
       const attempt = attemptMap.get(studentId);
-      const existingScore = studentScoreMap.get(enrollment.id);
+      const targetDate = attempt?.startedAt || exam.startDateTime;
+
+      // Authoritative historical enrollment resolution
+      const { enrollment: authEnrollment, issue } =
+        await this.resolveAuthoritativeEnrollment(
+          db as any,
+          studentId,
+          exam,
+          targetDate
+        );
+
+      if (!authEnrollment || issue) {
+        totalIssues += 1;
+        totalUnreconciled += 1;
+
+        let armSummary = armMap.get("unassigned");
+        if (!armSummary) {
+          armSummary = {
+            classArmId: null,
+            armName: "Unassigned Cohort",
+            status: "SYNC_PENDING",
+            syncedCount: 0,
+            skippedOverridesCount: 0,
+            cancelledCount: 0,
+            unattemptedCount: 0,
+            unreconciledCount: 0,
+            issueCount: 0,
+            totalEligible: 0,
+            candidates: [],
+          };
+          armMap.set("unassigned", armSummary);
+        }
+        armSummary.totalEligible += 1;
+        armSummary.issueCount += 1;
+        armSummary.unreconciledCount += 1;
+
+        const candRes: CandidateSyncResult = {
+          studentId,
+          studentName: attempt?.student
+            ? `${attempt.student.firstName} ${attempt.student.lastName}`
+            : `Student ${studentId}`,
+          classArmId: null,
+          attemptId: attempt?.id || null,
+          attemptStatus: attempt ? attempt.status : "NONE",
+          status:
+            issue === "NO_ENROLLMENT_FOUND"
+              ? "ENROLLMENT_NOT_FOUND"
+              : "AMBIGUOUS_ENROLLMENT",
+          rawAttemptScore:
+            attempt && attempt.totalScore !== null
+              ? Number(attempt.totalScore)
+              : null,
+          scaledScore: null,
+          provenance: null,
+          message: `Authoritative historical enrollment resolution failed: ${issue}. CBT attempt and score preserved; sync blocked without guessing.`,
+        };
+        candidateResults.push(candRes);
+        armSummary.candidates.push(candRes);
+        continue;
+      }
+
+      // Authoritative enrollment successfully resolved
+      const armId = authEnrollment.classArmId;
+      const existingScore = studentScoreMap.get(authEnrollment.id);
 
       let armSummary = armMap.get(armId || "unassigned");
       if (!armSummary) {
         armSummary = {
           classArmId: armId,
-          armName: enrollment.classArm?.name || "Class Wide",
+          armName: authEnrollment.classArm?.name || "Class Wide",
           status: "SYNC_PENDING",
           syncedCount: 0,
           skippedOverridesCount: 0,
@@ -337,7 +437,7 @@ export class CBTGradebookIntegrationService {
         armSummary.unattemptedCount += 1;
         const candRes: CandidateSyncResult = {
           studentId,
-          studentName: `${enrollment.student.firstName} ${enrollment.student.lastName}`,
+          studentName: `${authEnrollment.student.firstName} ${authEnrollment.student.lastName}`,
           classArmId: armId,
           attemptId: null,
           attemptStatus: "NONE",
@@ -345,7 +445,8 @@ export class CBTGradebookIntegrationService {
           rawAttemptScore: null,
           scaledScore: null,
           provenance: existingScore?.provenance || null,
-          message: "Candidate did not attempt examination. Score unentered without automated absence penalty.",
+          message:
+            "Candidate did not attempt examination. Score unentered without automated absence penalty.",
         };
         candidateResults.push(candRes);
         armSummary.candidates.push(candRes);
@@ -358,7 +459,7 @@ export class CBTGradebookIntegrationService {
         armSummary.cancelledCount += 1;
         const candRes: CandidateSyncResult = {
           studentId,
-          studentName: `${enrollment.student.firstName} ${enrollment.student.lastName}`,
+          studentName: `${authEnrollment.student.firstName} ${authEnrollment.student.lastName}`,
           classArmId: armId,
           attemptId: attempt.id,
           attemptStatus: attempt.status,
@@ -366,7 +467,8 @@ export class CBTGradebookIntegrationService {
           rawAttemptScore: null,
           scaledScore: null,
           provenance: existingScore?.provenance || null,
-          message: "Attempt cancelled by administrator. Excluded from score ingestion.",
+          message:
+            "Attempt cancelled by administrator. Excluded from score ingestion.",
         };
         candidateResults.push(candRes);
         armSummary.candidates.push(candRes);
@@ -385,12 +487,12 @@ export class CBTGradebookIntegrationService {
         );
         const expectedNum = Number(expectedScaled);
 
-        if (!existingScore) {
+        if (!existingScore || existingScore.score === null) {
           totalUnreconciled += 1;
           armSummary.unreconciledCount += 1;
           const candRes: CandidateSyncResult = {
             studentId,
-            studentName: `${enrollment.student.firstName} ${enrollment.student.lastName}`,
+            studentName: `${authEnrollment.student.firstName} ${authEnrollment.student.lastName}`,
             classArmId: armId,
             attemptId: attempt.id,
             attemptStatus: attempt.status,
@@ -411,13 +513,13 @@ export class CBTGradebookIntegrationService {
           armSummary.skippedOverridesCount += 1;
           const candRes: CandidateSyncResult = {
             studentId,
-            studentName: `${enrollment.student.firstName} ${enrollment.student.lastName}`,
+            studentName: `${authEnrollment.student.firstName} ${authEnrollment.student.lastName}`,
             classArmId: armId,
             attemptId: attempt.id,
             attemptStatus: attempt.status,
             status: "SKIPPED_OVERRIDE",
             rawAttemptScore: Number(attempt.totalScore),
-            scaledScore: existingScore.score !== null ? Number(existingScore.score) : null,
+            scaledScore: Number(existingScore.score),
             provenance: ScoreProvenance.CBT_MANUAL_OVERRIDE,
             message: "Preserved teacher manual override in Gradebook.",
           };
@@ -426,10 +528,8 @@ export class CBTGradebookIntegrationService {
           continue;
         }
 
-        const actualScoreNum =
-          existingScore.score !== null ? Number(existingScore.score) : null;
+        const actualScoreNum = Number(existingScore.score);
         const matches =
-          actualScoreNum !== null &&
           Math.abs(actualScoreNum - expectedNum) < 0.01 &&
           existingScore.provenance === ScoreProvenance.CBT;
 
@@ -438,7 +538,7 @@ export class CBTGradebookIntegrationService {
           armSummary.syncedCount += 1;
           const candRes: CandidateSyncResult = {
             studentId,
-            studentName: `${enrollment.student.firstName} ${enrollment.student.lastName}`,
+            studentName: `${authEnrollment.student.firstName} ${authEnrollment.student.lastName}`,
             classArmId: armId,
             attemptId: attempt.id,
             attemptStatus: attempt.status,
@@ -454,7 +554,7 @@ export class CBTGradebookIntegrationService {
           armSummary.unreconciledCount += 1;
           const candRes: CandidateSyncResult = {
             studentId,
-            studentName: `${enrollment.student.firstName} ${enrollment.student.lastName}`,
+            studentName: `${authEnrollment.student.firstName} ${authEnrollment.student.lastName}`,
             classArmId: armId,
             attemptId: attempt.id,
             attemptStatus: attempt.status,
@@ -462,42 +562,59 @@ export class CBTGradebookIntegrationService {
             rawAttemptScore: Number(attempt.totalScore),
             scaledScore: actualScoreNum,
             provenance: existingScore.provenance,
-            message: `Score mismatch. Gradebook has ${actualScoreNum ?? "null"} (${existingScore.provenance}), expected ${expectedNum.toFixed(2)} (CBT).`,
+            message: `Score mismatch. Gradebook has ${actualScoreNum} (${existingScore.provenance}), expected ${expectedNum.toFixed(2)} (CBT).`,
           };
           candidateResults.push(candRes);
           armSummary.candidates.push(candRes);
         }
+        continue;
       }
+
+      // Case 4: Non-finalized attempt (e.g. IN_PROGRESS)
+      totalUnreconciled += 1;
+      armSummary.unreconciledCount += 1;
+      const candRes: CandidateSyncResult = {
+        studentId,
+        studentName: `${authEnrollment.student.firstName} ${authEnrollment.student.lastName}`,
+        classArmId: armId,
+        attemptId: attempt.id,
+        attemptStatus: attempt.status,
+        status: "UNRECONCILED",
+        rawAttemptScore:
+          attempt.totalScore !== null ? Number(attempt.totalScore) : null,
+        scaledScore: null,
+        provenance: null,
+        message: `Attempt is ${attempt.status}. Finalization required before score ingestion.`,
+      };
+      candidateResults.push(candRes);
+      armSummary.candidates.push(candRes);
     }
 
     // Determine status per arm
     const armSummaries: ArmSyncResult[] = [];
     for (const arm of armMap.values()) {
-      const eligibleFinalized = arm.syncedCount + arm.skippedOverridesCount + arm.unreconciledCount;
-      if (eligibleFinalized === 0) {
-        arm.status = "SYNC_PENDING";
-      } else if (arm.unreconciledCount > 0 || arm.issueCount > 0) {
+      if (arm.issueCount > 0 || arm.unreconciledCount > 0) {
         arm.status = arm.syncedCount > 0 ? "SYNC_PARTIAL" : "SYNC_PENDING";
       } else if (arm.skippedOverridesCount > 0) {
         arm.status = "SYNCED_WITH_MANUAL_OVERRIDES";
-      } else {
+      } else if (arm.syncedCount > 0) {
         arm.status = "FULLY_SYNCED";
+      } else {
+        arm.status = "SYNC_PENDING";
       }
       armSummaries.push(arm);
     }
 
     // Determine overall status
     let overallStatus: IngestionResult["status"] = "SYNC_PENDING";
-    const totalEligibleFinalized = totalSynced + totalSkippedOverrides + totalUnreconciled;
-
-    if (totalEligibleFinalized === 0) {
-      overallStatus = "SYNC_PENDING";
-    } else if (totalUnreconciled > 0 || totalIssues > 0) {
+    if (totalIssues > 0 || totalUnreconciled > 0) {
       overallStatus = totalSynced > 0 ? "SYNC_PARTIAL" : "SYNC_PENDING";
     } else if (totalSkippedOverrides > 0) {
       overallStatus = "SYNCED_WITH_MANUAL_OVERRIDES";
-    } else {
+    } else if (totalSynced > 0) {
       overallStatus = "FULLY_SYNCED";
+    } else {
+      overallStatus = "SYNC_PENDING";
     }
 
     return {
@@ -510,7 +627,7 @@ export class CBTGradebookIntegrationService {
       unattemptedCount: totalUnattempted,
       unreconciledCount: totalUnreconciled,
       issueCount: totalIssues,
-      totalEligible: studentEnrollmentMap.size,
+      totalEligible: sortedStudentIds.length,
       arms: armSummaries,
       candidates: candidateResults,
     };
@@ -764,14 +881,48 @@ export class CBTGradebookIntegrationService {
           const studentId = enrollment.studentId;
           const attempt = attemptMap.get(studentId);
 
-          // Find or create SubjectResult
+          // Case A: Unattempted Candidate
+          if (!attempt) {
+            // Unattempted: Do NOT fabricate a score or absence. Leave null.
+            continue;
+          }
+
+          // Verify authoritative historical enrollment against attempt start timestamp
+          const { enrollment: authEnrollment, issue } =
+            await this.resolveAuthoritativeEnrollment(
+              tx,
+              studentId,
+              exam,
+              attempt.startedAt
+            );
+
+          if (!authEnrollment || issue) {
+            this.logger.warn(
+              `[ENROLLMENT GUARDRAIL] Skipped score write for student ${studentId}: ${issue}`
+            );
+            continue;
+          }
+
+          // If the authoritative historical enrollment does not match this current processing enrollment,
+          // do NOT write score in this arm/enrollment. It will be written in the historical arm.
+          if (
+            authEnrollment.id !== enrollment.id ||
+            authEnrollment.classArmId !== (classArmId || null)
+          ) {
+            this.logger.log(
+              `[HISTORICAL PLACEMENT] Student ${studentId} was historically enrolled in arm ${authEnrollment.classArmId} during attempt (processing arm: ${classArmId}). Skipping write in non-authoritative enrollment ${enrollment.id}.`
+            );
+            continue;
+          }
+
+          // Find or create SubjectResult strictly for the authoritative enrollment
           let subjectResult = await tx.subjectResult.findFirst({
             where: {
               tenantId,
               schoolId,
               academicYearId: exam.academicYearId,
               termId: exam.termId,
-              enrollmentId: enrollment.id,
+              enrollmentId: authEnrollment.id,
               subjectId: exam.subjectId,
             },
           });
@@ -783,18 +934,12 @@ export class CBTGradebookIntegrationService {
                 schoolId,
                 academicYearId: exam.academicYearId,
                 termId: exam.termId,
-                enrollmentId: enrollment.id,
+                enrollmentId: authEnrollment.id,
                 subjectId: exam.subjectId,
                 version: 1,
                 isIncomplete: true,
               },
             });
-          }
-
-          // Case A: Unattempted Candidate
-          if (!attempt) {
-            // Unattempted: Do NOT fabricate a score or absence. Leave null.
-            continue;
           }
 
           // Case B: Cancelled Attempt
@@ -857,17 +1002,6 @@ export class CBTGradebookIntegrationService {
             attempt.status === CBTAttemptStatus.SUBMITTED ||
             attempt.status === CBTAttemptStatus.TIMED_OUT
           ) {
-            // Verify authoritative enrollment
-            const { enrollment: authEnrollment, issue } =
-              await this.resolveAuthoritativeEnrollment(tx, studentId, exam);
-
-            if (!authEnrollment || issue) {
-              this.logger.warn(
-                `[ENROLLMENT GUARDRAIL] Skipped score write for student ${studentId}: ${issue}`
-              );
-              continue;
-            }
-
             const scaledDecimal = this.scaleScore(
               attempt.totalScore,
               exam.totalMarks,

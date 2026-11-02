@@ -161,10 +161,12 @@
     - Authoritative Design Contract: [`docs/STEP_5G_CBT_GRADEBOOK_INTEGRATION_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5G_CBT_GRADEBOOK_INTEGRATION_DESIGN_CONTRACT.md)
     - 100% Zero-Migration Architecture: Reuses existing database models (`AssessmentScore`, `SubjectResult`, `ScoreAuditLog`) and pre-provisioned enum `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE` in PostgreSQL.
     - Two-Phase Decoupled & Recoverable Architecture: Decouples Phase 1 (Safe Exam Closure & Expired Attempt Sweep) from Phase 2 (Recoverable Ingestion Pipeline) to guarantee exams are permanently closed even if a gradebook lock (`409 GRADEBOOK_LOCKED`) or sync issue occurs. Pure in-memory `gradeAttempt()` evaluation.
-    - Parent-Exam Concurrency Boundary & Row Locking: Coordinates candidate mutations and administrative closure through a unified PostgreSQL row lock boundary on `acd_cbt_exams` (`FOR SHARE` for candidate answer saves and submissions; `FOR UPDATE` for ordinary and forced closure). Eliminates MVCC read-subquery races, serializes transactions cleanly, and guarantees zero candidate writes on closed exams. Hierarchical locking (Tier 1: Exam -> Tier 2: Attempts -> Tier 3: Answers) strictly eliminates deadlocks.
-    - Forced Closure Settlement & Atomic Rollback: Holds `FOR UPDATE` on exam and active attempts (`ORDER BY id ASC`), settles running attempts to `TIMED_OUT` at `serverNow`, grades answers committed prior to lock acquisition, and commits. Full transaction rollback if settlement fails, guaranteeing an exam is never closed with unresolved active attempts.
-    - Synchronization Metadata & Schema Dependency: `publishedPayload` strictly preserved as an immutable published snapshot. Sync status is authoritatively evaluated from live domain facts (`SYNC_PENDING`, `FULLY_SYNCED`, `SYNCED_WITH_MANUAL_OVERRIDES`, `SYNC_PARTIAL`). Durable persistence of error strings directly on the exam entity is formally registered as a future schema dependency.
-    - Cohort Sizing & Retry Invariants: Single atomic transaction for class arm cohorts up to 100 students (< 80ms execution under parent Class row mutex lock `SELECT 1 FROM acd_classes WHERE id = $classId FOR UPDATE`); multi-arm cohorts batched by Class Arm. Re-sync endpoint (`POST /exams/:id/sync-gradebook`) never alters `exam.status`, preserves `CBT_MANUAL_OVERRIDE` by default, deduplicates scores and audit entries, and recovers cleanly from crashes.
+    - Parent-Exam Concurrency Boundary & Unified Row Locking: Coordinates candidate mutations and administrative closure through a unified PostgreSQL row lock boundary on `acd_cbt_exams` (`FOR SHARE` for candidate answer saves and submissions; `FOR UPDATE` for ordinary and forced closure). Eliminates MVCC read-subquery races, serializes transactions cleanly, and guarantees zero candidate writes on closed exams. Hierarchical locking (Tier 1: Exam -> Tier 2: Attempts -> Tier 3: Answers).
+    - Correct Deadline-Triggered Settlement Sequence: When deadline expiration is detected in `saveAnswer`, the transaction evaluates in-memory grading, sets `TIMED_OUT`, updates answer scores, and COMMITS the settlement to PostgreSQL before throwing HTTP 403 `EXAM_DEADLINE_EXPIRED` (resolving rollback contradiction). Concurrent requests cannot overwrite committed timeout result.
+    - Comprehensive Timeout Pathway Coverage: Verified all 4 repository timeout pathways (`saveAnswer`, `getAttemptSession`/`startAttempt`, `submitAttempt`, `closeExam`); confirmed zero background cron or queue workers exist in codebase.
+    - Cross-Domain Lock Interacting & Bounded Retry: Confirmed zero lock interleaving across domains (CBT locks commit before Gradebook Class lock `SELECT 1 FROM acd_classes WHERE id = $classId FOR UPDATE` is acquired). Bounded exponential backoff retry (max 3 retries, jittered 50-200ms) handles PostgreSQL deadlock (`40P01`) and serialization (`40001`) failures.
+    - Candidate-by-Candidate Reconciliation Standard: Aggregate row-count proof explicitly rejected. Reconciles exact student identity, tenant, school, component, subject result, scaled score, and provenance (`CBT` vs preserved `CBT_MANUAL_OVERRIDE`) for every candidate.
+    - Multi-Arm Progress & Per-Arm Recovery: Class-wide exams spanning multiple arms partition ingestion per Class Arm, each in an independent transaction under its Class mutex lock. Retry targets only unreconciled arms with no duplicate audit entries. Full synchronization cannot be reported while any eligible arm remains unreconciled. Durable error persistence directly on exam entity registered as a future schema dependency.
     - Current Status: Architectural review complete; authoritative design contract and 7-stage implementation plan sealed. Implementation strictly paused awaiting owner review and authorization.
   - [ ] **Item 3 — Post-5G Gradebook Usability & Navigation Completion (PLANNED — SEQUENCED AFTER STEP 5G):**
     - Forensic Baseline: Step 5E score entry currently operates via `GradebookScoreMatrix` embedded in `/dashboard/teacher-assignments`. Backend strictly requires an active `TeacherAssignment` (`TEACHER_NOT_ASSIGNED`), and component creation is administrative (`authorizeAdminAccess`). It is not complete independent of assignments.
@@ -2644,18 +2646,27 @@ Following the formal closure of Step 5F, two distinct future work items are reco
     - **Parent-Exam Synchronization Boundary & Concurrency Protection:**
       - Unified Row Locking on `acd_cbt_exams`: Candidate operations (`saveAnswer`, `submitAttempt`) acquire `FOR SHARE` on the parent exam row; exam closure (`closeExam`, ordinary and forced) acquires `FOR UPDATE`.
       - Eliminates MVCC subquery races: A candidate transaction cannot execute an answer write or submission transition while or after closure changes the exam to `CLOSED`.
-      - Deadlock Immunity: Strict hierarchical lock ordering (Tier 1 `acd_cbt_exams` -> Tier 2 `acd_cbt_attempts` ordered by `id ASC` -> Tier 3 `acd_cbt_attempt_answers`) mathematically prevents AB-BA lock inversion.
-    - **Forced Closure Settlement & Rollback Guarantees:**
-      - Forced closure holds `FOR UPDATE` on exam and active attempts, settling them to `TIMED_OUT` at `serverNow` with auto-graded scores and mandatory audit reason.
-      - Atomic Rollback: If settlement fails partway through, the entire Phase 1 transaction rolls back, leaving the exam `PUBLISHED` and attempts `IN_PROGRESS`. An exam is never left closed with unresolved active attempts.
-    - **Synchronization Metadata & State Classification Reality:**
-      - `publishedPayload` is an immutable published exam snapshot; mutating it with operational sync metadata is strictly prohibited.
-      - Sync status is deterministically evaluated from relational facts: `SYNC_PENDING` (unattempted or rolled back), `FULLY_SYNCED` (all candidate scores match), `SYNCED_WITH_MANUAL_OVERRIDES` (teacher edits preserved), and `SYNC_PARTIAL` (incomplete cohort or ongoing multi-arm batch).
-      - Durable persistence of error strings directly on the exam entity is formally registered as a future schema dependency requiring a dedicated migration.
-    - **Practical Transaction Sizing, Multi-Arm Scaling & Retry Invariants:**
-      - Class arm cohorts (25–50 students, max 100) run in a single atomic transaction (< 80ms) under parent Class mutex lock (`SELECT 1 FROM acd_classes WHERE id = $classId FOR UPDATE`).
-      - Multi-arm / school-wide cohorts (> 100 students) batch by Class Arm, each with its own Class mutex lock.
-      - Re-sync endpoint (`POST /api/v1/cbt/exams/:id/sync-gradebook`) never alters `exam.status`, preserves `CBT_MANUAL_OVERRIDE` by default, deduplicates scores and audit logs, and recovers safely after process crashes.
+      - Deadlock Mitigation: Strict hierarchical lock ordering (Tier 1 `acd_cbt_exams` -> Tier 2 `acd_cbt_attempts` ordered by `id ASC` -> Tier 3 `acd_cbt_attempt_answers`).
+    - **Correct Deadline-Triggered Settlement Transaction Sequence:**
+      - In `saveAnswer`, deadline expiration evaluates grading, persists `TIMED_OUT`, and COMMITS the database transaction before throwing HTTP 403 `EXAM_DEADLINE_EXPIRED` (resolving rollback contradiction). Concurrent submissions cannot overwrite committed settlement.
+    - **Survey of All 4 Timeout Pathways in Repository:**
+      - Pathway 1: Request-triggered sitting timeout in `saveAnswer`.
+      - Pathway 2: Request-triggered session retrieval timeout in `getAttemptSession` / `startAttempt`.
+      - Pathway 3: Student late submission in `submitAttempt`.
+      - Pathway 4: Examination closure sweep in `closeExam`.
+      - Confirmed ZERO background cron jobs, queues, or scheduled interval workers exist in repository.
+    - **Cross-Domain Lock Interaction & Bounded Retry:**
+      - Verified zero cross-domain lock interleaving: CBT transactions finish and commit before Gradebook Class mutex (`SELECT 1 FROM acd_classes WHERE id = $classId FOR UPDATE`) is acquired.
+      - Bounded exponential backoff retry (max 3 retries, jittered 50-200ms) handles PostgreSQL deadlock (`40P01`) and serialization (`40001`) failures safely.
+    - **Candidate-by-Candidate Reconciliation Standard:**
+      - Simple matching row count rejected as proof of synchronization.
+      - Verifies student identity, school, component, subject result, scaled score, and provenance (`CBT` vs preserved `CBT_MANUAL_OVERRIDE`) for every candidate in cohort.
+      - Unattempted candidates remain without fabricated marks or absences; cancelled attempts excluded.
+    - **Multi-Arm Progress, Arm-by-Arm Transaction Isolation & Recovery:**
+      - Multi-arm class exams partition ingestion per Class Arm in independent transactions.
+      - Retrying targets only unreconciled arms with zero duplicate audit logs.
+      - Composite status reflects `SYNC_PARTIAL` while any arm remains unreconciled; cannot report `FULLY_SYNCED` prematurely.
+      - `publishedPayload` strictly immutable; durable error persistence directly on exam entity registered as a future schema dependency.
     - **Active-Attempt Settlement & Safe Closure Protocol:**
       - Existing `closeExam` updates parent `CBTExam` row only; child attempts remain untouched.
       - Cat 1 (`SUBMITTED`) & Cat 2 (`TIMED_OUT`): Scaled and ingested directly.

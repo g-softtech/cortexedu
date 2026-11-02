@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01, DEF-CBT-02, DEF-CBT-03, DEF-CBT-04, DEF-CBT-05 & DEF-CBT-06 Resolved; Stage 5D CLOSED WITH DEFERRED ACCEPTANCE ITEMS: 39 PASS, 5 DEFERRED, 0 FAIL (44 Total Cards, Reconciled 2 Nov 2026); Automated Suite: 197/197 Tests Passing across 12 Test Files; Step 5G Ready for Authorization
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Item 1 Stages 1-4, Stage 5A, Stage 5B & Stage 5C Implemented & Verified; DEF-AUTH-01 to DEF-CBT-06 Resolved; Stage 5D CLOSED WITH DEFERRED ACCEPTANCE ITEMS: 39 PASS, 5 DEFERRED, 0 FAIL (44 Total Cards, Reconciled 2 Nov 2026); Automated Suite: 197/197 Tests Passing across 12 Test Files; Step 5G Design Contract Sealed — Implementation Gate Paused for Owner Review
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -152,12 +152,13 @@
     - Stage 4 UI Tier (VERIFIED & ACCEPTED): Dedicated Administrative Approval Queue (`/dashboard/cbt/approvals`), School CBT Policy Settings (`/dashboard/cbt/settings`), Teacher Studio content-locking banner and metadata lock (`/dashboard/cbt/exams`), and full hub/dashboard navigation integration (9/9 browser acceptance scenarios passed; 133/133 regression tests passed; Next.js production build 18/18 static routes passed; Defect DEF-AUTH-01 resolved (authoritative administrative roles SUPER_ADMIN, TENANT_ADMIN, SCHOOL_ADMIN enforced consistently across frontend and backend; PRINCIPAL excluded); Checkpoint `02ac357909c8704db9ef629f912d16ee3417f9bf`).
     - Deferred Phase Requirement: Student-Facing CBT Direct-Browser Access & Identity Verification formally documented and sequenced for future separately scoped phase.
     - Current Status: Stages 1, 2, 3, and 4 completed, browser-verified, and accepted; DEF-AUTH-01 resolved & reconciled to 141 passing tests (commit `9f8f655` / `69acec8`). Stage 5 Technical Design Contract completed ([`docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md)). Awaiting explicit owner authorization to begin Stage 5 implementation.
-  - [ ] **Item 2 — Step 5G: CBT-to-Gradebook Integration (PLANNED — SEQUENCED AFTER ITEM 1):**
-    - Authoritative Ingestion Pipeline: 1:1 anchor to `AssessmentComponent` linking finalized candidate attempt scores into the Gradebook.
-    - Provenance & Overrides: Record `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE` and preserve teacher-entered scores and manual overrides.
-    - Safe Re-synchronization: Deterministic re-sync behaviors, conflict/alert handling, duplicate attempt protection, and multi-tenant isolation.
-    - Automated Test Coverage: Integration tests for duplicate processing, concurrency, failures, and score conflict resolution.
-    - Current Status: Planned, not started. Sequenced after Item 1 so that Gradebook ingestion hooks into a stabilized examination publication governance lifecycle.
+  - [ ] **Item 2 — Step 5G: CBT-to-Gradebook Integration (AUTHORITATIVE DESIGN CONTRACT SEALED — IMPLEMENTATION GATE PAUSED):**
+    - Authoritative Design Contract: [`docs/STEP_5G_CBT_GRADEBOOK_INTEGRATION_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5G_CBT_GRADEBOOK_INTEGRATION_DESIGN_CONTRACT.md)
+    - 100% Zero-Migration Architecture: Reuses existing database models (`AssessmentScore`, `SubjectResult`, `ScoreAuditLog`) and pre-provisioned enum `ScoreProvenance: MANUAL | CBT | CBT_MANUAL_OVERRIDE` in PostgreSQL.
+    - Authoritative Ingestion Trigger: Exam Finalization / Closure Ingestion (`closeExam`) coupled with an explicit, idempotent on-demand re-synchronization endpoint (`POST /api/v1/cbt/exams/:id/sync-gradebook`).
+    - Exact Score Scaling & Rounding: $(S_{\text{CBT}} / M_{\text{CBT}}) \times M_{\text{comp}}$ evaluated with `Prisma.Decimal` using `ROUND_HALF_UP` to 2 decimal places, range-clamped to $[0, M_{\text{comp}}]$.
+    - Concurrency & Lock Protection: Row mutex locking on parent Class (`SELECT ... FOR UPDATE`), `GradebookSubmission` lock verification (`409 GRADEBOOK_LOCKED` on submitted/approved gradebooks), atomic batch CAS transaction, and single recalculation engine (`ResultsEngineService.recalculateSubjectResult(tx)`).
+    - Current Status: Architectural review complete; design contract and 7-stage implementation plan sealed. Implementation strictly paused awaiting owner review and authorization.
   - [ ] **Step 5H (PENDING — POST-5G MILESTONE):** Lesson Notes & Instructional Supervision — Weekly pedagogical lesson planning, HOD/Admin review, revision requests, and instructional audit tracking.
   - [ ] **Step 5I (PENDING — POST-5H MILESTONE):** Timetable Scheduling & Allocation Grid (Revisiting Preserved Recovery Material) — Re-engaging timetable grid using simplified allocation algorithms, resolving conflicts, and integrating Step 5D.4 recovery material.
 - [ ] **Step 6:** Phase locking & production readiness checkpoint.
@@ -2614,3 +2615,18 @@ Following the formal closure of Step 5F, two distinct future work items are reco
       - **Group G (Responsive Design and Usability):** 4 PASS, 0 DEFERRED (G1–G4 PASS, 100% pass rate).
   - **Stage 5D Final Disposition:** **CLOSED WITH DEFERRED ITEMS** (39 PASS / 5 DEFERRED / 0 FAIL). Zero product defects identified. All 5 deferred items (`TC-BRW-A7`, `TC-BRW-B3`, `TC-BRW-E3`, `TC-BRW-F1`, `TC-BRW-F3`) are formally registered in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13.1 to be carried forward into the future dedicated Examination Access & Multi-Role Authorization Phase when role-specific and student test accounts are prepared.
   - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G — CBT-to-Gradebook Integration (AssessmentScore Auto-Ingestion & Calculation). Await explicit owner authorization before initiating Step 5G implementation.
+
+  - **Step 5G: CBT-to-Gradebook Integration Architecture Review & Design Contract (SEALED 2 NOV 2026):**
+    - **Authoritative Design Contract:** [`docs/STEP_5G_CBT_GRADEBOOK_INTEGRATION_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5G_CBT_GRADEBOOK_INTEGRATION_DESIGN_CONTRACT.md)
+    - **Architecture Findings & Confirmed Gaps:**
+      - Relational anchor `CBTExam.assessmentComponentId` and unique constraint `@@unique([tenantId, schoolId, assessmentComponentId])` verified in schema.
+      - Step 5F publishing engine verified enforcing component existence, matching session/term/subject/class, and totalMarks = maxScore.
+      - PostgreSQL enum `ScoreProvenance` in `schoolos_v2_test` verified containing `MANUAL`, `CBT`, `CBT_MANUAL_OVERRIDE`.
+      - Confirmed 0 lines of score ingestion code currently exist; zero ingestion triggers, events, or workers exist.
+    - **Authoritative Ingestion Lifecycle:** Exam Finalization / Closure Ingestion (`closeExam`) recommended over real-time per-submit ingestion to eliminate concurrency contention during candidate sitting rush hours, prevent premature Gradebook recalculations, and guarantee complete cohort evaluation. Backed by explicit, idempotent re-synchronization endpoint (`POST /api/v1/cbt/exams/:id/sync-gradebook`).
+    - **Mathematical Precision & Clamping:** Scaling formula $(S_{\text{CBT}} / M_{\text{CBT}}) \times M_{\text{comp}}$ evaluated via `Prisma.Decimal` with `ROUND_HALF_UP` to 2 decimal places; clamped to $[0, M_{\text{comp}}]$; zero denominator rejected with `422 INVALID_EXAM_TOTAL_MARKS`.
+    - **Concurrency & Transaction Boundaries:** Parent Class row mutex locking (`SELECT 1 FROM acd_classes WHERE id = $classId FOR UPDATE`), `GradebookSubmission` lock verification (`409 GRADEBOOK_LOCKED` on submitted/approved gradebooks), atomic cohort batch transaction, version incrementing on `AssessmentScore` and `SubjectResult`, and append-only `ScoreAuditLog` records.
+    - **Single Calculation Engine Invariant:** Direct transactional reuse of existing `ResultsEngineService.recalculateSubjectResult(tx)` ensuring immediate recalculation of weighted scores, exemption renormalizations, and grading scale classifications within the ingestion transaction.
+    - **100% Zero-Migration Decision:** Zero schema alterations, zero migrations, zero database repair. Existing models and enums fully support all requirements.
+    - **7-Stage Implementation Plan:** Stage 1 (Math & Ingestion Service) -> Stage 2 (CAS Transaction & ResultsEngine) -> Stage 3 (Controller & Re-sync API) -> Stage 4 (Matrix Provenance Exposure & Override) -> Stage 5 (E2E Integration & Concurrency Test Suites) -> Stage 6 (Frontend Status & Badges) -> Stage 7 (Browser Acceptance & Seal).
+    - **STRICT IMPLEMENTATION GATE:** Implementation is strictly NOT authorized. Await explicit owner review and approval before creating application code or tests.

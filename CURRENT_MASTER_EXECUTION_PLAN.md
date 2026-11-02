@@ -10,11 +10,12 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** DEF-CBT-04 Owner Acceptance Checkpoint `fd0898dc3e6c3e95d6540cb89c6f48479f98a96e` on branch `main`.
+- **Current Git Checkpoint:** Stage 5D Preparation Checkpoint `9f4f84a63e9b6b8f6f65b10e7b7e10e6992cff30` on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
   - DEF-CBT-04 Owner Acceptance Checkpoint: `fd0898dc3e6c3e95d6540cb89c6f48479f98a96e` on branch `main`
+  - Stage 5D Preparation Checkpoint: `9f4f84a63e9b6b8f6f65b10e7b7e10e6992cff30` on branch `main`
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap

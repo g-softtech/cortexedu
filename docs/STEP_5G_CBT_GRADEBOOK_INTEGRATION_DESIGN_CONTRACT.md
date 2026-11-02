@@ -140,6 +140,139 @@ A detailed analysis of `gradeAttempt()` in `apps/api/src/modules/cbt/services/cb
      - If the closure sweep wins, the attempt transitions to `TIMED_OUT` with whatever answers were autosaved.
      - In both cases, the attempt is sealed deterministically.
 
+### 2.3 Closed-Examination Enforcement & Atomic Concurrency Protection across Student Operations
+
+#### Forensic Code Analysis of Existing Student Mutation Endpoints
+Inspection of `apps/api/src/modules/cbt/services/cbt-attempt.service.ts` and `apps/api/src/modules/cbt/repositories/cbt.repository.ts` reveals a critical security and concurrency vulnerability in the baseline implementation:
+1. **`saveAnswer` Gap (`cbt-attempt.service.ts` lines 266–338):**
+   - The method checks `attempt.status !== IN_PROGRESS` (line 281) and evaluates `serverNow >= attempt.deadline` (line 290).
+   - **Vulnerability:** It **never checks `attempt.exam.status`**. If an administrator closes or force-closes an examination, but an individual attempt remains in an `IN_PROGRESS` state (or is unexpired), `saveAnswer` continues to process and validate answer submissions.
+   - In `cbt.repository.ts` `saveAnswerCAS` (lines 1188–1197), the raw SQL predicate only checks:
+     ```sql
+     WHERE "attemptId" = ${params.attemptId}
+       AND "questionId" = ${params.questionId}
+       AND "version" = ${params.expectedVersion}
+       AND (SELECT "status" FROM "acd_cbt_attempts" WHERE "id" = ${params.attemptId}) = 'IN_PROGRESS'::"CBTAttemptStatus"
+     ```
+     The SQL predicate does **not** join or verify `acd_cbt_exams.status = 'PUBLISHED'`.
+2. **`submitAttempt` Gap (`cbt-attempt.service.ts` lines 343–423):**
+   - The method checks idempotency (`SUBMITTED` / `TIMED_OUT`) and `CANCELLED` status.
+   - **Vulnerability:** It **never checks `attempt.exam.status`**. If an unfinalized attempt arrives after the exam is closed, `submitAttempt` proceeds to grade and execute `finalizeAttemptCAS`, which also omits checking `acd_cbt_exams.status = 'PUBLISHED'`.
+
+#### Dual-Layer Enforcement Architecture for Closed Examinations
+Step 5G mandates a **Dual-Layer Invariant Defense** (Application Pre-Flight Guard + Atomic Database CAS Predicate) across all candidate mutation operations:
+
+```
+Candidate Action (saveAnswer / submitAttempt)
+       │
+       ▼
+[Layer 1: Application-Level Invariant Pre-Check]
+   - attempt.exam.status === PUBLISHED (Must be strictly PUBLISHED)
+   - If exam.status === CLOSED: Immediate Rejection
+       * saveAnswer: 409 Conflict: EXAM_NOT_ACTIVE
+       * submitAttempt (unfinalized): 409 Conflict: EXAM_CLOSED
+       * submitAttempt (already settled): 200 OK (Idempotent Cached Score)
+       │
+       ▼ (Passes to Data Access Layer)
+       │
+[Layer 2: Atomic Database CAS Subquery Predicate]
+   - Atomically locks and evaluates in raw SQL:
+       * Attempt status must equal 'IN_PROGRESS'
+       * Parent Exam status must equal 'PUBLISHED'
+   - If Phase 1 closed the exam concurrently:
+       * SQL UPDATE matches 0 rows (atomic failure)
+       * Zero answer writes succeed
+       * Zero status transitions to SUBMITTED succeed
+```
+
+#### Exact Database CAS Predicates
+1. **Atomic CAS Answer Update (`saveAnswerCAS`):**
+   ```sql
+   UPDATE "acd_cbt_attempt_answers"
+   SET "answerPayload" = ${rawPayload}::jsonb,
+       "version" = "version" + 1,
+       "updatedAt" = NOW()
+   WHERE "attemptId" = ${params.attemptId}
+     AND "questionId" = ${params.questionId}
+     AND "version" = ${params.expectedVersion}
+     AND (
+       SELECT a."status"
+       FROM "acd_cbt_attempts" a
+       WHERE a."id" = ${params.attemptId}
+     ) = 'IN_PROGRESS'::"CBTAttemptStatus"
+     AND (
+       SELECT e."status"
+       FROM "acd_cbt_exams" e
+       JOIN "acd_cbt_attempts" a ON a."examId" = e."id"
+       WHERE a."id" = ${params.attemptId}
+     ) = 'PUBLISHED'::"CBTExamStatus"
+   ```
+   If the parent examination status has transitioned to `CLOSED` (or the attempt is no longer `IN_PROGRESS`), `updatedCount` evaluates to `0`. The operation fails atomically; the service detects the non-winning CAS, re-reads the fresh record, and throws HTTP 409 `EXAM_NOT_ACTIVE`.
+
+2. **Atomic CAS Submission Finalization (`finalizeAttemptCAS`):**
+   ```sql
+   UPDATE "acd_cbt_attempts"
+   SET "status" = ${params.targetStatus}::"CBTAttemptStatus",
+       "submittedAt" = ${params.submittedAt},
+       "totalScore" = ${params.totalScore},
+       "percentage" = ${params.percentage},
+       "isPassed" = ${params.isPassed}
+   WHERE "id" = ${params.attemptId}
+     AND "status" = 'IN_PROGRESS'::"CBTAttemptStatus"
+     AND (
+       SELECT e."status"
+       FROM "acd_cbt_exams" e
+       WHERE e."id" = "examId"
+     ) = 'PUBLISHED'::"CBTExamStatus"
+   ```
+   If Phase 1 has already closed the exam or settled the candidate's attempt to `TIMED_OUT`, this update matches `0` rows. The student's incoming submission cannot overwrite the settled score. The service rereads the finalized attempt from the database and returns the settled result idempotently.
+
+#### Safe Invalidation of Active Attempts on Forced Closure
+When an administrator performs a forced closure (`forceClose: true`):
+1. Phase 1 executes an atomic sweep of all `IN_PROGRESS` attempts in `acd_cbt_attempts`.
+2. Each active attempt is transitioned to `TIMED_OUT` with `submittedAt = serverNow`.
+3. Saved answers up to that second are evaluated via in-memory `gradeAttempt()`, and `totalScore` is persisted.
+4. Because the attempt status is now `TIMED_OUT`, subsequent candidate network calls (`saveAnswer` or `submitAttempt`) fail Layer 2 CAS immediately. No late answer can overwrite the finalized state.
+5. Mandatory administrative reason is logged in `CBTAuditLog` with action `EXAM_CLOSED`, preserving the complete audit history.
+
+#### Candidate Experience & Expected API Responses Post-Closure
+- **Candidate calling `POST /api/v1/cbt/student/attempts/:id/answers` after closure:**
+  - **HTTP Status:** `409 Conflict`
+  - **Response Payload:**
+    ```json
+    {
+      "statusCode": 409,
+      "error": "Conflict",
+      "code": "EXAM_NOT_ACTIVE",
+      "message": "Cannot save answer: Examination is 'CLOSED'. Active testing is closed."
+    }
+    ```
+- **Candidate calling `POST /api/v1/cbt/student/attempts/:id/submit` after closure:**
+  - **Case A (Attempt already finalized prior to closure or by Phase 1 sweep):**
+    - **HTTP Status:** `200 OK` (Idempotent retrieval of stored score)
+    - **Response Payload:**
+      ```json
+      {
+        "success": true,
+        "status": "TIMED_OUT",
+        "totalScore": 45.00,
+        "percentage": 75.00,
+        "isPassed": true,
+        "isFinalized": true
+      }
+      ```
+  - **Case B (Attempt was in-flight and not yet settled):**
+    - **HTTP Status:** `409 Conflict`
+    - **Response Payload:**
+      ```json
+      {
+        "statusCode": 409,
+        "error": "Conflict",
+        "code": "EXAM_CLOSED",
+        "message": "The examination is closed. Student submissions are no longer accepted."
+      }
+      ```
+
 ---
 
 ## 3. Two-Phase Decoupled & Recoverable Architecture
@@ -186,6 +319,73 @@ A central architectural decision in Step 5G is whether Examination Closure and G
      - The synchronization status is set to `SYNC_FAILED` with the exact error details (e.g. `GRADEBOOK_LOCKED`).
      - Once an administrator reopens the gradebook, the teacher or admin simply calls `POST /api/v1/cbt/exams/:id/sync-gradebook`.
      - Phase 2 runs idempotently and ingests the scores without requiring exam re-closure or risking data loss.
+
+### 3.3 Retry, Idempotency & Failure Recovery Guarantees
+
+#### Safe Examination Closure Isolation
+- Phase 1 runs in its own independent database transaction. Once committed, `CBTExam.status` is permanently `CLOSED` in PostgreSQL.
+- If Phase 2 encounters a locked gradebook (`409 Conflict: GRADEBOOK_LOCKED`), a timeout, or a server disconnect:
+  - Phase 1 **never rolls back**.
+  - The examination **remains safely CLOSED**.
+  - Student candidate sessions remain terminated; no candidate can start new attempts or modify answers.
+
+#### Operational Synchronization Status Representation
+To provide clear operational visibility without requiring schema migrations or new database columns:
+1. **Computed Synchronization Status (Dynamic Evaluation):**
+   When querying an exam via `GET /api/v1/cbt/exams/:id` or `GET /api/v1/cbt/exams`:
+   - `NOT_APPLICABLE`: Exam has no `assessmentComponentId`.
+   - `PENDING_EXAM_CLOSURE`: Exam is in `PUBLISHED` status.
+   - If exam is `CLOSED`:
+     * Compares finalized attempts (`status IN ('SUBMITTED', 'TIMED_OUT')`) against Gradebook `AssessmentScore` rows for `assessmentComponentId`.
+     * `SYNC_PENDING`: Finalized attempts exist, but 0 matching scores exist in Gradebook.
+     * `SYNC_FAILED`: Phase 2 was attempted and encountered an error (e.g. `GRADEBOOK_LOCKED`).
+     * `SYNCED`: All eligible candidate scores match in Gradebook with `provenance: CBT`.
+     * `SYNCED_WITH_MANUAL_OVERRIDES`: All eligible candidate scores match, with one or more scores manually edited by the teacher (`provenance: CBT_MANUAL_OVERRIDE`).
+     * `SYNC_PARTIAL`: Partial score count (e.g. newly enrolled students or unattempted candidates).
+2. **Persisted Sync State in `publishedPayload.syncState`:**
+   Phase 2 records execution metadata directly inside `CBTExam.publishedPayload`:
+   ```json
+   {
+     "syncState": {
+       "status": "FAILED",
+       "lastAttemptedAt": "2026-11-02T14:10:00.000Z",
+       "attemptedBy": "user-uuid",
+       "errorCode": "GRADEBOOK_LOCKED",
+       "errorMessage": "Gradebook submission is in APPROVED status and locked for editing.",
+       "syncedCount": 0,
+       "skippedOverridesCount": 0,
+       "totalEligibleCount": 25
+     }
+   }
+   ```
+   This surfaces immediate diagnostic visibility on the CBT Studio UI (e.g., Red warning badge: *"Sync Failed: Gradebook Locked"* with a direct *"Retry Gradebook Sync"* button).
+
+#### Retry Without Reopening the Examination
+- **Dedicated Retry Endpoint:** `POST /api/v1/cbt/exams/:id/sync-gradebook`.
+- **Preconditions:** Caller must be Primary Teacher Author or School Admin; `exam.status` must be `CLOSED`.
+- **No Examination Mutation:** Calling this endpoint **does NOT reopen the examination**, does NOT modify `exam.status`, does NOT alter attempt deadlines, and does NOT regenerate questions. It strictly re-runs the Phase 2 Gradebook ingestion transaction.
+
+#### Repeated Retries & Audit Deduplication
+- **Score Upsert Idempotency:** `AssessmentScore` enforces `@@unique([tenantId, schoolId, subjectResultId, assessmentComponentId])`. Repeated sync executions update the existing score row in place; duplicate rows can never be created.
+- **Audit Log Deduplication & No-Op Detection:**
+  Before creating a `ScoreAuditLog` entry, Phase 2 checks:
+  ```ts
+  if (existingScore && existingScore.score.equals(newScore) && existingScore.provenance === ScoreProvenance.CBT) {
+    // Score is identical and provenance is CBT. Skip ScoreAuditLog creation.
+    continue;
+  }
+  ```
+  Retrying a synchronization when scores are already ingested creates **zero duplicate `ScoreAuditLog` entries**.
+
+#### Transactional Atomicity (Zero Corrupted Gradebook State)
+Phase 2 runs inside a single database transaction (`db.$transaction`):
+1. Mutex locks parent Class (`SELECT 1 FROM acd_classes WHERE id = $1 FOR UPDATE`).
+2. Verifies `GradebookSubmission.status` under lock.
+3. Upserts scores and recalculates `SubjectResult` rows.
+If an error occurs at any point during Phase 2 (e.g. on student 18 of 25):
+- **All Phase 2 mutations roll back 100%.**
+- Zero scores are modified; zero audit logs are persisted.
+- The Gradebook is never left in an inconsistent, partially synchronized state.
 
 ---
 
@@ -369,6 +569,8 @@ An examination author who is only a teacher **does not gain forced closure autho
 
 | Error Code | HTTP Status | Condition | Action |
 | :--- | :---: | :--- | :--- |
+| `EXAM_NOT_ACTIVE` | 409 | Candidate attempted `saveAnswer` or `submitAttempt` on an exam not in `PUBLISHED` status. | Refresh exam status; answer writes are blocked. |
+| `EXAM_CLOSED` | 409 | Candidate attempted unfinalized submission on an exam in `CLOSED` status. | Sittings have ended; attempt settled by institutional closure. |
 | `ACTIVE_ATTEMPTS_RUNNING` | 409 | Attempts are currently in progress with unexpired deadlines. | Wait for timer expiration or request administrator forced closure. |
 | `ADMINISTRATIVE_AUTHORITY_REQUIRED` | 403 | Non-admin teacher attempted `forceClose: true`. | Forced closure requires administrator role. |
 | `EXAM_NOT_CLOSED` | 400 | Exam is not in `CLOSED` status. | Close exam before synchronizing. |
@@ -488,12 +690,17 @@ An independent self-service workflow where an unassigned teacher can arbitrarily
 
 ## 14. Comprehensive Automated Test Strategy
 
-Dedicated test suite to be created during implementation: `apps/api/test/cbt-gradebook-integration.e2e.test.js` (20 test cases):
+Dedicated test suite to be created during implementation: `apps/api/test/cbt-gradebook-integration.e2e.test.js` (24 test cases):
+- **Closed-Examination Enforcement (4 tests):**
+  1. `saveAnswer` rejected with `409 EXAM_NOT_ACTIVE` when exam status is `CLOSED`.
+  2. `submitAttempt` returns stored score idempotently (`200 OK`) if already settled.
+  3. `submitAttempt` rejected with `409 EXAM_CLOSED` if attempt unfinalized on closed exam.
+  4. Atomic CAS predicate in `saveAnswerCAS` and `finalizeAttemptCAS` blocks mutation if exam status changes concurrently.
 - **Active-Attempt Settlement (3 tests):** Automatic settlement of expired in-progress attempts on closure; rejection of closure when active unexpired attempts exist (`409 ACTIVE_ATTEMPTS_RUNNING`); administrative forced closure (`forceClose: true`) finalizes at `serverNow` with audit log.
 - **Forced-Closure RBAC (2 tests):** Non-admin teacher attempting `forceClose: true` is rejected with `403 ADMINISTRATIVE_AUTHORITY_REQUIRED`; administrator with active access succeeds.
 - **Functional Ingestion (5 tests):** Score scaling, zero score (0.00), perfect score, fractional half-up rounding, unattempted candidate handling (`score: null`).
 - **Eligibility & Locks (3 tests):** Missing component, locked gradebook rejection (`409 GRADEBOOK_LOCKED`), scope mismatch (`422 COMPONENT_SCOPE_MISMATCH`).
-- **Idempotency & Concurrency (3 tests):** Repeated sync execution (zero duplicates), simultaneous sync and draft save (Class mutex serialization), atomic transaction rollback on simulated fault.
+- **Idempotency, Retries & Concurrency (3 tests):** Repeated sync execution without exam reopening (zero duplicate score rows and zero duplicate audit logs); simultaneous sync and draft save (Class mutex serialization); atomic transaction rollback on simulated fault with zero partial score persistence.
 - **Override Protection & Cancellation (2 tests):** Re-sync preserves `CBT_MANUAL_OVERRIDE`; attempt cancellation sets `score: null` while strictly preserving `provenance = CBT`.
 - **Recalculation & Security (2 tests):** Automatic `SubjectResult` recalculation; cross-tenant/school sync rejection.
 

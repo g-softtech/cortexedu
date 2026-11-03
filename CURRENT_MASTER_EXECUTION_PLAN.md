@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2, 3 & 4 Completed & Verified (3 November 2026); Automated Suite: 103/103 Passing across 8 Test Files (15 Stage 4 + 15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale); Step 5G Stage 5 Awaiting Authorization
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2, 3, 4 & 5 Completed & Verified (3 November 2026); Automated Suite: 127/127 Passing across 9 Test Files (24 Stage 5 E2E + 15 Stage 4 + 15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale); Step 5G Stage 6 Awaiting Authorization
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2804,4 +2804,27 @@ Following the formal closure of Step 5F, two distinct future work items are reco
         - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS** (100%).
         - Database Baseline Invariants: `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
         - Build Verification: `pnpm --filter @schoolos/api build` and `pnpm --filter @schoolos/web exec tsc --noEmit` passed cleanly with 0 errors.
-  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 5 — Comprehensive Automated Integration & Concurrency Test Suites. Await explicit owner review and approval before initiating Stage 5.
+  - **Stage 5 (Comprehensive Automated Integration & Concurrency Test Suites) - COMPLETED & VERIFIED (3 November 2026):**
+      - **Dedicated Stage 5 E2E Suite (`apps/api/test/cbt-gradebook-integration.e2e.test.js`):**
+        - 24/24 passing tests covering the complete Section 14 test matrix:
+          - *Closed-Examination Enforcement (Tests 1–4):* `saveAnswer` rejected with `409 EXAM_NOT_ACTIVE`; `submitAttempt` returns 200 OK idempotently on settled attempt; `submitAttempt` rejected with `409 EXAM_CLOSED` on unfinalized attempt; atomic CAS predicates (`saveAnswerCAS` and `finalizeAttemptCAS`) verify parent exam status and block concurrent writes.
+          - *Active-Attempt Settlement (Tests 5–7):* Automatic settlement of deadline-expired in-progress attempts on closure (`TIMED_OUT`); ordinary closure rejected with `409 ACTIVE_ATTEMPTS_RUNNING` when unexpired attempts exist; administrative forced closure (`forceClose: true`) terminates at `serverNow` with `CBTAuditLog`.
+          - *Forced-Closure RBAC (Tests 8–9):* Non-admin teacher attempting `forceClose: true` is rejected with `403 ADMINISTRATIVE_AUTHORITY_REQUIRED`; administrator with active access succeeds with valid justification (>= 5 characters).
+          - *Functional Ingestion & Scaling (Tests 10–14):* Proportional score scaling `(raw / total) * maxScore`; zero score (0.00 / total -> 0.00 scaled); perfect score (total / total -> maxScore); fractional half-up rounding (`ROUND_HALF_UP` to 2 decimal places); unattempted candidate handling (`score: null`, zero penalty, `isAbsent: false`).
+          - *Eligibility & Locks (Tests 15–17):* Missing assessment component configuration rejects ingestion; locked gradebook rejection (`409 GRADEBOOK_LOCKED` on `SUBMITTED`, `APPROVED`, `PUBLISHED`); component scope mismatch rejection (`422 COMPONENT_SCOPE_MISMATCH`).
+          - *Idempotency, Retries & Concurrency (Tests 18–20):* Repeated sync execution creates zero duplicate score rows and zero duplicate audit logs; simultaneous sync and draft save serialized via parent Class mutex lock (`lockParentClass`); atomic transaction rollback on simulated fault with zero partial score persistence.
+          - *Override Protection & Cancellation (Tests 21–22):* Subsequent CBT sync preserves `CBT_MANUAL_OVERRIDE` score and surfaces `SKIPPED_OVERRIDE`; attempt cancellation resets Gradebook score to `null` while strictly preserving `provenance = CBT`.
+          - *Recalculation & Security (Tests 23–24):* Automatic `SubjectResult` recalculation (total score, letter grade, remark, rankings); cross-tenant and cross-school synchronization access strictly rejected.
+      - **Full Automated Verification Ledger (127 / 127 Tests Passing Across 9 Suites):**
+        - Dedicated Stage 5 Integration Suite (`apps/api/test/cbt-gradebook-integration.e2e.test.js`): **24/24 PASS** (100%).
+        - Dedicated Stage 4 Integration Suite (`apps/api/test/cbt-gradebook-stage4.integration.test.js`): **15/15 PASS** (100%).
+        - Dedicated Stage 3 Integration Suite (`apps/api/test/cbt-gradebook-stage3.integration.test.js`): **15/15 PASS** (100%).
+        - Stage 2 Lifecycle Integration Suite (`apps/api/test/cbt-exam-lifecycle-stage2.integration.test.js`): **11/11 PASS** (100%).
+        - Stage 1 Core Integration Suite (`apps/api/test/cbt-gradebook-stage1.integration.test.js`): **13/13 PASS** (100%).
+        - CBT Gradebook Unit Suite (`apps/api/test/cbt-gradebook-integration.unit.test.js`): **20/20 PASS** (100%).
+        - Dedicated Security Suite (`apps/api/test/cbt-attempt-authorization.security.test.js`): **8/8 PASS** (100%).
+        - Results Engine Unit Suite (`apps/api/test/results-engine.unit.test.js`): **9/9 PASS** (100%).
+        - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS** (100%).
+      - **Database Baseline Invariants:** `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
+      - **Build Verification:** `pnpm --filter @schoolos/api build` and `pnpm --filter @schoolos/web exec tsc --noEmit` passed cleanly with 0 errors.
+  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 6 — Frontend Integration (CBT Studio Sync Status Pill & Actions). Await explicit owner review and approval before initiating Stage 6.

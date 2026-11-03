@@ -893,7 +893,28 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
     - Full regression suites across system: **103/103 tests PASS** (15 Stage 4 + 15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 CBT Unit + 8 Security + 9 Results Engine + 12 Grading Scale).
     - Database safety verified: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables; 0 migrations.
     - Zero build errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`).
-- [ ] **Stage 5: Comprehensive Automated Integration & Concurrency Test Suites:** Awaiting explicit authorization.
+- [x] **Stage 5: Comprehensive Automated Integration & Concurrency Test Suites:** COMPLETED & VERIFIED (3 November 2026).
+  - **Dedicated E2E Suite (`apps/api/test/cbt-gradebook-integration.e2e.test.js`):** 24/24 passing tests covering the complete Section 14 test matrix:
+    - *Closed-Examination Enforcement (Tests 1–4):* `saveAnswer` rejected with `409 EXAM_NOT_ACTIVE`; `submitAttempt` returns 200 OK idempotently on settled attempt; `submitAttempt` rejected with `409 EXAM_CLOSED` on unfinalized attempt; atomic CAS predicates (`saveAnswerCAS` and `finalizeAttemptCAS`) verify parent exam status and block concurrent writes.
+    - *Active-Attempt Settlement (Tests 5–7):* Automatic settlement of deadline-expired in-progress attempts on closure (`TIMED_OUT`); ordinary closure rejected with `409 ACTIVE_ATTEMPTS_RUNNING` when unexpired attempts exist; administrative forced closure (`forceClose: true`) terminates at `serverNow` with `CBTAuditLog`.
+    - *Forced-Closure RBAC (Tests 8–9):* Non-admin teacher attempting `forceClose: true` is rejected with `403 ADMINISTRATIVE_AUTHORITY_REQUIRED`; administrator with active access succeeds with valid justification ($\ge 5$ characters).
+    - *Functional Ingestion & Scaling (Tests 10–14):* Proportional score scaling `(raw / total) * maxScore`; zero score (0.00 / total $\to$ 0.00 scaled); perfect score (total / total $\to$ maxScore); fractional half-up rounding (`ROUND_HALF_UP` to 2 decimal places); unattempted candidate handling (`score: null`, zero penalty, `isAbsent: false`).
+    - *Eligibility & Locks (Tests 15–17):* Missing assessment component configuration rejects ingestion; locked gradebook rejection (`409 GRADEBOOK_LOCKED` on `SUBMITTED`, `APPROVED`, `PUBLISHED`); component scope mismatch rejection (`422 COMPONENT_SCOPE_MISMATCH`).
+    - *Idempotency, Retries & Concurrency (Tests 18–20):* Repeated sync execution creates zero duplicate score rows and zero duplicate audit logs; simultaneous sync and draft save serialized via parent Class mutex lock (`lockParentClass`); atomic transaction rollback on simulated fault with zero partial score persistence.
+    - *Override Protection & Cancellation (Tests 21–22):* Subsequent CBT sync preserves `CBT_MANUAL_OVERRIDE` score and surfaces `SKIPPED_OVERRIDE`; attempt cancellation resets Gradebook score to `null` while strictly preserving `provenance = CBT`.
+    - *Recalculation & Security (Tests 23–24):* Automatic `SubjectResult` recalculation (total score, letter grade, remark, rankings); cross-tenant and cross-school synchronization access strictly rejected.
+  - **Full Automated Regression Battery:** **127 / 127 tests passing (100%)** across 9 test files:
+    - Stage 5 Comprehensive E2E Suite (`apps/api/test/cbt-gradebook-integration.e2e.test.js`): **24/24 PASS**
+    - Stage 4 Gradebook Matrix Suite (`apps/api/test/cbt-gradebook-stage4.integration.test.js`): **15/15 PASS**
+    - Stage 3 Integration Suite (`apps/api/test/cbt-gradebook-stage3.integration.test.js`): **15/15 PASS**
+    - Stage 2 Lifecycle Suite (`apps/api/test/cbt-exam-lifecycle-stage2.integration.test.js`): **11/11 PASS**
+    - Stage 1 Core Suite (`apps/api/test/cbt-gradebook-stage1.integration.test.js`): **13/13 PASS**
+    - CBT Gradebook Unit Suite (`apps/api/test/cbt-gradebook-integration.unit.test.js`): **20/20 PASS**
+    - Dedicated Security Suite (`apps/api/test/cbt-attempt-authorization.security.test.js`): **8/8 PASS**
+    - Results Engine Unit Suite (`apps/api/test/results-engine.unit.test.js`): **9/9 PASS**
+    - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS**
+  - **Database Baseline Invariants:** `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
+  - **Build Verification:** `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`) pass cleanly with 0 errors.
 - [ ] **Stage 6: Frontend Integration:** Add Sync Status pill and buttons to CBT Studio.
 - [ ] **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.
 
@@ -902,7 +923,7 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
 ## 16. Implementation Gate & Strict Stop Condition
 
 > [!CAUTION]
-> **STAGE 4 COMPLETE — STOP CONDITION:**  
-> Stage 4 (Gradebook Matrix CBT Provenance Exposure & Override Handling) is complete, verified, and sealed.  
-> Stages 5 through 7 remain **strictly unauthorized** until the project owner reviews the Stage 4 report and explicitly authorizes Stage 5.  
-> No Stage 5 through 7 files or modifications have been created.
+> **STAGE 5 COMPLETE — STOP CONDITION:**  
+> Stage 5 (Comprehensive Automated Integration & Concurrency Test Suites) is complete, verified, and sealed.  
+> Stages 6 and 7 remain **strictly unauthorized** until the project owner reviews the Stage 5 report and explicitly authorizes Stage 6.  
+> No Stage 6 or 7 files or modifications have been created.

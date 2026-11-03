@@ -5,6 +5,7 @@ import {
   ConflictException,
   BadRequestException,
   ForbiddenException,
+  UnprocessableEntityException,
 } from "@nestjs/common";
 import {
   db,
@@ -700,10 +701,14 @@ export class CBTGradebookIntegrationService {
       });
     }
 
-    if (component.subjectId !== exam.subjectId) {
-      throw new BadRequestException({
-        code: "SUBJECT_MISMATCH",
-        message: "Linked AssessmentComponent does not match examination subject.",
+    if (
+      component.subjectId !== exam.subjectId ||
+      component.classId !== exam.classId ||
+      (exam.classArmId && component.classArmId && component.classArmId !== exam.classArmId)
+    ) {
+      throw new UnprocessableEntityException({
+        code: "COMPONENT_SCOPE_MISMATCH",
+        message: "Linked AssessmentComponent subject, class, or arm scope does not match examination.",
       });
     }
 

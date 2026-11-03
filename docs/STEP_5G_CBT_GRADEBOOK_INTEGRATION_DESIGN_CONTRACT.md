@@ -867,9 +867,34 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
     - Dedicated Stage 3 integration test suite (`apps/api/test/cbt-gradebook-stage3.integration.test.js`): **15/15 PASS** (100%).
     - Full regression suites across system: **88/88 tests PASS** (15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook unit + 8 security + 9 results engine + 12 grading scale).
     - Database safety verified: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables; 0 migrations.
-- [ ] **Stage 4: Gradebook Matrix CBT Provenance Exposure & Override Handling:** Expose `provenance` in `getMatrix` and transition `CBT` to `CBT_MANUAL_OVERRIDE` in `saveDraft`.
-- [ ] **Stage 5: Comprehensive Automated Integration & Concurrency Test Suites:** Execute end-to-end integration and concurrency suites.
-- [ ] **Stage 6: Frontend Integration:** Add Sync Status pill and buttons to CBT Studio; add `CBT` and `CBT (Edited)` badges to `GradebookScoreMatrix.tsx`.
+- [x] **Stage 4: Gradebook Matrix CBT Provenance Exposure & Override Handling:** COMPLETED & VERIFIED (3 November 2026).
+  - **Backend Matrix Ingestion Contract (`TeacherGradebookService.getMatrix`):**
+    - Exposes authoritative `provenance` field (`MANUAL`, `CBT`, `CBT_MANUAL_OVERRIDE`) in `scores[componentId].provenance`.
+    - Safe null/unentered score handling: unentered cells remain undefined/null without provenance distortion or phantom record creation.
+  - **Atomic Manual Override Transition (`TeacherGradebookService.saveDraft`):**
+    - Inside parent class row-locked transaction (`lockParentClass`), mutations to scores with `provenance === ScoreProvenance.CBT` atomically transition `provenance` to `ScoreProvenance.CBT_MANUAL_OVERRIDE`.
+    - Mutations to `MANUAL` scores remain strictly `ScoreProvenance.MANUAL`.
+    - Brand new scores are initialized with `ScoreProvenance.MANUAL`.
+    - Client-supplied provenance is completely ignored (backend determines transitions strictly from persisted DB state).
+    - Transitions are audited in `ScoreAuditLog` with explicit reason (`"Teacher draft score edit (CBT manual override)"`).
+    - Optimistic concurrency versioning (`expectedVersion`) and Gradebook submission locks (`GRADEBOOK_LOCKED` on `SUBMITTED`, `APPROVED`, `PUBLISHED`) strictly enforced.
+  - **Subsequent CBT Synchronization Invariants:**
+    - Subsequent `syncGradebook` runs preserve `CBT_MANUAL_OVERRIDE` scores by default (reported as `SKIPPED_OVERRIDE`, scores unmodified).
+    - Teacher authors cannot overwrite manual overrides (rejected with `403 Forbidden: ADMIN_OVERRIDE_REQUIRED`).
+    - Authorized administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`) can explicitly overwrite overrides with mandatory justification (`overrideReason >= 5 chars`), resetting provenance back to `CBT` with an audit log trail.
+  - **Frontend Matrix UI Integration (`apps/web/src/components/gradebook/GradebookScoreMatrix.tsx`):**
+    - TypeScript interfaces (`CellScoreState`, `StudentRow`) updated with `provenance?: 'MANUAL' | 'CBT' | 'CBT_MANUAL_OVERRIDE'`.
+    - Discrete SchoolOS v2 teal badge for `CBT` (`rgba(20, 184, 166, 0.15)` bg, `#2DD4BF` text, border `rgba(45, 212, 191, 0.3)`).
+    - Discrete SchoolOS v2 gold/amber badge for `CBT (Edited)` (`rgba(245, 158, 11, 0.15)` bg, `#FBBF24` text, border `rgba(251, 191, 36, 0.35)`).
+    - Clean default for `MANUAL` (no badge noise).
+    - Added provenance and status legend bar beneath the matrix table.
+  - **Automated Verification:**
+    - Dedicated Stage 4 integration test suite (`apps/api/test/cbt-gradebook-stage4.integration.test.js`): **15/15 PASS** (100%).
+    - Full regression suites across system: **103/103 tests PASS** (15 Stage 4 + 15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 CBT Unit + 8 Security + 9 Results Engine + 12 Grading Scale).
+    - Database safety verified: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables; 0 migrations.
+    - Zero build errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`).
+- [ ] **Stage 5: Comprehensive Automated Integration & Concurrency Test Suites:** Awaiting explicit authorization.
+- [ ] **Stage 6: Frontend Integration:** Add Sync Status pill and buttons to CBT Studio.
 - [ ] **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.
 
 ---
@@ -877,7 +902,7 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
 ## 16. Implementation Gate & Strict Stop Condition
 
 > [!CAUTION]
-> **STAGE 3 COMPLETE — STOP CONDITION:**  
-> Stage 3 (CBT Integration Controller & Manual Re-sync API) is complete, verified, and sealed.  
-> Stages 4 through 7 remain **strictly unauthorized** until the project owner reviews the Stage 3 report and explicitly authorizes Stage 4.  
-> No Stage 4 through 7 files or modifications have been created.
+> **STAGE 4 COMPLETE — STOP CONDITION:**  
+> Stage 4 (Gradebook Matrix CBT Provenance Exposure & Override Handling) is complete, verified, and sealed.  
+> Stages 5 through 7 remain **strictly unauthorized** until the project owner reviews the Stage 4 report and explicitly authorizes Stage 5.  
+> No Stage 5 through 7 files or modifications have been created.

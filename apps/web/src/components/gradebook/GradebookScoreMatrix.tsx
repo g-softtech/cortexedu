@@ -43,6 +43,7 @@ export interface CellScoreState {
   isAbsent: boolean;
   isExempt: boolean;
   version: number;
+  provenance?: 'MANUAL' | 'CBT' | 'CBT_MANUAL_OVERRIDE';
   isDirty?: boolean;
   error?: string | null;
 }
@@ -71,6 +72,7 @@ export interface StudentRow {
     weight?: number;
     isAbsent: boolean;
     isExempt: boolean;
+    provenance?: 'MANUAL' | 'CBT' | 'CBT_MANUAL_OVERRIDE';
     version: number;
   }>;
 }
@@ -186,6 +188,7 @@ export function GradebookScoreMatrix({
                 isAbsent: Boolean(serverScore.isAbsent),
                 isExempt: Boolean(serverScore.isExempt),
                 version: serverScore.version || 1,
+                provenance: serverScore.provenance,
                 isDirty: false,
                 error: null,
               };
@@ -284,7 +287,12 @@ export function GradebookScoreMatrix({
 
       if (res.success && res.data) {
         // Update versions and clear dirty flags
-        const savedScores: Array<{ studentId: string; assessmentComponentId: string; version: number }> = res.data.scores;
+        const savedScores: Array<{
+          studentId: string;
+          assessmentComponentId: string;
+          version: number;
+          provenance?: 'MANUAL' | 'CBT' | 'CBT_MANUAL_OVERRIDE';
+        }> = res.data.scores;
         setCellMap((prev) => {
           const updated = { ...prev };
           for (const s of savedScores) {
@@ -293,6 +301,7 @@ export function GradebookScoreMatrix({
               updated[key] = {
                 ...updated[key],
                 version: s.version,
+                ...(s.provenance ? { provenance: s.provenance } : {}),
                 isDirty: false,
               };
             }
@@ -360,17 +369,26 @@ export function GradebookScoreMatrix({
       }
     }
 
-    setCellMap((prev) => ({
-      ...prev,
-      [key]: {
-        ...prev[key],
-        score: val,
-        isAbsent: false,
-        isExempt: false,
-        isDirty: true,
-        error: errorMsg,
-      },
-    }));
+    setCellMap((prev) => {
+      const current = prev[key];
+      const targetProv =
+        current?.provenance === 'CBT'
+          ? 'CBT_MANUAL_OVERRIDE'
+          : current?.provenance;
+
+      return {
+        ...prev,
+        [key]: {
+          ...current,
+          score: val,
+          isAbsent: false,
+          isExempt: false,
+          provenance: targetProv,
+          isDirty: true,
+          error: errorMsg,
+        },
+      };
+    });
 
     dirtyKeysRef.current.add(key);
     scheduleAutosave();
@@ -384,6 +402,11 @@ export function GradebookScoreMatrix({
     setCellMap((prev) => {
       const current = prev[key] || { score: '', isAbsent: false, isExempt: false, version: 0 };
       const nextAbsent = !current.isAbsent;
+      const targetProv =
+        current.provenance === 'CBT'
+          ? 'CBT_MANUAL_OVERRIDE'
+          : current.provenance;
+
       return {
         ...prev,
         [key]: {
@@ -391,6 +414,7 @@ export function GradebookScoreMatrix({
           isAbsent: nextAbsent,
           isExempt: false, // Mutually exclusive
           score: nextAbsent ? '' : current.score,
+          provenance: targetProv,
           isDirty: true,
           error: null,
         },
@@ -409,6 +433,11 @@ export function GradebookScoreMatrix({
     setCellMap((prev) => {
       const current = prev[key] || { score: '', isAbsent: false, isExempt: false, version: 0 };
       const nextExempt = !current.isExempt;
+      const targetProv =
+        current.provenance === 'CBT'
+          ? 'CBT_MANUAL_OVERRIDE'
+          : current.provenance;
+
       return {
         ...prev,
         [key]: {
@@ -416,6 +445,7 @@ export function GradebookScoreMatrix({
           isExempt: nextExempt,
           isAbsent: false, // Mutually exclusive
           score: nextExempt ? '' : current.score,
+          provenance: targetProv,
           isDirty: true,
           error: null,
         },
@@ -1213,6 +1243,56 @@ export function GradebookScoreMatrix({
                             </button>
                           </div>
 
+                          {/* CBT PROVENANCE BADGE */}
+                          {cell.provenance === 'CBT' && (
+                            <div style={{ marginTop: '3px' }}>
+                              <span
+                                id={`cell-prov-${sId}-${comp.id}`}
+                                title="Score imported from CBT Examination"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '2px',
+                                  fontSize: '0.62rem',
+                                  fontWeight: 700,
+                                  letterSpacing: '0.02em',
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  backgroundColor: 'rgba(20, 184, 166, 0.15)',
+                                  color: '#2DD4BF',
+                                  border: '1px solid rgba(45, 212, 191, 0.3)',
+                                  lineHeight: '1.2',
+                                }}
+                              >
+                                CBT
+                              </span>
+                            </div>
+                          )}
+                          {cell.provenance === 'CBT_MANUAL_OVERRIDE' && (
+                            <div style={{ marginTop: '3px' }}>
+                              <span
+                                id={`cell-prov-${sId}-${comp.id}`}
+                                title="Teacher manual override of CBT score (preserved during sync)"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '2px',
+                                  fontSize: '0.62rem',
+                                  fontWeight: 700,
+                                  letterSpacing: '0.02em',
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                                  color: '#FBBF24',
+                                  border: '1px solid rgba(251, 191, 36, 0.35)',
+                                  lineHeight: '1.2',
+                                }}
+                              >
+                                CBT (Edited)
+                              </span>
+                            </div>
+                          )}
+
                           {/* INLINE CELL ERROR */}
                           {hasError && (
                             <div
@@ -1359,6 +1439,90 @@ export function GradebookScoreMatrix({
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* PROVENANCE AND STATUS LEGEND */}
+      <div
+        id="gradebook-matrix-legend"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: '1rem',
+          padding: '0.65rem 1rem',
+          borderRadius: '8px',
+          backgroundColor: 'rgba(30, 41, 59, 0.6)',
+          border: '1px solid rgba(255, 255, 255, 0.06)',
+          fontSize: '0.75rem',
+          color: '#94A3B8',
+          marginTop: '0.5rem',
+        }}
+      >
+        <span style={{ fontWeight: 600, color: '#E2E8F0' }}>Legend:</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+          <span
+            style={{
+              padding: '1px 5px',
+              borderRadius: '4px',
+              backgroundColor: 'rgba(20, 184, 166, 0.15)',
+              color: '#2DD4BF',
+              border: '1px solid rgba(45, 212, 191, 0.3)',
+              fontSize: '0.65rem',
+              fontWeight: 700,
+            }}
+          >
+            CBT
+          </span>
+          <span>Computer-Based Test Score</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+          <span
+            style={{
+              padding: '1px 5px',
+              borderRadius: '4px',
+              backgroundColor: 'rgba(245, 158, 11, 0.15)',
+              color: '#FBBF24',
+              border: '1px solid rgba(251, 191, 36, 0.35)',
+              fontSize: '0.65rem',
+              fontWeight: 700,
+            }}
+          >
+            CBT (Edited)
+          </span>
+          <span>Manual Teacher Override (Protected)</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+          <span
+            style={{
+              padding: '1px 5px',
+              borderRadius: '4px',
+              backgroundColor: 'rgba(239, 68, 68, 0.2)',
+              color: '#FCA5A5',
+              border: '1px solid #EF4444',
+              fontSize: '0.65rem',
+              fontWeight: 700,
+            }}
+          >
+            ABS
+          </span>
+          <span>Absent</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+          <span
+            style={{
+              padding: '1px 5px',
+              borderRadius: '4px',
+              backgroundColor: 'rgba(168, 85, 247, 0.2)',
+              color: '#D8B4FE',
+              border: '1px solid #A855F7',
+              fontSize: '0.65rem',
+              fontWeight: 700,
+            }}
+          >
+            EXM
+          </span>
+          <span>Exempt</span>
+        </div>
       </div>
 
       {/* CONCURRENCY MODAL */}

@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2 & 3 Completed & Security-Reconciled (3 November 2026); Automated Suite: 88/88 Passing across 7 Test Files (15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale); Step 5G Stage 4 Awaiting Authorization
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2, 3 & 4 Completed & Verified (3 November 2026); Automated Suite: 103/103 Passing across 8 Test Files (15 Stage 4 + 15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale); Step 5G Stage 5 Awaiting Authorization
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2772,4 +2772,36 @@ Following the formal closure of Step 5F, two distinct future work items are reco
       - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS** (100%).
       - Database Baseline Invariants: `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
       - Build Verification: `pnpm --filter @schoolos/api build` passed cleanly with 0 errors.
-  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 4 — Gradebook Matrix CBT Provenance Exposure & Override Handling (Expose `provenance` in `getMatrix` and transition `CBT` to `CBT_MANUAL_OVERRIDE` in `saveDraft`). Await explicit owner review and approval before initiating Stage 4.
+  - **Stage 4 (Gradebook Matrix CBT Provenance Exposure & Override Handling) - COMPLETED & VERIFIED (3 November 2026):**
+      - **Backend Matrix Ingestion Contract (`TeacherGradebookService.getMatrix`):**
+        - Exposes authoritative score provenance field (`scores[componentId].provenance`) with supported enum values: `MANUAL`, `CBT`, `CBT_MANUAL_OVERRIDE`.
+        - Safe null/unentered score handling: unentered cells remain undefined/null without provenance distortion or phantom record creation.
+      - **Atomic Manual Override Transition (`TeacherGradebookService.saveDraft`):**
+        - Inside parent class row-locked transaction (`lockParentClass`), mutations to scores with `provenance === ScoreProvenance.CBT` atomically transition `provenance` to `ScoreProvenance.CBT_MANUAL_OVERRIDE`.
+        - Mutations to `MANUAL` scores remain strictly `ScoreProvenance.MANUAL`.
+        - Brand new scores are initialized with `ScoreProvenance.MANUAL`.
+        - Client-supplied provenance is completely ignored (backend determines transitions strictly from persisted DB state).
+        - Transitions are audited in `ScoreAuditLog` with explicit reason (`"Teacher draft score edit (CBT manual override)"`).
+        - Optimistic concurrency versioning (`expectedVersion`) and Gradebook submission locks (`GRADEBOOK_LOCKED` on `SUBMITTED`, `APPROVED`, `PUBLISHED`) strictly enforced.
+      - **Subsequent CBT Synchronization Invariants:**
+        - Subsequent `syncGradebook` runs preserve `CBT_MANUAL_OVERRIDE` scores by default (reported as `SKIPPED_OVERRIDE`, scores unmodified).
+        - Teacher authors cannot overwrite manual overrides (rejected with `403 Forbidden: ADMIN_OVERRIDE_REQUIRED`).
+        - Authorized administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`) can explicitly overwrite overrides with mandatory justification (`overrideReason >= 5 chars`), resetting provenance back to `CBT` with an audit log trail.
+      - **Frontend Matrix UI Integration (`apps/web/src/components/gradebook/GradebookScoreMatrix.tsx`):**
+        - TypeScript interfaces (`CellScoreState`, `StudentRow`) updated with `provenance?: 'MANUAL' | 'CBT' | 'CBT_MANUAL_OVERRIDE'`.
+        - Discrete SchoolOS v2 teal badge for `CBT` (`rgba(20, 184, 166, 0.15)` bg, `#2DD4BF` text, border `rgba(45, 212, 191, 0.3)`).
+        - Discrete SchoolOS v2 gold/amber badge for `CBT (Edited)` (`rgba(245, 158, 11, 0.15)` bg, `#FBBF24` text, border `rgba(251, 191, 36, 0.35)`).
+        - Clean default for `MANUAL` (no badge noise).
+        - Added provenance and status legend bar beneath the matrix table.
+      - **Automated Verification Ledger (103 / 103 Tests Passing Across 8 Suites):**
+        - Dedicated Stage 4 Integration Suite (`apps/api/test/cbt-gradebook-stage4.integration.test.js`): **15/15 PASS** (100%).
+        - Dedicated Stage 3 Integration Suite (`apps/api/test/cbt-gradebook-stage3.integration.test.js`): **15/15 PASS** (100%).
+        - Stage 2 Lifecycle Integration Suite (`apps/api/test/cbt-exam-lifecycle-stage2.integration.test.js`): **11/11 PASS** (100%).
+        - Stage 1 Core Integration Suite (`apps/api/test/cbt-gradebook-stage1.integration.test.js`): **13/13 PASS** (100%).
+        - CBT Gradebook Unit Suite (`apps/api/test/cbt-gradebook-integration.unit.test.js`): **20/20 PASS** (100%).
+        - Dedicated Security Suite (`apps/api/test/cbt-attempt-authorization.security.test.js`): **8/8 PASS** (100%).
+        - Results Engine Unit Suite (`apps/api/test/results-engine.unit.test.js`): **9/9 PASS** (100%).
+        - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS** (100%).
+        - Database Baseline Invariants: `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
+        - Build Verification: `pnpm --filter @schoolos/api build` and `pnpm --filter @schoolos/web exec tsc --noEmit` passed cleanly with 0 errors.
+  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 5 — Comprehensive Automated Integration & Concurrency Test Suites. Await explicit owner review and approval before initiating Stage 5.

@@ -205,6 +205,7 @@ export class TeacherGradebookService {
             weight: Number(s.weight),
             isAbsent: s.isAbsent,
             isExempt: s.isExempt,
+            provenance: s.provenance,
             version: s.version,
           };
         }
@@ -492,7 +493,12 @@ export class TeacherGradebookService {
       }
 
       const updatedVersions: Record<string, number> = {};
-      const savedScoresList: Array<{ studentId: string; assessmentComponentId: string; version: number }> = [];
+      const savedScoresList: Array<{
+        studentId: string;
+        assessmentComponentId: string;
+        version: number;
+        provenance: ScoreProvenance;
+      }> = [];
 
       for (const entry of entries) {
         // Find existing SubjectResult
@@ -554,6 +560,17 @@ export class TeacherGradebookService {
             const exemptChanged = existingScore.isExempt !== s.isExempt;
 
             if (scoreChanged || absentChanged || exemptChanged) {
+              const targetProvenance =
+                existingScore.provenance === ScoreProvenance.CBT
+                  ? ScoreProvenance.CBT_MANUAL_OVERRIDE
+                  : existingScore.provenance;
+
+              const auditReason =
+                existingScore.provenance === ScoreProvenance.CBT ||
+                existingScore.provenance === ScoreProvenance.CBT_MANUAL_OVERRIDE
+                  ? "Teacher draft score edit (CBT manual override)"
+                  : "Teacher draft score edit";
+
               await tx.scoreAuditLog.create({
                 data: {
                   tenantId: auth.tenantId,
@@ -569,55 +586,59 @@ export class TeacherGradebookService {
                   newIsAbsent: s.isAbsent,
                   previousIsExempt: existingScore.isExempt,
                   newIsExempt: s.isExempt,
-                  reason: "Teacher draft score edit",
+                  reason: auditReason,
                 },
               });
 
               const nextVersion = existingScore.version + 1;
               await tx.assessmentScore.update({
-                  where: { id: existingScore.id },
-                  data: {
-                    score: newScoreVal,
-                    isAbsent: s.isAbsent,
-                    isExempt: s.isExempt,
-                    version: nextVersion,
-                  },
-                });
-                savedScoresList.push({
-                  studentId: entry.studentId,
-                  assessmentComponentId: s.assessmentComponentId,
-                  version: nextVersion,
-                });
-              } else {
-                savedScoresList.push({
-                  studentId: entry.studentId,
-                  assessmentComponentId: s.assessmentComponentId,
-                  version: existingScore.version,
-                });
-              }
-            } else {
-              // Create new AssessmentScore
-              const createdScore = await tx.assessmentScore.create({
+                where: { id: existingScore.id },
                 data: {
-                  tenantId: auth.tenantId,
-                  schoolId: auth.schoolId,
-                  subjectResultId: subjectResult.id,
-                  assessmentComponentId: s.assessmentComponentId,
                   score: newScoreVal,
-                  maxScore: new Prisma.Decimal(comp.maxScore.toString()),
-                  weight: new Prisma.Decimal(comp.weight.toString()),
                   isAbsent: s.isAbsent,
                   isExempt: s.isExempt,
-                  provenance: ScoreProvenance.MANUAL,
-                  version: 1,
+                  provenance: targetProvenance,
+                  version: nextVersion,
                 },
               });
-
               savedScoresList.push({
                 studentId: entry.studentId,
                 assessmentComponentId: s.assessmentComponentId,
-                version: 1,
+                version: nextVersion,
+                provenance: targetProvenance,
               });
+            } else {
+              savedScoresList.push({
+                studentId: entry.studentId,
+                assessmentComponentId: s.assessmentComponentId,
+                version: existingScore.version,
+                provenance: existingScore.provenance,
+              });
+            }
+          } else {
+            // Create new AssessmentScore
+            const createdScore = await tx.assessmentScore.create({
+              data: {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                subjectResultId: subjectResult.id,
+                assessmentComponentId: s.assessmentComponentId,
+                score: newScoreVal,
+                maxScore: new Prisma.Decimal(comp.maxScore.toString()),
+                weight: new Prisma.Decimal(comp.weight.toString()),
+                isAbsent: s.isAbsent,
+                isExempt: s.isExempt,
+                provenance: ScoreProvenance.MANUAL,
+                version: 1,
+              },
+            });
+
+            savedScoresList.push({
+              studentId: entry.studentId,
+              assessmentComponentId: s.assessmentComponentId,
+              version: 1,
+              provenance: ScoreProvenance.MANUAL,
+            });
 
               await tx.scoreAuditLog.create({
                 data: {

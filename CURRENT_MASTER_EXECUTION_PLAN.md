@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2 & 3 Completed & Verified (2 November 2026); Automated Suite: 87/87 Passing across 7 Test Files (14 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale); Step 5G Stage 4 Awaiting Authorization
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2 & 3 Completed & Security-Reconciled (3 November 2026); Automated Suite: 88/88 Passing across 7 Test Files (15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale); Step 5G Stage 4 Awaiting Authorization
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2748,18 +2748,21 @@ Following the formal closure of Step 5F, two distinct future work items are reco
     - **DTO Implementation (`apps/api/src/modules/cbt/dto/sync-gradebook.dto.ts`):** Created `SyncGradebookDto` defining optional `schoolId`, `overwriteManualOverrides`, `overrideReason`, and `classArmId`.
     - **Controller Endpoint (`apps/api/src/modules/cbt/controllers/cbt-exam.controller.ts`):** Exposed `@Post(":id/sync-gradebook")` handling request body and query-based `schoolId`.
     - **Service Tier Authorization & Lock Governance (`apps/api/src/modules/cbt/services/cbt-exam.service.ts`):**
-      - Validates authenticated user membership via `authorizeUser` and verifies `UserSchoolAccess`.
+      - Authoritative resolution: resolves examination from DB first, never trusting caller-supplied `schoolId`.
+      - Independently validates caller's tenant membership and active school access against `exam.schoolId` and `exam.tenantId`.
+      - Rejects forged or mismatched `schoolId` and cross-school / cross-tenant requests.
       - Enforces closed exam gate: rejects non-closed exams with `400 BadRequest: EXAM_NOT_CLOSED`.
       - Role & Author Gate: requires user to be an administrator (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`) or an author holding an active primary teacher assignment (`PRIMARY`) for the cohort; strictly rejects principal-only users (without admin assignment) and non-authors with `403 Forbidden: AUTHOR_OR_ADMIN_REQUIRED`.
-      - Mandatory Override Reason Gate: explicit override (`overwriteManualOverrides: true`) requires non-empty reason of at least 5 characters (`overrideReason.trim().length >= 5`); rejects with `400 BadRequest: OVERRIDE_REASON_REQUIRED`.
+      - **Administrative Manual Override Restriction:** `overwriteManualOverrides: true` is strictly restricted to administrative roles (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`). Teacher-authors can synchronize while preserving manual overrides, but are rejected with `403 Forbidden: ADMIN_OVERRIDE_REQUIRED` if they attempt to overwrite manual overrides, even with a reason provided.
+      - Mandatory Override Reason Gate: explicit override by administrator requires non-empty reason of at least 5 characters (`overrideReason.trim().length >= 5`); rejects with `400 BadRequest: OVERRIDE_REASON_REQUIRED`.
       - Gradebook Lock Gate: rejects synchronization with `409 Conflict: GRADEBOOK_LOCKED` when Gradebook submission is in `SUBMITTED`, `APPROVED`, or `PUBLISHED` status.
       - Ingestion Delegation: calls `CBTGradebookIntegrationService.syncGradebookForExam` without duplicating score-writing logic.
     - **Phase 1 to Phase 2 Automatic Ingestion Auto-Trigger (`CBTExamService.closeExam`):**
       - Automatically triggers `syncGradebookForExam` when an exam linked to an `assessmentComponentId` is successfully closed in Phase 1.
       - Try/catch isolation guarantees that Phase 1 closure never rolls back if Gradebook encounters downstream errors or locks.
       - Populates `syncResult?: IngestionResult` in `ExamCloseResult`.
-    - **Automated Verification Ledger (87 / 87 Tests Passing Across 7 Suites):**
-      - Dedicated Stage 3 Integration Suite (`apps/api/test/cbt-gradebook-stage3.integration.test.js`): **14/14 PASS** (100%).
+    - **Automated Verification Ledger (88 / 88 Tests Passing Across 7 Suites):**
+      - Dedicated Stage 3 Integration Suite (`apps/api/test/cbt-gradebook-stage3.integration.test.js`): **15/15 PASS** (100%).
       - Stage 2 Lifecycle Integration Suite (`apps/api/test/cbt-exam-lifecycle-stage2.integration.test.js`): **11/11 PASS** (100%).
       - Stage 1 Core Integration Suite (`apps/api/test/cbt-gradebook-stage1.integration.test.js`): **13/13 PASS** (100%).
       - CBT Gradebook Unit Suite (`apps/api/test/cbt-gradebook-integration.unit.test.js`): **20/20 PASS** (100%).

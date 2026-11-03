@@ -823,22 +823,66 @@ async function runStage3IntegrationTests() {
     });
 
     // =========================================================================
-    // TEST 4: Cross-school and cross-tenant access rejection
+    // TEST 4: Cross-school, forged school ID, and cross-tenant access rejection
     // =========================================================================
-    await test("Cross-school synchronization attempt is rejected with 404 CBT_EXAM_NOT_FOUND", async () => {
+    await test("Cross-school, cross-tenant, and forged schoolId attempts are rejected", async () => {
       const exam = await cbtRepo.findExamById(cleanup.examIds[cleanup.examIds.length - 1]);
 
+      // 4a. Primary teacher attempts to access exam using foreign School B
       let crossSchoolErr;
       try {
-        // Primary teacher attempts to access exam using foreign School B
         await examService.syncGradebook(primaryTeacherUser.id, schoolB.id, exam.id);
       } catch (e) {
         crossSchoolErr = e;
       }
-
       assert.ok(crossSchoolErr);
-      // Either 404 (exam not found in school) or 403 (unauthorized for school B)
       assert.ok(crossSchoolErr.status === 404 || crossSchoolErr.status === 403);
+
+      // 4b. Forged or mismatched school ID cannot grant access
+      let forgedSchoolErr;
+      try {
+        await examService.syncGradebook(primaryTeacherUser.id, crypto.randomUUID(), exam.id);
+      } catch (e) {
+        forgedSchoolErr = e;
+      }
+      assert.ok(forgedSchoolErr);
+      assert.strictEqual(forgedSchoolErr.status, 404);
+      assert.strictEqual(forgedSchoolErr.response?.code, "CBT_EXAM_NOT_FOUND");
+
+      // 4c. Cross-tenant access: User belonging to completely separate tenant is rejected
+      const foreignTenant = await prisma.tenant.create({
+        data: {
+          name: `Foreign-Tenant-${runSuffix}`,
+          slug: `foreign-tenant-${runSuffix}`,
+        },
+      });
+      cleanup.tenantIds.push(foreignTenant.id);
+
+      const foreignUser = await prisma.user.create({
+        data: {
+          email: `foreign-user-${runSuffix}@schoolos.test`,
+          passwordHash: "$argon2id$v=19$m=65536,t=3,p=4$dummy",
+          firstName: "Foreign",
+          lastName: "User",
+          platformRole: PlatformRole.USER,
+          tenantMemberships: {
+            create: {
+              tenantId: foreignTenant.id,
+              status: "ACTIVE",
+            },
+          },
+        },
+      });
+      cleanup.userIds.push(foreignUser.id);
+
+      let foreignTenantErr;
+      try {
+        await examService.syncGradebook(foreignUser.id, undefined, exam.id);
+      } catch (e) {
+        foreignTenantErr = e;
+      }
+      assert.ok(foreignTenantErr);
+      assert.strictEqual(foreignTenantErr.status, 403);
     });
 
     // =========================================================================
@@ -928,6 +972,39 @@ async function runStage3IntegrationTests() {
       const checkScore = await prisma.assessmentScore.findUnique({ where: { id: scoreRow.id } });
       assert.strictEqual(Number(checkScore.score), 45.0);
       assert.strictEqual(checkScore.provenance, ScoreProvenance.CBT_MANUAL_OVERRIDE);
+    });
+
+    // =========================================================================
+    // TEST 8b: Teacher-author attempting to overwrite manual override is rejected
+    // =========================================================================
+    await test("Teacher-author attempting to overwrite manual override is rejected with 403 ADMIN_OVERRIDE_REQUIRED", async () => {
+      const exam = await cbtRepo.findExamById(cleanup.examIds[cleanup.examIds.length - 1]);
+
+      let teacherOverwriteErr;
+      try {
+        await examService.syncGradebook(primaryTeacherUser.id, schoolA.id, exam.id, {
+          overwriteManualOverrides: true,
+          overrideReason: "Teacher attempting unauthorized overwrite of manual override",
+        });
+      } catch (e) {
+        teacherOverwriteErr = e;
+      }
+
+      assert.ok(teacherOverwriteErr, "Teacher author must not be permitted to overwrite manual overrides");
+      assert.strictEqual(teacherOverwriteErr.status, 403);
+      assert.strictEqual(teacherOverwriteErr.response?.code, "ADMIN_OVERRIDE_REQUIRED");
+
+      // Verify Score remains 45.00 with CBT_MANUAL_OVERRIDE
+      const scoreRow = await prisma.assessmentScore.findFirst({
+        where: {
+          tenantId: tenant.id,
+          schoolId: schoolA.id,
+          assessmentComponentId: exam.assessmentComponentId,
+          subjectResult: { enrollment: { studentId: students[0].student.id } },
+        },
+      });
+      assert.strictEqual(Number(scoreRow.score), 45.0);
+      assert.strictEqual(scoreRow.provenance, ScoreProvenance.CBT_MANUAL_OVERRIDE);
     });
 
     // =========================================================================

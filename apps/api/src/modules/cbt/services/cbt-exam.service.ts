@@ -120,10 +120,10 @@ export class CBTExamService {
     }
 
     // 3. Teacher Access Gate
-    if (!staff) {
+    if (!staff || !hasSchoolAccess) {
       throw new ForbiddenException({
         code: "STAFF_PROFILE_REQUIRED",
-        message: "No active staff profile found for this school.",
+        message: "No active staff profile or school access found for this school.",
       });
     }
 
@@ -607,21 +607,39 @@ export class CBTExamService {
    */
   async syncGradebook(
     userId: string,
-    schoolId: string,
+    schoolId: string | undefined,
     examId: string,
     dto?: SyncGradebookDto
   ): Promise<IngestionResult> {
-    const auth = await this.authorizeUser(userId, schoolId);
+    // 1. Authoritative examination resolution from DB first (never trust caller's schoolId)
     const exam = await this.repo.findExamById(examId);
+    if (!exam) {
+      throw new NotFoundException({
+        code: "CBT_EXAM_NOT_FOUND",
+        message: "CBT exam not found.",
+      });
+    }
 
-    if (!exam || exam.tenantId !== auth.tenantId || exam.schoolId !== auth.schoolId) {
+    // 2. Reject mismatched or forged schoolId from caller
+    if (schoolId && schoolId !== exam.schoolId) {
       throw new NotFoundException({
         code: "CBT_EXAM_NOT_FOUND",
         message: "CBT exam not found in this school context.",
       });
     }
 
-    // 1. Exam status check: Must be CLOSED
+    // 3. Independently validate the caller's membership and active school access against the exam's authoritative school
+    const auth = await this.authorizeUser(userId, exam.schoolId);
+
+    // 4. Strict cross-tenant and cross-school boundary verification
+    if (exam.tenantId !== auth.tenantId || exam.schoolId !== auth.schoolId) {
+      throw new ForbiddenException({
+        code: "CROSS_TENANT_OR_SCHOOL_ACCESS_DENIED",
+        message: "Access to examination from an unauthorized tenant or school context is strictly denied.",
+      });
+    }
+
+    // 5. Exam status check: Must be CLOSED
     if (exam.status !== CBTExamStatus.CLOSED) {
       throw new BadRequestException({
         code: "EXAM_NOT_CLOSED",
@@ -629,7 +647,7 @@ export class CBTExamService {
       });
     }
 
-    // 2. Role / Examination Ownership verification
+    // 6. Role / Examination Ownership verification
     if (!auth.isAdmin) {
       if (exam.authorId !== auth.staffProfileId) {
         throw new ForbiddenException({
@@ -654,12 +672,14 @@ export class CBTExamService {
       }
     }
 
-    // 3. Manual override options protection
+    // 7. Manual override options protection:
+    // Strictly restricted to authorized administrative roles (SUPER_ADMIN, TENANT_ADMIN, SCHOOL_ADMIN).
+    // An examination author/teacher may synchronize while preserving manual overrides but must not replace them merely by supplying a reason.
     if (dto?.overwriteManualOverrides) {
-      if (!auth.isAdmin && !auth.isPrimaryTeacher) {
+      if (!auth.isAdmin) {
         throw new ForbiddenException({
-          code: "OVERRIDE_AUTHORIZATION_REQUIRED",
-          message: "Only administrators or the authorized primary teacher can overwrite manual gradebook overrides.",
+          code: "ADMIN_OVERRIDE_REQUIRED",
+          message: "Overwriting manual gradebook overrides is strictly restricted to administrators (SUPER_ADMIN, TENANT_ADMIN, or SCHOOL_ADMIN). Examination authors cannot overwrite manual overrides.",
         });
       }
       if (!dto.overrideReason || dto.overrideReason.trim().length < 5) {

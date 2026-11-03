@@ -850,10 +850,13 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
   - **DTO Definition (`apps/api/src/modules/cbt/dto/sync-gradebook.dto.ts`):** Created `SyncGradebookDto` supporting optional `schoolId`, `overwriteManualOverrides`, `overrideReason`, and `classArmId`.
   - **Endpoint Implementation (`POST /api/v1/cbt/exams/:id/sync-gradebook`):** Exposed in `CBTExamController` with authenticated user context and school query parameter support.
   - **Service Authorization & Synchronization Gate (`CBTExamService.syncGradebook`):**
-    - Enforces tenant and school boundary validation via `UserSchoolAccess` / tenant membership.
+    - Resolves authoritative examination record from the database first, never trusting caller-supplied `schoolId`.
+    - Independently validates caller's tenant membership and active school access against the exam's authoritative `exam.schoolId` and `exam.tenantId`.
+    - Rejects forged or mismatched `schoolId` and cross-school / cross-tenant requests.
     - Rejects non-closed examinations with `400 BadRequest: EXAM_NOT_CLOSED`.
-    - Restricts access strictly to authorized administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`) and primary teacher authors holding active assignments; strictly rejects principal-only users and non-authors with `403 Forbidden: AUTHOR_OR_ADMIN_REQUIRED`.
-    - Mandatory override justification: explicit override (`overwriteManualOverrides: true`) requires `overrideReason.trim().length >= 5`; otherwise rejects with `400 BadRequest: OVERRIDE_REASON_REQUIRED`.
+    - Restricts synchronization access to authorized administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`) and primary teacher authors holding active assignments; strictly rejects principal-only users and non-authors with `403 Forbidden: AUTHOR_OR_ADMIN_REQUIRED`.
+    - **Administrative Manual Override Restriction:** `overwriteManualOverrides: true` is strictly restricted to administrative roles (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`). Teacher-authors can synchronize while preserving manual overrides, but are rejected with `403 Forbidden: ADMIN_OVERRIDE_REQUIRED` if they attempt to overwrite manual overrides, even with a reason provided.
+    - Mandatory override justification: explicit override by administrator requires `overrideReason.trim().length >= 5`; otherwise rejects with `400 BadRequest: OVERRIDE_REASON_REQUIRED`.
     - Subordinate delegation: calls `CBTGradebookIntegrationService.syncGradebookForExam` without duplicating score-writing logic.
     - Gradebook lock protection: rejects synchronization with `409 Conflict: GRADEBOOK_LOCKED` on `SUBMITTED`, `APPROVED`, or `PUBLISHED` gradebook workflows.
   - **Phase 1 to Phase 2 Automatic Trigger (`CBTExamService.closeExam`):**
@@ -861,8 +864,8 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
     - Try/catch isolation ensures Phase 1 closure is never rolled back if Gradebook locks or downstream issues occur.
     - Populates and returns `syncResult?: IngestionResult` in `ExamCloseResult`.
   - **Automated Verification:**
-    - Dedicated Stage 3 integration test suite (`apps/api/test/cbt-gradebook-stage3.integration.test.js`): **14/14 PASS** (100%).
-    - Full regression suites across system: **87/87 tests PASS** (14 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook unit + 8 security + 9 results engine + 12 grading scale).
+    - Dedicated Stage 3 integration test suite (`apps/api/test/cbt-gradebook-stage3.integration.test.js`): **15/15 PASS** (100%).
+    - Full regression suites across system: **88/88 tests PASS** (15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook unit + 8 security + 9 results engine + 12 grading scale).
     - Database safety verified: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables; 0 migrations.
 - [ ] **Stage 4: Gradebook Matrix CBT Provenance Exposure & Override Handling:** Expose `provenance` in `getMatrix` and transition `CBT` to `CBT_MANUAL_OVERRIDE` in `saveDraft`.
 - [ ] **Stage 5: Comprehensive Automated Integration & Concurrency Test Suites:** Execute end-to-end integration and concurrency suites.

@@ -22,3 +22,4 @@ export class SyncGradebookDto {
   @IsUUID()
   classArmId?: string;
 }
+

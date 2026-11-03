@@ -81,6 +81,20 @@ export class CBTExamController {
     return { success: true, data };
   }
 
+  @Get(":id/sync-status")
+  async getSyncStatus(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Query("schoolId") querySchoolId?: string
+  ) {
+    const data = await this.examService.getSyncStatus(
+      req.user.sub,
+      querySchoolId,
+      id
+    );
+    return { success: true, data };
+  }
+
   @Put(":id")
   async updateDraftExam(
     @Req() req: any,

@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2, 3, 4 & 5 Completed & Verified (3 November 2026); Automated Suite: 127/127 Passing across 9 Test Files (24 Stage 5 E2E + 15 Stage 4 + 15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale); Step 5G Stage 6 Awaiting Authorization
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2, 3, 4, 5 & 6 Completed & Verified (3 November 2026); Automated Suite: 148/148 Passing across 11 Test Files (16 Stage 6 Integration + 5 Stage 6 Frontend + 24 Stage 5 E2E + 15 Stage 4 + 15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale); Step 5G Stage 6 Awaiting Owner Browser Acceptance
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Step 5G Stage 3 Final Security Reconciliation Checkpoint `7c905719f85cdc024e99d4c41a28cead36c015a3` on branch `main`.
+- **Current Git Checkpoint:** Step 5G Stage 6 Implementation Checkpoint `8c55d53` on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -29,6 +29,9 @@
   - Step 5G Stage 2 Implementation Checkpoint: `c0f096d246062f22b8221808603be434f07bbbb2` on branch `main`
   - Step 5G Stage 3 Implementation Checkpoint: `312ef87824439cc0eedd32e79f25b33b253aca78` on branch `main`
   - Step 5G Stage 3 Final Security Reconciliation Checkpoint: `7c905719f85cdc024e99d4c41a28cead36c015a3` on branch `main`
+  - Step 5G Stage 4 Implementation Checkpoint: `78b7f6c305986d772ccf8aeb50176af6a0a7897b` on branch `main`
+  - Step 5G Stage 5 Implementation Checkpoint: `2243fc302c2f828975cae496890d986bf54fcab5` on branch `main`
+  - Step 5G Stage 6 Implementation Checkpoint: `8c55d53` on branch `main`
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
@@ -2827,4 +2830,34 @@ Following the formal closure of Step 5F, two distinct future work items are reco
         - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS** (100%).
       - **Database Baseline Invariants:** `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
       - **Build Verification:** `pnpm --filter @schoolos/api build` and `pnpm --filter @schoolos/web exec tsc --noEmit` passed cleanly with 0 errors.
-  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 6 — Frontend Integration (CBT Studio Sync Status Pill & Actions). Await explicit owner review and approval before initiating Stage 6.
+  - **Stage 6 (CBT Studio Sync Status Indicators, Reconciliation Breakdown & Manual Synchronization Interface) - COMPLETED & VERIFIED (3 November 2026):**
+      - **Backend Read-Only Sync-Status Endpoint (`GET /api/v1/cbt/exams/:id/sync-status`):**
+        - Exposed in `CBTExamController` with authenticated user context.
+        - Service implementation `CBTExamService.getSyncStatus` provides a 100% read-only, non-mutating query delegating to `CBTGradebookIntegrationService.reconcileCandidates`.
+        - Idempotently handles unlinked examinations, returning `status: "NOT_LINKED"` with empty metrics without crashing or erroring.
+        - Resolves authoritative examination record from the database first, strictly rejecting foreign tenants (`403 Forbidden`) and cross-school / mismatched school IDs (`404 CBT_EXAM_NOT_FOUND`).
+        - Restricts synchronization access to authorized administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`) and primary teacher authors holding active assignments; strictly rejects unauthorized staff with `403 Forbidden`.
+      - **CBT Studio Status Indicators & Reconciliation Metrics (`apps/web`):**
+        - Created `CBTSyncStatusPill` (`apps/web/src/components/cbt/CBTSyncStatusPill.tsx`) with all 5 status presentations (`FULLY_SYNCED`, `SYNCED_WITH_MANUAL_OVERRIDES`, `SYNC_PARTIAL`, `SYNC_PENDING`, `NOT_LINKED`), responsive color tokens, and compact mode for card lists.
+        - Displayed `CBTSyncStatusPill` in the exam detail header when an exam is `CLOSED` and in left-hand exam list items for `CLOSED` exams.
+        - Created `CBTSyncResultBanner` (`apps/web/src/components/cbt/CBTSyncResultBanner.tsx`) displaying candidate breakdown metrics (Synced, Overrides, Unattempted, Cancelled, Issues) and a collapsible candidate issue inspector with actionable remediation guidance for cohort mismatches or ambiguous enrollments.
+      - **Manual Synchronization Interface (`apps/web/src/components/cbt/CBTSyncModal.tsx`):**
+        - Action button in exam detail header dynamically displays "Sync to Gradebook" for pending/partial exams or "Re-sync Gradebook" for fully synced exams.
+        - Modal features role-aware administrative overwrite checkbox: visible only to administrators (`isAdmin: true`), strictly hidden for teachers.
+        - Mandatory justification textarea requiring >= 5 trimmed characters with live counter and double-submission protection (disabled submit button and loading spinner during submission).
+        - Human-friendly translation of backend error codes (`GRADEBOOK_LOCKED`, `COMPONENT_SCOPE_MISMATCH`, `AUTHOR_OR_ADMIN_REQUIRED`, `ADMIN_OVERRIDE_REQUIRED`, `OVERRIDE_REASON_REQUIRED`).
+      - **Full Automated Verification Ledger (148 / 148 Tests Passing Across 11 Suites):**
+        - Dedicated Stage 6 Integration Suite (`apps/api/test/cbt-gradebook-stage6.integration.test.js`): **16/16 PASS** (100%).
+        - Dedicated Stage 6 Frontend Suite (`apps/web/test/cbt-sync-ui.frontend.test.mjs`): **5/5 PASS** (100%).
+        - Dedicated Stage 5 Integration Suite (`apps/api/test/cbt-gradebook-integration.e2e.test.js`): **24/24 PASS** (100%).
+        - Dedicated Stage 4 Integration Suite (`apps/api/test/cbt-gradebook-stage4.integration.test.js`): **15/15 PASS** (100%).
+        - Dedicated Stage 3 Integration Suite (`apps/api/test/cbt-gradebook-stage3.integration.test.js`): **15/15 PASS** (100%).
+        - Stage 2 Lifecycle Integration Suite (`apps/api/test/cbt-exam-lifecycle-stage2.integration.test.js`): **11/11 PASS** (100%).
+        - Stage 1 Core Integration Suite (`apps/api/test/cbt-gradebook-stage1.integration.test.js`): **13/13 PASS** (100%).
+        - CBT Gradebook Unit Suite (`apps/api/test/cbt-gradebook-integration.unit.test.js`): **20/20 PASS** (100%).
+        - Dedicated Security Suite (`apps/api/test/cbt-attempt-authorization.security.test.js`): **8/8 PASS** (100%).
+        - Results Engine Unit Suite (`apps/api/test/results-engine.unit.test.js`): **9/9 PASS** (100%).
+        - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS** (100%).
+      - **Database Baseline Invariants:** `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
+      - **Build Verification:** `pnpm --filter @schoolos/api build` and `pnpm --filter @schoolos/web exec tsc --noEmit` passed cleanly with 0 errors.
+  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 7 — Manual Browser Acceptance Verification & Final Ledger Seal. Await explicit owner review and approval before initiating Stage 7.

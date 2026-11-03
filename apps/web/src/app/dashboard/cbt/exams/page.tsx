@@ -41,7 +41,11 @@ import {
   Radio,
   FileText,
   Settings,
+  RotateCw,
 } from 'lucide-react';
+import { CBTSyncStatusPill, CBTSyncStatus } from '@/components/cbt/CBTSyncStatusPill';
+import { CBTSyncModal } from '@/components/cbt/CBTSyncModal';
+import { CBTSyncResultBanner } from '@/components/cbt/CBTSyncResultBanner';
 
 export type CBTQuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE';
 export type CBTExamStatus =
@@ -269,6 +273,13 @@ export default function CBTExamStudioPage() {
   const [loadingComponents, setLoadingComponents] = useState(false);
   const [componentError, setComponentError] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
+
+  // Stage 6 CBT Sync State
+  const [syncStatus, setSyncStatus] = useState<any | null>(null);
+  const [loadingSyncStatus, setLoadingSyncStatus] = useState(false);
+  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [isSubmittingSync, setIsSubmittingSync] = useState(false);
+  const [syncModalError, setSyncModalError] = useState<string | null>(null);
 
   const currentSchoolId = useMemo(() => {
     return activeWorkspace?.schoolId || user?.schoolId || null;
@@ -605,12 +616,33 @@ export default function CBTExamStudioPage() {
     }
   }, [authLoading, isAuthenticated, currentSchoolId, loadMetadata, loadExams]);
 
+  // Stage 6 Load Synchronization Status for Closed Exams
+  const loadSyncStatus = useCallback(
+    async (examId: string) => {
+      if (!currentSchoolId) return;
+      setLoadingSyncStatus(true);
+      try {
+        const res = await apiFetch<any>(`api/v1/cbt/exams/${examId}/sync-status?schoolId=${currentSchoolId}`);
+        if (res.data) {
+          setSyncStatus(res.data);
+        }
+      } catch (err: any) {
+        console.warn('[CBT SYNC STATUS]', err?.message);
+        setSyncStatus(null);
+      } finally {
+        setLoadingSyncStatus(false);
+      }
+    },
+    [currentSchoolId]
+  );
+
   // Select Exam Details & Load Questions
   const handleSelectExam = async (exam: CBTExamListItem) => {
     if (!currentSchoolId) return;
     setLoadingSelectedExam(true);
     setSelectedExam(exam);
     setError(null);
+    setSyncStatus(null);
     try {
       const res = await apiFetch<any>(`api/v1/cbt/exams/${exam.id}?schoolId=${currentSchoolId}`);
       if (res.data) {
@@ -619,6 +651,9 @@ export default function CBTExamStudioPage() {
           setExamQuestions(res.data.questions);
         } else {
           setExamQuestions([]);
+        }
+        if (res.data.status === 'CLOSED') {
+          loadSyncStatus(res.data.id);
         }
       }
     } catch (err: any) {
@@ -1043,6 +1078,72 @@ export default function CBTExamStudioPage() {
       setError(err?.message || 'Closure failed');
     } finally {
       setIsSubmittingForm(false);
+    }
+  };
+
+  // Open Sync Modal
+  const handleOpenSyncModal = () => {
+    setSyncModalError(null);
+    setIsSyncModalOpen(true);
+  };
+
+  // Execute Synchronization
+  const handleConfirmSync = async (options: {
+    overwriteManualOverrides: boolean;
+    overrideReason?: string;
+  }) => {
+    if (!currentSchoolId || !selectedExam) return;
+    setIsSubmittingSync(true);
+    setSyncModalError(null);
+    try {
+      const res = await apiFetch<any>(`api/v1/cbt/exams/${selectedExam.id}/sync-gradebook`, {
+        method: 'POST',
+        body: JSON.stringify({
+          schoolId: currentSchoolId,
+          overwriteManualOverrides: options.overwriteManualOverrides,
+          overrideReason: options.overrideReason,
+        }),
+      });
+
+      if (res.data) {
+        setIsSyncModalOpen(false);
+        const { syncedCount, skippedOverridesCount, issueCount, status } = res.data;
+        if (status === 'FULLY_SYNCED') {
+          setSuccessMessage(
+            `Scores successfully synchronized to Gradebook (${syncedCount} synced).`
+          );
+        } else if (status === 'SYNCED_WITH_MANUAL_OVERRIDES') {
+          setSuccessMessage(
+            `Scores synchronized to Gradebook (${syncedCount} synced, ${skippedOverridesCount} manual override(s) preserved).`
+          );
+        } else if (status === 'SYNC_PARTIAL') {
+          setSuccessMessage(
+            `Partial synchronization: ${syncedCount} candidate(s) synced, ${issueCount} issue(s) remain.`
+          );
+        } else {
+          setSuccessMessage(`Synchronization completed with status: ${status}`);
+        }
+        await loadSyncStatus(selectedExam.id);
+      }
+    } catch (err: any) {
+      let friendlyMsg = err?.message || 'Failed to synchronize scores';
+      const code = err?.response?.code || err?.code;
+      if (code === 'GRADEBOOK_LOCKED' || friendlyMsg.includes('locked')) {
+        friendlyMsg = 'Gradebook is currently locked (Submitted, Approved, or Published). Request an administrator to reopen the Gradebook before syncing.';
+      } else if (code === 'COMPONENT_SCOPE_MISMATCH' || friendlyMsg.includes('scope')) {
+        friendlyMsg = 'Linked assessment component scope does not match this examination\'s class or subject.';
+      } else if (code === 'EXAM_NOT_CLOSED') {
+        friendlyMsg = 'Examination must be closed before scores can be synchronized.';
+      } else if (code === 'AUTHOR_OR_ADMIN_REQUIRED') {
+        friendlyMsg = 'Only the examination author or an administrator is authorized to synchronize scores.';
+      } else if (code === 'ADMIN_OVERRIDE_REQUIRED') {
+        friendlyMsg = 'Only administrators are authorized to overwrite manual teacher edits.';
+      } else if (code === 'OVERRIDE_REASON_REQUIRED') {
+        friendlyMsg = 'A justification of at least 5 characters is required to overwrite manual teacher edits.';
+      }
+      setSyncModalError(friendlyMsg);
+    } finally {
+      setIsSubmittingSync(false);
     }
   };
 
@@ -1726,18 +1827,30 @@ export default function CBTExamStudioPage() {
                       <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: isSelected ? '#FDE68A' : 'var(--text-primary)' }}>
                         {exam.title}
                       </h3>
-                      <span style={{
-                        fontSize: '0.7rem',
-                        fontWeight: 700,
-                        padding: '2px 6px',
-                        borderRadius: '4px',
-                        background: badgeBg,
-                        color: badgeColor,
-                        textTransform: 'uppercase',
-                        whiteSpace: 'nowrap',
-                      }}>
-                        {exam.status}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        <span style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          padding: '2px 6px',
+                          borderRadius: '4px',
+                          background: badgeBg,
+                          color: badgeColor,
+                          textTransform: 'uppercase',
+                          whiteSpace: 'nowrap',
+                        }}>
+                          {exam.status}
+                        </span>
+                        {exam.status === 'CLOSED' && (
+                          <CBTSyncStatusPill
+                            status={
+                              isSelected && syncStatus
+                                ? syncStatus.status
+                                : (!exam.assessmentComponentId ? 'NOT_LINKED' : 'SYNC_PENDING')
+                            }
+                            compact
+                          />
+                        )}
+                      </div>
                     </div>
 
                     <div style={{ display: 'flex', gap: '0.8rem', fontSize: '0.75rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
@@ -2077,6 +2190,50 @@ export default function CBTExamStudioPage() {
                       <span>Close Exam</span>
                     </button>
                   )}
+
+                  {selectedExam.status === 'CLOSED' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                      <CBTSyncStatusPill
+                        status={
+                          syncStatus?.status ||
+                          (!selectedExam.assessmentComponentId ? 'NOT_LINKED' : 'SYNC_PENDING')
+                        }
+                      />
+
+                      {selectedExam.assessmentComponentId && (
+                        <button
+                          id="sync-gradebook-btn"
+                          data-testid="sync-gradebook-btn"
+                          onClick={handleOpenSyncModal}
+                          className={
+                            syncStatus?.status === 'FULLY_SYNCED' || syncStatus?.status === 'SYNCED_WITH_MANUAL_OVERRIDES'
+                              ? 'btn-secondary'
+                              : 'btn-primary'
+                          }
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            padding: '0.5rem 0.9rem',
+                            fontSize: '0.85rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {syncStatus?.status === 'FULLY_SYNCED' || syncStatus?.status === 'SYNCED_WITH_MANUAL_OVERRIDES' ? (
+                            <>
+                              <RotateCw size={14} />
+                              <span>Re-sync Gradebook</span>
+                            </>
+                          ) : (
+                            <>
+                              <Send size={14} />
+                              <span>Sync to Gradebook</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2113,6 +2270,31 @@ export default function CBTExamStudioPage() {
                   )}
                 </div>
               </div>
+
+              {/* CBT Sync Result Banner for CLOSED Exams */}
+              {selectedExam.status === 'CLOSED' && (
+                <div style={{ marginTop: '0.75rem' }}>
+                  <CBTSyncResultBanner
+                    status={
+                      syncStatus?.status ||
+                      (!selectedExam.assessmentComponentId ? 'NOT_LINKED' : 'SYNC_PENDING')
+                    }
+                    syncedCount={syncStatus?.syncedCount || 0}
+                    skippedOverridesCount={syncStatus?.skippedOverridesCount || 0}
+                    unattemptedCount={syncStatus?.unattemptedCount || 0}
+                    issueCount={syncStatus?.issueCount || 0}
+                    totalEligible={syncStatus?.totalEligible || 0}
+                    candidateIssues={
+                      syncStatus?.candidates?.filter(
+                        (c: any) =>
+                          c.status === 'UNRECONCILED' ||
+                          c.status === 'AMBIGUOUS_ENROLLMENT' ||
+                          c.status === 'ENROLLMENT_NOT_FOUND'
+                      ) || []
+                    }
+                  />
+                </div>
+              )}
 
               {/* Point Sum Validator Bar */}
               <div style={{
@@ -3588,6 +3770,32 @@ export default function CBTExamStudioPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* CBTSyncModal */}
+      {selectedExam && (
+        <CBTSyncModal
+          isOpen={isSyncModalOpen}
+          onClose={() => {
+            setIsSyncModalOpen(false);
+            setSyncModalError(null);
+          }}
+          onConfirm={handleConfirmSync}
+          examTitle={selectedExam.title}
+          componentTitle={selectedExam.assessmentComponent?.title || null}
+          componentMaxScore={selectedExam.assessmentComponent ? Number(selectedExam.assessmentComponent.maxScore) : null}
+          cohortName={
+            classes.find((c) => c.id === selectedExam.classId)?.name || undefined
+          }
+          totalEligible={syncStatus?.totalEligible}
+          isExistingSync={
+            syncStatus?.status === 'FULLY_SYNCED' ||
+            syncStatus?.status === 'SYNCED_WITH_MANUAL_OVERRIDES'
+          }
+          isAdmin={isAdmin}
+          isSubmitting={isSubmittingSync}
+          error={syncModalError}
+        />
       )}
     </main>
   );

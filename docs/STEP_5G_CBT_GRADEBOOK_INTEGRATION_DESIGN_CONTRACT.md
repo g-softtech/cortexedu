@@ -915,7 +915,28 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
     - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS**
   - **Database Baseline Invariants:** `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
   - **Build Verification:** `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`) pass cleanly with 0 errors.
-- [ ] **Stage 6: Frontend Integration:** Add Sync Status pill and buttons to CBT Studio.
+- [x] **Stage 6: CBT Studio Sync Status Indicators, Reconciliation Breakdown & Manual Synchronization Interface:** COMPLETED & VERIFIED (3 November 2026).
+  - **Backend Read-Only Sync-Status Endpoint (`GET /api/v1/cbt/exams/:id/sync-status`):**
+    - Implemented in `CBTExamController` and `CBTExamService.getSyncStatus`.
+    - 100% read-only, non-mutating query resolving candidate-by-candidate reconciliation via `CBTGradebookIntegrationService.reconcileCandidates`.
+    - Handles unlinked examinations cleanly, returning `status: "NOT_LINKED"` with empty metrics without crashing or erroring.
+    - Resolves authoritative examination record from the database first, strictly rejecting foreign tenants (`403 Forbidden`) and cross-school / mismatched school IDs (`404 CBT_EXAM_NOT_FOUND`).
+    - Gated strictly to authorized administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`) and primary teacher authors holding active assignments; rejects unauthorized staff with `403 Forbidden`.
+  - **CBT Studio Status Indicators & Reconciliation Metrics (`apps/web`):**
+    - Created `CBTSyncStatusPill` (`apps/web/src/components/cbt/CBTSyncStatusPill.tsx`) with all 5 status presentations (`FULLY_SYNCED`, `SYNCED_WITH_MANUAL_OVERRIDES`, `SYNC_PARTIAL`, `SYNC_PENDING`, `NOT_LINKED`), responsive color tokens, and compact mode for card lists.
+    - Displayed `CBTSyncStatusPill` in the exam detail header when an exam is `CLOSED` and in left-hand exam list items for `CLOSED` exams.
+    - Created `CBTSyncResultBanner` (`apps/web/src/components/cbt/CBTSyncResultBanner.tsx`) displaying candidate breakdown metrics (Synced, Overrides, Unattempted, Cancelled, Issues) and a collapsible candidate issue inspector with actionable remediation guidance for cohort mismatches or ambiguous enrollments.
+  - **Manual Synchronization Interface (`apps/web/src/components/cbt/CBTSyncModal.tsx`):**
+    - Action button in exam detail header dynamically displays "Sync to Gradebook" for pending/partial exams or "Re-sync Gradebook" for fully synced exams.
+    - Modal features role-aware administrative overwrite checkbox: visible only to administrators (`isAdmin: true`), strictly hidden for teachers.
+    - Mandatory justification textarea requiring $\ge 5$ trimmed characters with live counter and double-submission protection (disabled submit button and loading spinner during submission).
+    - Human-friendly translation of backend error codes (`GRADEBOOK_LOCKED`, `COMPONENT_SCOPE_MISMATCH`, `AUTHOR_OR_ADMIN_REQUIRED`, `ADMIN_OVERRIDE_REQUIRED`, `OVERRIDE_REASON_REQUIRED`).
+  - **Automated Verification:**
+    - Dedicated Stage 6 integration test suite (`apps/api/test/cbt-gradebook-stage6.integration.test.js`): **16/16 PASS** (100%).
+    - Dedicated Stage 6 frontend component & logic suite (`apps/web/test/cbt-sync-ui.frontend.test.mjs`): **5/5 PASS** (100%).
+    - Full regression battery: **148/148 PASS** across all 11 test suites.
+    - Database safety verified: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables; 0 migrations.
+    - Zero build errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`).
 - [ ] **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.
 
 ---
@@ -923,7 +944,7 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
 ## 16. Implementation Gate & Strict Stop Condition
 
 > [!CAUTION]
-> **STAGE 5 COMPLETE — STOP CONDITION:**  
-> Stage 5 (Comprehensive Automated Integration & Concurrency Test Suites) is complete, verified, and sealed.  
-> Stages 6 and 7 remain **strictly unauthorized** until the project owner reviews the Stage 5 report and explicitly authorizes Stage 6.  
-> No Stage 6 or 7 files or modifications have been created.
+> **STAGE 6 COMPLETE — STOP CONDITION:**  
+> Stage 6 (CBT Studio Sync Status Indicators, Reconciliation Breakdown & Manual Synchronization Interface) is complete, verified, and sealed.  
+> Stage 7 (Manual Browser Acceptance Verification & Final Ledger Seal) remains **strictly unauthorized** until the project owner reviews the Stage 6 report, performs manual browser verification, and explicitly authorizes Stage 7.  
+> No Stage 7 files or modifications have been created.

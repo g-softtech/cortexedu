@@ -11,7 +11,11 @@ import {
   CBTRepository,
   TeacherAssignmentLookupParams,
 } from "../repositories/cbt.repository.js";
-import { CBTGradebookIntegrationService, IngestionResult } from "./cbt-gradebook-integration.service.js";
+import {
+  CBTGradebookIntegrationService,
+  IngestionResult,
+  CBTSyncStatusResult,
+} from "./cbt-gradebook-integration.service.js";
 import { CreateExamDto } from "../dto/create-exam.dto.js";
 import { UpdateExamDto } from "../dto/update-exam.dto.js";
 import { QueryExamsDto } from "../dto/query-exams.dto.js";
@@ -714,6 +718,103 @@ export class CBTExamService {
     );
 
     return result;
+  }
+
+  /**
+   * Read-only synchronization status inquiry.
+   * Derives live status from live relational state without mutating any database records.
+   */
+  async getSyncStatus(
+    userId: string,
+    schoolId: string | undefined,
+    examId: string
+  ): Promise<CBTSyncStatusResult> {
+    // 1. Authoritative DB resolution (never trust caller's schoolId)
+    const exam = await this.repo.findExamById(examId);
+    if (!exam) {
+      throw new NotFoundException({
+        code: "CBT_EXAM_NOT_FOUND",
+        message: "CBT exam not found.",
+      });
+    }
+
+    // 2. Reject mismatched or forged schoolId from caller
+    if (schoolId && schoolId !== exam.schoolId) {
+      throw new NotFoundException({
+        code: "CBT_EXAM_NOT_FOUND",
+        message: "CBT exam not found in this school context.",
+      });
+    }
+
+    // 3. Independently validate the caller's membership and active school access against the exam's authoritative school
+    const auth = await this.authorizeUser(userId, exam.schoolId);
+
+    // 4. Strict cross-tenant and cross-school boundary verification
+    if (exam.tenantId !== auth.tenantId || exam.schoolId !== auth.schoolId) {
+      throw new ForbiddenException({
+        code: "CROSS_TENANT_OR_SCHOOL_ACCESS_DENIED",
+        message: "Access to examination from an unauthorized tenant or school context is strictly denied.",
+      });
+    }
+
+    // 5. Role / Ownership verification: Admin OR Author OR Assigned Teacher
+    if (!auth.isAdmin && exam.authorId !== auth.staffProfileId) {
+      const assignment = await this.repo.findPrimaryTeacherAssignment({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        userId,
+        academicYearId: exam.academicYearId,
+        subjectId: exam.subjectId,
+        classId: exam.classId,
+        classArmId: exam.classArmId,
+      });
+      if (!assignment) {
+        throw new ForbiddenException({
+          code: "AUTHOR_OR_ADMIN_REQUIRED",
+          message: "You are not authorized to view synchronization status for this exam.",
+        });
+      }
+    }
+
+    // 6. If exam is not linked to an assessment component, return NOT_LINKED
+    if (!exam.assessmentComponentId || !exam.assessmentComponent) {
+      return {
+        examId: exam.id,
+        assessmentComponentId: null,
+        assessmentComponentTitle: null,
+        assessmentComponentMaxScore: null,
+        status: "NOT_LINKED",
+        syncedCount: 0,
+        skippedOverridesCount: 0,
+        cancelledCount: 0,
+        unattemptedCount: 0,
+        unreconciledCount: 0,
+        issueCount: 0,
+        totalEligible: 0,
+        arms: [],
+        candidates: [],
+      };
+    }
+
+    // 7. Invoke read-only candidate reconciliation
+    if (!this.integrationService) {
+      throw new BadRequestException({
+        code: "INTEGRATION_SERVICE_UNAVAILABLE",
+        message: "CBTGradebookIntegrationService is not available.",
+      });
+    }
+
+    const reconciliation = await this.integrationService.reconcileCandidates({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      examId: exam.id,
+    });
+
+    return {
+      ...reconciliation,
+      assessmentComponentTitle: exam.assessmentComponent.title,
+      assessmentComponentMaxScore: Number(exam.assessmentComponent.maxScore),
+    };
   }
 
   /**

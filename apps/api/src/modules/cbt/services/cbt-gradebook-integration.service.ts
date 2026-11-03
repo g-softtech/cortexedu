@@ -54,6 +54,30 @@ export interface ArmSyncResult {
   error?: string;
 }
 
+export type CBTSyncStatus =
+  | "FULLY_SYNCED"
+  | "SYNCED_WITH_MANUAL_OVERRIDES"
+  | "SYNC_PARTIAL"
+  | "SYNC_PENDING"
+  | "NOT_LINKED";
+
+export interface CBTSyncStatusResult {
+  examId: string;
+  assessmentComponentId: string | null;
+  assessmentComponentTitle?: string | null;
+  assessmentComponentMaxScore?: number | null;
+  status: CBTSyncStatus;
+  syncedCount: number;
+  skippedOverridesCount: number;
+  cancelledCount: number;
+  unattemptedCount: number;
+  unreconciledCount: number;
+  issueCount: number;
+  totalEligible: number;
+  arms: ArmSyncResult[];
+  candidates: CandidateSyncResult[];
+}
+
 export interface IngestionResult {
   examId: string;
   assessmentComponentId: string;
@@ -609,7 +633,8 @@ export class CBTGradebookIntegrationService {
     // Determine overall status
     let overallStatus: IngestionResult["status"] = "SYNC_PENDING";
     if (totalIssues > 0 || totalUnreconciled > 0) {
-      overallStatus = totalSynced > 0 ? "SYNC_PARTIAL" : "SYNC_PENDING";
+      overallStatus =
+        totalSynced + totalSkippedOverrides > 0 ? "SYNC_PARTIAL" : "SYNC_PENDING";
     } else if (totalSkippedOverrides > 0) {
       overallStatus = "SYNCED_WITH_MANUAL_OVERRIDES";
     } else if (totalSynced > 0) {

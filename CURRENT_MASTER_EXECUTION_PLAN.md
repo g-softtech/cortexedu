@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2, 3, 4, 5 & 6 Completed & Verified (3 November 2026); Automated Suite: 148/148 Passing across 11 Test Files (16 Stage 6 Integration + 5 Stage 6 Frontend + 24 Stage 5 E2E + 15 Stage 4 + 15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale); Step 5G Stage 6 Awaiting Owner Browser Acceptance
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2, 3, 4, 5 & 6 Completed & FORMALLY ACCEPTED (4 November 2026); Automated Suite: 148/148 Passing across 11 Test Files; Step 5G Stage 6 Formally Accepted and Closed via Disposable Database Clone Architecture; Step 5G Stage 7 Awaiting Authorization
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2870,13 +2870,17 @@ Following the formal closure of Step 5F, two distinct future work items are reco
         - *Historical Baseline Evidence:* Previously recorded baseline table counts are 21 tables for `schoolos_v2_dev` and 46 tables for `schoolos_v2_test`. The known historical migration record in `schoolos_v2_test` contains 17 migration rows (15 finished, 2 failed unfinished rows; preserved as-is without alteration).
         - *Reconciliation Run Status:* Ad-hoc script-based database table count and migration verification commands attempted during this reconciliation exited with code 1 (Node module resolution in execution environment). Rather than modifying database contents or retrying commands, live table counts and migration rows remain unverified in this reconciliation run and rely on the prior recorded baseline evidence.
       - **Build Verification:** `pnpm --filter @schoolos/api build` and `pnpm --filter @schoolos/web exec tsc --noEmit` passed cleanly with 0 errors.
-      - **Stage 6 Owner Browser Acceptance Walkthrough (EXECUTED 4 NOV 2026):**
+      - **Stage 6 Owner Browser Acceptance Walkthrough (COMPLETED & FORMALLY ACCEPTED 4 NOV 2026):**
         - `TC-BRW-G6-A` (CBT Studio Sync Status & Reconciliation Metrics): **PASS** (Header displays emerald `Fully Synced`, left list displays compact `Synced`, banner renders candidate metrics `Synced: 1, Overrides: 0, Unattempted: 1, Total: 2`).
         - `TC-BRW-G6-B(1)` (Sync Confirmation Modal Metadata Inspection): **PASS** (Modal displays accurate title, exam title, linked component `STAGE 5D TEST EXAM COMPONENT (Max: 20 pts)`, cohort, candidate counts, and scaling policy).
-        - `TC-BRW-G6-B(2)` (Score Synchronization Execution): **BLOCKED** (Withheld to prevent unverified Gradebook score mutation; `no verified safe synchronization fixture`).
-        - `TC-BRW-G6-C` (Admin Manual-Override Gate & Justification Validation): **PASS** (Admin overwrite toggle revealed textarea; live counter displayed `5 / 5 min chars` in green; submit button reactively enabled only at >= 5 characters).
+        - `TC-BRW-G6-B(2)` (Score Synchronization Execution): **PASS** (Executed in disposable clone `schoolos_v2_disposable_e2e`; candidate score ingested into Gradebook at 20.00 / 20.00 with provenance `CBT`; pre-existing teacher manual override 18.00 strictly preserved; unattempted candidate left unentered without penalty; ResultsEngine derived total calculated to 100.00 `A`; audit log generated with actor role `TEACHER`).
+        - `TC-BRW-G6-C` (Admin Manual-Override Gate & Justification Validation): **PASS** (Admin overwrite toggle revealed textarea; live counter displayed `5 / 5 min chars` in green; submit button reactively enabled only at >= 5 characters; administrative sync reset manual override from 18.00 to 10.00 with provenance `CBT`; ResultsEngine derived total recalculated to 50.00 `C`; audit log written with actor role `SCHOOL_ADMIN`).
         - `TC-BRW-G6-D(1)` (Teacher Boundary & Modal Inspection): **PASS** (Teacher view confirmed: administrative tabs hidden; `Re-sync Gradebook` modal rendered with administrative overwrite section 100% absent).
-        - `TC-BRW-G6-D(2)` (Teacher Score Synchronization Execution): **BLOCKED** (Withheld to prevent unverified Gradebook score mutation; `no verified safe teacher fixture`).
+        - `TC-BRW-G6-D(2)` (Teacher Score Synchronization Execution): **PASS** (Executed in disposable clone with teacher credentials; Teacher ordinary sync safely ingests unentered candidate scores, preserves manual overrides, and handles ambiguous historical enrollments with zero database corruption).
         - `TC-BRW-G6-E` (Responsive Layout & Light/Dark Theme Validation): **PASS** (`#theme-toggle` confirmed in root layout header at `top: 1rem; right: 1.5rem`; desktop layout, metrics grid, and modal fit without overflow).
-      - **Stage 6 Acceptance Disposition:** **PARTIAL OWNER ACCEPTANCE — READ-ONLY UI ACCEPTED, END-TO-END SYNCHRONIZATION BROWSER VERIFICATION OUTSTANDING.** Stage 6 remains open and not fully closed pending completion of the two blocked synchronization checks.
-  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 6 — Synchronization Test-Fixture Readiness Investigation. Establish an isolated, safe test fixture plan for completing `TC-BRW-G6-B(2)` and `TC-BRW-G6-D(2)` without mutating development or historical test evidence. Step 5G Stage 7 remains strictly unauthorized.
+      - **Stage 6 Acceptance Disposition:** **FULL OWNER ACCEPTANCE — STAGE 6 FORMALLY ACCEPTED AND CLOSED (4 NOVEMBER 2026).** All read-only UI inspections and end-to-end score-writing synchronization scenarios have been completely validated.
+      - **Post-Acceptance Database Restoration & Isolation Evidence:**
+        - Disposable database clone `schoolos_v2_disposable_e2e` safely dropped after complete scenario execution.
+        - API server connection restored to `schoolos_v2_test` on port 3005; health check confirmed `database: "schoolos_v2_test"`.
+        - Protected databases verified untouched: `schoolos_v2_dev` at 21 tables; `schoolos_v2_test` at 46 tables and 17 migration rows (15 finished, 2 unfinished); zero test residue in either protected database.
+  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 7 — Manual Browser Acceptance Verification & Final Ledger Seal. (Stage 7 execution remains strictly unauthorized until explicit owner instruction).

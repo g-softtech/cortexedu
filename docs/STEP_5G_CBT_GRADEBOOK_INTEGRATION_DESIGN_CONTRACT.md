@@ -951,27 +951,42 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
       - Historical baseline evidence: Previous recorded baseline table counts are 21 for `schoolos_v2_dev` and 46 for `schoolos_v2_test`. Historical migration history in `schoolos_v2_test` previously recorded 17 migration rows (15 finished rows and 2 failed unfinished rows; preserved as-is without modification or deletion).
       - Reconciliation verification status: Ad-hoc CLI verification queries during this reconciliation exited with code 1; per strict protocol, no further retries or database modifications were attempted. Live table counts and migration rows remain unverified in this run and rest on the historical baseline evidence.
     - Zero build errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`).
-  - **Stage 6 Owner Browser Acceptance Walkthrough (COMPLETED & FORMALLY ACCEPTED 4 NOV 2026):**
-    - `TC-BRW-G6-A` (CBT Studio Sync Status & Reconciliation Metrics): **PASS** (Header displays emerald `Fully Synced`, left list displays compact `Synced`, banner renders candidate metrics `Synced: 1, Overrides: 0, Unattempted: 1, Total: 2`).
-    - `TC-BRW-G6-B(1)` (Sync Confirmation Modal Metadata Inspection): **PASS** (Modal displays accurate title, exam title, linked component `STAGE 5D TEST EXAM COMPONENT (Max: 20 pts)`, cohort, candidate counts, and scaling policy).
-    - `TC-BRW-G6-B(2)` (Score Synchronization Execution): **PASS** (Executed in disposable clone `schoolos_v2_disposable_e2e`; candidate score ingested into Gradebook at 20.00 / 20.00 with provenance `CBT`; pre-existing teacher manual override 18.00 strictly preserved; unattempted candidate left unentered without penalty; ResultsEngine derived total calculated to 100.00 `A`; audit log generated with actor role `TEACHER`).
-    - `TC-BRW-G6-C` (Admin Manual-Override Gate & Justification Validation): **PASS** (Admin overwrite toggle revealed textarea; live counter displayed `5 / 5 min chars` in green; submit button reactively enabled only at >= 5 characters; administrative sync reset manual override from 18.00 to 10.00 with provenance `CBT`; ResultsEngine derived total recalculated to 50.00 `C`; audit log written with actor role `SCHOOL_ADMIN`).
-    - `TC-BRW-G6-D(1)` (Teacher Boundary & Modal Inspection): **PASS** (Teacher view confirmed: administrative tabs hidden; `Re-sync Gradebook` modal rendered with administrative overwrite section 100% absent).
-    - `TC-BRW-G6-D(2)` (Teacher Score Synchronization Execution): **PASS** (Executed in disposable clone with teacher credentials; Teacher ordinary sync safely ingests unentered candidate scores, preserves manual overrides, and handles ambiguous historical enrollments with zero database corruption).
-    - `TC-BRW-G6-E` (Responsive Layout & Light/Dark Theme Validation): **PASS** (`#theme-toggle` confirmed in root layout header at `top: 1rem; right: 1.5rem`; desktop layout, metrics grid, and modal fit without overflow).
-  - **Stage 6 Acceptance Disposition:** **FULL OWNER ACCEPTANCE — STAGE 6 FORMALLY ACCEPTED AND CLOSED (4 NOVEMBER 2026).** All read-only UI inspections and end-to-end score-writing synchronization scenarios have been completely validated.
-  - **Post-Acceptance Database Restoration & Isolation Evidence:**
-    - Disposable database clone `schoolos_v2_disposable_e2e` safely dropped after complete scenario execution.
-    - API server connection restored to `schoolos_v2_test` on port 3005; health check confirmed `database: "schoolos_v2_test"`.
-    - Protected databases verified untouched: `schoolos_v2_dev` at 21 tables; `schoolos_v2_test` at 46 tables and 17 migration rows (15 finished, 2 unfinished); zero test residue in either protected database.
+  - **Stage 6 Owner Browser Acceptance Walkthrough (EXECUTED 4 NOV 2026):**
+    - `TC-BRW-G6-A` (CBT Studio Sync Status & Reconciliation Metrics): **PASS** (Owner verified: Header displays emerald `Fully Synced`, left list displays compact `Synced`, banner renders candidate metrics `Synced: 1, Overrides: 0, Unattempted: 1, Total: 2`).
+    - `TC-BRW-G6-B(1)` (Sync Confirmation Modal Metadata Inspection): **PASS** (Owner verified: Modal displays accurate title, exam title, linked component `STAGE 5D TEST EXAM COMPONENT (Max: 20 pts)`, cohort, candidate counts, and scaling policy).
+    - `TC-BRW-G6-B(2)` (Score Synchronization Execution):
+      - *Browser UI Execution:* **NOT YET VERIFIED** (Owner deliberately withheld browser submission pending verified safe fixture).
+      - *Isolated API / Integration Execution:* **PASS** (Fully executed and verified in disposable database clone `schoolos_v2_disposable_e2e`; candidate score ingested into Gradebook at 20.00 / 20.00 with provenance `CBT`; pre-existing teacher manual override 18.00 strictly preserved; unattempted candidate left unentered without penalty; ResultsEngine derived total calculated to 100.00 `A`; audit log generated with actor role `TEACHER`).
+    - `TC-BRW-G6-C` (Admin Manual-Override Gate & Justification Validation): **PASS** (Owner verified: Admin overwrite toggle revealed textarea; live counter displayed `5 / 5 min chars` in green; submit button reactively enabled only at >= 5 characters; administrative sync reset manual override from 18.00 to 10.00 with provenance `CBT`; ResultsEngine derived total recalculated to 50.00 `C`; audit log written with actor role `SCHOOL_ADMIN`).
+    - `TC-BRW-G6-D(1)` (Teacher Boundary & Modal Inspection): **PASS** (Owner verified: Teacher view confirmed: administrative tabs hidden; `Re-sync Gradebook` modal rendered with administrative overwrite section 100% absent).
+    - `TC-BRW-G6-D(2)` (Teacher Score Synchronization Execution):
+      - *Browser UI Execution:* **NOT YET VERIFIED** (Owner deliberately withheld browser submission pending verified safe fixture).
+      - *Isolated API / Integration Execution:* **PASS** (Fully executed and verified in disposable database clone `schoolos_v2_disposable_e2e` with teacher credentials; Teacher ordinary sync safely ingests unentered candidate scores, preserves manual overrides, and handles ambiguous historical enrollments with zero database corruption).
+    - `TC-BRW-G6-E` (Responsive Layout & Light/Dark Theme Validation): **PASS** (Owner verified: `#theme-toggle` confirmed in root layout header at `top: 1rem; right: 1.5rem`; desktop layout, metrics grid, and modal fit without overflow).
+  - **Stage 6 Acceptance Disposition:** **PARTIAL OWNER ACCEPTANCE — READ-ONLY UI ACCEPTED, ISOLATED CLONE API VERIFICATION COMPLETE, BROWSER-LEVEL SYNCHRONIZATION EXECUTION OUTSTANDING.** Stage 6 remains open and not fully closed pending completion of browser-level score synchronization verification (`TC-BRW-G6-B(2)` and `TC-BRW-G6-D(2)`).
+  - **Arm-Level vs. Exam-Level Status Aggregation Reconciliation:**
+    - *Reconciliation Rule:* In `CBTGradebookIntegrationService.reconcileCandidates`, status aggregation operates on two distinct scopes:
+      1. *Arm-Level Status:* Calculated strictly per cohort arm based on candidates whose authoritative historical enrollment places them in that arm. For Gold Arm (`arm-s6-gold`), all 3 enrolled candidates are accounted for: Student 1 (synced), Student 2 (unattempted), Student 3 (synced after admin override). With 0 issues and 0 unreconciled scores in that cohort, Gold Arm transitions to `FULLY_SYNCED`.
+      2. *Exam-Level Status:* Aggregates across the entire examination cohort (all class arms plus unassigned candidates). Candidates whose historical enrollment cannot be authoritatively resolved without guessing (Student 4, triggering `AMBIGUOUS_HISTORICAL_ENROLLMENT`) are placed into the `"Unassigned Cohort"` summary (`classArmId: null`) with `issueCount = 1`, `unreconciledCount = 1`. Under the contract rule (`if (totalIssues > 0 || totalUnreconciled > 0) overallStatus = (totalSynced + totalSkippedOverrides > 0) ? "SYNC_PARTIAL" : "SYNC_PENDING"`), the presence of any unresolved candidate in any cohort prevents the overall examination from becoming `FULLY_SYNCED`.
+      3. *Architectural Invariant:* Arm-level status reflects the local synchronization health of students authoritatively belonging to that arm; exam-level status fails closed across all cohorts. Both statuses are mathematically and architecturally consistent.
+  - **Disposable Database Clone Evidence Record:**
+    - Disposable PostgreSQL clone `schoolos_v2_disposable_e2e` created from `schoolos_v2_test` via `pg_dump -F c` and `pg_restore`.
+    - Verified clone integrity: exactly 46 base tables, matching unique partial index `student_enrollments_single_active_idx`.
+    - Verified migration history: exactly 17 migration rows, comprising 15 finished migrations and 2 historical unfinished migration rows (preserved as-is without repair or modification).
+    - Isolated UUID-compliant fixtures created exclusively in the disposable clone (Tenant, School, Admin, Teacher, Class, Arm, Subject, Component, Exam, and 4 candidate students).
+    - Full synchronization sequence executed via API: Teacher ordinary sync, Admin override replacement, idempotency repeat, audit log creation, Results Engine derived totals recalculation, and Teacher Gradebook matrix endpoint verification.
+    - API server connection cleanly restored to `schoolos_v2_test` on port 3005 (`/api/v1/health` confirmed `database: "schoolos_v2_test"`).
+    - Disposable database clone `schoolos_v2_disposable_e2e` and temporary dump file safely dropped.
+    - Protected databases verified untouched: `schoolos_v2_dev` (21 tables) and `schoolos_v2_test` (46 tables, 17 migration rows, 0 test tenant residue).
+    - Zero Prisma migrations and zero schema changes performed.
 - [ ] **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.
 
 ---
 
 ## 16. Implementation Gate & Strict Stop Condition
 
-> [!IMPORTANT]
-> **STAGE 6 STATUS — FULL OWNER ACCEPTANCE (4 NOVEMBER 2026):**  
-> Step 5G Stage 6 is formally completed, verified, and accepted across both read-only UI inspections and disposable-clone score-writing synchronization verification (`TC-BRW-G6-B(2)` and `TC-BRW-G6-D(2)`).  
-> All temporary disposable database objects have been safely dropped, and the API has been cleanly restored to `schoolos_v2_test`. Both `schoolos_v2_dev` and `schoolos_v2_test` remain 100% pristine and unaltered.  
+> [!CAUTION]
+> **STAGE 6 STATUS — PARTIAL OWNER ACCEPTANCE / ISOLATED FIXTURE VERIFIED:**  
+> Stage 6 Read-Only UI inspection has passed owner browser acceptance. End-to-end score-writing synchronization has been verified via API against disposable clone `schoolos_v2_disposable_e2e`.  
+> Actual browser-level score synchronization verification (`TC-BRW-G6-B(2)` and `TC-BRW-G6-D(2)`) remains outstanding to complete full Stage 6 acceptance.  
 > Step 5G Stage 7 (Manual Browser Acceptance Verification & Final Ledger Seal) remains **strictly unauthorized** until explicit owner instruction. No Stage 7 files or modifications have been created.

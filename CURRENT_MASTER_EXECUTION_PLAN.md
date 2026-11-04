@@ -2638,7 +2638,12 @@ Following the formal closure of Step 5F, two distinct future work items are reco
       - **E9 Resolution Note:** E9 verified and confirmed PASS by owner after re-authenticating as Ada Lovelace (`ada.lovelace@schoolos.test`). The initial loading issue was caused by the student session being logged out. Normal operation resumed immediately upon logging back in: runner loaded authorized attempt, submitted answers, auto-graded, and persisted score upon page refresh (`status: SUBMITTED`, `submittedAt: 2026-11-02T12:28:42.786Z`).
       - **Group F (Security and Tenant Boundaries):** 3 PASS, 2 DEFERRED (F2, F4, F5 PASS; F1 DEFERRED for instruction phrasing clarification alongside future multi-school testing; F2 verified PASS by owner confirming expected security denial when School A1 admin attempted to access School A2 approval queue [DEF-CBT-02]; F3 DEFERRED due to missing Principal-only test identity without administrative delegations).
       - **Group G (Responsive Design and Usability):** 4 PASS, 0 DEFERRED (G1–G4 PASS, 100% pass rate).
-  - **Stage 5D Final Disposition:** **CLOSED WITH DEFERRED ITEMS** (39 PASS / 5 DEFERRED / 0 FAIL). Zero product defects identified. All 5 deferred items (`TC-BRW-A7`, `TC-BRW-B3`, `TC-BRW-E3`, `TC-BRW-F1`, `TC-BRW-F3`) are formally registered in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13.1 to be carried forward into the future dedicated Examination Access & Multi-Role Authorization Phase when role-specific and student test accounts are prepared.
+  - **Stage 5D Final Disposition:** **CLOSED WITH DEFERRED ITEMS** (39 PASS / 5 DEFERRED / 0 FAIL). Zero product defects identified. All 5 deferred items are formally registered in `docs/STEP_5F_STAGE_5_HARDENING_DESIGN_CONTRACT.md` Section 13.1 and `docs/STEP_5G_CBT_GRADEBOOK_INTEGRATION_DESIGN_CONTRACT.md` Section 12.3 to be carried forward into the future dedicated Examination Access & Multi-Role Authorization Phase when role-specific and student test accounts are prepared:
+      - `TC-BRW-A7`: Authoring Permissions & Cohort Scoping (second teacher with a different subject allocation).
+      - `TC-BRW-B3`: Policy Mutation Role Boundary (Principal-only account and a clarified multi-role approval walkthrough).
+      - `TC-BRW-E3`: Ineligible Student Access Rejection (an ineligible student cohort).
+      - `TC-BRW-F1`: School-Specific Administrative Scoping (school-specific A1 queue verification, with clearer instructions).
+      - `TC-BRW-F3`: Unauthorized Role Lifecycle Rejection (Principal-only authorization boundary).
   - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G — CBT-to-Gradebook Integration (AssessmentScore Auto-Ingestion & Calculation). Await explicit owner authorization before initiating Step 5G implementation.
 
   - **Step 5G: CBT-to-Gradebook Integration Architecture Review & Design Contract (REVISED & SEALED 2 NOV 2026):**
@@ -2846,7 +2851,8 @@ Following the formal closure of Step 5F, two distinct future work items are reco
         - Modal features role-aware administrative overwrite checkbox: visible only to administrators (`isAdmin: true`), strictly hidden for teachers.
         - Mandatory justification textarea requiring >= 5 trimmed characters with live counter and double-submission protection (disabled submit button and loading spinner during submission).
         - Human-friendly translation of backend error codes (`GRADEBOOK_LOCKED`, `COMPONENT_SCOPE_MISMATCH`, `AUTHOR_OR_ADMIN_REQUIRED`, `ADMIN_OVERRIDE_REQUIRED`, `OVERRIDE_REASON_REQUIRED`).
-      - **Full Automated Verification Ledger (148 / 148 Tests Passing Across 11 Suites):**
+      - **Selected Automated Verification Ledger (148 / 148 Tests Passing Across 11 Suites):**
+        - Note: This represents exhaustive regression across all 11 CBT and Gradebook targeted test suites, not a full monorepo run.
         - Dedicated Stage 6 Integration Suite (`apps/api/test/cbt-gradebook-stage6.integration.test.js`): **16/16 PASS** (100%).
         - Dedicated Stage 6 Frontend Suite (`apps/web/test/cbt-sync-ui.frontend.test.mjs`): **5/5 PASS** (100%).
         - Dedicated Stage 5 Integration Suite (`apps/api/test/cbt-gradebook-integration.e2e.test.js`): **24/24 PASS** (100%).
@@ -2858,6 +2864,7 @@ Following the formal closure of Step 5F, two distinct future work items are reco
         - Dedicated Security Suite (`apps/api/test/cbt-attempt-authorization.security.test.js`): **8/8 PASS** (100%).
         - Results Engine Unit Suite (`apps/api/test/results-engine.unit.test.js`): **9/9 PASS** (100%).
         - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS** (100%).
+        - **Multi-Arm Reconciliation Coverage Observation:** Stage 6 verified the arm summary aggregation contract on the primary cohort in the response payload structure and frontend banner (`CBTSyncResultBanner`), while dual-arm concurrent cohort isolation and transactional multi-arm isolation was proven and verified in Stages 1 and 5 (Stage 1 Test 11, Stage 5 Tests 19 & 21).
       - **Database Baseline Invariants:** `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
       - **Build Verification:** `pnpm --filter @schoolos/api build` and `pnpm --filter @schoolos/web exec tsc --noEmit` passed cleanly with 0 errors.
   - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 7 — Manual Browser Acceptance Verification & Final Ledger Seal. Await explicit owner review and approval before initiating Stage 7.

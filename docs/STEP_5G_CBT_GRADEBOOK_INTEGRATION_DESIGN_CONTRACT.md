@@ -754,6 +754,16 @@ An independent self-service workflow where an unassigned teacher can arbitrarily
 - **Append-Only Audit History:** Edits record `previousRemark`, `newRemark`, `actorUserId`, and timestamps.
 - **Relational Binding:** Scoped strictly to student enrollment, academic session, term, and school.
 
+### 12.3 Preserved Outstanding Deferred Browser Acceptance Register (Step 5F Stage 5D)
+As established by formal owner decision on 2 November 2026, the five deferred manual browser acceptance test cards from Step 5F Stage 5D remain strictly preserved and carried forward into the future dedicated Examination Access & Multi-Role Authorization Phase when role-specific identities and test environments are provisioned. They are not marked passed, replaced, or closed:
+1. **`TC-BRW-A7`**: Authoring Permissions & Cohort Scoping — second teacher with a different subject allocation.
+2. **`TC-BRW-B3`**: Policy Mutation Role Boundary — Principal-only account and a clarified multi-role approval walkthrough.
+3. **`TC-BRW-E3`**: Ineligible Student Access Rejection — an ineligible student cohort.
+4. **`TC-BRW-F1`**: School-Specific Administrative Scoping — school-specific A1 queue verification, with clearer instructions.
+5. **`TC-BRW-F3`**: Unauthorized Role Lifecycle Rejection — Principal-only authorization boundary.
+
+All corresponding backend authorization guards (`PRIMARY_TEACHER_ASSIGNMENT_REQUIRED`, `ADMINISTRATIVE_AUTHORITY_REQUIRED`, `WRONG_CLASS_COHORT`, `UserSchoolAccess`) remain enforced in production code.
+
 ---
 
 ## 13. Schema & Migration Decision
@@ -934,7 +944,8 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
   - **Automated Verification:**
     - Dedicated Stage 6 integration test suite (`apps/api/test/cbt-gradebook-stage6.integration.test.js`): **16/16 PASS** (100%).
     - Dedicated Stage 6 frontend component & logic suite (`apps/web/test/cbt-sync-ui.frontend.test.mjs`): **5/5 PASS** (100%).
-    - Full regression battery: **148/148 PASS** across all 11 test suites.
+    - Selected regression battery: **148/148 PASS** across 11 targeted test suites (16 Stage 6 Integration + 5 Stage 6 Frontend + 24 Stage 5 E2E + 15 Stage 4 + 15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale). Note: this represents exhaustive regression across all 11 CBT-to-Gradebook suites, not a whole-monorepo run.
+    - Multi-arm reconciliation coverage observation: Stage 6 verified the arm summary aggregation contract on the primary cohort in the response payload structure and frontend banner (`CBTSyncResultBanner`), while dual-arm concurrent cohort isolation and transactional multi-arm isolation was proven and verified in Stages 1 and 5 (Stage 1 Test 11, Stage 5 Tests 19 & 21).
     - Database safety verified: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables; 0 migrations.
     - Zero build errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`).
 - [ ] **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.

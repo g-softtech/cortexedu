@@ -2865,6 +2865,9 @@ Following the formal closure of Step 5F, two distinct future work items are reco
         - Results Engine Unit Suite (`apps/api/test/results-engine.unit.test.js`): **9/9 PASS** (100%).
         - Grading Scale Unit Suite (`apps/api/test/grading-scale-validation.unit.test.js`): **12/12 PASS** (100%).
         - **Multi-Arm Reconciliation Coverage Observation:** Stage 6 verified the arm summary aggregation contract on the primary cohort in the response payload structure and frontend banner (`CBTSyncResultBanner`), while dual-arm concurrent cohort isolation and transactional multi-arm isolation was proven and verified in Stages 1 and 5 (Stage 1 Test 11, Stage 5 Tests 19 & 21).
-      - **Database Baseline Invariants:** `schoolos_v2_dev` strictly preserved at 21 tables; `schoolos_v2_test` at 46 tables; 0 schema migrations.
+      - **Database Baseline Evidence & Verification Status:**
+        - *Zero Schema Alterations:* `packages/database/prisma/schema.prisma` has not been altered; zero new Prisma migration files have been created.
+        - *Historical Baseline Evidence:* Previously recorded baseline table counts are 21 tables for `schoolos_v2_dev` and 46 tables for `schoolos_v2_test`. The known historical migration record in `schoolos_v2_test` contains 17 migration rows (15 finished, 2 failed unfinished rows; preserved as-is without alteration).
+        - *Reconciliation Run Status:* Ad-hoc script-based database table count and migration verification commands attempted during this reconciliation exited with code 1 (Node module resolution in execution environment). Rather than modifying database contents or retrying commands, live table counts and migration rows remain unverified in this reconciliation run and rely on the prior recorded baseline evidence.
       - **Build Verification:** `pnpm --filter @schoolos/api build` and `pnpm --filter @schoolos/web exec tsc --noEmit` passed cleanly with 0 errors.
   - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 7 — Manual Browser Acceptance Verification & Final Ledger Seal. Await explicit owner review and approval before initiating Stage 7.

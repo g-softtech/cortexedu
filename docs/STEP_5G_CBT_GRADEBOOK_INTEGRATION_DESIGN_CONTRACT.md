@@ -946,7 +946,10 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
     - Dedicated Stage 6 frontend component & logic suite (`apps/web/test/cbt-sync-ui.frontend.test.mjs`): **5/5 PASS** (100%).
     - Selected regression battery: **148/148 PASS** across 11 targeted test suites (16 Stage 6 Integration + 5 Stage 6 Frontend + 24 Stage 5 E2E + 15 Stage 4 + 15 Stage 3 + 11 Stage 2 + 13 Stage 1 + 20 Gradebook Unit + 8 Security + 9 Results Engine + 12 Grading Scale). Note: this represents exhaustive regression across all 11 CBT-to-Gradebook suites, not a whole-monorepo run.
     - Multi-arm reconciliation coverage observation: Stage 6 verified the arm summary aggregation contract on the primary cohort in the response payload structure and frontend banner (`CBTSyncResultBanner`), while dual-arm concurrent cohort isolation and transactional multi-arm isolation was proven and verified in Stages 1 and 5 (Stage 1 Test 11, Stage 5 Tests 19 & 21).
-    - Database safety verified: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 46 tables; 0 migrations.
+    - Database baseline evidence & verification status:
+      - Schema stability: `packages/database/prisma/schema.prisma` is completely unmodified; zero migrations have been generated.
+      - Historical baseline evidence: Previous recorded baseline table counts are 21 for `schoolos_v2_dev` and 46 for `schoolos_v2_test`. Historical migration history in `schoolos_v2_test` previously recorded 17 migration rows (15 finished rows and 2 failed unfinished rows; preserved as-is without modification or deletion).
+      - Reconciliation verification status: Ad-hoc CLI verification queries during this reconciliation exited with code 1; per strict protocol, no further retries or database modifications were attempted. Live table counts and migration rows remain unverified in this run and rest on the historical baseline evidence.
     - Zero build errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`).
 - [ ] **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.
 

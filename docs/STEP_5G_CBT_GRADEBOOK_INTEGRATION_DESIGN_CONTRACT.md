@@ -951,6 +951,15 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
       - Historical baseline evidence: Previous recorded baseline table counts are 21 for `schoolos_v2_dev` and 46 for `schoolos_v2_test`. Historical migration history in `schoolos_v2_test` previously recorded 17 migration rows (15 finished rows and 2 failed unfinished rows; preserved as-is without modification or deletion).
       - Reconciliation verification status: Ad-hoc CLI verification queries during this reconciliation exited with code 1; per strict protocol, no further retries or database modifications were attempted. Live table counts and migration rows remain unverified in this run and rest on the historical baseline evidence.
     - Zero build errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`).
+  - **Stage 6 Owner Browser Acceptance Walkthrough (EXECUTED 4 NOV 2026):**
+    - `TC-BRW-G6-A` (CBT Studio Sync Status & Reconciliation Metrics): **PASS** (Header displays emerald `Fully Synced`, left list displays compact `Synced`, banner renders candidate metrics `Synced: 1, Overrides: 0, Unattempted: 1, Total: 2`).
+    - `TC-BRW-G6-B(1)` (Sync Confirmation Modal Metadata Inspection): **PASS** (Modal displays accurate title, exam title, linked component `STAGE 5D TEST EXAM COMPONENT (Max: 20 pts)`, cohort, candidate counts, and scaling policy).
+    - `TC-BRW-G6-B(2)` (Score Synchronization Execution): **BLOCKED** (Withheld to prevent unverified Gradebook score mutation; `no verified safe synchronization fixture`).
+    - `TC-BRW-G6-C` (Admin Manual-Override Gate & Justification Validation): **PASS** (Admin overwrite toggle revealed textarea; live counter displayed `5 / 5 min chars` in green; submit button reactively enabled only at >= 5 characters).
+    - `TC-BRW-G6-D(1)` (Teacher Boundary & Modal Inspection): **PASS** (Teacher view confirmed: administrative tabs hidden; `Re-sync Gradebook` modal rendered with administrative overwrite section 100% absent).
+    - `TC-BRW-G6-D(2)` (Teacher Score Synchronization Execution): **BLOCKED** (Withheld to prevent unverified Gradebook score mutation; `no verified safe teacher fixture`).
+    - `TC-BRW-G6-E` (Responsive Layout & Light/Dark Theme Validation): **PASS** (`#theme-toggle` confirmed in root layout header at `top: 1rem; right: 1.5rem`; desktop layout, metrics grid, and modal fit without overflow).
+  - **Stage 6 Acceptance Disposition:** **PARTIAL OWNER ACCEPTANCE — READ-ONLY UI ACCEPTED, END-TO-END SYNCHRONIZATION BROWSER VERIFICATION OUTSTANDING.** Stage 6 remains open and not fully closed pending completion of the two blocked synchronization checks in a dedicated isolated fixture.
 - [ ] **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.
 
 ---
@@ -958,7 +967,7 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
 ## 16. Implementation Gate & Strict Stop Condition
 
 > [!CAUTION]
-> **STAGE 6 COMPLETE — STOP CONDITION:**  
-> Stage 6 (CBT Studio Sync Status Indicators, Reconciliation Breakdown & Manual Synchronization Interface) is complete, verified, and sealed.  
-> Stage 7 (Manual Browser Acceptance Verification & Final Ledger Seal) remains **strictly unauthorized** until the project owner reviews the Stage 6 report, performs manual browser verification, and explicitly authorizes Stage 7.  
+> **STAGE 6 STATUS — PARTIAL OWNER ACCEPTANCE / ISOLATED FIXTURE READINESS:**  
+> Stage 6 Read-Only UI inspection has passed owner browser acceptance. End-to-end score-writing synchronization browser verification (`TC-BRW-G6-B(2)` and `TC-BRW-G6-D(2)`) remains outstanding pending establishment of a verified safe, isolated test tenant fixture.  
+> Stage 7 (Manual Browser Acceptance Verification & Final Ledger Seal) remains **strictly unauthorized** until the project owner reviews the fixture readiness report, authorizes fixture seeding, and completes end-to-end synchronization acceptance.  
 > No Stage 7 files or modifications have been created.

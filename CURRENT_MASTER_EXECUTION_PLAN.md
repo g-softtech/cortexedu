@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Owner Browser Acceptance Walkthrough Complete (G6-A, G6-B(1), G6-B(2), G6-C, G6-D(1), G6-D(2), G6-E ALL PASS); Next Authorized Milestone: Priority 2 — Five Deferred Step 5D Acceptance Obligations Pending Explicit Owner Instruction
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Next Authorized Milestone: Priority 3 (Post-Step-5G Gradebook Requirements) Pending Explicit Owner Instruction
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2936,14 +2936,14 @@ Following the formal closure of Step 5F, two distinct future work items are reco
 Following the formal completion and seal of Step 5G, the subsequent execution sequence is strictly ordered as follows:
 
 1. **PRIORITY 1 (SEALED):** Step 5G — CBT-to-Gradebook Integration (Stages 1 through 7) — **COMPLETE & CLOSED (5 November 2026)**.
-2. **PRIORITY 2 (NEXT AUTHORIZED ROADMAP MILESTONE):** Five Deferred Step 5D Browser Acceptance Obligations:
-   - `TC-BRW-A7`: Authoring Permissions & Cohort Scoping (second teacher with different subject allocation).
-   - `TC-BRW-B3`: Policy Mutation Role Boundary (Principal-only account and clarified multi-role approval walkthrough).
-   - `TC-BRW-E3`: Ineligible Student Access Rejection (ineligible student cohort access rejection).
-   - `TC-BRW-F1`: School-Specific Administrative Scoping (school-specific A1 queue verification).
-   - `TC-BRW-F3`: Unauthorized Role Lifecycle Rejection (Principal-only authorization boundary).
-   - *Constraint:* Strict acceptance-only scope using original definitions; Step 5D.3 and Step 5D.4 remain strictly prohibited.
-3. **PRIORITY 3 (DEFERRED PENDING PRIORITY 2 COMPLETION):** Post-Step-5G Gradebook Requirements:
+2. **PRIORITY 2 (SEALED):** Five Deferred Step 5D Browser Acceptance Obligations — **100% COMPLETE & VERIFIED (5 November 2026)**:
+   - `TC-BRW-A7`: Authoring Permissions & Cohort Scoping (second teacher with different subject allocation) — **PASS** (Screenshot: `TC_BRW_A7_unassigned_teacher_rejected.png`).
+   - `TC-BRW-B3`: Policy Mutation Role Boundary (Teacher/Principal denied; School Admin A1 updated policy to `REQUIRE_APPROVAL` with DB persistence) — **PASS** (Screenshots: `TC_BRW_B3_01_teacher_settings_denied.png`, `TC_BRW_B3_02_principal_settings_denied.png`, `TC_BRW_B3_03_admin_policy_updated.png`).
+   - `TC-BRW-E3`: Ineligible Student Access Rejection (SS2 candidate attempting SS1 exam rejected with HTTP 403 `WRONG_CLASS_COHORT`) — **PASS** (Screenshot: `TC_BRW_E3_ineligible_student_rejected.png`).
+   - `TC-BRW-F1`: School-Specific Administrative Scoping (School A1 queue verified with pending exam and admin controls) — **PASS** (Screenshot: `TC_BRW_F1_school_admin_queue.png`).
+   - `TC-BRW-F3`: Unauthorized Role Lifecycle Rejection (Principal nav hidden, direct queue access denied, direct lifecycle API mutations rejected with HTTP 403 `ADMINISTRATIVE_AUTHORITY_REQUIRED`) — **PASS** (Screenshot: `TC_BRW_F3_principal_queue_denied.png`).
+   - *Verification Mode:* Genuine headless Chrome DevTools Protocol walkthrough on port 9333 against disposable PostgreSQL clone `schoolos_v2_disposable_p2`; teardown dropped disposable database with zero residue in protected databases `schoolos_v2_dev` (21 tables) and `schoolos_v2_test` (46 tables, 17 migrations).
+3. **PRIORITY 3 (NEXT AUTHORIZED ROADMAP MILESTONE):** Post-Step-5G Gradebook Requirements (Pending Explicit Owner Instruction):
    - **3A. Paper Examination & Manual Score Entry:** School-authorized paper examination workflow, score provenance, audit logging, and hybrid manual/CBT score contributions.
    - **3B. School-Branded Report Cards:** Tenant/school-specific branding, logos, color schemes, and student academic result cards.
    - **3C. Individualized Student Performance Comments:** Evidence-based, personalized student performance remarks with authorized review workflow.

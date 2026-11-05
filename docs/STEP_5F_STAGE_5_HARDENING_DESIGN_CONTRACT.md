@@ -800,10 +800,13 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Sign in as Teacher B.
   2. Attempt to open Teacher A's examination studio URL (`/dashboard/cbt/[examId]`).
 - **Expected Result:** Access is rejected with HTTP 403 Forbidden or redirects with an authorization error banner. Unassigned teachers cannot view or edit exams outside their teaching allocations.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: DEFERRED)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  DEFERRED — Deferred by owner decision on 2 November 2026 to future Examination Access phase. Reason: Owner had access to single teacher dev account (Gbemisola Jayeoba); multi-teacher cohort-scoping negative test deferred until role-specific test identities are prepared in that phase. Backend scoping enforced via active assignments.
+  Verified PASS via Priority 2 automated browser acceptance on 5 November 2026.
+  Teacher B (Chemistry assignment only) signed in and accessed /dashboard/cbt/exams.
+  Exam list strictly omitted Teacher A's Physics draft examination. Direct access attempt to Teacher A's examination returned HTTP 403 Forbidden ("You are not authorized to view this exam.").
+  Captured screenshot: TC_BRW_A7_unassigned_teacher_rejected.png.
   ```
 
 ---
@@ -855,10 +858,14 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   2. Sign in as Principal; attempt to mutate policy to `REQUIRE_APPROVAL`.
   3. Sign in as School Administrator; update policy to `REQUIRE_APPROVAL`.
 - **Expected Result:** Teacher access is blocked (link hidden / 403 Forbidden). Principal alone is denied administrative policy mutation (DEF-AUTH-01). School Administrator successfully updates policy to `REQUIRE_APPROVAL`.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: DEFERRED)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  DEFERRED — Deferred by owner decision on 2 November 2026 to future Examination Access phase. Reason: Walkthrough instruction phrasing and missing Principal-only dev account without administrative delegations; deferred until role-specific test identities are prepared in that phase. Backend DEF-AUTH-01 policy guard enforced.
+  Verified PASS via Priority 2 automated browser acceptance on 5 November 2026.
+  Sequential role boundary verified:
+  1. Teacher A accessed /dashboard/cbt/settings: Rendered "Administrative Authority Required" panel (TC_BRW_B3_01_teacher_settings_denied.png).
+  2. Principal accessed /dashboard/cbt/settings: Rendered "Administrative Authority Required" panel; direct PUT policy rejected with HTTP 403 Forbidden (TC_BRW_B3_02_principal_settings_denied.png).
+  3. School Administrator A1 accessed /dashboard/cbt/settings: Loaded settings controls, selected REQUIRE_APPROVAL, saved successfully; UI displayed "APPROVAL REQUIRED" badge and database confirmed CBTSchoolConfig.publishingPolicy = 'REQUIRE_APPROVAL' (TC_BRW_B3_03_admin_policy_updated.png).
   ```
 
 ---
@@ -1172,10 +1179,13 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 - **Actions:**
   1. Ineligible candidate attempts to access attempt session or start sitting on mismatched exam.
 - **Expected Result:** Access rejected with HTTP 403 Forbidden (`WRONG_CLASS_COHORT` or `INACTIVE_STUDENT`). Runner displays clear access-denied message.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: DEFERRED)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  DEFERRED — Deferred by owner decision on 2 November 2026 to future Examination Access phase. Reason: Exactly one eligible student test account (Ada Lovelace, SS1 Gold) and matching exam cohort were provisioned; negative test with ineligible student cohort deferred until eligible/ineligible student test identities are prepared in that phase. Backend cohort enrollment checks enforced.
+  Verified PASS via Priority 2 automated browser acceptance on 5 November 2026.
+  Ineligible student candidate (enrolled in SS2 Silver Arm) signed in and viewed /dashboard/cbt.
+  Attempt to start published exam authored for SS1 Gold Arm was rejected with HTTP 403 Forbidden (WRONG_CLASS_COHORT: "Student is enrolled in a different grade/class level than this examination.").
+  Captured screenshot: TC_BRW_E3_ineligible_student_rejected.png.
   ```
 
 ---
@@ -1312,10 +1322,13 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 - **Actions:**
   1. Sign in and open Approval Queue for School A1.
 - **Expected Result:** Approval queue displays examinations for School A1 with full administrative authority (`200 OK`).
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: DEFERRED)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  DEFERRED — Deferred by owner decision on 2 November 2026 to future Examination Access phase. Reason: User walkthrough instruction phrasing clarification; deferred to be re-verified alongside multi-school administrative access checks in that phase. Backend UserSchoolAccess scoping enforced.
+  Verified PASS via Priority 2 automated browser acceptance on 5 November 2026.
+  School Admin A1 signed in and opened /dashboard/cbt/approvals.
+  Approval queue displayed pending examination for School A1 ("SS1 Physics Mid-Term Examination (Pending Approval)") with administrative action controls (Approve, Return, Inspect).
+  Captured screenshot: TC_BRW_F1_school_admin_queue.png.
   ```
 
 ---
@@ -1346,10 +1359,15 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
   1. Sign in as Principal.
   2. Inspect navigation options and attempt to access administrative queues or policy settings.
 - **Expected Result:** Administrative queues and settings links are hidden. Direct endpoint calls return HTTP 403 Forbidden (`ADMINISTRATIVE_AUTHORITY_REQUIRED`). DEF-AUTH-01 resolution confirmed.
-- **Verification Status:** `[ ] PASS   [ ] FAIL   (Status: DEFERRED)`
+- **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  DEFERRED — Deferred by owner decision on 2 November 2026 to future Examination Access phase. Reason: Missing Principal-only test identity without administrative privileges; deferred until role-specific test identities are prepared in that phase. Backend DEF-AUTH-01 administrative authority guard enforced.
+  Verified PASS via Priority 2 automated browser acceptance on 5 November 2026.
+  Principal (role PRINCIPAL without administrative delegations) signed in:
+  1. /dashboard/cbt navigation: Approvals and Policy buttons were completely hidden (DEF-AUTH-01).
+  2. Direct navigation to /dashboard/cbt/approvals: Rendered "Administrative Authority Required" panel.
+  3. Direct lifecycle mutation API calls (POST /approve, POST /return): Rejected with HTTP 403 Forbidden (ADMINISTRATIVE_AUTHORITY_REQUIRED).
+  Captured screenshot: TC_BRW_F3_principal_queue_denied.png.
   ```
 
 ---
@@ -1461,17 +1479,17 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 
 ---
 
-### 13.1 Stage 5D Deferred Acceptance Items Register (Carried Forward to Future Examination Access Phase)
+### 13.1 Stage 5D Acceptance Obligations Resolution (Resolved in Priority 2 — 5 November 2026)
 
-By formal decision of the project owner on 2 November 2026, Stage 5D manual browser acceptance is formally closed with **39 PASS, 5 DEFERRED, 0 FAIL (44 total cards)**. The five deferred test cards are recorded below with their exact acceptance objectives, deferral justifications, and mandatory acceptance requirements for the future **Examination Access & Multi-Role Authorization Phase**:
+Originally deferred on 2 November 2026 due to environment test-account provisioning prerequisites, all five deferred browser acceptance items were **formally executed and verified on 5 November 2026 under Priority 2**, bringing the Stage 5D browser acceptance ledger to **44 PASS, 0 DEFERRED, 0 FAIL (44 total cards)**.
 
-| Card ID | Card Title & Area | Status | Deferral Justification & Operational Reason | Future Phase Acceptance Requirements |
+| Card ID | Card Title & Area | Status | Verification & Resolution Evidence | Captured Artifact Screenshot |
 | :--- | :--- | :---: | :--- | :--- |
-| **`TC-BRW-A7`** | Authoring Permissions & Cohort Scoping (Area A) | **DEFERRED** | A single teacher development account was provisioned in the running environment; testing cohort-scoping rejection requires two teacher profiles with disjoint cohort assignments. | Prepare multiple teacher identities with distinct teaching allocations; verify negative authoring access (HTTP 403 / UI error banner). |
-| **`TC-BRW-B3`** | Policy Mutation Role Boundary (Area B) | **DEFERRED** | Walkthrough instructions required sequential multi-role execution, and no Principal-only test identity without administrative delegations was configured. | Provide explicit multi-role walkthrough steps; verify Principal alone is denied CBT policy mutation (DEF-AUTH-01). |
-| **`TC-BRW-E3`** | Ineligible Student Access Rejection (Area E) | **DEFERRED** | Single candidate test account (Ada Lovelace, SS1 Gold) and single matching exam cohort provisioned; negative test requires an ineligible student cohort. | Prepare eligible and ineligible student identities across distinct class/arm cohorts; verify runner rejection (HTTP 403 `WRONG_CLASS_COHORT`). |
-| **`TC-BRW-F1`** | School-Specific Administrative Scoping (Area F) | **DEFERRED** | Phrasing clarification in manual walkthrough instruction; deferred to be executed alongside multi-school administrative verification. | Re-verify School A1 administrative queue visibility with explicit, simplified instructions. |
-| **`TC-BRW-F3`** | Unauthorized Role Lifecycle Rejection (Area F) | **DEFERRED** | No Principal-only test identity without administrative delegations was configured in the development test-account mechanism. | Provision Principal-only identity (possessing role `PRINCIPAL` without `SCHOOL_ADMIN`); verify administrative queues and settings are hidden / 403 Forbidden (DEF-AUTH-01). |
+| **`TC-BRW-A7`** | Authoring Permissions & Cohort Scoping (Area A) | **PASSED** | Teacher B (assigned to Chemistry only) signed in; Teacher A's Physics draft exam was strictly unlisted; direct API attempt returned HTTP 403 Forbidden ("You are not authorized to view this exam."). | [TC_BRW_A7_unassigned_teacher_rejected.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_A7_unassigned_teacher_rejected.png) |
+| **`TC-BRW-B3`** | Policy Mutation Role Boundary (Area B) | **PASSED** | Teacher A and Principal alone rendered "Administrative Authority Required"; direct PUT rejected with HTTP 403; School Admin A1 updated policy to `REQUIRE_APPROVAL` with confirmed DB persistence. | [TC_BRW_B3_01_teacher_settings_denied.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_B3_01_teacher_settings_denied.png)<br>[TC_BRW_B3_02_principal_settings_denied.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_B3_02_principal_settings_denied.png)<br>[TC_BRW_B3_03_admin_policy_updated.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_B3_03_admin_policy_updated.png) |
+| **`TC-BRW-E3`** | Ineligible Student Access Rejection (Area E) | **PASSED** | Candidate enrolled in SS2 Silver Arm attempted to start sitting for SS1 Gold Arm exam; rejected with HTTP 403 Forbidden (`WRONG_CLASS_COHORT: Student is enrolled in a different grade/class level than this examination.`). | [TC_BRW_E3_ineligible_student_rejected.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_E3_ineligible_student_rejected.png) |
+| **`TC-BRW-F1`** | School-Specific Administrative Scoping (Area F) | **PASSED** | School Admin A1 opened `/dashboard/cbt/approvals`; queue displayed pending examination for School A1 with administrative action controls (Approve, Return, Inspect). | [TC_BRW_F1_school_admin_queue.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_F1_school_admin_queue.png) |
+| **`TC-BRW-F3`** | Unauthorized Role Lifecycle Rejection (Area F) | **PASSED** | Principal-only identity: Approvals and Policy buttons hidden in CBT nav; direct queue access rendered "Administrative Authority Required"; lifecycle approve API returned HTTP 403 Forbidden (`ADMINISTRATIVE_AUTHORITY_REQUIRED`). | [TC_BRW_F3_principal_queue_denied.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_F3_principal_queue_denied.png) |
 
 > [!IMPORTANT]
 > **Mandatory Security Guarantee:** The deferral of these five manual browser checks does **NOT** weaken backend security, cohort scoping, or tenant isolation. All corresponding backend authorization guards (`PRIMARY_TEACHER_ASSIGNMENT_REQUIRED`, `ADMINISTRATIVE_AUTHORITY_REQUIRED`, `WRONG_CLASS_COHORT`, `UserSchoolAccess`) remain fully active in production code and verified by the automated test suite (197/197 passing tests across 12 files).

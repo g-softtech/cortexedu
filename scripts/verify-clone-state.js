@@ -83,8 +83,8 @@ async function main() {
     console.log({
       student: `${a.student.firstName} ${a.student.lastName}`,
       actorRole: a.actorRole,
-      previousScore: Number(a.previousScore),
-      newScore: Number(a.newScore),
+      previousScore: a.previousScore !== null ? Number(a.previousScore) : null,
+      newScore: a.newScore !== null ? Number(a.newScore) : null,
       reason: a.reason,
     });
   }

@@ -861,11 +861,12 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 - **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Verified PASS via Priority 2 automated browser acceptance on 5 November 2026.
+  Verified PASS via Priority 2 automated browser acceptance and reconciliation on 5 November 2026.
   Sequential role boundary verified:
   1. Teacher A accessed /dashboard/cbt/settings: Rendered "Administrative Authority Required" panel (TC_BRW_B3_01_teacher_settings_denied.png).
   2. Principal accessed /dashboard/cbt/settings: Rendered "Administrative Authority Required" panel; direct PUT policy rejected with HTTP 403 Forbidden (TC_BRW_B3_02_principal_settings_denied.png).
   3. School Administrator A1 accessed /dashboard/cbt/settings: Loaded settings controls, selected REQUIRE_APPROVAL, saved successfully; UI displayed "APPROVAL REQUIRED" badge and database confirmed CBTSchoolConfig.publishingPolicy = 'REQUIRE_APPROVAL' (TC_BRW_B3_03_admin_policy_updated.png).
+  4. Dual-Role Principal + School Admin (holding both PRINCIPAL and SCHOOL_ADMIN) accessed /dashboard/cbt/settings: Loaded settings canvas, mutated policy to REQUIRE_APPROVAL, saved successfully with HTTP 200 and verified DB persistence (TC_BRW_B3_04_dual_role_principal_admin_allowed.png), confirming DEF-AUTH-01 multi-role boundary resolution.
   ```
 
 ---
@@ -1325,10 +1326,12 @@ Sub-Stages 5A (**Multi-Tenant Penetration Suite**), 5B (**Concurrency & Resilien
 - **Verification Status:** `[x] PASS   [ ] FAIL   (Status: PASSED)`
 - **Owner Notes & Evidence:**
   ```text
-  Verified PASS via Priority 2 automated browser acceptance on 5 November 2026.
-  School Admin A1 signed in and opened /dashboard/cbt/approvals.
-  Approval queue displayed pending examination for School A1 ("SS1 Physics Mid-Term Examination (Pending Approval)") with administrative action controls (Approve, Return, Inspect).
-  Captured screenshot: TC_BRW_F1_school_admin_queue.png.
+  Verified PASS via Priority 2 automated browser acceptance and reconciliation on 5 November 2026.
+  1. School Admin A1 signed in and opened /dashboard/cbt/approvals for School A1.
+  2. UI verified: Page displayed clear governance instructions ("Independent administrative governance for candidate computer-based examinations • Reconciliation Academy Alpha").
+  3. Isolation verified: Approval queue contained School A1 pending exam ("SS1 Physics Mid-Term (School A1 Pending)") and strictly excluded School A2 pending exam ("SS1 Chemistry Mid-Term (School A2 Pending)").
+  4. Backend authorization verified: Direct API request for School A1 queue returned HTTP 200 (1 item); direct API request attempting to query School A2 queue returned HTTP 403 Forbidden ("No active staff profile or school access found for this school.").
+  Captured screenshot: TC_BRW_F1_school_a1_isolated_queue.png.
   ```
 
 ---
@@ -1486,9 +1489,9 @@ Originally deferred on 2 November 2026 due to environment test-account provision
 | Card ID | Card Title & Area | Status | Verification & Resolution Evidence | Captured Artifact Screenshot |
 | :--- | :--- | :---: | :--- | :--- |
 | **`TC-BRW-A7`** | Authoring Permissions & Cohort Scoping (Area A) | **PASSED** | Teacher B (assigned to Chemistry only) signed in; Teacher A's Physics draft exam was strictly unlisted; direct API attempt returned HTTP 403 Forbidden ("You are not authorized to view this exam."). | [TC_BRW_A7_unassigned_teacher_rejected.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_A7_unassigned_teacher_rejected.png) |
-| **`TC-BRW-B3`** | Policy Mutation Role Boundary (Area B) | **PASSED** | Teacher A and Principal alone rendered "Administrative Authority Required"; direct PUT rejected with HTTP 403; School Admin A1 updated policy to `REQUIRE_APPROVAL` with confirmed DB persistence. | [TC_BRW_B3_01_teacher_settings_denied.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_B3_01_teacher_settings_denied.png)<br>[TC_BRW_B3_02_principal_settings_denied.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_B3_02_principal_settings_denied.png)<br>[TC_BRW_B3_03_admin_policy_updated.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_B3_03_admin_policy_updated.png) |
+| **`TC-BRW-B3`** | Policy Mutation Role Boundary (Area B) | **PASSED** | Teacher A and Principal alone rendered "Administrative Authority Required"; direct PUT rejected with HTTP 403; School Admin A1 and Dual-Role Principal+Admin updated policy to `REQUIRE_APPROVAL` with confirmed DB persistence. | [TC_BRW_B3_01_teacher_settings_denied.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_B3_01_teacher_settings_denied.png)<br>[TC_BRW_B3_02_principal_settings_denied.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_B3_02_principal_settings_denied.png)<br>[TC_BRW_B3_03_admin_policy_updated.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_B3_03_admin_policy_updated.png)<br>[TC_BRW_B3_04_dual_role_principal_admin_allowed.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_B3_04_dual_role_principal_admin_allowed.png) |
 | **`TC-BRW-E3`** | Ineligible Student Access Rejection (Area E) | **PASSED** | Candidate enrolled in SS2 Silver Arm attempted to start sitting for SS1 Gold Arm exam; rejected with HTTP 403 Forbidden (`WRONG_CLASS_COHORT: Student is enrolled in a different grade/class level than this examination.`). | [TC_BRW_E3_ineligible_student_rejected.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_E3_ineligible_student_rejected.png) |
-| **`TC-BRW-F1`** | School-Specific Administrative Scoping (Area F) | **PASSED** | School Admin A1 opened `/dashboard/cbt/approvals`; queue displayed pending examination for School A1 with administrative action controls (Approve, Return, Inspect). | [TC_BRW_F1_school_admin_queue.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_F1_school_admin_queue.png) |
+| **`TC-BRW-F1`** | School-Specific Administrative Scoping (Area F) | **PASSED** | School Admin A1 opened `/dashboard/cbt/approvals` for School A1: Queue displayed clear instructions and listed School A1 pending exam while strictly excluding School A2 pending exam; backend cross-school API query rejected with HTTP 403. | [TC_BRW_F1_school_admin_queue.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_F1_school_admin_queue.png)<br>[TC_BRW_F1_school_a1_isolated_queue.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_F1_school_a1_isolated_queue.png) |
 | **`TC-BRW-F3`** | Unauthorized Role Lifecycle Rejection (Area F) | **PASSED** | Principal-only identity: Approvals and Policy buttons hidden in CBT nav; direct queue access rendered "Administrative Authority Required"; lifecycle approve API returned HTTP 403 Forbidden (`ADMINISTRATIVE_AUTHORITY_REQUIRED`). | [TC_BRW_F3_principal_queue_denied.png](file:///C:/Users/gbemi/.gemini/antigravity/brain/5b67e175-36f1-413f-a3db-a8b62c7f0a04/TC_BRW_F3_principal_queue_denied.png) |
 
 > [!IMPORTANT]

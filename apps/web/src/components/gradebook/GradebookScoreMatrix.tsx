@@ -165,11 +165,19 @@ export function GradebookScoreMatrix({
   const [bulkSelectedComponent, setBulkSelectedComponent] = useState<AssessmentComponentHeader | null>(null);
   const [bulkInitialText, setBulkInitialText] = useState<string>('');
   const [bulkStartIndex, setBulkStartIndex] = useState<number>(0);
-  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  const [bulkNotice, setBulkNotice] = useState<{
+    text: string;
+    isSaving: boolean;
+    isSuccess: boolean;
+    isError: boolean;
+  } | null>(null);
 
-  // Debounce ref
+  // Debounce and Autosave Queue Refs
   const dirtyKeysRef = useRef<Set<string>>(new Set());
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const isSavingRef = useRef<boolean>(false);
+  const saveQueuedRef = useRef<boolean>(false);
+  const bulkOperationRef = useRef<{ count: number } | null>(null);
 
   // Fetch Matrix
   const fetchMatrix = useCallback(async () => {
@@ -239,6 +247,11 @@ export function GradebookScoreMatrix({
 
   // Execute Autosave
   const triggerAutosave = useCallback(async () => {
+    if (isSavingRef.current) {
+      saveQueuedRef.current = true;
+      return;
+    }
+
     const currentMatrix = matrixDataRef.current;
     if (!currentMatrix || dirtyKeysRef.current.size === 0) {
       return;
@@ -267,6 +280,15 @@ export function GradebookScoreMatrix({
       if (cell.error) {
         setAutosaveStatus('ERROR');
         setAutosaveError(cell.error);
+        if (bulkOperationRef.current) {
+          bulkOperationRef.current = null;
+          setBulkNotice({
+            text: `Validation error prevented save: ${cell.error}`,
+            isSaving: false,
+            isSuccess: false,
+            isError: true,
+          });
+        }
         return; // Halt autosave until validation fixed
       }
 
@@ -335,7 +357,7 @@ export function GradebookScoreMatrix({
         if (res.data.updatedVersions) {
           setMatrixData((prev) => {
             if (!prev) return prev;
-            return {
+            const updatedMatrix = {
               ...prev,
               students: prev.students.map((st) => {
                 const sId = st.id || st.studentId;
@@ -345,13 +367,39 @@ export function GradebookScoreMatrix({
                 return st;
               }),
             };
+            matrixDataRef.current = updatedMatrix;
+            return updatedMatrix;
           });
         }
 
         setAutosaveStatus('SAVED');
+
+        // Transition bulk notice to confirmed backend persistence
+        if (bulkOperationRef.current) {
+          const bulkCount = bulkOperationRef.current.count;
+          bulkOperationRef.current = null;
+          setBulkNotice({
+            text: `Bulk score entry applied for ${bulkCount} students. All changes saved to server.`,
+            isSaving: false,
+            isSuccess: true,
+            isError: false,
+          });
+          setTimeout(() => {
+            setBulkNotice((prev) => (prev?.isSuccess ? null : prev));
+          }, 4500);
+        }
       } else {
         setAutosaveStatus('ERROR');
         setAutosaveError(res.message || 'Failed to save draft');
+        if (bulkOperationRef.current) {
+          bulkOperationRef.current = null;
+          setBulkNotice({
+            text: `Bulk score entry could not be saved: ${res.message || 'Server rejected changes'}`,
+            isSaving: false,
+            isSuccess: false,
+            isError: true,
+          });
+        }
       }
     } catch (err: any) {
       if (err.statusCode === 409) {
@@ -359,9 +407,33 @@ export function GradebookScoreMatrix({
         setAutosaveStatus('CONFLICT');
         setAutosaveError('Stale version conflict: Another session modified this gradebook');
         setShowConcurrencyModal(true);
+        if (bulkOperationRef.current) {
+          bulkOperationRef.current = null;
+          setBulkNotice({
+            text: 'Bulk save conflict: Another session modified this gradebook. Reload required.',
+            isSaving: false,
+            isSuccess: false,
+            isError: true,
+          });
+        }
       } else {
         setAutosaveStatus('ERROR');
         setAutosaveError(err.message || 'Autosave failed');
+        if (bulkOperationRef.current) {
+          bulkOperationRef.current = null;
+          setBulkNotice({
+            text: `Bulk save failed: ${err.message || 'Network error'}`,
+            isSaving: false,
+            isSuccess: false,
+            isError: true,
+          });
+        }
+      }
+    } finally {
+      isSavingRef.current = false;
+      if (saveQueuedRef.current && dirtyKeysRef.current.size > 0) {
+        saveQueuedRef.current = false;
+        triggerAutosave();
       }
     }
   }, [matrixData, cellMap, schoolId, academicYearId, termId, classId, classArmId, subjectId]);
@@ -581,10 +653,13 @@ export function GradebookScoreMatrix({
       return updated;
     });
 
-    setBulkNotice(`Bulk score entry applied for ${updates.length} students. Autosaving...`);
-    setTimeout(() => {
-      setBulkNotice(null);
-    }, 4000);
+    bulkOperationRef.current = { count: updates.length };
+    setBulkNotice({
+      text: `Bulk score entry applied for ${updates.length} students. Autosaving to server...`,
+      isSaving: true,
+      isSuccess: false,
+      isError: false,
+    });
     scheduleAutosave();
   };
 
@@ -922,20 +997,39 @@ export function GradebookScoreMatrix({
       {bulkNotice && (
         <div
           id="gradebook-bulk-applied-banner"
+          data-status={bulkNotice.isSuccess ? 'saved' : bulkNotice.isError ? 'error' : 'saving'}
           style={{
             padding: '0.75rem 1rem',
             borderRadius: '8px',
-            backgroundColor: 'rgba(20, 184, 166, 0.15)',
-            border: '1px solid rgba(20, 184, 166, 0.35)',
-            color: '#5EEAD4',
+            backgroundColor: bulkNotice.isError
+              ? 'rgba(239, 68, 68, 0.15)'
+              : bulkNotice.isSuccess
+              ? 'rgba(16, 185, 129, 0.15)'
+              : 'rgba(20, 184, 166, 0.15)',
+            border: bulkNotice.isError
+              ? '1px solid rgba(239, 68, 68, 0.35)'
+              : bulkNotice.isSuccess
+              ? '1px solid rgba(16, 185, 129, 0.35)'
+              : '1px solid rgba(20, 184, 166, 0.35)',
+            color: bulkNotice.isError
+              ? '#FCA5A5'
+              : bulkNotice.isSuccess
+              ? '#6EE7B7'
+              : '#5EEAD4',
             fontSize: '0.85rem',
             display: 'flex',
             alignItems: 'center',
             gap: '0.5rem',
           }}
         >
-          <CheckCircle2 size={16} color="#14B8A6" style={{ flexShrink: 0 }} />
-          <span>{bulkNotice}</span>
+          {bulkNotice.isError ? (
+            <AlertCircle size={16} color="#EF4444" style={{ flexShrink: 0 }} />
+          ) : bulkNotice.isSuccess ? (
+            <CheckCircle2 size={16} color="#10B981" style={{ flexShrink: 0 }} />
+          ) : (
+            <RefreshCw size={16} color="#14B8A6" className="animate-spin" style={{ flexShrink: 0 }} />
+          )}
+          <span>{bulkNotice.text}</span>
         </div>
       )}
 

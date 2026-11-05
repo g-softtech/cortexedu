@@ -2,7 +2,7 @@
 
 ## 1. Context & Architectural Objectives
 
-In accordance with owner authorization for **Priority 3A Stage 2**, this specification details the design, behavioral contracts, error-prevention mechanisms, keyboard ergonomics, and verification evidence for score matrix enhancements within:
+In accordance with owner authorization for **Priority 3A Stage 2** and its subsequent **Final Integrity Reconciliation**, this specification details the design, behavioral contracts, error-prevention mechanisms, keyboard ergonomics, concurrency controls, and comprehensive verification evidence for score matrix enhancements within:
 
 `/dashboard/teacher-gradebook`
 
@@ -25,10 +25,15 @@ In accordance with owner authorization for **Priority 3A Stage 2**, this specifi
    - Preserves `ABS` (Absent) and `EXM` (Exempt) semantics and tokens.
    - Overwrite safety toggle (`#chk-bulk-overwrite`, default `false`): existing non-blank scores are marked `SKIPPED` and protected from accidental replacement until explicitly toggled on by the teacher.
    - Multi-row / tab-separated clipboard paste handler intercepts multi-line or tab paste into any matrix score cell and pre-populates the bulk modal.
-4. **Backend Authority & Data Integrity:**
+4. **Backend Authority, Concurrency Safety & Autosave Mutex:**
    - Save draft endpoint verifies teacher authorization, class-row mutex locks, and optimistic concurrency versioning.
+   - Concurrency mutex on autosave (`isSavingRef` and `saveQueuedRef`) strictly prevents overlapping requests.
+   - Stale edit prevention: `matrixDataRef.current` is updated with backend-returned `updatedVersions` immediately upon draft save, ensuring queued saves never submit stale version numbers.
+   - Confirmation banner reflects backend-confirmed persistence (`All changes saved to server`), not merely local optimistic state.
+   - Failed or partially rejected saves are never displayed as successfully saved.
    - Stale edits return HTTP 409 `STALE_RECORD_CONFLICT`.
    - Submissions locked return HTTP 409 `GRADEBOOK_LOCKED`.
+   - Idempotent re-saves produce zero duplicate `ScoreAuditLog` records.
 
 ---
 
@@ -67,9 +72,12 @@ In accordance with owner authorization for **Priority 3A Stage 2**, this specifi
   - Listens for `onPaste` on any score cell.
   - Detects newline (`\n`, `\r`) or tab (`\t`) characters.
   - Intercepts event, pre-fills the bulk entry modal with pasted text and target component/student index, and opens the modal.
-- **Debounced Autosave Synchronization:**
-  - Uses `cellMapRef` and `matrixDataRef` to eliminate stale React closure pitfalls during debounced autosave.
-  - Bulk updates mark modified cells as dirty, display a confirmation banner (`#gradebook-bulk-applied-banner`), and schedule debounced autosave.
+- **Autosave Mutex & Backend-Confirmed Confirmation Banner:**
+  - `isSavingRef` and `saveQueuedRef` serialize sequential autosaves, preventing competing in-flight requests and ensuring version bumps are received before queued saves execute.
+  - Structured `bulkNotice` tracks `{ text, isSaving, isSuccess, isError }`.
+  - When bulk entry is applied: displays `Bulk score entry applied for X students. Autosaving to server...` with spinning icon.
+  - When backend responds HTTP 200: transitions to `Bulk score entry applied for X students. All changes saved to server.` with emerald checkmark.
+  - If backend rejects: transitions to error alert detailing the failure message.
 - **High-Visibility Focus Indicators:**
   - CSS rule `.score-matrix-input:focus` with teal focus ring (`border-color: #14B8A6`, `box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.5)`).
 
@@ -92,9 +100,10 @@ Executed against isolated disposable clone `schoolos_v2_disposable_p3a2`.
 | **TEST 4** | ABS & EXM Semantics | `isAbsent: true` and `isExempt: true` recorded cleanly; conflicts rejected. | **PASS** |
 | **TEST 5** | Optimistic Concurrency | Stale edit rejected with HTTP 409 `STALE_RECORD_CONFLICT`. | **PASS** |
 | **TEST 6** | CBT Override Provenance | Modifying CBT score transitions to `CBT_MANUAL_OVERRIDE` with audit log. | **PASS** |
-| **TEST 7** | Submission Lock Enforcement | Submitted gradebook rejects edits with HTTP 409 `GRADEBOOK_LOCKED`. | **PASS** |
+| **TEST 7** | Zero Duplicate Audit Logs | Idempotent re-save of unchanged scores creates zero duplicate audit logs. | **PASS** |
+| **TEST 8** | Submission Lock Enforcement | Submitted gradebook rejects edits with HTTP 409 `GRADEBOOK_LOCKED`. | **PASS** |
 
-**Summary:** 7/7 PASS (Exit Code 0). Disposable database dropped cleanly upon teardown with 0 residue.
+**Summary:** 8/8 PASS (Exit Code 0). Disposable database dropped cleanly upon teardown with 0 residue.
 
 ### B. Browser Acceptance Walkthrough Suite (`scripts/execute-p3a2-browser-acceptance.js`)
 Executed via Chrome DevTools Protocol against isolated disposable clone `schoolos_v2_disposable_p3a2_browser`.
@@ -103,9 +112,16 @@ Executed via Chrome DevTools Protocol against isolated disposable clone `schoolo
 | :--- | :--- | :--- | :--- | :--- |
 | **SCENARIO 1** | Matrix Navigation & Keyboard Ergonomics | Teacher Faraday logs in, navigates to SS1 Gold Physics matrix. Selects student cell, verifies high-visibility teal focus indicator. Presses `Enter` / `ArrowDown` down rows; presses `ArrowUp` up rows. Verifies top boundary (row 0) and bottom boundary (last row) clamping. | **PASS** | `P3A_STAGE2_01_keyboard_navigation.png` |
 | **SCENARIO 2** | Safe Bulk Score Entry Modal & Live Validation | Opens Bulk Modal. Pastes multi-student scores with an invalid score (25.0 > max 20). Real-time validation flags invalid row (`Validation Errors: 1`). Error banner displays specific correction message. Apply button strictly disabled while error exists. Corrects score to 17.5. Overwrite toggle OFF: existing scores marked `SKIPPED` (2 skipped). | **PASS** | `P3A_STAGE2_02_bulk_modal_validation.png` |
-| **SCENARIO 3** | Overwrite Toggle, Apply & Matrix Autosave | Enables overwrite toggle (`#chk-bulk-overwrite`). All 4 rows transition to `VALID` (Will Apply: 4). Clicks Apply. Modal closes, matrix cells populated with values (`19.5`, `17.5`, `ABS`, `EXM`). Confirmation banner appears. Autosave triggers and pill transitions to `All changes saved`. Backend persistence verified. | **PASS** | `P3A_STAGE2_03_bulk_applied_matrix.png` |
+| **SCENARIO 3** | Overwrite Toggle, Apply & Backend Confirmation | Enables overwrite toggle (`#chk-bulk-overwrite`). All 4 rows transition to `VALID` (Will Apply: 4). Clicks Apply. Modal closes, matrix cells populated with values (`19.5`, `17.5`, `ABS`, `EXM`). In-flight banner displays saving message. Autosave completes and autosave pill indicates SAVED. Banner transitions to `All changes saved to server` with `data-status="saved"`. Backend persistence verified. | **PASS** | `P3A_STAGE2_03_bulk_applied_matrix.png` |
 
 **Summary:** 3/3 PASS (Exit Code 0). Disposable database dropped cleanly upon teardown with 0 residue. Persistent API daemon restored and healthy on port 3005.
+
+### C. Regression Suites
+- `apps/api/test/teacher-gradebook.e2e.test.js`: **22/22 PASS**
+- `apps/api/test/cbt-gradebook-stage6.integration.test.js`: **16/16 PASS**
+- `apps/api/test/priority-3a-stage1.e2e.test.js`: **8/8 PASS**
+- Web Typecheck (`@schoolos/web tsc --noEmit`): **PASS (0 errors)**
+- API Build (`@schoolos/api build`): **PASS (0 errors)**
 
 ---
 

@@ -2979,26 +2979,34 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
        - Preserves `ABS` (Absent) and `EXM` (Exempt) semantics and tokens.
        - Overwrite safety toggle (`#chk-bulk-overwrite`, default `false`): existing non-blank scores are marked `SKIPPED` and protected from accidental replacement until explicitly toggled on by the teacher.
        - Multi-row / tab-separated clipboard paste handler intercepts multi-line or tab paste into any matrix score cell and pre-populates the bulk modal.
-     - *Backend Authority & Data Integrity:*
+     - *Backend Authority, Concurrency Safety & Autosave Mutex:*
        - Authoritative draft-save endpoint validates teacher authorization, row mutex locks, and optimistic concurrency versioning.
-       - Immutable `ScoreAuditLog` records created for manual entries and CBT overrides.
+       - Concurrency mutex on autosave (`isSavingRef` and `saveQueuedRef`) serializes sequential autosave requests, preventing overlapping calls and ensuring backend `updatedVersions` are merged before queued saves run.
+       - Immutable `ScoreAuditLog` records created for manual entries and CBT overrides; idempotent re-saves produce zero duplicate audit entries.
        - `ResultsEngineService` automatically recalculates student totals, grades, and completion status.
+       - Confirmation banner reflects confirmed server persistence (`All changes saved to server`), not merely local optimistic state; errors/conflicts trigger immediate alert notices.
      - *Automated E2E Verification (`apps/api/test/priority-3a-stage2.e2e.test.js`):*
-       - 7/7 tests passed in disposable database `schoolos_v2_disposable_p3a2`:
+       - 8/8 tests passed in disposable database `schoolos_v2_disposable_p3a2`:
          1. Multi-student bulk score entry for CA1 (MANUAL provenance & audit logs).
          2. Out-of-bounds rejection (`SCORE_OUT_OF_RANGE` for negative and > maxScore).
          3. Blank vs zero distinction (0 preserved as 0.00; blank remains null).
          4. ABS and EXM semantics & conflict rejection (`SCORE_ABSENT_EXEMPT_CONFLICT`).
          5. Optimistic concurrency & version progression (`STALE_RECORD_CONFLICT` 409 on stale edit).
          6. CBT -> CBT_MANUAL_OVERRIDE provenance transition & audit log verification.
-         7. Submission locking (`GRADEBOOK_LOCKED` 409).
+         7. Zero duplicate `ScoreAuditLog` entries on idempotent re-save.
+         8. Submission locking (`GRADEBOOK_LOCKED` 409).
        - Teardown cleanly dropped disposable database with 0 residue.
      - *Genuine Chrome CDP Browser Acceptance (`scripts/execute-p3a2-browser-acceptance.js`):*
        - 3/3 scenarios passed in disposable clone `schoolos_v2_disposable_p3a2_browser`:
          - `P3A_STAGE2_01_keyboard_navigation.png`: Teacher Faraday navigating SS1 Gold Physics matrix, high-visibility teal focus indicator, Enter/ArrowDown progression across students, top/bottom boundary clamping.
          - `P3A_STAGE2_02_bulk_modal_validation.png`: Bulk Entry Modal with multi-student paste, out-of-bounds error validation (25 > max 20), error banner, disabled Apply button, and overwrite protection (existing scores marked SKIPPED).
-         - `P3A_STAGE2_03_bulk_applied_matrix.png`: Overwrite enabled, applied scores (19.5, 17.5, ABS, EXM) populating matrix cells, confirmation banner, and autosave pill completing save.
+         - `P3A_STAGE2_03_bulk_applied_matrix.png`: Overwrite enabled, applied scores (19.5, 17.5, ABS, EXM) populating matrix cells, saving notification banner, autosave pill completion, and banner transitioning to confirmed backend persistence (`All changes saved to server` with `data-status="saved"`).
        - Teardown cleanly dropped disposable database with 0 residue; persistent API daemon restored and healthy on port 3005.
+     - *Regression Verification:*
+       - `teacher-gradebook.e2e.test.js`: 22/22 PASS.
+       - `cbt-gradebook-stage6.integration.test.js`: 16/16 PASS.
+       - `priority-3a-stage1.e2e.test.js`: 8/8 PASS.
+       - Web Typecheck & API Build: Clean (0 errors).
      - *Database Safety & Zero Residual State:*
        - `schoolos_v2_test`: 46 public tables, 17 applied migrations (100% pristine).
        - `schoolos_v2_dev`: 21 public tables (100% pristine).

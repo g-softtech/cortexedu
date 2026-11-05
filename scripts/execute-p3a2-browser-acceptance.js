@@ -814,6 +814,17 @@ async function main() {
     `, 10000);
     console.log('  ✓ Autosave completed successfully and verified on backend');
 
+    // Confirm that the bulk banner transitioned to confirmed backend persistence
+    await cdp.waitFor(`
+      document.getElementById("gradebook-bulk-applied-banner") &&
+      document.getElementById("gradebook-bulk-applied-banner").getAttribute("data-status") === "saved"
+    `, 5000);
+    const confirmedBanner = await cdp.evaluate(`
+      document.getElementById("gradebook-bulk-applied-banner")?.innerText || ""
+    `);
+    assert.ok(confirmedBanner.includes('All changes saved to server'), 'Banner must indicate server persistence');
+    console.log('  ✓ Bulk confirmation banner transitioned to confirmed backend persistence: ' + confirmedBanner.trim());
+
     await takeScreenshot('P3A_STAGE2_03_bulk_applied_matrix.png');
     console.log('PASS: Scenario 3 completed successfully.\n');
 

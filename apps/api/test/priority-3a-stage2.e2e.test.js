@@ -777,9 +777,40 @@ async function runPriority3AStage2Tests() {
     console.log('✓ TEST 6 PASSED: CBT provenance transitioned to CBT_MANUAL_OVERRIDE and audited.\n');
 
     // =========================================================================
-    // TEST 7: Submission Lock Prevents Further Edits
+    // TEST 7: Zero Duplicate ScoreAuditLog on Unchanged Re-Save
     // =========================================================================
-    console.log('[TEST 7] Testing submission lock...');
+    console.log('[TEST 7] Verifying zero duplicate ScoreAuditLog on idempotent re-save...');
+    const auditLogsBefore = await prisma.scoreAuditLog.findMany({
+      where: { assessmentScore: { assessmentComponentId: compCA1.id } },
+    });
+    const reSaveRes = await makeRequest(
+      'POST',
+      '/api/v1/academics/teacher-gradebook/save-draft',
+      {
+        schoolId: school.id,
+        academicYearId: year.id,
+        termId: term.id,
+        classId: cls.id,
+        classArmId: arm.id,
+        subjectId: subject.id,
+        scores: [
+          { studentId: students[0].student.id, assessmentComponentId: compCA1.id, score: 20.0, expectedVersion: studentVersions[students[0].student.id], isAbsent: false, isExempt: false },
+          { studentId: students[1].student.id, assessmentComponentId: compCA1.id, score: 15.0, expectedVersion: studentVersions[students[1].student.id], isAbsent: false, isExempt: false },
+        ],
+      },
+      teacherToken
+    );
+    assert.strictEqual(reSaveRes.status, 200, 'Re-saving unchanged scores should succeed');
+    const auditLogsAfter = await prisma.scoreAuditLog.findMany({
+      where: { assessmentScore: { assessmentComponentId: compCA1.id } },
+    });
+    assert.strictEqual(auditLogsAfter.length, auditLogsBefore.length, 'Audit logs must NOT be duplicated for unchanged scores');
+    console.log('✓ TEST 7 PASSED: Re-saving unchanged scores produces zero duplicate ScoreAuditLog entries.\n');
+
+    // =========================================================================
+    // TEST 8: Submission Lock Prevents Further Edits
+    // =========================================================================
+    console.log('[TEST 8] Testing submission lock...');
 
     // Refresh student versions from matrix
     const matrixFresh = await makeRequest(
@@ -850,10 +881,10 @@ async function runPriority3AStage2Tests() {
     );
     assert.strictEqual(lockedRes.status, 409, 'Saving to submitted gradebook must return HTTP 409');
     assert.strictEqual(lockedRes.data.code, 'GRADEBOOK_LOCKED', 'Error code must be GRADEBOOK_LOCKED');
-    console.log('✓ TEST 7 PASSED: Submission lock strictly enforces GRADEBOOK_LOCKED.\n');
+    console.log('✓ TEST 8 PASSED: Submission lock strictly enforces GRADEBOOK_LOCKED.\n');
 
     console.log('=========================================================================');
-    console.log('ALL 7 PRIORITY 3A STAGE 2 TESTS PASSED PERFECTLY!');
+    console.log('ALL 8 PRIORITY 3A STAGE 2 TESTS PASSED PERFECTLY!');
     console.log('=========================================================================\n');
   } finally {
     // 8. Cleanup

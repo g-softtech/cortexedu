@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { apiFetch } from '@/lib/api-client';
 import { GradebookAutosavePill, AutosaveStatus } from './GradebookAutosavePill';
 import { GradebookConcurrencyModal } from './GradebookConcurrencyModal';
+import { GradebookBulkScoreModal } from './GradebookBulkScoreModal';
 import {
   BookOpen,
   Users,
@@ -16,7 +17,8 @@ import {
   X,
   ChevronLeft,
   ShieldAlert,
-  Info
+  Info,
+  FileSpreadsheet
 } from 'lucide-react';
 
 export interface AssessmentComponentHeader {
@@ -143,6 +145,10 @@ export function GradebookScoreMatrix({
 
   // Score cells matrix: map of `${studentId}:${componentId}` -> CellScoreState
   const [cellMap, setCellMap] = useState<Record<string, CellScoreState>>({});
+  const cellMapRef = useRef<Record<string, CellScoreState>>(cellMap);
+  cellMapRef.current = cellMap;
+  const matrixDataRef = useRef<GradebookMatrixData | null>(matrixData);
+  matrixDataRef.current = matrixData;
 
   // Autosave state
   const [autosaveStatus, setAutosaveStatus] = useState<AutosaveStatus>('SAVED');
@@ -153,6 +159,13 @@ export function GradebookScoreMatrix({
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<boolean>(false);
+
+  // Bulk Entry modal state
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState<boolean>(false);
+  const [bulkSelectedComponent, setBulkSelectedComponent] = useState<AssessmentComponentHeader | null>(null);
+  const [bulkInitialText, setBulkInitialText] = useState<string>('');
+  const [bulkStartIndex, setBulkStartIndex] = useState<number>(0);
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
   // Debounce ref
   const dirtyKeysRef = useRef<Set<string>>(new Set());
@@ -226,11 +239,12 @@ export function GradebookScoreMatrix({
 
   // Execute Autosave
   const triggerAutosave = useCallback(async () => {
-    if (!matrixData || dirtyKeysRef.current.size === 0) {
+    const currentMatrix = matrixDataRef.current;
+    if (!currentMatrix || dirtyKeysRef.current.size === 0) {
       return;
     }
 
-    if (matrixData.submission?.status === 'SUBMITTED') {
+    if (currentMatrix.submission?.status === 'SUBMITTED') {
       return; // Locked
     }
 
@@ -245,8 +259,9 @@ export function GradebookScoreMatrix({
       expectedVersion?: number;
     }> = [];
 
+    const currentCells = cellMapRef.current;
     for (const key of dirtyKeys) {
-      const cell = cellMap[key];
+      const cell = currentCells[key];
       if (!cell) continue;
 
       if (cell.error) {
@@ -257,6 +272,8 @@ export function GradebookScoreMatrix({
 
       const [studentId, componentId] = key.split(':');
       const numScore = cell.score !== '' && cell.score !== null ? Number(cell.score) : null;
+      const studentObj = currentMatrix.students.find((st) => (st.id || st.studentId) === studentId);
+      const studentExpectedVersion = studentObj?.expectedVersion || 1;
 
       payloadScores.push({
         studentId,
@@ -264,7 +281,7 @@ export function GradebookScoreMatrix({
         score: numScore,
         isAbsent: cell.isAbsent,
         isExempt: cell.isExempt,
-        expectedVersion: cell.version > 0 ? cell.version : undefined,
+        expectedVersion: studentExpectedVersion,
       });
     }
 
@@ -313,6 +330,22 @@ export function GradebookScoreMatrix({
 
         for (const s of savedScores) {
           dirtyKeysRef.current.delete(`${s.studentId}:${s.assessmentComponentId}`);
+        }
+
+        if (res.data.updatedVersions) {
+          setMatrixData((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              students: prev.students.map((st) => {
+                const sId = st.id || st.studentId;
+                if (sId && res.data.updatedVersions[sId]) {
+                  return { ...st, expectedVersion: res.data.updatedVersions[sId] };
+                }
+                return st;
+              }),
+            };
+          });
         }
 
         setAutosaveStatus('SAVED');
@@ -455,6 +488,103 @@ export function GradebookScoreMatrix({
     });
 
     dirtyKeysRef.current.add(key);
+    scheduleAutosave();
+  };
+
+  // Keyboard Navigation: Enter and ArrowDown advance to next student in same column; ArrowUp returns to previous student.
+  const handleScoreKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    studentIndex: number,
+    componentId: string
+  ) => {
+    if (!matrixData?.students || matrixData.students.length === 0) return;
+
+    if (e.key === 'Enter' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      // Boundary check: if already at the last student, stay on the last student
+      if (studentIndex < matrixData.students.length - 1) {
+        const nextStudent = matrixData.students[studentIndex + 1];
+        const nextId = nextStudent.id || nextStudent.studentId;
+        const targetInput = document.getElementById(`cell-score-${nextId}-${componentId}`) as HTMLInputElement | null;
+        if (targetInput) {
+          targetInput.focus();
+          targetInput.select?.();
+        }
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      // Boundary check: if at the first student, stay on the first student
+      if (studentIndex > 0) {
+        const prevStudent = matrixData.students[studentIndex - 1];
+        const prevId = prevStudent.id || prevStudent.studentId;
+        const targetInput = document.getElementById(`cell-score-${prevId}-${componentId}`) as HTMLInputElement | null;
+        if (targetInput) {
+          targetInput.focus();
+          targetInput.select?.();
+        }
+      }
+    }
+  };
+
+  // Safe Multi-Row Clipboard Paste Handler
+  const handleScorePaste = (
+    e: React.ClipboardEvent<HTMLInputElement>,
+    studentIndex: number,
+    component: AssessmentComponentHeader
+  ) => {
+    const pasteText = e.clipboardData.getData('text');
+    if (pasteText.includes('\n') || pasteText.includes('\r') || pasteText.includes('\t')) {
+      e.preventDefault();
+      setBulkSelectedComponent(component);
+      setBulkStartIndex(studentIndex);
+      setBulkInitialText(pasteText);
+      setIsBulkModalOpen(true);
+    }
+  };
+
+  // Handle Applying Bulk Scores from Modal
+  const handleApplyBulkScores = (
+    updates: Array<{
+      studentId: string;
+      componentId: string;
+      score: number | null;
+      isAbsent: boolean;
+      isExempt: boolean;
+    }>
+  ) => {
+    const currentStatus = matrixData?.submission?.status;
+    if (currentStatus === 'SUBMITTED' || currentStatus === 'APPROVED' || currentStatus === 'PUBLISHED') return;
+    if (!updates || updates.length === 0) return;
+
+    setCellMap((prev) => {
+      const updated = { ...prev };
+      for (const u of updates) {
+        const key = `${u.studentId}:${u.componentId}`;
+        const current = prev[key] || { score: '', isAbsent: false, isExempt: false, version: 0 };
+        const targetProv =
+          current.provenance === 'CBT'
+            ? 'CBT_MANUAL_OVERRIDE'
+            : current.provenance;
+
+        updated[key] = {
+          ...current,
+          score: u.score !== null ? u.score : '',
+          isAbsent: u.isAbsent,
+          isExempt: u.isExempt,
+          provenance: targetProv,
+          isDirty: true,
+          error: null,
+        };
+        dirtyKeysRef.current.add(key);
+      }
+      cellMapRef.current = updated;
+      return updated;
+    });
+
+    setBulkNotice(`Bulk score entry applied for ${updates.length} students. Autosaving...`);
+    setTimeout(() => {
+      setBulkNotice(null);
+    }, 4000);
     scheduleAutosave();
   };
 
@@ -683,7 +813,7 @@ export function GradebookScoreMatrix({
           </p>
         </div>
 
-        {/* RIGHT CONTROLS: AUTOSAVE PILL + SUBMIT BUTTON */}
+        {/* RIGHT CONTROLS: AUTOSAVE PILL + BULK ENTRY + SUBMIT BUTTON */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
           {!isLocked && (
             <GradebookAutosavePill
@@ -691,6 +821,37 @@ export function GradebookScoreMatrix({
               errorMessage={autosaveError}
               onRetry={triggerAutosave}
             />
+          )}
+
+          {!isLocked && (
+            <button
+              type="button"
+              id="btn-bulk-score-entry"
+              onClick={() => {
+                setBulkSelectedComponent(matrixData.components[0] || null);
+                setBulkStartIndex(0);
+                setBulkInitialText('');
+                setIsBulkModalOpen(true);
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                padding: '0.45rem 0.95rem',
+                borderRadius: '8px',
+                backgroundColor: 'rgba(20, 184, 166, 0.15)',
+                color: '#5EEAD4',
+                border: '1px solid rgba(20, 184, 166, 0.35)',
+                fontSize: '0.85rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+              }}
+              title="Open Bulk Score Entry modal (supports paste from Excel/Sheets)"
+            >
+              <FileSpreadsheet size={15} />
+              <span>Bulk Entry</span>
+            </button>
           )}
 
           {!isLocked && (
@@ -757,7 +918,27 @@ export function GradebookScoreMatrix({
         </div>
       </div>
 
-      {/* NOTICES: INCOMPLETE / CO-TEACHER RESTRICTION / ERROR */}
+      {/* NOTICES: INCOMPLETE / CO-TEACHER RESTRICTION / BULK APPLIED / ERROR */}
+      {bulkNotice && (
+        <div
+          id="gradebook-bulk-applied-banner"
+          style={{
+            padding: '0.75rem 1rem',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(20, 184, 166, 0.15)',
+            border: '1px solid rgba(20, 184, 166, 0.35)',
+            color: '#5EEAD4',
+            fontSize: '0.85rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+          }}
+        >
+          <CheckCircle2 size={16} color="#14B8A6" style={{ flexShrink: 0 }} />
+          <span>{bulkNotice}</span>
+        </div>
+      )}
+
       {submitError && (
         <div
           id="gradebook-submit-error-banner"
@@ -1034,6 +1215,39 @@ export function GradebookScoreMatrix({
                         ({comp.weight}%)
                       </span>
                     </div>
+
+                    {!isLocked && (
+                      <div style={{ marginTop: '5px' }}>
+                        <button
+                          type="button"
+                          id={`btn-bulk-entry-${comp.id}`}
+                          onClick={() => {
+                            setBulkSelectedComponent(comp);
+                            setBulkStartIndex(0);
+                            setBulkInitialText('');
+                            setIsBulkModalOpen(true);
+                          }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                            fontSize: '0.65rem',
+                            fontWeight: 700,
+                            padding: '2px 7px',
+                            borderRadius: '4px',
+                            backgroundColor: 'rgba(20, 184, 166, 0.1)',
+                            color: '#5EEAD4',
+                            border: '1px solid rgba(20, 184, 166, 0.25)',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease',
+                          }}
+                          title={`Bulk score entry for ${compTitle}`}
+                        >
+                          <FileSpreadsheet size={10} />
+                          <span>Bulk</span>
+                        </button>
+                      </div>
+                    )}
                   </th>
                 );
               })}
@@ -1196,12 +1410,15 @@ export function GradebookScoreMatrix({
                             <input
                               type="number"
                               id={`cell-score-${sId}-${comp.id}`}
+                              className="score-matrix-input"
                               min={0}
                               max={comp.maxScore}
                               step="0.01"
                               disabled={isLocked || cell.isAbsent || cell.isExempt}
                               value={cell.score !== null ? cell.score : ''}
                               onChange={(e) => handleScoreChange(sId, comp, e.target.value)}
+                              onKeyDown={(e) => handleScoreKeyDown(e, idx, comp.id)}
+                              onPaste={(e) => handleScorePaste(e, idx, comp)}
                               placeholder={cell.isAbsent ? 'ABS' : cell.isExempt ? 'EXM' : '—'}
                               style={{
                                 width: '70px',
@@ -1571,6 +1788,30 @@ export function GradebookScoreMatrix({
         onReload={fetchMatrix}
         onClose={() => setShowConcurrencyModal(false)}
       />
+
+      {/* BULK SCORE ENTRY MODAL */}
+      <GradebookBulkScoreModal
+        isOpen={isBulkModalOpen}
+        onClose={() => setIsBulkModalOpen(false)}
+        component={bulkSelectedComponent}
+        components={matrixData.components}
+        onSelectComponent={(comp) => setBulkSelectedComponent(comp)}
+        students={matrixData.students}
+        cellMap={cellMap}
+        onApplyBulkScores={handleApplyBulkScores}
+        initialText={bulkInitialText}
+        startIndex={bulkStartIndex}
+      />
+
+      {/* KEYBOARD FOCUS INDICATOR STYLES */}
+      <style>{`
+        .score-matrix-input:focus {
+          outline: none !important;
+          border-color: #14B8A6 !important;
+          box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.5), 0 0 10px rgba(20, 184, 166, 0.3) !important;
+          background-color: #0F172A !important;
+        }
+      `}</style>
     </div>
   );
 }

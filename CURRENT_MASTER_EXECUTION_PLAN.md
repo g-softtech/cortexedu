@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A Stage 1 (Dedicated Gradebook Portal) FULLY VERIFIED (5 November 2026); Next Authorized Milestone: Priority 3A Stage 2 (Score Matrix Ergonomics, Bulk Entry & Keyboard Navigation) Pending Explicit Owner Instruction
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A Stage 1 (Dedicated Gradebook Portal) FULLY VERIFIED (5 November 2026); Priority 3A Stage 2 (Score Matrix Ergonomics, Bulk Entry & Keyboard Navigation) FULLY COMPLETED AND SEALED (5 November 2026); Next Authorized Milestone: Priority 3A Stage 3 (Remarking, Audit Reasons & Historical Corrections Workflow) Pending Explicit Owner Instruction
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2965,8 +2965,45 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
         - P3A_STAGE1_03_teacher_scoped_matrix.png: Teacher Alpha strictly scoped to SS1 Gold Math.
         - P3A_STAGE1_04_principal_denied_portal.png: Principal Skinner blocked from administrative Gradebook entry without assignments.
       - *Database Safety & Restoration:* Disposable clones cleanly dropped; protected databases schoolos_v2_dev (21 tables) and schoolos_v2_test (46 tables, 17 migrations) verified 100% pristine; background API daemon restored on port 3005.
-   - **3A. Stage 2 (NEXT AUTHORIZED MILESTONE):** Score Matrix Ergonomics, Bulk Entry & Keyboard Navigation (Awaiting Explicit Owner Instruction).
-   - **3A. Stage 3 (PENDING):** Remarking, Audit Reasons & Historical Corrections Workflow.
+   - **3A. Stage 2: Score Matrix Ergonomics, Bulk Entry & Keyboard Navigation — 100% COMPLETE & SEALED (5 November 2026):**
+     - *Keyboard Navigation Ergonomics:*
+       - Enter and ArrowDown navigate down student rows within the same assessment component column.
+       - ArrowUp navigates up student rows within the same column.
+       - Strict boundary clamping: ArrowUp on row 0 stays on row 0; Enter / ArrowDown on the final row stays on the final row without jumping columns, blurring, or wrapping.
+       - Standard browser accessibility preserved: Tab / Shift+Tab navigates across components/controls; non-score inputs remain unintercepted.
+       - High-visibility focus indicators: brand teal focus ring (`#14B8A6`, `rgba(20, 184, 166, 0.5)`).
+     - *Safe Bulk Score Entry & Overwrite Protection:*
+       - Dedicated modal (`GradebookBulkScoreModal.tsx`) with target component selector, start student selector, roster mapping preview table, and paste area.
+       - Real-time client-side bounds checking: `[0, maxScore]`, non-numeric rejection, negative value rejection, real-time error banner (`#bulk-error-banner`), and strictly disabled Apply button while errors exist.
+       - Blank vs Zero distinction: blank lines (`""`) remain unentered / null; numeric zero (`0` / `0.00`) is recorded as a valid 0.
+       - Preserves `ABS` (Absent) and `EXM` (Exempt) semantics and tokens.
+       - Overwrite safety toggle (`#chk-bulk-overwrite`, default `false`): existing non-blank scores are marked `SKIPPED` and protected from accidental replacement until explicitly toggled on by the teacher.
+       - Multi-row / tab-separated clipboard paste handler intercepts multi-line or tab paste into any matrix score cell and pre-populates the bulk modal.
+     - *Backend Authority & Data Integrity:*
+       - Authoritative draft-save endpoint validates teacher authorization, row mutex locks, and optimistic concurrency versioning.
+       - Immutable `ScoreAuditLog` records created for manual entries and CBT overrides.
+       - `ResultsEngineService` automatically recalculates student totals, grades, and completion status.
+     - *Automated E2E Verification (`apps/api/test/priority-3a-stage2.e2e.test.js`):*
+       - 7/7 tests passed in disposable database `schoolos_v2_disposable_p3a2`:
+         1. Multi-student bulk score entry for CA1 (MANUAL provenance & audit logs).
+         2. Out-of-bounds rejection (`SCORE_OUT_OF_RANGE` for negative and > maxScore).
+         3. Blank vs zero distinction (0 preserved as 0.00; blank remains null).
+         4. ABS and EXM semantics & conflict rejection (`SCORE_ABSENT_EXEMPT_CONFLICT`).
+         5. Optimistic concurrency & version progression (`STALE_RECORD_CONFLICT` 409 on stale edit).
+         6. CBT -> CBT_MANUAL_OVERRIDE provenance transition & audit log verification.
+         7. Submission locking (`GRADEBOOK_LOCKED` 409).
+       - Teardown cleanly dropped disposable database with 0 residue.
+     - *Genuine Chrome CDP Browser Acceptance (`scripts/execute-p3a2-browser-acceptance.js`):*
+       - 3/3 scenarios passed in disposable clone `schoolos_v2_disposable_p3a2_browser`:
+         - `P3A_STAGE2_01_keyboard_navigation.png`: Teacher Faraday navigating SS1 Gold Physics matrix, high-visibility teal focus indicator, Enter/ArrowDown progression across students, top/bottom boundary clamping.
+         - `P3A_STAGE2_02_bulk_modal_validation.png`: Bulk Entry Modal with multi-student paste, out-of-bounds error validation (25 > max 20), error banner, disabled Apply button, and overwrite protection (existing scores marked SKIPPED).
+         - `P3A_STAGE2_03_bulk_applied_matrix.png`: Overwrite enabled, applied scores (19.5, 17.5, ABS, EXM) populating matrix cells, confirmation banner, and autosave pill completing save.
+       - Teardown cleanly dropped disposable database with 0 residue; persistent API daemon restored and healthy on port 3005.
+     - *Database Safety & Zero Residual State:*
+       - `schoolos_v2_test`: 46 public tables, 17 applied migrations (100% pristine).
+       - `schoolos_v2_dev`: 21 public tables (100% pristine).
+       - Zero schema migrations introduced.
+   - **3A. Stage 3 (NEXT AUTHORIZED MILESTONE):** Remarking, Audit Reasons & Historical Corrections Workflow (Awaiting Explicit Owner Instruction).
    - **3A. Stage 4 (PENDING):** Manual Browser Acceptance & Verification.
    - **3B. School-Branded Report Cards (PENDING):** Tenant/school-specific branding, logos, color schemes, and student academic result cards.
    - **3C. Individualized Student Performance Comments (PENDING):** Evidence-based, personalized student performance remarks with authorized review workflow.

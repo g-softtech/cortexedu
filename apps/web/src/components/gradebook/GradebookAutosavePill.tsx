@@ -52,6 +52,7 @@ export function GradebookAutosavePill({
     <button
       type="button"
       id="gradebook-autosave-pill"
+      data-status={status}
       onClick={status === 'ERROR' && onRetry ? onRetry : undefined}
       style={{
         display: 'inline-flex',
@@ -70,7 +71,7 @@ export function GradebookAutosavePill({
       title={errorMessage || label}
     >
       {icon}
-      <span>{label}</span>
+      <span id={status === 'SAVED' ? 'autosave-pill-saved' : undefined}>{label}</span>
     </button>
   );
 }

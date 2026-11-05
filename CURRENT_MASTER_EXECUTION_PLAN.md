@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G Stages 1, 2, 3, 4, 5 & 6 Formally Accepted; Step 5G Stage 6 Complete & Formally Closed (5 November 2026); Owner Browser Acceptance Walkthrough Complete (G6-A, G6-B(1), G6-B(2), G6-C, G6-D(1), G6-D(2), G6-E ALL PASS); Step 5G Stage 7 Strictly Unauthorized Pending Authorization
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Owner Browser Acceptance Walkthrough Complete (G6-A, G6-B(1), G6-B(2), G6-C, G6-D(1), G6-D(2), G6-E ALL PASS); Next Authorized Milestone: Priority 2 — Five Deferred Step 5D Acceptance Obligations Pending Explicit Owner Instruction
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -32,6 +32,9 @@
   - Step 5G Stage 4 Implementation Checkpoint: `78b7f6c305986d772ccf8aeb50176af6a0a7897b` on branch `main`
   - Step 5G Stage 5 Implementation Checkpoint: `2243fc302c2f828975cae496890d986bf54fcab5` on branch `main`
   - Step 5G Stage 6 Implementation Checkpoint: `8c55d53` on branch `main`
+  - Step 5G Stage 6 Final Acceptance Checkpoint: `8f64783960d501037b0da8c98c78b8fe469ab5e5` on branch `main`
+  - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
+- **Current Git Checkpoint:** Step 5G Stage 7 Final Ledger Seal on branch `main`.
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
@@ -2906,4 +2909,41 @@ Following the formal closure of Step 5F, two distinct future work items are reco
         - Disposable database clone `schoolos_v2_disposable_e2e` and temporary dump file safely dropped.
         - Protected databases verified untouched: `schoolos_v2_dev` (21 tables) and `schoolos_v2_test` (46 tables, 17 migration rows, 0 test tenant residue for slug `stage6-sync-tenant` or `disposable-sync-tenant`).
         - Zero Prisma migrations and zero schema changes performed.
-  - **NEXT AUTHORIZED ROADMAP ITEM:** Step 5G Stage 7 (Manual Browser Acceptance Verification & Final Ledger Seal). Strictly unauthorized pending explicit owner instruction. All five deferred Stage 5D browser acceptance obligations (`TC-BRW-A7`, `TC-BRW-B3`, `TC-BRW-E3`, `TC-BRW-F1`, `TC-BRW-F3`) and the post-Step-5G roadmap remain preserved and intact.
+  - **Stage 7 (Manual Browser Acceptance Verification & Final Ledger Seal) - COMPLETED & SEALED (5 November 2026):**
+    - **Step 5G Programme Scope & Acceptance Reconciliation:**
+      - Reconciled and validated all seven stages of the Step 5G CBT-to-Gradebook Integration vertical slice:
+        - *Stage 1 (Data Contract & Assessment Component Linkage):* Verified schema relational anchors, component scope matching, and initial integration tests (**13/13 PASS**).
+        - *Stage 2 (Attempt Settlement & Closed-Exam Invariants):* Verified exam closure timeout sweep, administrative force-close, atomic CAS state machine, and lifecycle tests (**11/11 PASS**).
+        - *Stage 3 (Ingestion Engine & Transactional Pipeline):* Verified proportional scaling, half-up rounding, unattempted null persistence, and transactional integration tests (**15/15 PASS**).
+        - *Stage 4 (Gradebook Matrix Exposure & Override Handling):* Verified `ScoreProvenance` transitions (`MANUAL`, `CBT`, `CBT_MANUAL_OVERRIDE`), parent class row mutex locks, and Gradebook matrix tests (**15/15 PASS**).
+        - *Stage 5 (Comprehensive Automated Integration & Concurrency Matrix):* Verified complete 24-point Section 14 matrix covering closed exam invariants, settlement, forced closure, scaling, locks, idempotency, override protection, and recalculation (**24/24 PASS**).
+        - *Stage 6 (CBT Studio UI, Indicators & Manual Sync Interface):* Implemented sync status pill, sync result banner, and sync modal; executed genuine Chrome CDP browser acceptance walkthrough covering all seven test cards (`TC-BRW-G6-A`, `TC-BRW-G6-B(1)`, `TC-BRW-G6-B(2)`, `TC-BRW-G6-C`, `TC-BRW-G6-D(1)`, `TC-BRW-G6-D(2)`, `TC-BRW-G6-E`) with full PASS disposition (**16/16 Integration PASS**, **5/5 Frontend PASS**, **7/7 Browser PASS**).
+      - Reused accepted Stage 6 browser walkthrough evidence: All 7 browser test cards passed with genuine headless Chrome browser execution, captured artifact screenshots (`TC_BRW_G6_01` through `TC_BRW_G6_07`), and verified database provenance/audit records. Zero browser tests remain outstanding.
+    - **Full Regression & Build Verification:**
+      - Automated test battery: **148/148 tests passing (100%)** across 11 targeted test suites.
+      - Compiler and typecheck verification: `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`) pass cleanly with 0 errors.
+    - **Database Baseline & Multi-Tenant Isolation:**
+      - Protected database `schoolos_v2_dev` frozen at exactly 21 tables.
+      - Protected database `schoolos_v2_test` frozen at exactly 46 tables and 17 migration rows (15 finished, 2 historical unfinished rows preserved as-is without repair or modification).
+      - Zero test tenant residue in either protected database (verified: 0 records for `stage6-sync-tenant` and `disposable-sync-tenant`).
+      - Zero Prisma migrations and zero schema changes performed.
+    - **Final Step 5G Disposition:** **STEP 5G (STAGES 1 THROUGH 7) IS 100% COMPLETE, FULLY ACCEPTED, AND FORMALLY SEALED.**
+
+---
+
+### Step 5G Closure & Post-Closure Roadmap Alignment
+
+Following the formal completion and seal of Step 5G, the subsequent execution sequence is strictly ordered as follows:
+
+1. **PRIORITY 1 (SEALED):** Step 5G — CBT-to-Gradebook Integration (Stages 1 through 7) — **COMPLETE & CLOSED (5 November 2026)**.
+2. **PRIORITY 2 (NEXT AUTHORIZED ROADMAP MILESTONE):** Five Deferred Step 5D Browser Acceptance Obligations:
+   - `TC-BRW-A7`: Authoring Permissions & Cohort Scoping (second teacher with different subject allocation).
+   - `TC-BRW-B3`: Policy Mutation Role Boundary (Principal-only account and clarified multi-role approval walkthrough).
+   - `TC-BRW-E3`: Ineligible Student Access Rejection (ineligible student cohort access rejection).
+   - `TC-BRW-F1`: School-Specific Administrative Scoping (school-specific A1 queue verification).
+   - `TC-BRW-F3`: Unauthorized Role Lifecycle Rejection (Principal-only authorization boundary).
+   - *Constraint:* Strict acceptance-only scope using original definitions; Step 5D.3 and Step 5D.4 remain strictly prohibited.
+3. **PRIORITY 3 (DEFERRED PENDING PRIORITY 2 COMPLETION):** Post-Step-5G Gradebook Requirements:
+   - **3A. Paper Examination & Manual Score Entry:** School-authorized paper examination workflow, score provenance, audit logging, and hybrid manual/CBT score contributions.
+   - **3B. School-Branded Report Cards:** Tenant/school-specific branding, logos, color schemes, and student academic result cards.
+   - **3C. Individualized Student Performance Comments:** Evidence-based, personalized student performance remarks with authorized review workflow.

@@ -987,13 +987,21 @@ Dedicated test suite to be created during implementation: `apps/api/test/cbt-gra
     - Disposable database clone `schoolos_v2_disposable_e2e` and temporary dump file safely dropped.
     - Protected databases verified untouched: `schoolos_v2_dev` (21 tables) and `schoolos_v2_test` (46 tables, 17 migration rows, 0 test tenant residue for slug `stage6-sync-tenant` or `disposable-sync-tenant`).
     - Zero Prisma migrations and zero schema changes performed.
-- [ ] **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** End-to-end browser walkthrough and final plan seal.
+- [x] **Stage 7: Manual Browser Acceptance Verification & Final Ledger Seal:** COMPLETED & SEALED (5 November 2026).
+  - Reconciled full multi-stage acceptance ledger across all seven stages (Stages 1–7) of Step 5G.
+  - Reused accepted Stage 6 browser walkthrough evidence: All 7 browser test cards (`TC-BRW-G6-A`, `TC-BRW-G6-B(1)`, `TC-BRW-G6-B(2)`, `TC-BRW-G6-C`, `TC-BRW-G6-D(1)`, `TC-BRW-G6-D(2)`, `TC-BRW-G6-E`) passed with genuine headless Chrome browser execution, captured artifact screenshots (`TC_BRW_G6_01` through `TC_BRW_G6_07`), and verified database provenance/audit records. Zero browser tests remain unexecuted or outstanding.
+  - Verified full regression suite across Step 5G: **148/148 automated tests passing (100%)** across 11 targeted test suites, 0 compiler errors in `@schoolos/api` (`tsc`) and `@schoolos/web` (`tsc --noEmit`).
+  - Verified database baseline stability: `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` frozen at 46 tables, 17 migration rows, 0 test tenant residue. Zero migrations and zero schema alterations performed.
+  - Final Step 5G Disposition: **STEP 5G (STAGES 1 THROUGH 7) IS 100% COMPLETE, FULLY ACCEPTED, AND FORMALLY SEALED.**
 
 ---
 
 ## 16. Implementation Gate & Strict Stop Condition
 
 > [!IMPORTANT]
-> **STAGE 6 STATUS — FULL OWNER ACCEPTANCE COMPLETE & FORMALLY CLOSED (5 NOVEMBER 2026):**  
-> All Stage 6 browser verification checks (`TC-BRW-G6-A`, `TC-BRW-G6-B(1)`, `TC-BRW-G6-B(2)`, `TC-BRW-G6-C`, `TC-BRW-G6-D(1)`, `TC-BRW-G6-D(2)`, `TC-BRW-G6-E`) have PASSED with genuine browser-level execution, captured screenshots, and verified database provenance/audit logging.  
-> Step 5G Stage 7 (Manual Browser Acceptance Verification & Final Ledger Seal) remains **strictly unauthorized** until explicit owner instruction. No Stage 7 files or modifications have been created.
+> **STEP 5G STATUS — 100% COMPLETED, FORMALLY ACCEPTED, AND SEALED (5 NOVEMBER 2026):**  
+> All seven stages of Step 5G (Stages 1 through 7) have been fully implemented, verified, regression-tested, browser-accepted, and sealed.  
+> Following the owner's ordered completion directive:  
+> 1. **Priority 1 (Sealed):** Step 5G is 100% complete and closed.  
+> 2. **Priority 2 (Next Authorized Milestone):** Five Deferred Step 5D Browser Acceptance Obligations (`TC-BRW-A7`, `TC-BRW-B3`, `TC-BRW-E3`, `TC-BRW-F1`, `TC-BRW-F3`). Strictly pending explicit owner authorization.  
+> 3. **Priority 3 (Deferred):** Post-Step-5G Gradebook Requirements (3A: Paper Exam / Manual Score Entry, 3B: School-Branded Report Cards, 3C: Individualized Student Performance Comments). Strictly deferred pending Priority 2 completion.

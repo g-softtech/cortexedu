@@ -59,6 +59,9 @@ export class TeacherGradebookService {
             },
           },
         },
+        schoolAccess: {
+          where: { status: "ACTIVE" },
+        },
       },
     });
 
@@ -89,7 +92,23 @@ export class TeacherGradebookService {
     }
 
     const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
-    if (roleCodes.includes("TENANT_ADMIN") || roleCodes.includes("SCHOOL_ADMIN")) {
+    if (roleCodes.includes("TENANT_ADMIN")) {
+      return {
+        tenantId: school.tenantId,
+        schoolId,
+        userId,
+        isPrimaryTeacher: true,
+        role: "ADMIN",
+      };
+    }
+
+    // All school-level actors (SCHOOL_ADMIN, TEACHER, etc.) must have an active schoolAccess record
+    const hasSchoolAccess = user.schoolAccess.some((sa) => sa.schoolId === schoolId);
+    if (!hasSchoolAccess) {
+      throw new ForbiddenException("User lacks active authorization for this school.");
+    }
+
+    if (roleCodes.includes("SCHOOL_ADMIN")) {
       return {
         tenantId: school.tenantId,
         schoolId,
@@ -126,6 +145,238 @@ export class TeacherGradebookService {
       isPrimaryTeacher,
       role: assignment.role,
       assignmentId: assignment.id,
+    };
+  }
+
+  // -------------------------------------------------------------
+  // 0. GET CONTEXT OPTIONS FOR DEDICATED GRADEBOOK PORTAL
+  // -------------------------------------------------------------
+
+  async getContextOptions(userId: string, schoolId: string, requestedYearId?: string) {
+    const user = await this.repo.client.user.findUnique({
+      where: { id: userId },
+      include: {
+        tenantMemberships: {
+          where: { status: "ACTIVE" },
+          include: {
+            roleAssignments: {
+              include: { role: true },
+            },
+          },
+        },
+        schoolAccess: {
+          where: { status: "ACTIVE" },
+        },
+      },
+    });
+
+    if (!user || user.isSuspended || !user.isActive) {
+      throw new ForbiddenException("Authenticated identity not found or suspended.");
+    }
+
+    const school = await this.repo.client.school.findUnique({ where: { id: schoolId } });
+    if (!school) {
+      throw new NotFoundException("School not found.");
+    }
+
+    const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
+    let isTenantAdmin = false;
+    let isSchoolAdmin = false;
+
+    if (!isSuperAdmin) {
+      const membership = user.tenantMemberships.find((m) => m.tenantId === school.tenantId);
+      if (!membership) {
+        throw new ForbiddenException("User does not belong to this organization.");
+      }
+
+      const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+      isTenantAdmin = roleCodes.includes("TENANT_ADMIN");
+
+      if (!isTenantAdmin) {
+        const hasSchoolAccess = user.schoolAccess.some((sa) => sa.schoolId === schoolId);
+        if (!hasSchoolAccess) {
+          throw new ForbiddenException("User lacks active authorization for this school.");
+        }
+      }
+
+      isSchoolAdmin = roleCodes.includes("SCHOOL_ADMIN");
+    }
+
+    const isAdmin = isSuperAdmin || isTenantAdmin || isSchoolAdmin;
+
+    if (isAdmin) {
+      // 1. Administrators discover all active years, terms, classes with arms, and subjects for the school
+      const academicYears = await this.repo.client.academicYear.findMany({
+        where: { tenantId: school.tenantId, schoolId, status: "ACTIVE" },
+        include: {
+          terms: {
+            where: { status: "ACTIVE" },
+            orderBy: { startDate: "asc" },
+            select: { id: true, name: true, isCurrent: true, startDate: true, endDate: true },
+          },
+        },
+        orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
+      });
+
+      const classes = await this.repo.client.class.findMany({
+        where: { tenantId: school.tenantId, schoolId, status: "ACTIVE" },
+        include: {
+          arms: {
+            where: { status: "ACTIVE" },
+            orderBy: { name: "asc" },
+            select: { id: true, name: true, code: true },
+          },
+        },
+        orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
+      });
+
+      const subjects = await this.repo.client.subject.findMany({
+        where: { tenantId: school.tenantId, schoolId, status: "ACTIVE" },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, code: true },
+      });
+
+      return {
+        isAdmin: true,
+        academicYears: academicYears.map((y) => ({
+          id: y.id,
+          name: y.name,
+          isCurrent: y.isCurrent,
+          terms: y.terms.map((t) => ({ id: t.id, name: t.name, isCurrent: t.isCurrent })),
+        })),
+        classes: classes.map((c) => ({
+          id: c.id,
+          name: c.name,
+          code: c.code,
+          arms: c.arms.map((a) => ({ id: a.id, name: a.name, code: a.code })),
+        })),
+        subjects: subjects.map((s) => ({ id: s.id, name: s.name, code: s.code })),
+      };
+    }
+
+    // 2. Teachers (and Principals without SCHOOL_ADMIN): scoped strictly to active assignments
+    const staffProfile = await this.repo.client.staffProfile.findFirst({
+      where: {
+        tenantId: school.tenantId,
+        schoolId,
+        userId,
+        status: "ACTIVE",
+      },
+    });
+
+    if (!staffProfile) {
+      return {
+        isAdmin: false,
+        academicYears: [],
+        classes: [],
+        subjects: [],
+        assignments: [],
+      };
+    }
+
+    const assignments = await this.repo.client.teacherSubjectAssignment.findMany({
+      where: {
+        tenantId: school.tenantId,
+        schoolId,
+        staffProfileId: staffProfile.id,
+        status: "ACTIVE",
+        ...(requestedYearId ? { academicYearId: requestedYearId } : {}),
+      },
+      include: {
+        academicYear: {
+          include: {
+            terms: {
+              where: { status: "ACTIVE" },
+              orderBy: { startDate: "asc" },
+              select: { id: true, name: true, isCurrent: true },
+            },
+          },
+        },
+        class: {
+          include: {
+            arms: {
+              where: { status: "ACTIVE" },
+              orderBy: { name: "asc" },
+              select: { id: true, name: true, code: true },
+            },
+          },
+        },
+        classArm: {
+          select: { id: true, name: true, code: true },
+        },
+        subject: {
+          select: { id: true, name: true, code: true },
+        },
+      },
+    });
+
+    const yearMap = new Map<string, any>();
+    const classMap = new Map<string, any>();
+    const subjectMap = new Map<string, any>();
+    const assignmentSummaries: Array<{
+      academicYearId: string;
+      classId: string;
+      classArmId: string | null;
+      subjectId: string;
+      role: string;
+    }> = [];
+
+    for (const a of assignments) {
+      if (a.academicYear && !yearMap.has(a.academicYear.id)) {
+        yearMap.set(a.academicYear.id, {
+          id: a.academicYear.id,
+          name: a.academicYear.name,
+          isCurrent: a.academicYear.isCurrent,
+          terms: a.academicYear.terms.map((t) => ({ id: t.id, name: t.name, isCurrent: t.isCurrent })),
+        });
+      }
+
+      if (a.class) {
+        if (!classMap.has(a.class.id)) {
+          classMap.set(a.class.id, {
+            id: a.class.id,
+            name: a.class.name,
+            code: a.class.code,
+            arms: [],
+          });
+        }
+        const clsObj = classMap.get(a.class.id);
+        if (a.classArm) {
+          if (!clsObj.arms.some((arm: any) => arm.id === a.classArm!.id)) {
+            clsObj.arms.push({ id: a.classArm.id, name: a.classArm.name, code: a.classArm.code });
+          }
+        } else if (a.class.arms && a.class.arms.length > 0) {
+          for (const arm of a.class.arms) {
+            if (!clsObj.arms.some((existingArm: any) => existingArm.id === arm.id)) {
+              clsObj.arms.push({ id: arm.id, name: arm.name, code: arm.code });
+            }
+          }
+        }
+      }
+
+      if (a.subject && !subjectMap.has(a.subject.id)) {
+        subjectMap.set(a.subject.id, {
+          id: a.subject.id,
+          name: a.subject.name,
+          code: a.subject.code,
+        });
+      }
+
+      assignmentSummaries.push({
+        academicYearId: a.academicYearId,
+        classId: a.classId,
+        classArmId: a.classArmId,
+        subjectId: a.subjectId,
+        role: a.role,
+      });
+    }
+
+    return {
+      isAdmin: false,
+      academicYears: Array.from(yearMap.values()),
+      classes: Array.from(classMap.values()),
+      subjects: Array.from(subjectMap.values()),
+      assignments: assignmentSummaries,
     };
   }
 

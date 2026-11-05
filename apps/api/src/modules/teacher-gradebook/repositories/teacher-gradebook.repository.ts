@@ -83,6 +83,19 @@ export class TeacherGradebookRepository {
   }) {
     const { tenantId, schoolId, academicYearId, termId, classId, subjectId, classArmId } = params;
 
+    const resolveDeliveryMode = (c: any): 'CBT' | 'PAPER_EXAM' | 'CONTINUOUS_ASSESSMENT' => {
+      if (c.cbtExam) {
+        return 'CBT';
+      }
+      const code = (c.assessmentType?.code || '').toUpperCase();
+      const name = (c.assessmentType?.name || '').toUpperCase();
+      const title = (c.title || '').toUpperCase();
+      if (code.includes('EXAM') || name.includes('EXAM') || title.includes('EXAM') || code.includes('FINAL') || name.includes('FINAL') || title.includes('FINAL')) {
+        return 'PAPER_EXAM';
+      }
+      return 'CONTINUOUS_ASSESSMENT';
+    };
+
     // Fetch class-wide components
     const classWideComponents = await db.assessmentComponent.findMany({
       where: {
@@ -96,6 +109,9 @@ export class TeacherGradebookRepository {
       },
       include: {
         assessmentType: true,
+        cbtExam: {
+          select: { id: true, title: true, status: true },
+        },
       },
       orderBy: [{ sequenceOrder: "asc" }, { title: "asc" }],
     });
@@ -112,6 +128,8 @@ export class TeacherGradebookRepository {
         sequenceOrder: c.sequenceOrder,
         classArmId: null,
         isArmOverride: false,
+        cbtExam: c.cbtExam ? { id: c.cbtExam.id, title: c.cbtExam.title, status: c.cbtExam.status } : null,
+        deliveryMode: resolveDeliveryMode(c),
       }));
     }
 
@@ -128,6 +146,9 @@ export class TeacherGradebookRepository {
       },
       include: {
         assessmentType: true,
+        cbtExam: {
+          select: { id: true, title: true, status: true },
+        },
       },
       orderBy: [{ sequenceOrder: "asc" }, { title: "asc" }],
     });
@@ -148,6 +169,8 @@ export class TeacherGradebookRepository {
         sequenceOrder: ac.sequenceOrder,
         classArmId: ac.classArmId,
         isArmOverride: true,
+        cbtExam: ac.cbtExam ? { id: ac.cbtExam.id, title: ac.cbtExam.title, status: ac.cbtExam.status } : null,
+        deliveryMode: resolveDeliveryMode(ac),
       });
     }
 
@@ -165,6 +188,8 @@ export class TeacherGradebookRepository {
           sequenceOrder: cc.sequenceOrder,
           classArmId: null,
           isArmOverride: false,
+          cbtExam: cc.cbtExam ? { id: cc.cbtExam.id, title: cc.cbtExam.title, status: cc.cbtExam.status } : null,
+          deliveryMode: resolveDeliveryMode(cc),
         });
       }
     }

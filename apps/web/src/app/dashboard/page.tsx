@@ -303,15 +303,26 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              <button
-                id="nav-teacher-assignments-btn"
-                onClick={() => router.push('/dashboard/teacher-assignments')}
-                className="btn-primary"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%' }}
-              >
-                <span>View My Teaching Assignments</span>
-                <ArrowRight size={16} />
-              </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', width: '100%' }}>
+                <button
+                  id="nav-teacher-assignments-btn"
+                  onClick={() => router.push('/dashboard/teacher-assignments')}
+                  className="btn-primary"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%' }}
+                >
+                  <span>View My Teaching Assignments</span>
+                  <ArrowRight size={16} />
+                </button>
+                <button
+                  id="nav-teacher-gradebook-portal-btn"
+                  onClick={() => router.push('/dashboard/teacher-gradebook')}
+                  className="btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', width: '100%', border: '1px solid rgba(20, 184, 166, 0.4)', color: '#2DD4BF' }}
+                >
+                  <span>Open Teacher Gradebook Portal</span>
+                  <ArrowRight size={16} />
+                </button>
+              </div>
             </div>
 
             {/* Card 2: My Class Curriculum & Syllabi */}
@@ -834,6 +845,15 @@ export default function DashboardPage() {
 
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
           <button
+            id="nav-gradebook-portal-btn"
+            onClick={() => router.push('/dashboard/teacher-gradebook')}
+            className="btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', background: 'var(--teal-primary, #0D9488)' }}
+          >
+            <span>Score Entry Gradebook</span>
+            <ArrowRight size={16} />
+          </button>
+          <button
             id="nav-gradebook-config-btn"
             onClick={() => router.push('/dashboard/gradebook-config')}
             className="btn-secondary"
@@ -845,7 +865,7 @@ export default function DashboardPage() {
           <button
             id="nav-gradebook-workflow-btn"
             onClick={() => router.push('/dashboard/gradebook-workflow')}
-            className="btn-primary"
+            className="btn-secondary"
             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
           >
             <span>Review & Publication</span>

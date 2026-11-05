@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Next Authorized Milestone: Priority 3 (Post-Step-5G Gradebook Requirements) Pending Explicit Owner Instruction
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A Stage 1 (Dedicated Gradebook Portal) FULLY VERIFIED (5 November 2026); Next Authorized Milestone: Priority 3A Stage 2 (Score Matrix Ergonomics, Bulk Entry & Keyboard Navigation) Pending Explicit Owner Instruction
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -2943,7 +2943,25 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
    - `TC-BRW-F1`: School-Specific Administrative Scoping (School A1 queue verified with clear instructions, confirmed inclusion of School A1 pending exam and exclusion of School A2 pending exam; cross-school penetration API rejected with HTTP 403) — **PASS** (Screenshots: `TC_BRW_F1_school_admin_queue.png`, `TC_BRW_F1_school_a1_isolated_queue.png`).
    - `TC-BRW-F3`: Unauthorized Role Lifecycle Rejection (Principal nav hidden, direct queue access denied, direct lifecycle API mutations rejected with HTTP 403 `ADMINISTRATIVE_AUTHORITY_REQUIRED`) — **PASS** (Screenshot: `TC_BRW_F3_principal_queue_denied.png`).
    - *Verification Mode:* Genuine headless Chrome DevTools Protocol walkthroughs on port 9333 against disposable PostgreSQL clones (`schoolos_v2_disposable_p2` and `schoolos_v2_disposable_recon`); teardown dropped disposable databases with zero residue in protected databases `schoolos_v2_dev` (21 tables) and `schoolos_v2_test` (46 tables, 17 migrations).
-3. **PRIORITY 3 (NEXT AUTHORIZED ROADMAP MILESTONE):** Post-Step-5G Gradebook Requirements (Pending Explicit Owner Instruction):
-   - **3A. Paper Examination & Manual Score Entry:** School-authorized paper examination workflow, score provenance, audit logging, and hybrid manual/CBT score contributions.
-   - **3B. School-Branded Report Cards:** Tenant/school-specific branding, logos, color schemes, and student academic result cards.
-   - **3C. Individualized Student Performance Comments:** Evidence-based, personalized student performance remarks with authorized review workflow.
+3. **PRIORITY 3 (IN PROGRESS):** Post-Step-5G Gradebook Requirements:
+   - **3A. Stage 1: Dedicated Gradebook Portal (`/dashboard/teacher-gradebook`) — 100% COMPLETE & VERIFIED (5 November 2026):**
+     - *Authoritative Route & Interface:* Implemented `/dashboard/teacher-gradebook` with full dark/light mode branding, cascading academic selectors (Academic Year, Term, Class, Class Arm, Subject), conditional arm handling (automatically omitted for armless classes), unselected/loading/unassigned empty states, and embedding the authoritative `GradebookScoreMatrix`.
+     - *Dashboard Navigation:* Added "Score Entry Gradebook" portal navigation button (`#nav-gradebook-portal-btn`) and Teacher Card action button on `/dashboard`.
+     - *Multi-Role Access Control & Scoping:*
+       - Teachers: Strictly scoped to their active school and active `TeacherSubjectAssignment` allocations. Access to unassigned cohorts rejected with HTTP 403 `TEACHER_NOT_ASSIGNED`.
+       - Administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`): Granted direct school-wide Gradebook access across all active classes, arms, and subjects without requiring a teacher assignment card.
+       - Principals: Principal-only users without `SCHOOL_ADMIN` are strictly denied administrative authority and remain bound to teacher assignments (unassigned principal receives clear notice "No Active Teaching Assignments Found").
+       - Multi-Tenant & Cross-School Isolation: Backend verifies active `schoolAccess` record for `SCHOOL_ADMIN`; cross-school attempts rejected with HTTP 403 `Forbidden`.
+     - *Authoritative Component Delivery Badges:* `TeacherGradebookRepository` enriches components with `cbtExam` relation and computes `deliveryMode` (`CBT`, `PAPER_EXAM`, `CONTINUOUS_ASSESSMENT`) with zero schema migrations; `GradebookScoreMatrix` displays distinct visual badges in column headers.
+     - *Automated E2E Verification:* 8/8 tests passed in `apps/api/test/priority-3a-stage1.e2e.test.js` covering context options discovery, component mode classification, unauthorized teacher rejection, admin direct entry, principal boundary, cross-school isolation, armless classes, and paper exam score entry with `MANUAL` provenance and audit logging.
+     - *Genuine Chrome CDP Browser Acceptance:* 4/4 scenarios passed in `scripts/execute-p3a1-browser-acceptance.js` via headless Chrome on debugging port 9333 against disposable clone `schoolos_v2_disposable_p3a1_browser`:
+       - `P3A_STAGE1_01_admin_portal_matrix.png`: Admin navigation from dashboard, full cascading selectors, matrix render with Marie Curie and badges `[Continuous Assessment, Paper Exam, CBT Exam]`.
+       - `P3A_STAGE1_02_admin_no_arms_matrix.png`: JSS1 armless class selection, arm selector omitted, Isaac Newton matrix render.
+       - `P3A_STAGE1_03_teacher_scoped_matrix.png`: Teacher Alpha strictly scoped to SS1 Gold Math.
+       - `P3A_STAGE1_04_principal_denied_portal.png`: Principal Skinner blocked from administrative Gradebook entry without assignments.
+     - *Database Safety & Restoration:* Disposable clone cleanly dropped; protected databases `schoolos_v2_dev` (21 tables) and `schoolos_v2_test` (46 tables, 17 migrations) verified 100% pristine; background API daemon restored on port 3005.
+   - **3A. Stage 2 (NEXT AUTHORIZED MILESTONE):** Score Matrix Ergonomics, Bulk Entry & Keyboard Navigation (Awaiting Explicit Owner Instruction).
+   - **3A. Stage 3 (PENDING):** Remarking, Audit Reasons & Historical Corrections Workflow.
+   - **3A. Stage 4 (PENDING):** Manual Browser Acceptance & Verification.
+   - **3B. School-Branded Report Cards (PENDING):** Tenant/school-specific branding, logos, color schemes, and student academic result cards.
+   - **3C. Individualized Student Performance Comments (PENDING):** Evidence-based, personalized student performance remarks with authorized review workflow.

@@ -22,6 +22,16 @@ import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 export class TeacherGradebookController {
   constructor(private readonly service: TeacherGradebookService) {}
 
+  @Get("context-options")
+  async getContextOptions(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Query("academicYearId") academicYearId?: string
+  ) {
+    const data = await this.service.getContextOptions(req.user.sub, schoolId, academicYearId);
+    return { success: true, data };
+  }
+
   @Get("matrix")
   async getMatrix(
     @Req() req: any,

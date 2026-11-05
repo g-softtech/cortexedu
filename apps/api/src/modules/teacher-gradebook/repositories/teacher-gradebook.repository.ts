@@ -83,17 +83,8 @@ export class TeacherGradebookRepository {
   }) {
     const { tenantId, schoolId, academicYearId, termId, classId, subjectId, classArmId } = params;
 
-    const resolveDeliveryMode = (c: any): 'CBT' | 'PAPER_EXAM' | 'CONTINUOUS_ASSESSMENT' => {
-      if (c.cbtExam) {
-        return 'CBT';
-      }
-      const code = (c.assessmentType?.code || '').toUpperCase();
-      const name = (c.assessmentType?.name || '').toUpperCase();
-      const title = (c.title || '').toUpperCase();
-      if (code.includes('EXAM') || name.includes('EXAM') || title.includes('EXAM') || code.includes('FINAL') || name.includes('FINAL') || title.includes('FINAL')) {
-        return 'PAPER_EXAM';
-      }
-      return 'CONTINUOUS_ASSESSMENT';
+    const resolveDeliveryMode = (c: any): 'CBT' | 'MANUAL' => {
+      return c.cbtExam ? 'CBT' : 'MANUAL';
     };
 
     // Fetch class-wide components

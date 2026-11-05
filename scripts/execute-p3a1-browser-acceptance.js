@@ -795,14 +795,14 @@ async function main() {
       Array.from(document.querySelectorAll('#gradebook-matrix-table th span')).map(s => s.innerText.trim())
     `);
     console.log('  Found header badges:', badges);
-    const hasCABadge = badges.some(b => b.includes('Continuous Assessment'));
-    const hasPaperBadge = badges.some(b => b.includes('Paper Exam'));
     const hasCBTBadge = badges.some(b => b.includes('CBT Exam'));
+    const hasManualBadge = badges.some(b => b.includes('Manual Entry'));
+    const hasPaperBadge = badges.some(b => b.includes('Paper Exam'));
 
-    assert.ok(hasCABadge, 'Continuous Assessment badge must be present');
-    assert.ok(hasPaperBadge, 'Paper Exam badge must be present');
-    assert.ok(hasCBTBadge, 'CBT Exam badge must be present');
-    console.log('  ✓ Delivery mode badges confirmed: [Continuous Assessment, Paper Exam, CBT Exam]');
+    assert.ok(hasCBTBadge, 'CBT Exam badge must be present for CBT-linked component');
+    assert.ok(hasManualBadge, 'Manual Entry badge must be present for non-CBT components');
+    assert.strictEqual(hasPaperBadge, false, 'Unsupported Paper Exam badge must be strictly absent');
+    console.log('  ✓ Delivery mode badges confirmed: [CBT Exam, Manual Entry] (Paper Exam guess strictly eliminated)');
 
     await takeScreenshot('P3A_STAGE1_01_admin_portal_matrix.png');
     console.log('PASS: Scenario 1 completed successfully.\n');

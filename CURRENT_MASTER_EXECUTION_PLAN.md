@@ -2952,14 +2952,19 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
        - Administrators (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`): Granted direct school-wide Gradebook access across all active classes, arms, and subjects without requiring a teacher assignment card.
        - Principals: Principal-only users without `SCHOOL_ADMIN` are strictly denied administrative authority and remain bound to teacher assignments (unassigned principal receives clear notice "No Active Teaching Assignments Found").
        - Multi-Tenant & Cross-School Isolation: Backend verifies active `schoolAccess` record for `SCHOOL_ADMIN`; cross-school attempts rejected with HTTP 403 `Forbidden`.
-     - *Authoritative Component Delivery Badges:* `TeacherGradebookRepository` enriches components with `cbtExam` relation and computes `deliveryMode` (`CBT`, `PAPER_EXAM`, `CONTINUOUS_ASSESSMENT`) with zero schema migrations; `GradebookScoreMatrix` displays distinct visual badges in column headers.
-     - *Automated E2E Verification:* 8/8 tests passed in `apps/api/test/priority-3a-stage1.e2e.test.js` covering context options discovery, component mode classification, unauthorized teacher rejection, admin direct entry, principal boundary, cross-school isolation, armless classes, and paper exam score entry with `MANUAL` provenance and audit logging.
-     - *Genuine Chrome CDP Browser Acceptance:* 4/4 scenarios passed in `scripts/execute-p3a1-browser-acceptance.js` via headless Chrome on debugging port 9333 against disposable clone `schoolos_v2_disposable_p3a1_browser`:
-       - `P3A_STAGE1_01_admin_portal_matrix.png`: Admin navigation from dashboard, full cascading selectors, matrix render with Marie Curie and badges `[Continuous Assessment, Paper Exam, CBT Exam]`.
-       - `P3A_STAGE1_02_admin_no_arms_matrix.png`: JSS1 armless class selection, arm selector omitted, Isaac Newton matrix render.
-       - `P3A_STAGE1_03_teacher_scoped_matrix.png`: Teacher Alpha strictly scoped to SS1 Gold Math.
-       - `P3A_STAGE1_04_principal_denied_portal.png`: Principal Skinner blocked from administrative Gradebook entry without assignments.
-     - *Database Safety & Restoration:* Disposable clone cleanly dropped; protected databases `schoolos_v2_dev` (21 tables) and `schoolos_v2_test` (46 tables, 17 migrations) verified 100% pristine; background API daemon restored on port 3005.
+      - *Authoritative Delivery Mode & Unresolved Gap Resolution:*
+        - Forensic inspection confirmed AssessmentType and AssessmentComponent only possess user-defined string codes/names and an optional 1:1 relation to CBTExam.
+        - The speculative text-matching heuristic (EXAM, FINAL) was strictly eliminated.
+        - deliveryMode is now authoritatively governed by relations: CBT if cbtExam !== null, MANUAL if cbtExam === null.
+        - Badges in GradebookScoreMatrix: CBT Exam for CBT assessments, Manual Entry for non-CBT assessments. Misleading Paper Exam badge eliminated.
+        - Schema gap (distinction between paper examinations and continuous assessments) is explicitly documented as an unresolved future requirement for a separately approved phase. Zero schema migrations introduced.
+      - *Automated E2E Verification:* 8/8 tests passed in apps/api/test/priority-3a-stage1.e2e.test.js covering context options discovery, authoritative component delivery mode (CBT vs MANUAL), unauthorized teacher rejection, admin direct entry, principal boundary, cross-school isolation, armless classes, and score entry with MANUAL provenance and audit logging.
+      - *Genuine Chrome CDP Browser Acceptance:* 4/4 scenarios passed in scripts/execute-p3a1-browser-acceptance.js via headless Chrome on debugging port 9333 against disposable clone schoolos_v2_disposable_p3a1_browser:
+        - P3A_STAGE1_01_admin_portal_matrix.png: Admin navigation from dashboard, full cascading selectors, matrix render with Marie Curie and authoritative badges [CBT Exam, Manual Entry] (unsupported Paper Exam badge strictly absent).
+        - P3A_STAGE1_02_admin_no_arms_matrix.png: JSS1 armless class selection, arm selector omitted, Isaac Newton matrix render.
+        - P3A_STAGE1_03_teacher_scoped_matrix.png: Teacher Alpha strictly scoped to SS1 Gold Math.
+        - P3A_STAGE1_04_principal_denied_portal.png: Principal Skinner blocked from administrative Gradebook entry without assignments.
+      - *Database Safety & Restoration:* Disposable clones cleanly dropped; protected databases schoolos_v2_dev (21 tables) and schoolos_v2_test (46 tables, 17 migrations) verified 100% pristine; background API daemon restored on port 3005.
    - **3A. Stage 2 (NEXT AUTHORIZED MILESTONE):** Score Matrix Ergonomics, Bulk Entry & Keyboard Navigation (Awaiting Explicit Owner Instruction).
    - **3A. Stage 3 (PENDING):** Remarking, Audit Reasons & Historical Corrections Workflow.
    - **3A. Stage 4 (PENDING):** Manual Browser Acceptance & Verification.

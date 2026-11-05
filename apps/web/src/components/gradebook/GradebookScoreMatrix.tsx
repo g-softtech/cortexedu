@@ -32,7 +32,7 @@ export interface AssessmentComponentHeader {
   classArmId?: string | null;
   isArmOverride?: boolean;
   cbtExam?: { id: string; title: string; status: string } | null;
-  deliveryMode?: 'CBT' | 'PAPER_EXAM' | 'CONTINUOUS_ASSESSMENT';
+  deliveryMode?: 'CBT' | 'MANUAL';
   assessmentType?: {
     id: string;
     name: string;
@@ -962,7 +962,7 @@ export function GradebookScoreMatrix({
                     <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.85rem' }}>
                       {compTitle}
                     </div>
-                    {/* Delivery Mode Badge */}
+                    {/* Delivery Mode Badge: Authoritatively distinguishes CBT-linked from Manual Entry assessments */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', marginTop: '3px' }}>
                       {comp.deliveryMode === 'CBT' || comp.cbtExam ? (
                         <span
@@ -981,39 +981,22 @@ export function GradebookScoreMatrix({
                         >
                           CBT Exam
                         </span>
-                      ) : comp.deliveryMode === 'PAPER_EXAM' ? (
-                        <span
-                          id={`badge-delivery-paper-${comp.id}`}
-                          title="Paper Examination (Manual Score Entry)"
-                          style={{
-                            fontSize: '0.62rem',
-                            fontWeight: 700,
-                            padding: '1px 6px',
-                            borderRadius: '4px',
-                            backgroundColor: 'rgba(245, 158, 11, 0.18)',
-                            color: '#FBBF24',
-                            border: '1px solid rgba(251, 191, 36, 0.35)',
-                            letterSpacing: '0.02em',
-                          }}
-                        >
-                          Paper Exam
-                        </span>
                       ) : (
                         <span
-                          id={`badge-delivery-ca-${comp.id}`}
-                          title="Continuous Assessment (Manual Entry)"
+                          id={`badge-delivery-manual-${comp.id}`}
+                          title="Manual Score Entry"
                           style={{
                             fontSize: '0.62rem',
                             fontWeight: 700,
                             padding: '1px 6px',
                             borderRadius: '4px',
-                            backgroundColor: 'rgba(59, 130, 246, 0.18)',
-                            color: '#93C5FD',
-                            border: '1px solid rgba(147, 197, 253, 0.35)',
+                            backgroundColor: 'rgba(148, 163, 184, 0.18)',
+                            color: '#94A3B8',
+                            border: '1px solid rgba(148, 163, 184, 0.35)',
                             letterSpacing: '0.02em',
                           }}
                         >
-                          Continuous Assessment
+                          Manual Entry
                         </span>
                       )}
                     </div>

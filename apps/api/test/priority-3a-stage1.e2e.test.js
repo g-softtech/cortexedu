@@ -723,19 +723,19 @@ async function runPriority3AStage1Tests() {
     const comp2 = resT2.data.data.components.find((c) => c.id === compPaperExam.id);
     const comp3 = resT2.data.data.components.find((c) => c.id === compCBT.id);
 
-    assert.ok(comp1, 'Continuous Assessment component must be present');
-    assert.strictEqual(comp1.deliveryMode, 'CONTINUOUS_ASSESSMENT', 'Comp 1 must be CONTINUOUS_ASSESSMENT');
+    assert.ok(comp1, 'Component 1 must be present');
+    assert.strictEqual(comp1.deliveryMode, 'MANUAL', 'Comp 1 must be MANUAL');
     assert.strictEqual(comp1.cbtExam, null, 'Comp 1 cbtExam must be null');
 
-    assert.ok(comp2, 'Terminal Paper Exam component must be present');
-    assert.strictEqual(comp2.deliveryMode, 'PAPER_EXAM', 'Comp 2 must be PAPER_EXAM');
+    assert.ok(comp2, 'Component 2 must be present');
+    assert.strictEqual(comp2.deliveryMode, 'MANUAL', 'Comp 2 must be MANUAL');
     assert.strictEqual(comp2.cbtExam, null, 'Comp 2 cbtExam must be null');
 
     assert.ok(comp3, 'Mid-Term CBT component must be present');
     assert.strictEqual(comp3.deliveryMode, 'CBT', 'Comp 3 must be CBT');
     assert.ok(comp3.cbtExam, 'Comp 3 must have non-null cbtExam relation');
     assert.strictEqual(comp3.cbtExam.id, cbtExam.id);
-    console.log('PASS: Components authoritatively distinguished (CONTINUOUS_ASSESSMENT, PAPER_EXAM, CBT).\n');
+    console.log('PASS: Components authoritatively distinguished (CBT vs MANUAL without text heuristics).\n');
 
     // TC-P3A1-03: Teacher Access Rejection for Unauthorized Cohort
     console.log('--- TEST 3: Teacher Unauthorized Cohort Rejection ---');

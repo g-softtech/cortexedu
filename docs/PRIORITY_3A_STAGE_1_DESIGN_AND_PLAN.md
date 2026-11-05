@@ -14,10 +14,10 @@ In accordance with owner authorization for **Priority 3A Stage 1**, this specifi
    - **Principals:** Users holding only the `PRINCIPAL` role are strictly denied administrative authority over Gradebooks and remain subject to teacher assignment restrictions.
    - **Cross-School Isolation:** Zero cross-school or cross-tenant data leakage.
 3. **Authoritative Component Identification:**
-   - **CBT-Linked:** Identified authoritatively when an `AssessmentComponent` has a non-null relation to `CBTExam` (`cbtExam !== null`).
-   - **Paper Examination:** Non-CBT components whose `AssessmentType` code or name contains `EXAM` or `FINAL` (or title contains `EXAM`).
-   - **Continuous Assessment:** Non-CBT components representing tests, quizzes, homework, assignments, and periodic continuous assessments (`CA1`, `CA2`, `TEST`, etc.).
-   - **Zero Schema Migrations:** All classifications are derived from existing relations and metadata. Zero database migrations are introduced.
+   - **CBT-Linked:** Identified authoritatively when an `AssessmentComponent` has a non-null relation to `CBTExam` (`cbtExam !== null`). Delivery mode: `CBT`.
+   - **Manual Assessments:** All non-CBT components (`cbtExam === null`) where scores are entered manually by teachers or administrators. Delivery mode: `MANUAL`.
+   - **Text-Matching Elimination & Unresolved Gap:** Heuristic keyword matching (`EXAM`, `FINAL`, `CA`) was strictly eliminated as unauthoritative. Because the current schema lacks an explicit attribute or enum distinguishing "Paper Examinations" from other manually entered continuous assessments (tests, quizzes, projects, midterms), the system strictly avoids guessing. The sub-classification of manual assessments is recorded as an unresolved future requirement for a separately authorized phase.
+   - **Zero Schema Migrations:** All classifications are derived from existing relations. Zero database migrations are introduced.
 
 ---
 
@@ -72,10 +72,10 @@ To avoid client-side guessing and eliminate multi-step waterfall fetching, provi
 ### B. Component Delivery Mode Reflection
 In `TeacherGradebookRepository.getApplicableComponents`:
 - Include `cbtExam: { select: { id: true, title: true, status: true } }`.
-- Decorate components with `cbtExam` and `deliveryMode`:
+- Decorate components with `cbtExam` and authoritative `deliveryMode`:
   - `CBT` if `cbtExam !== null`
-  - `PAPER_EXAM` if code/name/title indicates exam and `cbtExam === null`
-  - `CONTINUOUS_ASSESSMENT` otherwise.
+  - `MANUAL` if `cbtExam === null` (all non-CBT assessments with manual score entry).
+- Zero text heuristics or string guesses. Badges in `GradebookScoreMatrix`: `CBT Exam` for CBT-linked components and `Manual Entry` for manual components.
 
 ---
 
@@ -86,8 +86,8 @@ In `TeacherGradebookRepository.getApplicableComponents`:
 | Card ID | Actor | Scenario | Expected Result |
 | :--- | :--- | :--- | :--- |
 | **TC-P3A1-01** | Teacher | Authorized teacher navigates to `/dashboard/teacher-gradebook`. | Context selectors populate only assigned academic years, classes, arms, and subjects. Selecting cohort renders `GradebookScoreMatrix`. |
-| **TC-P3A1-02** | Teacher | Teacher attempts to request an unauthorized cohort via query parameters or direct API request. | Backend rejects request with HTTP 403 `TEACHER_NOT_ASSIGNED`. Frontend displays unauthorized state. |
-| **TC-P3A1-03** | Teacher | Teacher accesses Gradebook via existing assignment card on `/dashboard/teacher-assignments`. | Modal still opens and functions identically (zero regression on legacy entry point). |
+| **TC-P3A1-02** | Teacher | Component delivery mode inspection. | Non-CBT components return `deliveryMode: 'MANUAL'` with `cbtExam: null`. CBT component returns `deliveryMode: 'CBT'` with valid `cbtExam` object. |
+| **TC-P3A1-03** | Teacher | Teacher attempts to request an unauthorized cohort via query parameters or direct API request. | Backend rejects request with HTTP 403 `TEACHER_NOT_ASSIGNED`. Frontend displays unauthorized state. |
 | **TC-P3A1-04** | School Admin | School Admin navigates to `/dashboard/teacher-gradebook` without holding any teacher assignment. | Admin directly accesses and selects any active class, arm, and subject in their authorized school. |
 | **TC-P3A1-05** | School Admin | School Admin attempts to access a different school's Gradebook. | Backend rejects with HTTP 403 / 404. Cross-school access strictly prevented. |
 | **TC-P3A1-06** | Principal | Principal-only user (without `SCHOOL_ADMIN` or assignment) attempts to access Gradebook portal. | Denied administrative authority; cannot view or mutate cohort scores without assignment. |
@@ -103,13 +103,13 @@ In `TeacherGradebookRepository.getApplicableComponents`:
 - **Execution Target:** Isolated disposable clone `schoolos_v2_disposable_p3a1`
 - **Outcome:** **8 / 8 PASS (100%)**
   - `TC-P3A1-01` (Teacher Context Discovery): Scoped strictly to SS1 Gold Math (**PASS**)
-  - `TC-P3A1-02` (Component Delivery Mode): Authoritatively distinguished CBT, Paper Exam, and Continuous Assessment (**PASS**)
+  - `TC-P3A1-02` (Component Delivery Mode): Authoritatively distinguished CBT vs MANUAL without text heuristics (**PASS**)
   - `TC-P3A1-03` (Unauthorized Cohort Rejection): Teacher requesting Silver Arm rejected with HTTP 403 `TEACHER_NOT_ASSIGNED` (**PASS**)
   - `TC-P3A1-04` (Admin Direct Access): School Admin accesses cohort matrix directly without a teacher assignment (**PASS**)
   - `TC-P3A1-05` (Principal Boundary): Principal-only user denied administrative Gradebook authority (**PASS**)
   - `TC-P3A1-06` (Cross-School Boundary): Admin from School A2 attempting School A1 rejected with HTTP 403 (**PASS**)
   - `TC-P3A1-07` (Armless Class): JSS1 loads Isaac Newton and armless components cleanly (**PASS**)
-  - `TC-P3A1-08` (Paper Exam Score Entry & Results Engine): Manual score saved with `MANUAL` provenance and audit log verified (**PASS**)
+  - `TC-P3A1-08` (Manual Score Entry & Results Engine): Manual score saved with `MANUAL` provenance and audit log verified (**PASS**)
 
 ### B. Genuine Chrome CDP Browser Acceptance Walkthrough
 - **Test Suite:** `scripts/execute-p3a1-browser-acceptance.js`
@@ -119,7 +119,7 @@ In `TeacherGradebookRepository.getApplicableComponents`:
     - Navigated from `/dashboard` via "Score Entry Gradebook" button to `/dashboard/teacher-gradebook`.
     - Full cascading selectors: selected 2026/2027 Academic Session, First Term, Senior Secondary 1, Gold Arm, Mathematics.
     - Matrix loaded with student Marie Curie.
-    - Verified delivery mode badges in column headers: `Continuous Assessment`, `Paper Exam`, and `CBT Exam`.
+    - Verified delivery mode badges in column headers: `[CBT Exam, Manual Entry]` (unsupported `Paper Exam` heuristic strictly absent).
     - Screenshot Artifact: `P3A_STAGE1_01_admin_portal_matrix.png`. (**PASS**)
   - **Scenario 2 (Class Without Arms Support):**
     - Selected Junior Secondary 1 (JSS1).
@@ -143,5 +143,20 @@ In `TeacherGradebookRepository.getApplicableComponents`:
 - Protected database `schoolos_v2_test` verified pristine at 46 tables and 17 migration rows.
 - Zero Prisma migrations executed.
 - Background API daemon restored on port 3005 connected to `schoolos_v2_test`.
+
+---
+
+## 6. Scope Correction & Unresolved Classification Gap Analysis
+
+1. **Delivery Mode Correction:**
+   - Forensic analysis of `AssessmentType` and `AssessmentComponent` confirmed that the data model possesses only user-definable string codes/names (`code`, `name`) and an optional 1:1 relation to `CBTExam`.
+   - The initial text-matching heuristic (`EXAM`, `FINAL`) was unauthoritative and has been fully removed.
+   - The delivery mode is now authoritatively governed by the presence of a linked CBT exam:
+     - `cbtExam !== null` $\implies$ `'CBT'`
+     - `cbtExam === null` $\implies$ `'MANUAL'`
+   - Table column header badges now render `'CBT Exam'` for CBT assessments and `'Manual Entry'` for manual assessments. The speculative `'Paper Exam'` badge is completely eliminated.
+2. **Unresolved Data Model Gap:**
+   - An explicit, schema-level distinction between *Paper Examination* and *Continuous Assessment* (e.g. assignments, quizzes, practicals, projects, term exams) does not exist in the current database schema without schema migrations.
+   - Per explicit instruction, this classification gap is documented as an unresolved future requirement for a separately approved phase and was not guessed or improvised.
 
 

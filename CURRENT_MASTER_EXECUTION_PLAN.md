@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A Stage 1 (Dedicated Gradebook Portal) FULLY VERIFIED (5 November 2026); Priority 3A Stage 2 (Score Matrix Ergonomics, Bulk Entry & Keyboard Navigation) FULLY COMPLETED AND SEALED (5 November 2026); Priority 3A Stage 3 (Remarking, Audit Reasons & Historical Corrections Workflow) FULLY COMPLETED AND SEALED (6 November 2026); Next Authorized Milestone: Priority 3A Stage 4 (Manual Browser Acceptance & Verification) Pending Explicit Owner Instruction
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Next Authorized Milestone: Priority 3B (School-Branded Report Cards) Pending Explicit Owner Instruction
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -3064,6 +3064,28 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
        - `schoolos_v2_dev`: 21 public tables (100% pristine).
        - 0 residual disposable databases.
        - Persistent API daemon active on port 3005.
-   - **3A. Stage 4 (NEXT AUTHORIZED MILESTONE):** Manual Browser Acceptance & Verification (Awaiting Explicit Owner Instruction).
-   - **3B. School-Branded Report Cards (PENDING):** Tenant/school-specific branding, logos, color schemes, and student academic result cards.
+   - **3A. Stage 4: Technical Finalization, Integrity Reconciliation & Milestone Sealing — 100% COMPLETE & SEALED (6 November 2026):**
+     - *Reconciliation & Alignment:*
+       - Full technical reconciliation completed in `docs/PRIORITY_3A_STAGE_4_TECHNICAL_FINALIZATION.md`.
+       - Reconciled Stages 1 through 3 against approved requirements: Dedicated Gradebook portal (`/dashboard/teacher-gradebook`), dynamic academic selectors, authoritative CBT vs. manual delivery-mode identification, teacher assignment and administrative role boundaries, keyboard navigation (Arrow/Enter), bulk score modal, debounced autosave queue, optimistic concurrency locking (`SubjectResult.version`), cell audit dialog (`#btn-audit-${studentId}-${componentId}`), teacher remark reasons, administrative historical corrections on locked/published results with mandatory $\ge 5$ char justification, ResultsEngine recalculation (`allowHistoricalCorrection` override), cohort competition ranking recalculation ($1, 2, 2, 4$), and governance reopening workflow.
+     - *Owner Acceptance Schedule Decision:*
+       - Per explicit owner instruction, personal end-to-end browser acceptance will be conducted after Priority 3A, Priority 3B, and Priority 3C are all completed. Manual browser acceptance is therefore not requested at this interim stage.
+     - *Complete Regression Verification Ledger:*
+       - `priority-3a-stage1.e2e.test.js`: 8/8 PASS (100%).
+       - `priority-3a-stage2.e2e.test.js`: 8/8 PASS (100%).
+       - `priority-3a-stage3.e2e.test.js`: 8/8 PASS (100%).
+       - `cbt-gradebook-stage6.integration.test.js`: 16/16 PASS (100%).
+       - `teacher-gradebook.e2e.test.js`: 22/22 PASS (100%).
+       - **Total Priority 3A Automated Suite:** 62 / 62 PASS (100%).
+     - *Static Typecheck & Production Build:*
+       - `@schoolos/web` typecheck (`tsc --noEmit`): 0 errors (Clean).
+       - `@schoolos/api` build (`tsc`): 0 errors (Clean).
+     - *Documented Scope Invariants & Deferred Items:*
+       - Authoritative delivery mode distinction between CBT and Manual is established via `cbtExam !== null` vs `cbtExam === null`. Text-matching heuristics (`EXAM`, `FINAL`) have been permanently eradicated. The deeper schema-level distinction between continuous assessment and physical paper examinations remains documented for a future dedicated schema phase.
+     - *Database Safety & Zero Residual State:*
+       - `schoolos_v2_dev`: 21 public tables (100% pristine baseline preserved).
+       - `schoolos_v2_test`: 46 public tables, 17 applied migrations (100% pristine baseline preserved).
+       - Zero schema migrations introduced; zero production systems touched; 0 residual databases.
+     - *Priority 3A Status:* **FULLY COMPLETED, VERIFIED, AND SEALED.**
+   - **3B. School-Branded Report Cards (NEXT AUTHORIZED MILESTONE — PENDING EXPLICIT OWNER INSTRUCTION):** Tenant/school-specific branding, logos, color schemes, and student academic result cards.
    - **3C. Individualized Student Performance Comments (PENDING):** Evidence-based, personalized student performance remarks with authorized review workflow.

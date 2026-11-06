@@ -45,6 +45,10 @@ export class SaveDraftScoreItemDto {
 
   @IsBoolean()
   isExempt!: boolean;
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
 }
 
 export class SaveDraftStudentEntryDto {
@@ -88,6 +92,10 @@ export class SaveDraftFlatScoreDto {
   @IsOptional()
   @IsNumber()
   expectedVersion?: number;
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
 }
 
 export class SaveDraftGradebookDto {
@@ -109,6 +117,10 @@ export class SaveDraftGradebookDto {
 
   @IsUUID()
   subjectId!: string;
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
 
   @IsOptional()
   @IsArray()
@@ -142,4 +154,77 @@ export class SubmitGradebookDto {
 
   @IsUUID()
   subjectId!: string;
+}
+
+export class GetScoreAuditHistoryDto {
+  @IsUUID()
+  schoolId!: string;
+
+  @IsUUID()
+  studentId!: string;
+
+  @IsUUID()
+  academicYearId!: string;
+
+  @IsUUID()
+  termId!: string;
+
+  @IsUUID()
+  classId!: string;
+
+  @IsOptional()
+  @IsUUID()
+  classArmId?: string;
+
+  @IsUUID()
+  subjectId!: string;
+
+  @IsOptional()
+  @IsUUID()
+  assessmentComponentId?: string;
+}
+
+export class HistoricalCorrectionDto {
+  @IsUUID()
+  schoolId!: string;
+
+  @IsUUID()
+  studentId!: string;
+
+  @IsUUID()
+  assessmentComponentId!: string;
+
+  @IsUUID()
+  academicYearId!: string;
+
+  @IsUUID()
+  termId!: string;
+
+  @IsUUID()
+  classId!: string;
+
+  @IsOptional()
+  @IsUUID()
+  classArmId?: string;
+
+  @IsUUID()
+  subjectId!: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  newScore?: number | null;
+
+  @IsBoolean()
+  isAbsent!: boolean;
+
+  @IsBoolean()
+  isExempt!: boolean;
+
+  @IsString()
+  correctionReason!: string;
+
+  @IsNumber()
+  @Min(1)
+  expectedVersion!: number;
 }

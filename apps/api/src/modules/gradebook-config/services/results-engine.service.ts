@@ -285,6 +285,7 @@ export class ResultsEngineService {
       tenantId: string;
       schoolId: string;
       subjectResultId: string;
+      allowHistoricalCorrection?: boolean;
     },
     options?: {
       requireGradingScale?: boolean;
@@ -294,7 +295,7 @@ export class ResultsEngineService {
     subjectResult: any;
     calculation: CalculationResult;
   }> {
-    const { tenantId, schoolId, subjectResultId } = params;
+    const { tenantId, schoolId, subjectResultId, allowHistoricalCorrection } = params;
 
     // 1. Fetch SubjectResult with enrollment
     const subjectResult = await tx.subjectResult.findUnique({
@@ -311,8 +312,8 @@ export class ResultsEngineService {
       });
     }
 
-    // Historical lock guardrail: published results cannot be mutated without administrative reopening
-    if (subjectResult.status === ResultStatus.PUBLISHED) {
+    // Historical lock guardrail: published results cannot be mutated without administrative reopening or authorized historical correction
+    if (subjectResult.status === ResultStatus.PUBLISHED && !allowHistoricalCorrection) {
       throw new ConflictException({
         code: "PUBLISHED_RESULT_LOCKED",
         message: "Cannot recalculate a PUBLISHED subject result unless an authorized reopen has occurred.",

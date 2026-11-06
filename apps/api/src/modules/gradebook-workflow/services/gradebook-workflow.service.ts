@@ -619,10 +619,10 @@ export class GradebookWorkflowService {
   ) {
     const auth = await this.authorizeAdmin(userId, schoolId);
 
-    if (!dto.reopenReason || dto.reopenReason.trim().length === 0) {
+    if (!dto.reopenReason || dto.reopenReason.trim().length < 5) {
       throw new BadRequestException({
         code: "REOPEN_REASON_REQUIRED",
-        message: "A non-empty reopen reason must be provided when reopening a published gradebook.",
+        message: "A detailed reopen reason (at least 5 characters) must be provided when reopening a gradebook.",
       });
     }
 
@@ -646,10 +646,10 @@ export class GradebookWorkflowService {
 
       await this.lockParentClass(tx, submission.classId);
 
-      if (submission.status !== WorkflowStatus.PUBLISHED) {
+      if (submission.status !== WorkflowStatus.PUBLISHED && submission.status !== WorkflowStatus.APPROVED) {
         throw new ConflictException({
           code: "INVALID_WORKFLOW_STATE",
-          message: `Cannot reopen gradebook in '${submission.status}' status. Submission must be in 'PUBLISHED' status.`,
+          message: `Cannot reopen gradebook in '${submission.status}' status. Submission must be in 'APPROVED' or 'PUBLISHED' status.`,
         });
       }
 
@@ -702,7 +702,7 @@ export class GradebookWorkflowService {
           gradebookSubmissionId: submission.id,
           actorUserId: userId,
           actorRole: auth.role,
-          fromStatus: WorkflowStatus.PUBLISHED,
+          fromStatus: submission.status,
           toStatus: WorkflowStatus.DRAFT,
           reason: dto.reopenReason.trim(),
         },

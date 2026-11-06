@@ -14,6 +14,8 @@ import {
   GetGradebookMatrixQueryDto,
   SaveDraftGradebookDto,
   SubmitGradebookDto,
+  GetScoreAuditHistoryDto,
+  HistoricalCorrectionDto,
 } from "../dto/teacher-gradebook.dto.js";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 
@@ -58,6 +60,25 @@ export class TeacherGradebookController {
     @Body() dto: SubmitGradebookDto
   ) {
     const data = await this.service.submitGradebook(req.user.sub, dto);
+    return { success: true, data };
+  }
+
+  @Get("score-audit-history")
+  async getScoreAuditHistory(
+    @Req() req: any,
+    @Query() query: GetScoreAuditHistoryDto
+  ) {
+    const data = await this.service.getScoreAuditHistory(req.user.sub, query);
+    return { success: true, data };
+  }
+
+  @Post("historical-correction")
+  @HttpCode(HttpStatus.OK)
+  async historicalCorrection(
+    @Req() req: any,
+    @Body() dto: HistoricalCorrectionDto
+  ) {
+    const data = await this.service.historicalCorrection(req.user.sub, dto);
     return { success: true, data };
   }
 }

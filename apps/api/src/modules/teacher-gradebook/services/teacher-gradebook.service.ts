@@ -20,6 +20,8 @@ import {
   GetGradebookMatrixQueryDto,
   SaveDraftGradebookDto,
   SubmitGradebookDto,
+  GetScoreAuditHistoryDto,
+  HistoricalCorrectionDto,
 } from "../dto/teacher-gradebook.dto.js";
 
 export interface TeacherCohortAuth {
@@ -584,6 +586,7 @@ export class TeacherGradebookService {
               score: s.score,
               isAbsent: s.isAbsent,
               isExempt: s.isExempt,
+              reason: s.reason,
             })),
           });
         }
@@ -816,11 +819,14 @@ export class TeacherGradebookService {
                   ? ScoreProvenance.CBT_MANUAL_OVERRIDE
                   : existingScore.provenance;
 
-              const auditReason =
+              const customReason = s.reason?.trim() || dto.reason?.trim();
+              const defaultReason =
                 existingScore.provenance === ScoreProvenance.CBT ||
                 existingScore.provenance === ScoreProvenance.CBT_MANUAL_OVERRIDE
                   ? "Teacher draft score edit (CBT manual override)"
                   : "Teacher draft score edit";
+
+              const auditReason = customReason || defaultReason;
 
               await tx.scoreAuditLog.create({
                 data: {
@@ -891,6 +897,9 @@ export class TeacherGradebookService {
               provenance: ScoreProvenance.MANUAL,
             });
 
+              const customReason = s.reason?.trim() || dto.reason?.trim();
+              const auditReason = customReason || "Initial draft score entry";
+
               await tx.scoreAuditLog.create({
                 data: {
                   tenantId: auth.tenantId,
@@ -906,7 +915,7 @@ export class TeacherGradebookService {
                   newIsAbsent: s.isAbsent,
                   previousIsExempt: false,
                   newIsExempt: s.isExempt,
-                  reason: "Initial draft score entry",
+                  reason: auditReason,
                 },
               });
             }
@@ -1165,5 +1174,495 @@ export class TeacherGradebookService {
         submittedAt: updatedSubm.submittedAt,
       };
     });
+  }
+
+  // -------------------------------------------------------------
+  // 4. GET SCORE AUDIT HISTORY (CHRONOLOGICAL AUDIT TRAIL)
+  // -------------------------------------------------------------
+
+  async getScoreAuditHistory(userId: string, dto: GetScoreAuditHistoryDto) {
+    const auth = await this.authorizeTeacherAccess(userId, dto.schoolId, {
+      academicYearId: dto.academicYearId,
+      classId: dto.classId,
+      subjectId: dto.subjectId,
+      classArmId: dto.classArmId,
+    });
+
+    // Verify student enrollment
+    const enrollment = await this.repo.client.studentEnrollment.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        studentId: dto.studentId,
+        academicYearId: dto.academicYearId,
+        classId: dto.classId,
+        ...(dto.classArmId ? { classArmId: dto.classArmId } : {}),
+      },
+    });
+
+    if (!enrollment) {
+      throw new BadRequestException("Student is not enrolled in this class cohort.");
+    }
+
+    const subjectResult = await this.repo.client.subjectResult.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        academicYearId: dto.academicYearId,
+        termId: dto.termId,
+        subjectId: dto.subjectId,
+        enrollmentId: enrollment.id,
+      },
+    });
+
+    if (!subjectResult) {
+      return [];
+    }
+
+    const logs = await this.repo.client.scoreAuditLog.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        subjectResultId: subjectResult.id,
+        studentId: dto.studentId,
+        ...(dto.assessmentComponentId
+          ? {
+              assessmentScore: {
+                assessmentComponentId: dto.assessmentComponentId,
+              },
+            }
+          : {}),
+      },
+      include: {
+        assessmentScore: {
+          include: {
+            assessmentComponent: {
+              include: {
+                assessmentType: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+
+    const actorUserIds = Array.from(new Set(logs.map((l) => l.actorUserId)));
+    const actors = await this.repo.client.user.findMany({
+      where: { id: { in: actorUserIds } },
+      select: { id: true, firstName: true, lastName: true, email: true },
+    });
+    const actorMap = new Map(actors.map((u) => [u.id, u]));
+
+    return logs.map((log) => {
+      const actor = actorMap.get(log.actorUserId);
+      const actorName = actor
+        ? `${actor.firstName} ${actor.lastName}`.trim() || actor.email
+        : log.actorRole;
+      const comp = log.assessmentScore?.assessmentComponent;
+
+      return {
+        id: log.id,
+        assessmentComponentId: comp?.id || log.assessmentScoreId,
+        componentTitle: comp?.title || "Assessment Component",
+        componentType: comp?.assessmentType?.name || "Continuous Assessment",
+        maxScore: comp ? Number(comp.maxScore) : Number(log.assessmentScore?.maxScore || 100),
+        previousScore: log.previousScore !== null ? Number(log.previousScore) : null,
+        newScore: log.newScore !== null ? Number(log.newScore) : null,
+        previousIsAbsent: log.previousIsAbsent,
+        newIsAbsent: log.newIsAbsent,
+        previousIsExempt: log.previousIsExempt,
+        newIsExempt: log.newIsExempt,
+        reason: log.reason,
+        actorUserId: log.actorUserId,
+        actorRole: log.actorRole,
+        actorName,
+        createdAt: log.createdAt,
+      };
+    });
+  }
+
+  // -------------------------------------------------------------
+  // 5. ADMINISTRATIVE HISTORICAL CORRECTION
+  // -------------------------------------------------------------
+
+  async historicalCorrection(userId: string, dto: HistoricalCorrectionDto) {
+    const user = await this.repo.client.user.findUnique({
+      where: { id: userId },
+      include: {
+        tenantMemberships: {
+          where: { status: "ACTIVE" },
+          include: {
+            roleAssignments: {
+              include: { role: true },
+            },
+          },
+        },
+        schoolAccess: {
+          where: { status: "ACTIVE" },
+        },
+      },
+    });
+
+    if (!user || user.isSuspended || !user.isActive) {
+      throw new ForbiddenException("Authenticated identity not found or suspended.");
+    }
+
+    const school = await this.repo.client.school.findUnique({ where: { id: dto.schoolId } });
+    if (!school) {
+      throw new NotFoundException("School not found.");
+    }
+
+    const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
+    const membership = user.tenantMemberships.find((m) => m.tenantId === school.tenantId);
+    const roleCodes = membership ? membership.roleAssignments.map((ra) => ra.role.code) : [];
+    const isTenantAdmin = roleCodes.includes("TENANT_ADMIN");
+    const hasSchoolAccess = user.schoolAccess.some((sa) => sa.schoolId === dto.schoolId);
+    const isSchoolAdmin = hasSchoolAccess && roleCodes.includes("SCHOOL_ADMIN");
+
+    if (!isSuperAdmin && !isTenantAdmin && !isSchoolAdmin) {
+      throw new ForbiddenException({
+        code: "ADMINISTRATIVE_AUTHORITY_REQUIRED",
+        message: "Historical corrections require administrative oversight (SCHOOL_ADMIN or higher).",
+      });
+    }
+
+    if (!dto.correctionReason || dto.correctionReason.trim().length < 5) {
+      throw new BadRequestException({
+        code: "CORRECTION_REASON_REQUIRED",
+        message: "A detailed correction reason (at least 5 characters) must be documented for historical corrections.",
+      });
+    }
+
+    if (dto.isAbsent && dto.isExempt) {
+      throw new BadRequestException({
+        code: "SCORE_ABSENT_EXEMPT_CONFLICT",
+        message: "A student cannot be marked as both absent and exempt.",
+      });
+    }
+
+    return this.repo.executeInTransaction(async (tx) => {
+      // 1. Lock parent class
+      await this.repo.lockParentClass(tx, dto.classId);
+
+      // 2. Fetch component and validate bounds
+      const comp = await tx.assessmentComponent.findFirst({
+        where: {
+          id: dto.assessmentComponentId,
+          tenantId: school.tenantId,
+          schoolId: dto.schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          classId: dto.classId,
+          subjectId: dto.subjectId,
+          OR: [{ classArmId: dto.classArmId || null }, { classArmId: null }],
+        },
+      });
+
+      if (!comp) {
+        throw new UnprocessableEntityException({
+          code: "COMPONENT_SCOPE_MISMATCH",
+          message: "Assessment component does not belong to this class and subject cohort.",
+        });
+      }
+
+      if (dto.newScore !== null && dto.newScore !== undefined) {
+        if (dto.newScore < 0 || dto.newScore > Number(comp.maxScore)) {
+          throw new BadRequestException({
+            code: "SCORE_OUT_OF_RANGE",
+            message: `Score ${dto.newScore} exceeds component range [0, ${Number(comp.maxScore)}].`,
+          });
+        }
+      }
+
+      // 3. Find student enrollment
+      const enrollment = await tx.studentEnrollment.findFirst({
+        where: {
+          tenantId: school.tenantId,
+          schoolId: dto.schoolId,
+          studentId: dto.studentId,
+          academicYearId: dto.academicYearId,
+          classId: dto.classId,
+          ...(dto.classArmId ? { classArmId: dto.classArmId } : {}),
+        },
+        include: { student: true },
+      });
+
+      if (!enrollment) {
+        throw new BadRequestException({
+          code: "STUDENT_NOT_ENROLLED",
+          message: "Student is not enrolled in this class cohort.",
+        });
+      }
+
+      // 4. Find SubjectResult
+      let subjectResult = await tx.subjectResult.findFirst({
+        where: {
+          tenantId: school.tenantId,
+          schoolId: dto.schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          subjectId: dto.subjectId,
+          enrollmentId: enrollment.id,
+        },
+        include: { scores: true },
+      });
+
+      if (!subjectResult) {
+        subjectResult = await tx.subjectResult.create({
+          data: {
+            tenantId: school.tenantId,
+            schoolId: dto.schoolId,
+            academicYearId: dto.academicYearId,
+            termId: dto.termId,
+            enrollmentId: enrollment.id,
+            subjectId: dto.subjectId,
+            version: 1,
+            isIncomplete: true,
+          },
+          include: { scores: true },
+        });
+      }
+
+      // Concurrency check
+      if (subjectResult.version !== dto.expectedVersion) {
+        throw new ConflictException({
+          code: "STALE_RECORD_CONFLICT",
+          message: `Stale record conflict: expected version ${dto.expectedVersion}, but database has version ${subjectResult.version}.`,
+        });
+      }
+
+      const existingScore = subjectResult.scores.find((s) => s.assessmentComponentId === dto.assessmentComponentId);
+      const newScoreVal = dto.newScore !== null && dto.newScore !== undefined ? new Prisma.Decimal(dto.newScore.toString()) : null;
+
+      const targetProvenance =
+        existingScore?.provenance === ScoreProvenance.CBT || existingScore?.provenance === ScoreProvenance.CBT_MANUAL_OVERRIDE
+          ? ScoreProvenance.CBT_MANUAL_OVERRIDE
+          : ScoreProvenance.MANUAL;
+
+      const actorRole = isSuperAdmin ? "SUPER_ADMIN" : isTenantAdmin ? "TENANT_ADMIN" : "SCHOOL_ADMIN";
+
+      if (existingScore) {
+        const nextScoreVersion = existingScore.version + 1;
+        await tx.assessmentScore.update({
+          where: { id: existingScore.id },
+          data: {
+            score: newScoreVal,
+            isAbsent: dto.isAbsent,
+            isExempt: dto.isExempt,
+            provenance: targetProvenance,
+            version: nextScoreVersion,
+          },
+        });
+
+        await tx.scoreAuditLog.create({
+          data: {
+            tenantId: school.tenantId,
+            schoolId: dto.schoolId,
+            subjectResultId: subjectResult.id,
+            assessmentScoreId: existingScore.id,
+            studentId: dto.studentId,
+            actorUserId: userId,
+            actorRole,
+            previousScore: existingScore.score,
+            newScore: newScoreVal,
+            previousIsAbsent: existingScore.isAbsent,
+            newIsAbsent: dto.isAbsent,
+            previousIsExempt: existingScore.isExempt,
+            newIsExempt: dto.isExempt,
+            reason: `Historical correction: ${dto.correctionReason.trim()}`,
+          },
+        });
+      } else {
+        const createdScore = await tx.assessmentScore.create({
+          data: {
+            tenantId: school.tenantId,
+            schoolId: dto.schoolId,
+            subjectResultId: subjectResult.id,
+            assessmentComponentId: dto.assessmentComponentId,
+            score: newScoreVal,
+            maxScore: new Prisma.Decimal(comp.maxScore.toString()),
+            weight: new Prisma.Decimal(comp.weight.toString()),
+            isAbsent: dto.isAbsent,
+            isExempt: dto.isExempt,
+            provenance: ScoreProvenance.MANUAL,
+            version: 1,
+          },
+        });
+
+        await tx.scoreAuditLog.create({
+          data: {
+            tenantId: school.tenantId,
+            schoolId: dto.schoolId,
+            subjectResultId: subjectResult.id,
+            assessmentScoreId: createdScore.id,
+            studentId: dto.studentId,
+            actorUserId: userId,
+            actorRole,
+            previousScore: null,
+            newScore: newScoreVal,
+            previousIsAbsent: false,
+            newIsAbsent: dto.isAbsent,
+            previousIsExempt: false,
+            newIsExempt: dto.isExempt,
+            reason: `Historical correction: ${dto.correctionReason.trim()}`,
+          },
+        });
+      }
+
+      // Results Engine recalculation (with allowHistoricalCorrection for authorized administrative override)
+      const calcResult = await this.resultsEngine.recalculateSubjectResult(tx, {
+        tenantId: school.tenantId,
+        schoolId: dto.schoolId,
+        subjectResultId: subjectResult.id,
+        allowHistoricalCorrection: true,
+      });
+
+      // Check submission
+      const submission = await tx.gradebookSubmission.findFirst({
+        where: {
+          tenantId: school.tenantId,
+          schoolId: dto.schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          classId: dto.classId,
+          classArmId: dto.classArmId || null,
+          subjectId: dto.subjectId,
+        },
+      });
+
+      if (submission) {
+        await tx.workflowAuditLog.create({
+          data: {
+            tenantId: school.tenantId,
+            schoolId: dto.schoolId,
+            gradebookSubmissionId: submission.id,
+            actorUserId: userId,
+            actorRole,
+            fromStatus: submission.status,
+            toStatus: submission.status,
+            reason: `Historical correction for student ${enrollment.student.studentNumber}: ${dto.correctionReason.trim()}`,
+          },
+        });
+
+        if (submission.status === WorkflowStatus.PUBLISHED) {
+          await this.recalculateCohortRankings(tx, {
+            tenantId: school.tenantId,
+            schoolId: dto.schoolId,
+            academicYearId: dto.academicYearId,
+            termId: dto.termId,
+            classId: dto.classId,
+            classArmId: dto.classArmId || null,
+            subjectId: dto.subjectId,
+          });
+        }
+      }
+
+      return {
+        studentId: dto.studentId,
+        assessmentComponentId: dto.assessmentComponentId,
+        score: dto.newScore !== undefined && dto.newScore !== null ? Number(dto.newScore) : null,
+        isAbsent: dto.isAbsent,
+        isExempt: dto.isExempt,
+        provenance: targetProvenance,
+        expectedVersion: calcResult.subjectResult.version,
+        totalScore: calcResult.subjectResult.totalScore !== null ? Number(calcResult.subjectResult.totalScore) : null,
+        letterGrade: calcResult.subjectResult.letterGrade,
+        remark: calcResult.subjectResult.remark,
+      };
+    });
+  }
+
+  // -------------------------------------------------------------
+  // 6. HELPER: RECALCULATE COHORT RANKINGS FOR PUBLISHED RESULTS
+  // -------------------------------------------------------------
+
+  private async recalculateCohortRankings(
+    tx: Prisma.TransactionClient,
+    cohort: {
+      tenantId: string;
+      schoolId: string;
+      academicYearId: string;
+      termId: string;
+      classId: string;
+      classArmId?: string | null;
+      subjectId: string;
+    }
+  ) {
+    const enrollments = await tx.studentEnrollment.findMany({
+      where: {
+        tenantId: cohort.tenantId,
+        schoolId: cohort.schoolId,
+        academicYearId: cohort.academicYearId,
+        classId: cohort.classId,
+        ...(cohort.classArmId ? { classArmId: cohort.classArmId } : {}),
+      },
+    });
+    const enrollmentIds = enrollments.map((e) => e.id);
+
+    const subjectResults = await tx.subjectResult.findMany({
+      where: {
+        tenantId: cohort.tenantId,
+        schoolId: cohort.schoolId,
+        academicYearId: cohort.academicYearId,
+        termId: cohort.termId,
+        subjectId: cohort.subjectId,
+        enrollmentId: { in: enrollmentIds },
+      },
+      include: {
+        enrollment: true,
+      },
+    });
+
+    const eligibleForRank = subjectResults.filter(
+      (r) => !r.isIncomplete && r.totalScore !== null
+    );
+
+    // Class-wide ranking (standard competition: 1, 2, 2, 4)
+    eligibleForRank.sort((a, b) => Number(b.totalScore!) - Number(a.totalScore!));
+    const classRankMap = new Map<string, number>();
+    let currentRank = 1;
+    for (let i = 0; i < eligibleForRank.length; i++) {
+      if (i > 0 && Number(eligibleForRank[i].totalScore!) < Number(eligibleForRank[i - 1].totalScore!)) {
+        currentRank = i + 1;
+      }
+      classRankMap.set(eligibleForRank[i].id, currentRank);
+    }
+
+    // Arm-specific ranking
+    const armRankMap = new Map<string, number>();
+    const resultsByArm = new Map<string, typeof eligibleForRank>();
+    for (const r of eligibleForRank) {
+      const armId = r.enrollment.classArmId || "NONE";
+      if (!resultsByArm.has(armId)) {
+        resultsByArm.set(armId, []);
+      }
+      resultsByArm.get(armId)!.push(r);
+    }
+
+    for (const [_, armResults] of resultsByArm.entries()) {
+      armResults.sort((a, b) => Number(b.totalScore!) - Number(a.totalScore!));
+      let aRank = 1;
+      for (let i = 0; i < armResults.length; i++) {
+        if (i > 0 && Number(armResults[i].totalScore!) < Number(armResults[i - 1].totalScore!)) {
+          aRank = i + 1;
+        }
+        armRankMap.set(armResults[i].id, aRank);
+      }
+    }
+
+    for (const sr of subjectResults) {
+      const cRank = classRankMap.get(sr.id) || null;
+      const aRank = armRankMap.get(sr.id) || null;
+
+      await tx.subjectResult.update({
+        where: { id: sr.id },
+        data: {
+          classRank: cRank,
+          armRank: aRank,
+          version: { increment: 1 },
+        },
+      });
+    }
   }
 }

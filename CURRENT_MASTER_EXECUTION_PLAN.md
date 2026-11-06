@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A Stage 1 (Dedicated Gradebook Portal) FULLY VERIFIED (5 November 2026); Priority 3A Stage 2 (Score Matrix Ergonomics, Bulk Entry & Keyboard Navigation) FULLY COMPLETED AND SEALED (5 November 2026); Next Authorized Milestone: Priority 3A Stage 3 (Remarking, Audit Reasons & Historical Corrections Workflow) Pending Explicit Owner Instruction
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A Stage 1 (Dedicated Gradebook Portal) FULLY VERIFIED (5 November 2026); Priority 3A Stage 2 (Score Matrix Ergonomics, Bulk Entry & Keyboard Navigation) FULLY COMPLETED AND SEALED (5 November 2026); Priority 3A Stage 3 (Remarking, Audit Reasons & Historical Corrections Workflow) FULLY COMPLETED AND SEALED (6 November 2026); Next Authorized Milestone: Priority 3A Stage 4 (Manual Browser Acceptance & Verification) Pending Explicit Owner Instruction
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -3011,7 +3011,59 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
        - `schoolos_v2_test`: 46 public tables, 17 applied migrations (100% pristine).
        - `schoolos_v2_dev`: 21 public tables (100% pristine).
        - Zero schema migrations introduced.
-   - **3A. Stage 3 (NEXT AUTHORIZED MILESTONE):** Remarking, Audit Reasons & Historical Corrections Workflow (Awaiting Explicit Owner Instruction).
-   - **3A. Stage 4 (PENDING):** Manual Browser Acceptance & Verification.
+   - **3A. Stage 3: Remarking, Audit Reasons & Historical Corrections Workflow — 100% COMPLETE & SEALED (6 November 2026):**
+     - *Architecture & Design Contract:*
+       - Full specification formulated and ratified in `docs/PRIORITY_3A_STAGE_3_DESIGN_AND_PLAN.md`.
+       - Zero database migrations introduced. Leveraged pre-existing `ScoreAuditLog` and `WorkflowAuditLog` schemas.
+       - Local databases `schoolos_v2_dev` (21 tables) and `schoolos_v2_test` (46 tables) preserved 100% intact.
+     - *Teacher Draft Remarking with Documented Justification:*
+       - Extended `SaveDraftScoreItemDto`, `SaveDraftFlatScoreDto`, and `SaveDraftGradebookDto` to accept optional `reason?: string`.
+       - `TeacherGradebookService.saveDraft` records custom teacher remark justifications in append-only `ScoreAuditLog` records while preserving default fallbacks for routine edits and initial score entries.
+     - *Score Audit History Discovery Endpoint:*
+       - Implemented `GET /api/v1/academics/teacher-gradebook/score-audit-history` accepting academic context and student/component filters.
+       - Provides full chronological audit trail with actor name attribution, actor roles, previous -> new scores, absent/exempt flags, and documented justifications.
+       - Restricted via `authorizeTeacherAccess` to assigned cohorts for teachers; school-wide access for administrators; cross-school access rejected with HTTP 403.
+     - *Administrative Historical Correction API on Sealed/Published Gradebooks:*
+       - Implemented `POST /api/v1/academics/teacher-gradebook/historical-correction`.
+       - Strictly requires `ADMIN` authority (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`). Teachers and unassigned principals rejected with HTTP 403 `ADMINISTRATIVE_AUTHORITY_REQUIRED`.
+       - Mandatory documented justification: reasons under 5 characters rejected with HTTP 400 `CORRECTION_REASON_REQUIRED`.
+       - Concurrency safety: validated against parent Class row lock (`lockParentClass`) and `expectedVersion`; stale edits rejected with HTTP 409 `STALE_RECORD_CONFLICT`.
+       - Score provenance preservation: CBT scores edited historically transition cleanly to `CBT_MANUAL_OVERRIDE`; manual scores remain `MANUAL`.
+       - Dual audit logging: generates an immutable `ScoreAuditLog` record and a `WorkflowAuditLog` entry on `GradebookSubmission`.
+       - Authoritative recalculation: triggers `ResultsEngineService.recalculateSubjectResult` with `allowHistoricalCorrection: true`, updating totals, grades, and automatically recalculating standard competition rankings ($1, 2, 2, 4$) when gradebook is in `PUBLISHED` status.
+     - *Governance Workflow Reopening Extension:*
+       - Extended `GradebookWorkflowService.reopenSubmission` to support unsealing both `APPROVED` and `PUBLISHED` gradebook submissions back to `DRAFT`.
+       - Enforces documented reopen justification ($\ge 5$ characters) with `REOPEN_REASON_REQUIRED`.
+       - Automatically reverts associated `SubjectResult.status` to `DRAFT` and logs `WorkflowAuditLog` from previous status to `DRAFT`.
+     - *Frontend Audit & Correction Ergonomics:*
+       - Created `apps/web/src/components/gradebook/GradebookScoreAuditModal.tsx` providing chronological audit timeline with actor badges, timestamps, previous -> new transitions, and justifications.
+       - Integrated cell audit trigger button (`#btn-audit-${studentId}-${componentId}`) into each matrix cell in `GradebookScoreMatrix.tsx`.
+       - Draft state: allows teachers to update scores with custom documented remark reason (`#input-remark-reason`).
+       - Sealed state: displays lock advisory for teachers; reveals Administrative Historical Correction form with mandatory `#input-correction-reason` for administrators.
+     - *Automated E2E Verification (`apps/api/test/priority-3a-stage3.e2e.test.js`):*
+       - 8/8 tests passed against disposable database `schoolos_v2_disposable_p3a3`:
+         1. Teacher draft score remarking with custom reason in `ScoreAuditLog`.
+         2. Score audit history discovery (`GET /score-audit-history`) with actor attribution and chronology.
+         3. Teacher denied historical correction (HTTP 403 `ADMINISTRATIVE_AUTHORITY_REQUIRED`).
+         4. Missing/short correction reason rejected (HTTP 400 `CORRECTION_REASON_REQUIRED`).
+         5. Optimistic concurrency (stale `expectedVersion` rejected with HTTP 409 `STALE_RECORD_CONFLICT`).
+         6. Administrative historical correction on `PUBLISHED` gradebook: CBT override provenance, `ScoreAuditLog` + `WorkflowAuditLog`, recalculation of totals and rankings.
+         7. Governance reopening of `APPROVED` and `PUBLISHED` submissions back to `DRAFT` with mandatory reason.
+         8. Multi-tenant and cross-school security isolation (HTTP 403 `Forbidden`).
+       - Teardown dropped disposable database with 0 residue.
+     - *Regression Verification Ledger:*
+       - `priority-3a-stage3.e2e.test.js`: 8/8 PASS.
+       - `priority-3a-stage2.e2e.test.js`: 8/8 PASS.
+       - `priority-3a-stage1.e2e.test.js`: 8/8 PASS.
+       - `teacher-gradebook.e2e.test.js`: 22/22 PASS.
+       - `cbt-gradebook-stage6.integration.test.js`: 16/16 PASS.
+       - Web Typecheck (`@schoolos/web exec tsc --noEmit`): Clean (0 errors).
+       - API Build (`@schoolos/api build`): Clean (0 errors).
+     - *Database Safety & Zero Residual State:*
+       - `schoolos_v2_test`: 46 public tables, 17 applied migrations (100% pristine).
+       - `schoolos_v2_dev`: 21 public tables (100% pristine).
+       - 0 residual disposable databases.
+       - Persistent API daemon active on port 3005.
+   - **3A. Stage 4 (NEXT AUTHORIZED MILESTONE):** Manual Browser Acceptance & Verification (Awaiting Explicit Owner Instruction).
    - **3B. School-Branded Report Cards (PENDING):** Tenant/school-specific branding, logos, color schemes, and student academic result cards.
    - **3C. Individualized Student Performance Comments (PENDING):** Evidence-based, personalized student performance remarks with authorized review workflow.

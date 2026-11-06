@@ -5,6 +5,7 @@ import { apiFetch } from '@/lib/api-client';
 import { GradebookAutosavePill, AutosaveStatus } from './GradebookAutosavePill';
 import { GradebookConcurrencyModal } from './GradebookConcurrencyModal';
 import { GradebookBulkScoreModal } from './GradebookBulkScoreModal';
+import { GradebookScoreAuditModal } from './GradebookScoreAuditModal';
 import {
   BookOpen,
   Users,
@@ -18,7 +19,8 @@ import {
   ChevronLeft,
   ShieldAlert,
   Info,
-  FileSpreadsheet
+  FileSpreadsheet,
+  History,
 } from 'lucide-react';
 
 export interface AssessmentComponentHeader {
@@ -171,6 +173,12 @@ export function GradebookScoreMatrix({
     isSuccess: boolean;
     isError: boolean;
   } | null>(null);
+
+  // Score Audit & Remark Modal State
+  const [isAuditModalOpen, setIsAuditModalOpen] = useState<boolean>(false);
+  const [auditTargetStudent, setAuditTargetStudent] = useState<StudentRow | null>(null);
+  const [auditTargetComponent, setAuditTargetComponent] = useState<AssessmentComponentHeader | null>(null);
+  const [auditTargetCell, setAuditTargetCell] = useState<CellScoreState | null>(null);
 
   // Debounce and Autosave Queue Refs
   const dirtyKeysRef = useRef<Set<string>>(new Set());
@@ -663,6 +671,74 @@ export function GradebookScoreMatrix({
     scheduleAutosave();
   };
 
+  // Score Audit & Historical Correction Handlers
+  const handleOpenAuditModal = (student: StudentRow, comp: AssessmentComponentHeader, cell: CellScoreState) => {
+    setAuditTargetStudent(student);
+    setAuditTargetComponent(comp);
+    setAuditTargetCell(cell);
+    setIsAuditModalOpen(true);
+  };
+
+  const handleCloseAuditModal = () => {
+    setIsAuditModalOpen(false);
+    setAuditTargetStudent(null);
+    setAuditTargetComponent(null);
+    setAuditTargetCell(null);
+  };
+
+  const handleAuditScoreUpdated = (updatedData: {
+    studentId: string;
+    assessmentComponentId: string;
+    score: number | null;
+    isAbsent: boolean;
+    isExempt: boolean;
+    expectedVersion: number;
+    totalScore?: number | null;
+    letterGrade?: string | null;
+    remark?: string | null;
+  }) => {
+    const key = `${updatedData.studentId}:${updatedData.assessmentComponentId}`;
+    setCellMap((prev) => {
+      const oldCell = prev[key];
+      return {
+        ...prev,
+        [key]: {
+          score: updatedData.score,
+          isAbsent: updatedData.isAbsent,
+          isExempt: updatedData.isExempt,
+          version: (oldCell?.version || 1) + 1,
+          provenance: oldCell?.provenance === 'CBT' || oldCell?.provenance === 'CBT_MANUAL_OVERRIDE'
+            ? 'CBT_MANUAL_OVERRIDE'
+            : (oldCell?.provenance || 'MANUAL'),
+          isDirty: false,
+          error: null,
+        },
+      };
+    });
+
+    dirtyKeysRef.current.delete(key);
+
+    setMatrixData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        students: prev.students.map((st) => {
+          const sId = st.studentId || st.id;
+          if (sId === updatedData.studentId) {
+            return {
+              ...st,
+              expectedVersion: updatedData.expectedVersion,
+              totalScore: updatedData.totalScore !== undefined ? updatedData.totalScore : st.totalScore,
+              letterGrade: updatedData.letterGrade !== undefined ? updatedData.letterGrade : st.letterGrade,
+              remark: updatedData.remark !== undefined ? updatedData.remark : st.remark,
+            };
+          }
+          return st;
+        }),
+      };
+    });
+  };
+
   // Calculate Completeness
   const checkCompleteness = () => {
     if (!matrixData) return { isComplete: false, missingCount: 0 };
@@ -791,6 +867,9 @@ export function GradebookScoreMatrix({
   const isApproved = status === 'APPROVED';
   const isSubmitted = status === 'SUBMITTED';
   const isPrimary = matrixData.submission?.isPrimaryTeacher;
+  const userRole = matrixData.permissions?.role || matrixData.submission?.assignmentRole || '';
+  const isAdmin = userRole.includes('ADMIN') || userRole.includes('SUPER');
+  const canEdit = Boolean(matrixData.permissions?.canEdit ?? !isLocked);
   const canSubmit = matrixData.submission?.canSubmit && !isLocked;
   const { isComplete, missingCount } = checkCompleteness();
 
@@ -1592,6 +1671,30 @@ export function GradebookScoreMatrix({
                             >
                               EXM
                             </button>
+
+                            {/* SCORE AUDIT / REMARK BUTTON */}
+                            <button
+                              type="button"
+                              id={`btn-audit-${sId}-${comp.id}`}
+                              onClick={() => handleOpenAuditModal(student, comp, cell)}
+                              style={{
+                                padding: '0.35rem 0.45rem',
+                                borderRadius: '4px',
+                                fontSize: '0.68rem',
+                                fontWeight: 700,
+                                backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                                color: '#94A3B8',
+                                border: '1px solid rgba(255, 255, 255, 0.1)',
+                                cursor: 'pointer',
+                                transition: 'all 0.15s ease',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                              title="Score History & Remark"
+                            >
+                              <History size={12} />
+                            </button>
                           </div>
 
                           {/* CBT PROVENANCE BADGE */}
@@ -1895,6 +1998,25 @@ export function GradebookScoreMatrix({
         onApplyBulkScores={handleApplyBulkScores}
         initialText={bulkInitialText}
         startIndex={bulkStartIndex}
+      />
+
+      {/* SCORE AUDIT & REMARK MODAL */}
+      <GradebookScoreAuditModal
+        isOpen={isAuditModalOpen}
+        onClose={handleCloseAuditModal}
+        schoolId={schoolId}
+        academicYearId={academicYearId}
+        termId={termId}
+        classId={classId}
+        classArmId={classArmId}
+        subjectId={subjectId}
+        student={auditTargetStudent}
+        component={auditTargetComponent}
+        cell={auditTargetCell}
+        submissionStatus={status as any}
+        isAdmin={isAdmin}
+        canEdit={canEdit}
+        onScoreUpdated={handleAuditScoreUpdated}
       />
 
       {/* KEYBOARD FOCUS INDICATOR STYLES */}

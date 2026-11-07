@@ -3184,4 +3184,28 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
         - `@schoolos/database` build (`tsc -b`): 0 errors (Clean).
       - *Priority 3C Status:* **FULLY COMPLETED, VERIFIED, AUDITED, AND SEALED.**
       - *Priority 3 Milestones Overall Status:* **Priority 3A, 3A.1, 3B, and 3C are ALL fully completed, verified, audited, and sealed.**
-      - *Next Roadmap Milestone:* **Student Portal Readiness & End-to-End System Acceptance.**
+       - *Current Milestone:* **Combined E2E Examination-to-Results Acceptance Environment Prepared (7 November 2026)**
+       - *Approved CBT Scope Decision:*
+         - Confirmed Option 1: Complete the core CBT scope using the existing, verified authenticated student examination workflow (`/dashboard/cbt` $\to$ `/cbt/runner/[attemptId]`).
+         - Dedicated examination entry URLs, examination-specific temporary credentials (PINs), and configurable invigilator verification remain explicitly deferred to a separate future hardening phase.
+         - Separate CBT browser walkthrough avoided to eliminate duplicate testing; live candidate sitting integrated into the upcoming combined examination-to-results acceptance exercise.
+       - *Test Environment Preparation Ledger (`schoolos_v2_test`):*
+         - Target Database: `schoolos_v2_test` (48 tables, 17 versioned migrations). Baseline `schoolos_v2_dev` untouched at 21 tables.
+         - Fixture Seed Script: [`scripts/seed-combined-e2e-fixture.js`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/scripts/seed-combined-e2e-fixture.js)
+         - Fixture IDs Manifest: [`scripts/combined-acceptance-fixture-ids.json`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/scripts/combined-acceptance-fixture-ids.json)
+         - Hierarchy: Tenant `Apex Collegiate Network` (`apex-schools`), School `Apex Main School` (`MAIN`), Campus `Apex Main Campus`, Year `2026/2027 Academic Session`, Term `First Term`, Class `Senior Secondary 1` (`SS1`), Arms `Gold` (eligible) & `Silver` (ineligible).
+         - School Branding: Navy (`#0A192E`), Gold (`#D2AD36`), Teal (`#039771`), motto, full institutional contacts, and official report card layout toggles.
+         - Grading Scale: Standard WAEC Scale (`SWS_2026`, 8 boundaries: A1 to F9) bound via `AcademicGradingConfig`.
+         - Assessment Components: Physics (`Mid-Term CA Test` 30pts manual + `Terminal Examination (CBT)` 70pts CBT); Mathematics (`Continuous Assessment` 30pts + `Terminal Examination (Paper)` 70pts manual); English Language (`Continuous Assessment` 30pts + `Terminal Examination (Paper)` 70pts manual).
+         - CBT Exam Ready for Sitting: `SS1 Physics Terminal CBT Examination` (`PUBLISHED`, 3 objective questions, 70 pts total, 30-min duration, randomized delivery, sanitized presentation payload).
+         - Pre-Seeded CA Scores: DRAFT CA scores populated for Students 1, 2, and 3 across Physics, Math, and English to enable instant composite result computation.
+         - Verified Test Accounts (Password: `Password123!`):
+           1. School Admin: `admin@apex.test` (Grace Hopper)
+           2. Science Teacher: `teacher.science@apex.test` (Ada Lovelace, Physics & Math)
+           3. Arts Teacher: `teacher.arts@apex.test` (William Shakespeare, English)
+           4. Student 1: `student.kareem@apex.test` (Adewale Kareem, Rank 1 Distinction Profile)
+           5. Student 2: `student.chioma@apex.test` (Chioma Eze, Rank 2 Credit Profile)
+           6. Student 3: `student.ibrahim@apex.test` (Ibrahim Suleiman, Rank 3 Remediation Profile)
+           7. Student 4: `student.zainab@apex.test` (Zainab Yusuf, Ineligible Silver Arm)
+           8. Guardian: `guardian.kareem@apex.test` (Rasheed Kareem, Father of Student 1)
+       - *Next Action:* **Await owner instruction to initiate the comprehensive CBT & Manual Examination-to-Results Acceptance Walkthrough.**

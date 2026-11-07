@@ -1,0 +1,174 @@
+{
+  "generatedAt": "2026-11-07T15:45:01.004Z",
+  "environment": "schoolos_v2_test",
+  "commonPassword": "Password123!",
+  "tenant": {
+    "id": "40040cec-6bc6-427a-a226-c1e40b70a509",
+    "name": "Apex Collegiate Network",
+    "slug": "apex-schools"
+  },
+  "school": {
+    "id": "73a75efd-1830-44dd-9bdf-b99b2ba8ba61",
+    "name": "Apex Main School",
+    "code": "MAIN"
+  },
+  "campus": {
+    "id": "f12868b1-5498-49ab-81f8-9908b880f946",
+    "name": "Apex Main Campus",
+    "code": "CAMPUS-MAIN"
+  },
+  "academicYear": {
+    "id": "bc73957b-b72e-4ea4-ac4b-8eb67d3a490e",
+    "name": "2026/2027 Academic Session",
+    "code": "AY_2026_2027"
+  },
+  "academicTerm": {
+    "id": "1b2cdc2a-57df-484d-be7b-3d99a3603922",
+    "name": "First Term",
+    "code": "T1_2026"
+  },
+  "class": {
+    "id": "b6351166-df77-4ebc-87ca-6fc65436aefc",
+    "name": "Senior Secondary 1",
+    "code": "SS1",
+    "armGold": {
+      "id": "ce7aa02c-1292-4ad3-8ccc-f433984ffa2b",
+      "name": "Gold",
+      "code": "GOLD"
+    },
+    "armSilver": {
+      "id": "d9b65ccb-c651-4a20-9973-90028f18e2e1",
+      "name": "Silver",
+      "code": "SILVER"
+    }
+  },
+  "subjects": {
+    "physics": {
+      "id": "7a49e845-f917-4c1d-aefa-86ab3a3a7574",
+      "name": "Physics",
+      "code": "PHY"
+    },
+    "mathematics": {
+      "id": "7f608db3-f2ed-455b-93e1-d51f51a35302",
+      "name": "Mathematics",
+      "code": "MTH"
+    },
+    "english": {
+      "id": "441ed1d5-d423-483b-bb82-d8f114d1f6c2",
+      "name": "English Language",
+      "code": "ENG"
+    }
+  },
+  "components": {
+    "physicsCA": {
+      "id": "be61af28-0833-40c7-becc-65e239132d45",
+      "title": "Mid-Term CA Test",
+      "maxScore": 30,
+      "weight": 30
+    },
+    "physicsCBT": {
+      "id": "4370bc89-ec51-4f28-a95d-a68ecda99375",
+      "title": "Terminal Examination (CBT)",
+      "maxScore": 70,
+      "weight": 70
+    },
+    "mathCA": {
+      "id": "c9cb5067-1a72-4059-aeb1-74e2db8dc68e",
+      "title": "Continuous Assessment",
+      "maxScore": 30,
+      "weight": 30
+    },
+    "mathExam": {
+      "id": "b6388e37-a7c7-40a4-87c6-347e1315cd2b",
+      "title": "Terminal Examination (Paper)",
+      "maxScore": 70,
+      "weight": 70
+    },
+    "englishCA": {
+      "id": "80125d31-b8b2-458e-a26e-5439823aefc2",
+      "title": "Continuous Assessment",
+      "maxScore": 30,
+      "weight": 30
+    },
+    "englishExam": {
+      "id": "c5076bbd-56bd-4fa7-aeab-a8dcc70b12aa",
+      "title": "Terminal Examination (Paper)",
+      "maxScore": 70,
+      "weight": 70
+    }
+  },
+  "cbtExam": {
+    "id": "6f0e121b-7082-4ebb-bc39-15c27e852022",
+    "title": "SS1 Physics Terminal CBT Examination",
+    "durationMinutes": 30,
+    "totalMarks": 70,
+    "passMarks": 35,
+    "status": "PUBLISHED",
+    "questionCount": 3
+  },
+  "accounts": {
+    "schoolAdmin": {
+      "email": "admin@apex.test",
+      "name": "Grace Hopper",
+      "role": "SCHOOL_ADMIN",
+      "password": "Password123!"
+    },
+    "scienceTeacher": {
+      "email": "teacher.science@apex.test",
+      "name": "Ada Lovelace",
+      "role": "TEACHER",
+      "assignedSubjects": [
+        "Physics",
+        "Mathematics"
+      ],
+      "password": "Password123!"
+    },
+    "artsTeacher": {
+      "email": "teacher.arts@apex.test",
+      "name": "William Shakespeare",
+      "role": "TEACHER",
+      "assignedSubjects": [
+        "English Language"
+      ],
+      "password": "Password123!"
+    },
+    "student1High": {
+      "email": "student.kareem@apex.test",
+      "studentId": "d1e148cf-fbcc-4c6f-95d2-a70d01e0b629",
+      "name": "Adewale Kareem",
+      "studentNumber": "APX/2026/001",
+      "expectedProfile": "Rank 1 Distinction (High Achiever)",
+      "password": "Password123!"
+    },
+    "student2Avg": {
+      "email": "student.chioma@apex.test",
+      "studentId": "9f5a40ad-6d9e-4204-9f0d-ff31a6c30443",
+      "name": "Chioma Eze",
+      "studentNumber": "APX/2026/002",
+      "expectedProfile": "Rank 2 Credit (Average Performer)",
+      "password": "Password123!"
+    },
+    "student3Low": {
+      "email": "student.ibrahim@apex.test",
+      "studentId": "73e75b92-0c2f-49a8-91f6-f5d61a069956",
+      "name": "Ibrahim Suleiman",
+      "studentNumber": "APX/2026/003",
+      "expectedProfile": "Rank 3 Needs Improvement (Struggling)",
+      "password": "Password123!"
+    },
+    "student4Ineligible": {
+      "email": "student.zainab@apex.test",
+      "studentId": "8d987485-5c6a-45ad-893c-c6ec75117fe2",
+      "name": "Zainab Yusuf",
+      "studentNumber": "APX/2026/004",
+      "arm": "Silver (Ineligible for Gold CBT)",
+      "password": "Password123!"
+    },
+    "guardian1": {
+      "email": "guardian.kareem@apex.test",
+      "name": "Rasheed Kareem",
+      "linkedStudent": "Adewale Kareem",
+      "password": "Password123!"
+    }
+  }
+}

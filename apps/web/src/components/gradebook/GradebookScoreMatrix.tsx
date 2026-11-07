@@ -30,17 +30,21 @@ export interface AssessmentComponentHeader {
   code?: string;
   assessmentTypeName?: string;
   assessmentTypeCode?: string;
+  category?: string | null;
+  categoryDisplayName?: string;
+  deliveryMethod?: 'CBT' | 'MANUAL';
+  deliveryMode?: 'CBT' | 'MANUAL';
   maxScore: number;
   weight: number;
   sequenceOrder?: number;
   classArmId?: string | null;
   isArmOverride?: boolean;
   cbtExam?: { id: string; title: string; status: string } | null;
-  deliveryMode?: 'CBT' | 'MANUAL';
   assessmentType?: {
     id: string;
     name: string;
     code: string;
+    category?: string | null;
   };
 }
 
@@ -1316,43 +1320,90 @@ export function GradebookScoreMatrix({
                     <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.85rem' }}>
                       {compTitle}
                     </div>
-                    {/* Delivery Mode Badge: Authoritatively distinguishes CBT-linked from Manual Entry assessments */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', marginTop: '3px' }}>
-                      {comp.deliveryMode === 'CBT' || comp.cbtExam ? (
+                    {/* Independent Assessment Dimensions: 1. Category, 2. Delivery Method */}
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', marginTop: '3px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                        {/* Dimension A: Category Badge */}
                         <span
-                          id={`badge-delivery-cbt-${comp.id}`}
-                          title="Computer-Based Testing (CBT Examination)"
+                          id={`badge-category-${comp.id}`}
+                          title={`Assessment Category: ${comp.categoryDisplayName || (comp.category === 'CONTINUOUS_ASSESSMENT' ? 'Continuous Assessment' : comp.category === 'PAPER_EXAMINATION' ? 'Paper Examination' : comp.category || comp.assessmentType?.category || 'Unclassified')}`}
                           style={{
                             fontSize: '0.62rem',
                             fontWeight: 700,
                             padding: '1px 6px',
                             borderRadius: '4px',
-                            backgroundColor: 'rgba(20, 184, 166, 0.18)',
-                            color: '#2DD4BF',
-                            border: '1px solid rgba(45, 212, 191, 0.35)',
+                            backgroundColor: (comp.category === 'PAPER_EXAMINATION' || comp.assessmentType?.category === 'PAPER_EXAMINATION')
+                              ? 'rgba(239, 68, 68, 0.18)'
+                              : (comp.category === 'CONTINUOUS_ASSESSMENT' || comp.assessmentType?.category === 'CONTINUOUS_ASSESSMENT')
+                              ? 'rgba(16, 185, 129, 0.18)'
+                              : (comp.category || comp.assessmentType?.category)
+                              ? 'rgba(168, 85, 247, 0.18)'
+                              : 'rgba(100, 116, 139, 0.18)',
+                            color: (comp.category === 'PAPER_EXAMINATION' || comp.assessmentType?.category === 'PAPER_EXAMINATION')
+                              ? '#F87171'
+                              : (comp.category === 'CONTINUOUS_ASSESSMENT' || comp.assessmentType?.category === 'CONTINUOUS_ASSESSMENT')
+                              ? '#34D399'
+                              : (comp.category || comp.assessmentType?.category)
+                              ? '#C084FC'
+                              : '#94A3B8',
+                            border: `1px solid ${
+                              (comp.category === 'PAPER_EXAMINATION' || comp.assessmentType?.category === 'PAPER_EXAMINATION')
+                                ? 'rgba(248, 113, 113, 0.35)'
+                                : (comp.category === 'CONTINUOUS_ASSESSMENT' || comp.assessmentType?.category === 'CONTINUOUS_ASSESSMENT')
+                                ? 'rgba(52, 211, 153, 0.35)'
+                                : (comp.category || comp.assessmentType?.category)
+                                ? 'rgba(192, 132, 252, 0.35)'
+                                : 'rgba(148, 163, 184, 0.35)'
+                            }`,
                             letterSpacing: '0.02em',
                           }}
                         >
-                          CBT Exam
+                          {comp.categoryDisplayName || (
+                            comp.category === 'CONTINUOUS_ASSESSMENT' || comp.assessmentType?.category === 'CONTINUOUS_ASSESSMENT'
+                              ? 'Continuous Assessment'
+                              : comp.category === 'PAPER_EXAMINATION' || comp.assessmentType?.category === 'PAPER_EXAMINATION'
+                              ? 'Paper Examination'
+                              : comp.category || comp.assessmentType?.category || 'Unclassified'
+                          )}
                         </span>
-                      ) : (
-                        <span
-                          id={`badge-delivery-manual-${comp.id}`}
-                          title="Manual Score Entry"
-                          style={{
-                            fontSize: '0.62rem',
-                            fontWeight: 700,
-                            padding: '1px 6px',
-                            borderRadius: '4px',
-                            backgroundColor: 'rgba(148, 163, 184, 0.18)',
-                            color: '#94A3B8',
-                            border: '1px solid rgba(148, 163, 184, 0.35)',
-                            letterSpacing: '0.02em',
-                          }}
-                        >
-                          Manual Entry
-                        </span>
-                      )}
+
+                        {/* Dimension B: Delivery Method Badge */}
+                        {comp.deliveryMode === 'CBT' || comp.deliveryMethod === 'CBT' || comp.cbtExam ? (
+                          <span
+                            id={`badge-delivery-cbt-${comp.id}`}
+                            title="Delivery Method: Computer-Based Testing (CBT Examination)"
+                            style={{
+                              fontSize: '0.62rem',
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              backgroundColor: 'rgba(20, 184, 166, 0.18)',
+                              color: '#2DD4BF',
+                              border: '1px solid rgba(45, 212, 191, 0.35)',
+                              letterSpacing: '0.02em',
+                            }}
+                          >
+                            CBT
+                          </span>
+                        ) : (
+                          <span
+                            id={`badge-delivery-manual-${comp.id}`}
+                            title="Delivery Method: Manual Score Entry"
+                            style={{
+                              fontSize: '0.62rem',
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              backgroundColor: 'rgba(148, 163, 184, 0.18)',
+                              color: '#94A3B8',
+                              border: '1px solid rgba(148, 163, 184, 0.35)',
+                              letterSpacing: '0.02em',
+                            }}
+                          >
+                            Manual
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', marginTop: '3px' }}>
                       {compCode && (

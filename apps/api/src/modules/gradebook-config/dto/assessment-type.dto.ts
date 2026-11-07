@@ -18,7 +18,7 @@ export class CreateAssessmentTypeDto {
 
   @IsOptional()
   @IsString()
-  category?: string;
+  category?: string | null;
 
   @IsOptional()
   @IsString()
@@ -46,7 +46,7 @@ export class UpdateAssessmentTypeDto {
 
   @IsOptional()
   @IsString()
-  category?: string;
+  category?: string | null;
 
   @IsOptional()
   @IsString()

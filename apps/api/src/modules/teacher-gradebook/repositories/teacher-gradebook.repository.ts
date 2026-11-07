@@ -87,6 +87,13 @@ export class TeacherGradebookRepository {
       return c.cbtExam ? 'CBT' : 'MANUAL';
     };
 
+    const resolveCategoryDisplayName = (category?: string | null): string => {
+      if (!category) return 'Unclassified';
+      if (category === 'CONTINUOUS_ASSESSMENT' || category === 'CA') return 'Continuous Assessment';
+      if (category === 'PAPER_EXAMINATION' || category === 'EXAM') return 'Paper Examination';
+      return category;
+    };
+
     // Fetch class-wide components
     const classWideComponents = await db.assessmentComponent.findMany({
       where: {
@@ -113,6 +120,8 @@ export class TeacherGradebookRepository {
         assessmentTypeId: c.assessmentTypeId,
         assessmentTypeCode: c.assessmentType.code,
         assessmentTypeName: c.assessmentType.name,
+        category: c.assessmentType.category || null,
+        categoryDisplayName: resolveCategoryDisplayName(c.assessmentType.category),
         title: c.title,
         maxScore: Number(c.maxScore),
         weight: Number(c.weight),
@@ -120,7 +129,14 @@ export class TeacherGradebookRepository {
         classArmId: null,
         isArmOverride: false,
         cbtExam: c.cbtExam ? { id: c.cbtExam.id, title: c.cbtExam.title, status: c.cbtExam.status } : null,
+        deliveryMethod: resolveDeliveryMode(c),
         deliveryMode: resolveDeliveryMode(c),
+        assessmentType: {
+          id: c.assessmentType.id,
+          name: c.assessmentType.name,
+          code: c.assessmentType.code,
+          category: c.assessmentType.category || null,
+        },
       }));
     }
 
@@ -154,6 +170,8 @@ export class TeacherGradebookRepository {
         assessmentTypeId: ac.assessmentTypeId,
         assessmentTypeCode: ac.assessmentType.code,
         assessmentTypeName: ac.assessmentType.name,
+        category: ac.assessmentType.category || null,
+        categoryDisplayName: resolveCategoryDisplayName(ac.assessmentType.category),
         title: ac.title,
         maxScore: Number(ac.maxScore),
         weight: Number(ac.weight),
@@ -161,7 +179,14 @@ export class TeacherGradebookRepository {
         classArmId: ac.classArmId,
         isArmOverride: true,
         cbtExam: ac.cbtExam ? { id: ac.cbtExam.id, title: ac.cbtExam.title, status: ac.cbtExam.status } : null,
+        deliveryMethod: resolveDeliveryMode(ac),
         deliveryMode: resolveDeliveryMode(ac),
+        assessmentType: {
+          id: ac.assessmentType.id,
+          name: ac.assessmentType.name,
+          code: ac.assessmentType.code,
+          category: ac.assessmentType.category || null,
+        },
       });
     }
 
@@ -173,6 +198,8 @@ export class TeacherGradebookRepository {
           assessmentTypeId: cc.assessmentTypeId,
           assessmentTypeCode: cc.assessmentType.code,
           assessmentTypeName: cc.assessmentType.name,
+          category: cc.assessmentType.category || null,
+          categoryDisplayName: resolveCategoryDisplayName(cc.assessmentType.category),
           title: cc.title,
           maxScore: Number(cc.maxScore),
           weight: Number(cc.weight),
@@ -180,7 +207,14 @@ export class TeacherGradebookRepository {
           classArmId: null,
           isArmOverride: false,
           cbtExam: cc.cbtExam ? { id: cc.cbtExam.id, title: cc.cbtExam.title, status: cc.cbtExam.status } : null,
+          deliveryMethod: resolveDeliveryMode(cc),
           deliveryMode: resolveDeliveryMode(cc),
+          assessmentType: {
+            id: cc.assessmentType.id,
+            name: cc.assessmentType.name,
+            code: cc.assessmentType.code,
+            category: cc.assessmentType.category || null,
+          },
         });
       }
     }

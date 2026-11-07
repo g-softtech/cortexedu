@@ -19,6 +19,10 @@ export interface ResolvedComponent {
   assessmentTypeId: string;
   assessmentTypeCode: string;
   assessmentTypeName: string;
+  category?: string | null;
+  categoryDisplayName?: string;
+  deliveryMethod?: 'CBT' | 'MANUAL';
+  deliveryMode?: 'CBT' | 'MANUAL';
   title: string;
   maxScore: number;
   weight: number;
@@ -196,13 +200,25 @@ export class AssessmentComponentService {
       classArmId: null,
     });
 
+    const resolveDelivery = (c: any): 'CBT' | 'MANUAL' => (c.cbtExam ? 'CBT' : 'MANUAL');
+    const resolveCatName = (cat?: string | null): string => {
+      if (!cat) return 'Unclassified';
+      if (cat === 'CONTINUOUS_ASSESSMENT' || cat === 'CA') return 'Continuous Assessment';
+      if (cat === 'PAPER_EXAMINATION' || cat === 'EXAM') return 'Paper Examination';
+      return cat;
+    };
+
     if (!query.classArmId) {
       // Return class-wide components directly
-      const components: ResolvedComponent[] = classWideComponents.map((c) => ({
+      const components: ResolvedComponent[] = classWideComponents.map((c: any) => ({
         id: c.id,
         assessmentTypeId: c.assessmentTypeId,
         assessmentTypeCode: c.assessmentType.code,
         assessmentTypeName: c.assessmentType.name,
+        category: c.assessmentType.category || null,
+        categoryDisplayName: resolveCatName(c.assessmentType.category),
+        deliveryMethod: resolveDelivery(c),
+        deliveryMode: resolveDelivery(c),
         title: c.title,
         maxScore: Number(c.maxScore),
         weight: Number(c.weight),
@@ -242,12 +258,16 @@ export class AssessmentComponentService {
     const combined: ResolvedComponent[] = [];
 
     // 1. Arm-specific (these take precedence)
-    for (const ac of armComponents) {
+    for (const ac of armComponents as any[]) {
       combined.push({
         id: ac.id,
         assessmentTypeId: ac.assessmentTypeId,
         assessmentTypeCode: ac.assessmentType.code,
         assessmentTypeName: ac.assessmentType.name,
+        category: ac.assessmentType.category || null,
+        categoryDisplayName: resolveCatName(ac.assessmentType.category),
+        deliveryMethod: resolveDelivery(ac),
+        deliveryMode: resolveDelivery(ac),
         title: ac.title,
         maxScore: Number(ac.maxScore),
         weight: Number(ac.weight),
@@ -258,13 +278,17 @@ export class AssessmentComponentService {
     }
 
     // 2. Class-wide non-overridden
-    for (const cc of classWideComponents) {
+    for (const cc of classWideComponents as any[]) {
       if (!armTypeIds.has(cc.assessmentTypeId)) {
         combined.push({
           id: cc.id,
           assessmentTypeId: cc.assessmentTypeId,
           assessmentTypeCode: cc.assessmentType.code,
           assessmentTypeName: cc.assessmentType.name,
+          category: cc.assessmentType.category || null,
+          categoryDisplayName: resolveCatName(cc.assessmentType.category),
+          deliveryMethod: resolveDelivery(cc),
+          deliveryMode: resolveDelivery(cc),
           title: cc.title,
           maxScore: Number(cc.maxScore),
           weight: Number(cc.weight),

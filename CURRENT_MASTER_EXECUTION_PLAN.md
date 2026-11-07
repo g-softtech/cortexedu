@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Next Authorized Milestone: Priority 3B (School-Branded Report Cards) Pending Explicit Owner Instruction
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Next Milestone: Priority 3B (School-Branded Report Cards) Pending Explicit Owner Instruction
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -3087,5 +3087,34 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
        - `schoolos_v2_test`: 46 public tables, 17 applied migrations (100% pristine baseline preserved).
        - Zero schema migrations introduced; zero production systems touched; 0 residual databases.
      - *Priority 3A Status:* **FULLY COMPLETED, VERIFIED, AND SEALED.**
+   - **3A.1. Assessment Classification Foundation — 100% COMPLETE & SEALED (7 November 2026):**
+     - *Authoritative Documentation:* [`docs/PRIORITY_3A1_ASSESSMENT_CLASSIFICATION_FOUNDATION.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/PRIORITY_3A1_ASSESSMENT_CLASSIFICATION_FOUNDATION.md)
+     - *Objective & Core Decisions:*
+       - Corrected the limitation where SchoolOS identified assessments as CBT or Manual but did not reliably distinguish Continuous Assessment (CA) from Paper Examinations.
+       - Formalized two independent, orthogonal dimensions: **Assessment Category** (`CONTINUOUS_ASSESSMENT`, `PAPER_EXAMINATION`, custom school categories) and **Delivery Method** (`MANUAL`, `CBT`).
+       - Supported all combinations: CA — Manual, CA — CBT, Paper Examination — Manual, Paper Examination — CBT, and Custom Category — Manual/CBT.
+       - Architectural decision: Extended `AssessmentType` with nullable `category String?` and `@@index([category])`. `AssessmentComponent` inherits category through its mandatory link, preventing schema redundancy and data drift.
+       - Zero text-matching heuristics (no regex or substring checks on `name` or `code`).
+       - Zero silent reclassification: Historical records retain `category: null` and display as `Unclassified` with neutral badge (`#badge-category-${id}`).
+       - Administrative tools: Added `PUT /api/v1/academics/assessment-types/:id` and UI edit modal (`#modal-edit-assessment-type`) for safe classification of historical types, and `POST /api/v1/academics/assessment-types/seed-defaults` for school defaults.
+       - Results Engine integrity: Verified zero alterations to weights, calculations, grades, or standard competition ranking ($1, 2, 2, 4$).
+     - *Automated Acceptance Suite:*
+       - `apps/api/test/priority-3a1-assessment-classification.e2e.test.js`: 10/10 PASS (100%).
+     - *Monorepo Full Regression Ledger:*
+       - `priority-3a-stage1.e2e.test.js`: 8/8 PASS.
+       - `priority-3a-stage2.e2e.test.js`: 8/8 PASS.
+       - `priority-3a-stage3.e2e.test.js`: 8/8 PASS.
+       - `teacher-gradebook.e2e.test.js`: 22/22 PASS.
+       - `cbt-gradebook-stage6.integration.test.js`: 16/16 PASS.
+       - Total Regression: 72 / 72 PASS (100%).
+     - *Static Typing & Production Build:*
+       - `@schoolos/web` typecheck (`tsc --noEmit`): 0 errors (Clean).
+       - `@schoolos/api` build (`tsc`): 0 errors (Clean).
+       - `@schoolos/database` build: 0 errors (Clean).
+     - *Database Safety:*
+       - `schoolos_v2_dev`: 21 public tables (100% pristine baseline preserved, 0 migrations applied).
+       - `schoolos_v2_test`: 46 public tables (additive versioned migration applied cleanly).
+       - 0 residual disposable databases.
+     - *Priority 3A.1 Status:* **FULLY COMPLETED, VERIFIED, AND SEALED.**
    - **3B. School-Branded Report Cards (NEXT AUTHORIZED MILESTONE — PENDING EXPLICIT OWNER INSTRUCTION):** Tenant/school-specific branding, logos, color schemes, and student academic result cards.
    - **3C. Individualized Student Performance Comments (PENDING):** Evidence-based, personalized student performance remarks with authorized review workflow.

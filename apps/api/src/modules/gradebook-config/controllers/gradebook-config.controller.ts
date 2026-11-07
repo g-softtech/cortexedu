@@ -155,6 +155,16 @@ export class GradebookConfigController {
     return { success: true, data, message: "Assessment type created successfully" };
   }
 
+  @Post("assessment-types/seed-defaults")
+  async seedDefaultAssessmentTypes(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string
+  ) {
+    const targetSchoolId = schoolId || (req.body as any)?.schoolId;
+    const data = await this.typeService.seedDefaultAssessmentTypes(req.user.sub, targetSchoolId);
+    return { success: true, data, message: "Default assessment types seeded successfully" };
+  }
+
   @Put("assessment-types/:id")
   async updateAssessmentType(
     @Req() req: any,

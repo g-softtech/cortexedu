@@ -312,9 +312,17 @@ function GradebookConfigContent() {
   const [isTypeModalOpen, setIsTypeModalOpen] = useState(false);
   const [newTypeName, setNewTypeName] = useState('');
   const [newTypeCode, setNewTypeCode] = useState('');
-  const [newTypeCat, setNewTypeCat] = useState('FORMATIVE');
+  const [newTypeCat, setNewTypeCat] = useState('CONTINUOUS_ASSESSMENT');
+  const [newTypeCustomCat, setNewTypeCustomCat] = useState('');
   const [newTypeDesc, setNewTypeDesc] = useState('');
-  const [newTypeIsExam, setNewTypeIsExam] = useState(false);
+
+  // Edit Type Modal
+  const [editingType, setEditingType] = useState<AssessmentTypeItem | null>(null);
+  const [editTypeName, setEditTypeName] = useState('');
+  const [editTypeCat, setEditTypeCat] = useState('CONTINUOUS_ASSESSMENT');
+  const [editTypeCustomCat, setEditTypeCustomCat] = useState('');
+  const [editTypeDesc, setEditTypeDesc] = useState('');
+  const [editTypeIsActive, setEditTypeIsActive] = useState(true);
 
   // Tab 3: Assessment Components & Weighting Matrix
   const [years, setYears] = useState<AcademicYearOption[]>([]);
@@ -577,14 +585,14 @@ function GradebookConfigContent() {
     e.preventDefault();
     try {
       setErrorMessage(null);
+      const categoryToSave = newTypeCat === 'CUSTOM' ? newTypeCustomCat.trim() : newTypeCat;
       const res = await apiFetch(`/api/v1/academics/assessment-types?schoolId=${selectedSchoolId}`, {
         method: 'POST',
         body: JSON.stringify({
           name: newTypeName,
           code: newTypeCode,
-          category: newTypeCat,
-          description: newTypeDesc,
-          isExam: newTypeIsExam,
+          category: categoryToSave || null,
+          description: newTypeDesc || null,
         }),
       });
       if (res.success) {
@@ -592,11 +600,55 @@ function GradebookConfigContent() {
         setIsTypeModalOpen(false);
         setNewTypeName('');
         setNewTypeCode('');
+        setNewTypeCat('CONTINUOUS_ASSESSMENT');
+        setNewTypeCustomCat('');
         setNewTypeDesc('');
         loadData();
       }
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to create assessment type.');
+    }
+  };
+
+  const openEditType = (type: AssessmentTypeItem) => {
+    setEditingType(type);
+    setEditTypeName(type.name);
+    setEditTypeDesc(type.description || '');
+    setEditTypeIsActive(type.isActive);
+    if (!type.category) {
+      setEditTypeCat('CONTINUOUS_ASSESSMENT');
+      setEditTypeCustomCat('');
+    } else if (type.category === 'CONTINUOUS_ASSESSMENT' || type.category === 'PAPER_EXAMINATION' || type.category === 'PRACTICAL') {
+      setEditTypeCat(type.category);
+      setEditTypeCustomCat('');
+    } else {
+      setEditTypeCat('CUSTOM');
+      setEditTypeCustomCat(type.category);
+    }
+  };
+
+  const handleUpdateType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingType) return;
+    try {
+      setErrorMessage(null);
+      const categoryToSave = editTypeCat === 'CUSTOM' ? editTypeCustomCat.trim() : editTypeCat;
+      const res = await apiFetch(`/api/v1/academics/assessment-types/${editingType.id}?schoolId=${selectedSchoolId}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: editTypeName,
+          category: categoryToSave || null,
+          description: editTypeDesc || null,
+          isActive: editTypeIsActive,
+        }),
+      });
+      if (res.success) {
+        setSuccessMessage('Assessment type updated successfully.');
+        setEditingType(null);
+        loadData();
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to update assessment type.');
     }
   };
 
@@ -1050,9 +1102,9 @@ function GradebookConfigContent() {
                 <tr style={{ color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
                   <th style={{ padding: '0.75rem' }}>Code</th>
                   <th style={{ padding: '0.75rem' }}>Name</th>
-                  <th style={{ padding: '0.75rem' }}>Category</th>
-                  <th style={{ padding: '0.75rem' }}>Classification</th>
+                  <th style={{ padding: '0.75rem' }}>Assessment Category</th>
                   <th style={{ padding: '0.75rem' }}>Status</th>
+                  <th style={{ padding: '0.75rem' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -1060,15 +1112,22 @@ function GradebookConfigContent() {
                   <tr key={t.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
                     <td style={{ padding: '0.75rem', fontWeight: 700, color: 'var(--teal-primary)' }}>{t.code}</td>
                     <td style={{ padding: '0.75rem', fontWeight: 600 }}>{t.name}</td>
-                    <td style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>{t.category || 'General'}</td>
                     <td style={{ padding: '0.75rem' }}>
-                      {t.isExam ? (
-                        <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '4px', background: 'rgba(239, 68, 68, 0.2)', color: '#FCA5A5' }}>
-                          Terminal Exam
+                      {t.category === 'CONTINUOUS_ASSESSMENT' ? (
+                        <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.2)', color: '#34D399', border: '1px solid rgba(52, 211, 153, 0.35)' }}>
+                          Continuous Assessment
+                        </span>
+                      ) : t.category === 'PAPER_EXAMINATION' ? (
+                        <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '4px', background: 'rgba(239, 68, 68, 0.2)', color: '#F87171', border: '1px solid rgba(248, 113, 113, 0.35)' }}>
+                          Paper Examination
+                        </span>
+                      ) : t.category ? (
+                        <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '4px', background: 'rgba(168, 85, 247, 0.2)', color: '#C084FC', border: '1px solid rgba(192, 132, 252, 0.35)' }}>
+                          {t.category}
                         </span>
                       ) : (
-                        <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '4px', background: 'rgba(3, 151, 113, 0.2)', color: '#5EEAD4' }}>
-                          Continuous Assessment
+                        <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '4px', background: 'rgba(148, 163, 184, 0.15)', color: '#94A3B8', border: '1px solid rgba(148, 163, 184, 0.35)' }}>
+                          Unclassified
                         </span>
                       )}
                     </td>
@@ -1076,6 +1135,23 @@ function GradebookConfigContent() {
                       <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '4px', background: t.isActive ? 'rgba(3, 151, 113, 0.2)' : 'rgba(148, 163, 184, 0.2)', color: t.isActive ? '#5EEAD4' : '#94A3B8' }}>
                         {t.isActive ? 'ACTIVE' : 'INACTIVE'}
                       </span>
+                    </td>
+                    <td style={{ padding: '0.75rem' }}>
+                      <button
+                        id={`btn-edit-type-${t.id}`}
+                        onClick={() => openEditType(t)}
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.08)',
+                          border: '1px solid rgba(255, 255, 255, 0.15)',
+                          color: '#F8FAFC',
+                          borderRadius: '4px',
+                          padding: '3px 10px',
+                          fontSize: '0.75rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Edit
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -1273,7 +1349,7 @@ function GradebookConfigContent() {
                       >
                         {assessmentTypes.map((t) => (
                           <option key={t.id} value={t.id}>
-                            {t.name} ({t.code})
+                            {t.name} ({t.code}) - {t.category === 'CONTINUOUS_ASSESSMENT' ? 'CA' : t.category === 'PAPER_EXAMINATION' ? 'Paper Exam' : t.category || 'Unclassified'}
                           </option>
                         ))}
                       </select>
@@ -1933,26 +2009,42 @@ function GradebookConfigContent() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Category</label>
+                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Assessment Category</label>
                 <select
                   value={newTypeCat}
                   onChange={(e) => setNewTypeCat(e.target.value)}
                   style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
                 >
-                  <option value="FORMATIVE">Formative Evaluation</option>
-                  <option value="SUMMATIVE">Summative Evaluation</option>
+                  <option value="CONTINUOUS_ASSESSMENT">Continuous Assessment (CA)</option>
+                  <option value="PAPER_EXAMINATION">Paper Examination</option>
                   <option value="PRACTICAL">Practical / Laboratory</option>
+                  <option value="CUSTOM">Custom Category...</option>
                 </select>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              {newTypeCat === 'CUSTOM' && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Custom Category Name</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Project Work"
+                    value={newTypeCustomCat}
+                    onChange={(e) => setNewTypeCustomCat(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
+                  />
+                </div>
+              )}
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Description (Optional)</label>
                 <input
-                  type="checkbox"
-                  id="is-exam-checkbox"
-                  checked={newTypeIsExam}
-                  onChange={(e) => setNewTypeIsExam(e.target.checked)}
+                  type="text"
+                  placeholder="Optional description"
+                  value={newTypeDesc}
+                  onChange={(e) => setNewTypeDesc(e.target.value)}
+                  style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
                 />
-                <label htmlFor="is-exam-checkbox" style={{ fontSize: '0.85rem' }}>Mark as Terminal Examination</label>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '1rem' }}>
@@ -1961,6 +2053,94 @@ function GradebookConfigContent() {
                 </button>
                 <button type="submit" className="btn-primary">
                   Create Type
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Edit Assessment Type */}
+      {editingType && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '500px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Edit Assessment Type</h2>
+                <span style={{ fontSize: '0.8rem', color: 'var(--teal-primary)', fontWeight: 600 }}>Code: {editingType.code}</span>
+              </div>
+              <button onClick={() => setEditingType(null)} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateType} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Type Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editTypeName}
+                  onChange={(e) => setEditTypeName(e.target.value)}
+                  style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Assessment Category</label>
+                <select
+                  value={editTypeCat}
+                  onChange={(e) => setEditTypeCat(e.target.value)}
+                  style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
+                >
+                  <option value="CONTINUOUS_ASSESSMENT">Continuous Assessment (CA)</option>
+                  <option value="PAPER_EXAMINATION">Paper Examination</option>
+                  <option value="PRACTICAL">Practical / Laboratory</option>
+                  <option value="CUSTOM">Custom Category...</option>
+                </select>
+              </div>
+
+              {editTypeCat === 'CUSTOM' && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Custom Category Name</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Project Work"
+                    value={editTypeCustomCat}
+                    onChange={(e) => setEditTypeCustomCat(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
+                  />
+                </div>
+              )}
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.35rem' }}>Description (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="Optional description"
+                  value={editTypeDesc}
+                  onChange={(e) => setEditTypeDesc(e.target.value)}
+                  style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.5rem', borderRadius: '6px' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <input
+                  type="checkbox"
+                  id="edit-is-active-checkbox"
+                  checked={editTypeIsActive}
+                  onChange={(e) => setEditTypeIsActive(e.target.checked)}
+                />
+                <label htmlFor="edit-is-active-checkbox" style={{ fontSize: '0.85rem' }}>Active</label>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '1rem' }}>
+                <button type="button" onClick={() => setEditingType(null)} className="btn-secondary">
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary">
+                  Save Changes
                 </button>
               </div>
             </form>

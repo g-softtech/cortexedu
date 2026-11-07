@@ -85,4 +85,35 @@ export class AssessmentTypeService {
     await this.repo.deleteAssessmentType(tenantId, schoolId, id);
     return { success: true, message: `Assessment type '${type.name}' deleted successfully.` };
   }
+
+  async seedDefaultAssessmentTypes(userId: string, schoolId: string) {
+    const { tenantId } = await this.authService.authorizeAdminAccess(userId, schoolId);
+
+    const defaults = [
+      {
+        name: "Continuous Assessment",
+        code: "CA",
+        category: "CONTINUOUS_ASSESSMENT",
+        description: "Standard continuous assessment (tests, quizzes, assignments)",
+      },
+      {
+        name: "Paper Examination",
+        code: "EXAM",
+        category: "PAPER_EXAMINATION",
+        description: "End of term paper examination",
+      },
+    ];
+
+    const results = [];
+    for (const item of defaults) {
+      const existing = await this.repo.getAssessmentTypeByCode(tenantId, schoolId, item.code);
+      if (!existing) {
+        const created = await this.repo.createAssessmentType(tenantId, schoolId, item);
+        results.push(created);
+      } else {
+        results.push(existing);
+      }
+    }
+    return results;
+  }
 }

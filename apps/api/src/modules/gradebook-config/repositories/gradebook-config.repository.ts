@@ -271,6 +271,7 @@ export class GradebookConfigRepository {
         schoolId,
         name: dto.name,
         code: dto.code.trim().toUpperCase(),
+        category: dto.category ? dto.category.trim() : null,
         description: dto.description || null,
         isActive: dto.isActive ?? true,
       },
@@ -287,6 +288,7 @@ export class GradebookConfigRepository {
       where: { id },
       data: {
         ...(dto.name ? { name: dto.name } : {}),
+        ...(dto.category !== undefined ? { category: dto.category ? dto.category.trim() : null } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
@@ -340,6 +342,9 @@ export class GradebookConfigRepository {
         subject: true,
         academicYear: true,
         term: true,
+        cbtExam: {
+          select: { id: true, title: true, status: true },
+        },
       },
       orderBy: [{ sequenceOrder: "asc" }, { createdAt: "asc" }],
     });

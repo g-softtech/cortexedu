@@ -1122,6 +1122,7 @@ model AssessmentType {
   schoolId    String
   code        String
   name        String
+  category    String?
   description String?
   isSystem    Boolean  @default(false)
   isActive    Boolean  @default(true)
@@ -1137,6 +1138,7 @@ model AssessmentType {
   @@index([tenantId])
   @@index([schoolId])
   @@index([isActive])
+  @@index([category])
   @@map("acd_assessment_types")
 }
 

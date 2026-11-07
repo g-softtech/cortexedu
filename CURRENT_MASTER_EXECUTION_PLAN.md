@@ -3149,16 +3149,17 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
        - `@schoolos/api` build (`tsc`): 0 errors (Clean).
        - `@schoolos/database` build (`tsc -b`): 0 errors (Clean).
      - *Priority 3B Status:* **FULLY COMPLETED, VERIFIED, AND SEALED.**
-    - **3C. Individualized Student Performance Comments — 100% COMPLETE & SEALED (7 November 2026):**
+    - **3C. Individualized Student Performance Comments — 100% COMPLETE, AUDITED & SEALED (7 November 2026):**
       - *Authoritative Documentation:* [`docs/PRIORITY_3C_DESIGN_AND_IMPLEMENTATION.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/PRIORITY_3C_DESIGN_AND_IMPLEMENTATION.md)
       - *Objectives & Accomplishments:*
         - Designed and implemented deterministic, explainable rule engine (`IndividualizedCommentsService`) evaluating authoritative academic performance profiles from `SubjectResult` and `AssessmentScore` with strictly zero external AI services, zero data egress, and zero recurring token costs.
-        - Profiles mastery bands (`EXCELLENCE`, `COMMENDABLE`, `SATISFACTORY`, `NEEDS_IMPROVEMENT`, `URGENT_INTERVENTION`) across total subjects offered/evaluated, term average, subject-specific scores, distinctions, credits, and fails.
-        - Synthesizes 4-part structured evaluations: academic summary, demonstrated strengths, areas for growth, and concrete faculty recommendations without identical copy-paste across a class cohort.
-        - Absolute institutional truthfulness: zero fabricated attendance counts, conduct claims, or behavioral traits. Special academic states (absent, exempt, incomplete) handled transparently.
-        - Faculty and administrative governance workflow: teachers can review and edit recommendations or phrasing (`isEdited: true`); formal approval requires administrator role (`ReportCardCommentStatus.APPROVED`).
-        - Integrated historical score correction invalidation contract: post-publication score modifications via `TeacherGradebookService.historicalCorrection` immediately flag comments as `isStale: true` and transition status to `NEEDS_REVISION` with an audited reason.
-        - Role-gated visibility: students and guardians can only view officially `APPROVED` and non-stale comments on their published report cards; administrators and faculty can preview unapproved/stale comments with clear warnings.
+        - Dynamically derives mastery bands (`EXCELLENCE`, `COMMENDABLE`, `SATISFACTORY`, `NEEDS_IMPROVEMENT`, `URGENT_INTERVENTION`) from each school's configured grading scale (`AcademicGradingConfig` -> `GradingScale` -> `GradeBoundary`) without creating a secondary grading system; provides explicit safe fallback to WAEC scale if unconfigured.
+        - Verified that differing school configurations govern classifications cleanly (e.g. 76% average is `EXCELLENCE` in School A WAEC scale, but `COMMENDABLE` in School B Strict Honors scale; 45% average is `NEEDS_IMPROVEMENT` in School A Pass, but `URGENT_INTERVENTION` in School B Fail).
+        - Synthesizes 4-part structured evaluations: academic summary, demonstrated strengths, areas for growth, and concrete faculty recommendations.
+        - Strictly eliminated unsupported achievement claims (Olympiad participation, sports, extracurriculars, physical attendance percentages, or conduct ratings). Faculty recommendations unambiguously framed as forward-looking guidance ("The student is encouraged to...", "The student is advised to...").
+        - Handled special academic states transparently (absent, exempt, incomplete) without silent zero-conversions. Gated formal administrative approval against incomplete (`INCOMPLETE_RESULTS`) or unpublished (`UNPUBLISHED_RESULTS`) results.
+        - Hardened invalidation and re-approval contracts: historical corrections (`historicalCorrection`), draft score modifications (`saveDraft`), and gradebook reopening (`reopenSubmission`) immediately invalidate affected comments (`isStale: true, status: NEEDS_REVISION`). Approval blocked on stale comments (`COMMENT_IS_STALE`); re-evaluation via `POST /generate` reconciles scores and restores approval eligibility.
+        - Enforced teacher assignment scoping (`TEACHER_NOT_ASSIGNED`), student peer isolation (`STUDENT_ID_MISMATCH`), and guardian relational authorization via `StudentGuardian` links.
         - Extended `SchoolReportCard.tsx` with dedicated branded comment section supporting school-specific palette, print formatting, and status badges.
         - Extended `/dashboard/report-cards` with batch comment generation trigger, live status alerts, and automated card recompilation.
       - *Database Safeguards & Versioned Migration:*
@@ -3167,7 +3168,7 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
         - Target `schoolos_v2_test` updated cleanly to exactly 48 tables (17 applied migrations).
         - All tests executed on disposable database clones with 100% cleanup (0 residual state).
       - *Complete Automated Verification Ledger:*
-        - `priority-3c-individualized-comments.e2e.test.js`: **13 / 13 PASS (100%)**
+        - `priority-3c-individualized-comments.e2e.test.js`: **18 / 18 PASS (100%)**
         - Monorepo Full Regression Suites:
           - `priority-3b-report-cards.e2e.test.js`: 14/14 PASS (100%).
           - `priority-3a1-assessment-classification.e2e.test.js`: 10/10 PASS (100%).
@@ -3176,10 +3177,11 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
           - `priority-3a-stage3.e2e.test.js`: 8/8 PASS (100%).
           - `teacher-gradebook.e2e.test.js`: 22/22 PASS (100%).
           - `cbt-gradebook-stage6.integration.test.js`: 16/16 PASS (100%).
-          - **Total Monorepo Suite:** **99 / 99 PASS (100% with ZERO failures)**.
+          - **Total Monorepo Suite:** **104 / 104 PASS (100% with ZERO failures)**.
       - *Static Typing & Production Build:*
         - `@schoolos/web` typecheck (`tsc --noEmit`): 0 errors (Clean).
         - `@schoolos/api` build (`tsc`): 0 errors (Clean).
         - `@schoolos/database` build (`tsc -b`): 0 errors (Clean).
-      - *Priority 3C Status:* **FULLY COMPLETED, VERIFIED, AND SEALED.**
-      - *Priority 3 Milestones Overall Status:* **Priority 3A, 3A.1, 3B, and 3C are ALL fully completed, verified, and sealed. The complete platform is primed and ready for owner-led personal end-to-end browser acceptance.**
+      - *Priority 3C Status:* **FULLY COMPLETED, VERIFIED, AUDITED, AND SEALED.**
+      - *Priority 3 Milestones Overall Status:* **Priority 3A, 3A.1, 3B, and 3C are ALL fully completed, verified, audited, and sealed.**
+      - *Next Roadmap Milestone:* **Student Portal Readiness & End-to-End System Acceptance.**

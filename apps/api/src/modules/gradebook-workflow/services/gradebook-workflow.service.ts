@@ -12,6 +12,7 @@ import {
   ResultStatus,
   PlatformRole,
   EnrollmentStatus,
+  ReportCardCommentStatus,
 } from "@schoolos/database";
 import {
   RejectGradebookDto,
@@ -707,6 +708,30 @@ export class GradebookWorkflowService {
           reason: dto.reopenReason.trim(),
         },
       });
+
+      // 5. Invalidate student report card comments for this cohort since results are reverted to DRAFT
+      const unsealedEnrollments = await tx.studentEnrollment.findMany({
+        where: { id: { in: enrollmentIds } },
+        select: { studentId: true },
+      });
+      const unsealedStudentIds = unsealedEnrollments.map((e) => e.studentId);
+
+      if (unsealedStudentIds.length > 0) {
+        await tx.studentReportCardComment.updateMany({
+          where: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            academicYearId: submission.academicYearId,
+            termId: submission.termId,
+            studentId: { in: unsealedStudentIds },
+          },
+          data: {
+            isStale: true,
+            status: ReportCardCommentStatus.NEEDS_REVISION,
+            staleReason: `Gradebook unsealed and reverted to DRAFT: ${dto.reopenReason.trim()}`,
+          },
+        });
+      }
 
       return {
         success: true,

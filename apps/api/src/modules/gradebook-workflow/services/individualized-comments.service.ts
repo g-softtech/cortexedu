@@ -101,7 +101,38 @@ export class IndividualizedCommentsService {
     }
 
     if (roles.includes("TEACHER")) {
-      if (cohortScope?.classId) {
+      if (cohortScope?.studentId) {
+        const studentEnrollment = await db.studentEnrollment.findFirst({
+          where: {
+            tenantId: school.tenantId,
+            schoolId: school.id,
+            studentId: cohortScope.studentId,
+            status: "ACTIVE",
+          },
+        });
+        if (!studentEnrollment) {
+          throw new ForbiddenException("Student enrollment not found in this school");
+        }
+        const assignment = await db.teacherSubjectAssignment.findFirst({
+          where: {
+            tenantId: school.tenantId,
+            schoolId: school.id,
+            staffProfile: { userId },
+            classId: studentEnrollment.classId,
+            OR: [
+              { classArmId: studentEnrollment.classArmId },
+              { classArmId: null },
+            ],
+            status: "ACTIVE",
+          },
+        });
+        if (!assignment) {
+          throw new ForbiddenException({
+            code: "TEACHER_NOT_ASSIGNED",
+            message: "You are not authorized to manage comments for this student.",
+          });
+        }
+      } else if (cohortScope?.classId) {
         const assignment = await db.teacherSubjectAssignment.findFirst({
           where: {
             tenantId: school.tenantId,
@@ -162,13 +193,14 @@ export class IndividualizedCommentsService {
   }
 
   /**
-   * Deterministic evaluation of student performance profile from authoritative SubjectResult rows.
+   * Deterministic evaluation of student performance profile derived strictly from the school's configured grading scale.
    */
   evaluatePerformanceProfile(
     studentName: string,
     studentNumber: string,
     studentId: string,
-    subjectResults: any[]
+    subjectResults: any[],
+    boundaries: any[] = []
   ): EvaluatedStudentProfile {
     const totalOffered = subjectResults.length;
     const evaluatedResults = subjectResults.filter(
@@ -177,6 +209,26 @@ export class IndividualizedCommentsService {
     const incompleteResults = subjectResults.filter(
       (sr) => sr.isIncomplete || sr.totalScore === null
     );
+
+    // Sort boundaries descending by minScore
+    const sortedBoundaries = [...boundaries].sort(
+      (a, b) => Number(b.minScore) - Number(a.minScore)
+    );
+
+    // Canonical SchoolOS WAEC fallback boundaries if none configured
+    const effectiveBoundaries =
+      sortedBoundaries.length > 0
+        ? sortedBoundaries
+        : [
+            { minScore: 75, maxScore: 100, letterGrade: "A1", gradePoint: 4.0, remark: "Distinction" },
+            { minScore: 70, maxScore: 74, letterGrade: "B2", gradePoint: 3.5, remark: "Very Good" },
+            { minScore: 65, maxScore: 69, letterGrade: "B3", gradePoint: 3.0, remark: "Good" },
+            { minScore: 60, maxScore: 64, letterGrade: "C4", gradePoint: 2.5, remark: "Credit" },
+            { minScore: 50, maxScore: 59, letterGrade: "C6", gradePoint: 2.0, remark: "Credit" },
+            { minScore: 45, maxScore: 49, letterGrade: "D7", gradePoint: 1.5, remark: "Pass" },
+            { minScore: 40, maxScore: 44, letterGrade: "E8", gradePoint: 1.0, remark: "Pass" },
+            { minScore: 0, maxScore: 39, letterGrade: "F9", gradePoint: 0.0, remark: "Fail" },
+          ];
 
     if (evaluatedResults.length === 0) {
       return {
@@ -227,31 +279,89 @@ export class IndividualizedCommentsService {
       letterGrade: sr.letterGrade,
     }));
 
+    // Derive category thresholds dynamically from the authoritative school configuration
+    const distinctionBoundary =
+      effectiveBoundaries.find(
+        (b) =>
+          b.remark &&
+          (b.remark.toLowerCase().includes("distinction") ||
+            b.remark.toLowerCase().includes("excellent"))
+      ) || effectiveBoundaries[0];
+    const distinctionMin = Number(distinctionBoundary.minScore);
+
+    const creditBoundary =
+      effectiveBoundaries.find(
+        (b) =>
+          b.remark &&
+          (b.remark.toLowerCase().includes("credit") ||
+            b.remark.toLowerCase().includes("good") ||
+            b.remark.toLowerCase().includes("very good"))
+      ) ||
+      effectiveBoundaries.find((b) => Number(b.gradePoint) >= 2.0) ||
+      effectiveBoundaries[Math.min(effectiveBoundaries.length - 2, 2)];
+    const creditMin = Number(creditBoundary.minScore);
+
+    const passBoundary =
+      effectiveBoundaries.find(
+        (b) => b.remark && b.remark.toLowerCase().includes("pass")
+      ) ||
+      effectiveBoundaries.find((b) => Number(b.gradePoint) > 0) ||
+      creditBoundary;
+    const passMin = Number(passBoundary.minScore);
+
     let distinctionCount = 0;
     let creditCount = 0;
     let failCount = 0;
 
     for (const sr of evaluatedResults) {
       const score = Number(sr.totalScore);
-      if (score >= 75) {
+      const rem = (sr.remark || "").toLowerCase();
+      if (
+        rem.includes("distinction") ||
+        rem.includes("excellent") ||
+        score >= distinctionMin
+      ) {
         distinctionCount++;
-      } else if (score >= 50) {
+      } else if (
+        rem.includes("credit") ||
+        rem.includes("good") ||
+        rem.includes("very good") ||
+        score >= creditMin
+      ) {
         creditCount++;
+      } else if (rem.includes("pass") || score >= passMin) {
+        // Pass counted
       } else {
         failCount++;
       }
     }
 
+    // Map term average against the school's configured boundaries
+    const matchedAvgBoundary =
+      effectiveBoundaries.find((b) => termAverage >= Number(b.minScore)) ||
+      effectiveBoundaries[effectiveBoundaries.length - 1];
+
+    const avgRemark = (matchedAvgBoundary.remark || "").toLowerCase();
     let masteryBand: "EXCELLENCE" | "COMMENDABLE" | "SATISFACTORY" | "NEEDS_IMPROVEMENT" | "URGENT_INTERVENTION" =
       "SATISFACTORY";
 
-    if (termAverage >= 80 || (termAverage >= 75 && failCount === 0)) {
-      masteryBand = "EXCELLENCE";
-    } else if (termAverage >= 65 && failCount === 0) {
-      masteryBand = "COMMENDABLE";
-    } else if (termAverage >= 50 && failCount <= 1) {
-      masteryBand = "SATISFACTORY";
-    } else if (termAverage >= 40) {
+    if (
+      avgRemark.includes("distinction") ||
+      avgRemark.includes("excellent") ||
+      termAverage >= distinctionMin
+    ) {
+      masteryBand = failCount === 0 ? "EXCELLENCE" : "COMMENDABLE";
+    } else if (
+      avgRemark.includes("very good") ||
+      avgRemark.includes("good")
+    ) {
+      masteryBand = failCount === 0 ? "COMMENDABLE" : "SATISFACTORY";
+    } else if (
+      avgRemark.includes("credit") ||
+      termAverage >= creditMin
+    ) {
+      masteryBand = failCount === 0 ? "SATISFACTORY" : "NEEDS_IMPROVEMENT";
+    } else if (avgRemark.includes("pass") || termAverage >= passMin) {
       masteryBand = "NEEDS_IMPROVEMENT";
     } else {
       masteryBand = "URGENT_INTERVENTION";
@@ -277,6 +387,7 @@ export class IndividualizedCommentsService {
 
   /**
    * Deterministic narrative synthesis producing distinct, explainable comments without AI.
+   * Recommendations are explicitly distinguishable from factual statements.
    */
   synthesizeNarrative(profile: EvaluatedStudentProfile): {
     academicSummary: string;
@@ -285,14 +396,21 @@ export class IndividualizedCommentsService {
     recommendation: string;
     commentText: string;
   } {
-    const { studentName, termAverage, masteryBand, topSubjects, weakSubjects, failCount, incompleteCount, totalEvaluated } =
-      profile;
+    const {
+      studentName,
+      termAverage,
+      masteryBand,
+      topSubjects,
+      weakSubjects,
+      incompleteCount,
+      totalEvaluated,
+    } = profile;
 
     if (totalEvaluated === 0) {
       const summary = `${studentName} does not have finalized academic evaluations for this term.`;
       const strengths = `Assessment data is pending recording.`;
-      const growth = `All outstanding curriculum assessments must be completed.`;
-      const rec = `Consult with academic administration regarding incomplete subject assessments.`;
+      const growth = `Incomplete assessment records must be resolved with the subject teacher. Outstanding curriculum assessments remain pending.`;
+      const rec = `Consulting with academic administration regarding incomplete subject assessments is recommended.`;
       return {
         academicSummary: summary,
         strengthsNarrative: strengths,
@@ -350,18 +468,18 @@ export class IndividualizedCommentsService {
       areasForGrowth += ` Incomplete assessment records must be resolved with the subject teacher.`;
     }
 
-    // 4. Recommendation
+    // 4. Recommendation (Distinctly forward-looking faculty guidance, distinguishable from factual statements)
     let recommendation = "";
     if (masteryBand === "EXCELLENCE") {
-      recommendation = `Maintain rigorous study discipline, pursue advanced supplementary reading, and sustain this standard of excellence in the upcoming academic session.`;
+      recommendation = `The student is encouraged to maintain rigorous study discipline, pursue advanced supplementary reading, and sustain this standard of excellence in the upcoming academic session.`;
     } else if (masteryBand === "COMMENDABLE") {
-      recommendation = `Dedicate structured revision to quantitative and analytical subjects, participate actively in class discussions, and strive to convert solid credits into top distinctions.`;
+      recommendation = `The student is advised to dedicate structured revision to quantitative and analytical subjects, participate actively in class discussions, and strive to convert solid credits into top distinctions.`;
     } else if (masteryBand === "SATISFACTORY") {
-      recommendation = `Establish a structured daily home-study schedule, review classroom notes consistently, and seek prompt clarification on challenging topics.`;
+      recommendation = `Establishing a structured daily home-study schedule, reviewing classroom notes consistently, and seeking prompt clarification on challenging topics is recommended.`;
     } else if (masteryBand === "NEEDS_IMPROVEMENT") {
-      recommendation = `Engage in after-school remedial sessions, prioritize intensive practice in identified weak subjects, and work closely with teachers to close knowledge gaps.`;
+      recommendation = `Participating in after-school remedial sessions, prioritizing intensive practice in identified weak subjects, and working closely with teachers to close knowledge gaps is recommended.`;
     } else {
-      recommendation = `Urgent parent-teacher consultation and supervised remediation are strongly advised to address foundational difficulties and build academic confidence.`;
+      recommendation = `An urgent parent-teacher consultation and supervised remediation are strongly advised to address foundational difficulties and build academic confidence.`;
     }
 
     const commentText = `${academicSummary} ${strengthsNarrative} ${areasForGrowth} ${recommendation}`;
@@ -413,6 +531,62 @@ export class IndividualizedCommentsService {
       throw new NotFoundException("No active student enrollments found for the specified cohort");
     }
 
+    // Resolve authoritative school-specific grading scale configuration
+    const gradingConfig = await db.academicGradingConfig.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        academicYearId: dto.academicYearId,
+        termId: dto.termId,
+      },
+      include: {
+        gradingScale: {
+          include: {
+            boundaries: {
+              orderBy: { minScore: "desc" },
+            },
+          },
+        },
+      },
+    });
+
+    let boundaries: any[] = gradingConfig?.gradingScale?.boundaries || [];
+
+    if (boundaries.length === 0) {
+      const defaultScale = await db.gradingScale.findFirst({
+        where: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          isDefault: true,
+        },
+        include: {
+          boundaries: {
+            orderBy: { minScore: "desc" },
+          },
+        },
+      });
+      if (defaultScale) {
+        boundaries = defaultScale.boundaries;
+      }
+    }
+
+    if (boundaries.length === 0) {
+      const anyScale = await db.gradingScale.findFirst({
+        where: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+        },
+        include: {
+          boundaries: {
+            orderBy: { minScore: "desc" },
+          },
+        },
+      });
+      if (anyScale) {
+        boundaries = anyScale.boundaries;
+      }
+    }
+
     const results: any[] = [];
 
     for (const enr of enrollments) {
@@ -438,7 +612,8 @@ export class IndividualizedCommentsService {
         studentName,
         enr.student.studentNumber,
         enr.student.id,
-        subjectResults
+        subjectResults,
+        boundaries
       );
 
       const narrative = this.synthesizeNarrative(profile);
@@ -657,6 +832,65 @@ export class IndividualizedCommentsService {
       });
     }
 
+    // 1. Guard against approving a stale comment
+    if (comment.isStale) {
+      throw new BadRequestException({
+        code: "COMMENT_IS_STALE",
+        message: "Cannot approve a stale comment. Re-evaluate or regenerate the comment against current results before approval.",
+      });
+    }
+
+    // 2. Guard against approving comments for students with incomplete or unpublished results
+    const enrollment = await db.studentEnrollment.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        academicYearId: comment.academicYearId,
+        studentId: comment.studentId,
+        classId: comment.classId,
+      },
+    });
+
+    if (!enrollment) {
+      throw new BadRequestException({
+        code: "ENROLLMENT_NOT_FOUND",
+        message: "Cannot approve comment: Student enrollment record not found.",
+      });
+    }
+
+    const subjectResults = await db.subjectResult.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        academicYearId: comment.academicYearId,
+        termId: comment.termId,
+        enrollmentId: enrollment.id,
+      },
+    });
+
+    if (subjectResults.length === 0) {
+      throw new BadRequestException({
+        code: "NO_ACADEMIC_RESULTS",
+        message: "Cannot approve performance comments when no academic results exist for this student.",
+      });
+    }
+
+    const hasIncomplete = subjectResults.some((sr) => sr.isIncomplete || sr.totalScore === null);
+    if (hasIncomplete) {
+      throw new BadRequestException({
+        code: "INCOMPLETE_RESULTS",
+        message: "Cannot formally approve performance comments while academic results for this student remain incomplete.",
+      });
+    }
+
+    const hasUnpublished = subjectResults.some((sr) => sr.status !== ResultStatus.PUBLISHED);
+    if (hasUnpublished) {
+      throw new BadRequestException({
+        code: "UNPUBLISHED_RESULTS",
+        message: "Cannot formally approve performance comments while academic results for this student remain unpublished.",
+      });
+    }
+
     const approved = await db.studentReportCardComment.update({
       where: { id: commentId },
       data: {
@@ -713,3 +947,4 @@ export class IndividualizedCommentsService {
     }
   }
 }
+

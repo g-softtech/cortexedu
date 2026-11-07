@@ -960,6 +960,25 @@ export class TeacherGradebookService {
           });
         }
 
+        // Invalidate any existing comments for students whose scores were updated
+        const modifiedStudentIds = Object.keys(updatedVersions);
+        if (modifiedStudentIds.length > 0) {
+          await tx.studentReportCardComment.updateMany({
+            where: {
+              tenantId: auth.tenantId,
+              schoolId: auth.schoolId,
+              academicYearId: dto.academicYearId,
+              termId: dto.termId,
+              studentId: { in: modifiedStudentIds },
+            },
+            data: {
+              isStale: true,
+              status: "NEEDS_REVISION",
+              staleReason: "Gradebook scores modified. Previous comment requires re-evaluation.",
+            },
+          });
+        }
+
         return {
           success: true,
           status: "DRAFT",

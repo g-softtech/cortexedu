@@ -149,25 +149,27 @@ All endpoints are registered under `@Controller("api/v1/academics/report-cards/c
 - When called by a student or guardian, comments are included **only** when `status === 'APPROVED'` and `isStale === false`. If draft or stale, `comment` is set to `null`.
 - When called by faculty or administrators, the comment is attached with live metadata (`isEdited`, `isStale`, `staleReason`, author name, approver name) enabling administrative review.
 
-### Historical Correction Invalidation Hook
-In `TeacherGradebookService.historicalCorrection`:
-```ts
-// Invalidate existing report card comment if present (mark as stale requiring revision)
-await tx.studentReportCardComment.updateMany({
-  where: {
-    tenantId: school.tenantId,
-    schoolId: dto.schoolId,
-    academicYearId: dto.academicYearId,
-    termId: dto.termId,
-    studentId: dto.studentId,
-  },
-  data: {
-    isStale: true,
-    status: "NEEDS_REVISION",
-    staleReason: `Historical score correction in ${comp.title} (${existingScore?.score ?? 'unentered'} -> ${newScoreVal ?? 'cleared'}) requires comment re-evaluation.`,
-  },
-});
-```
+### Historical Correction & Modification Invalidation Hooks
+To guarantee score provenance and prevent stale comments after any score changes:
+1. **Administrative Historical Corrections (`TeacherGradebookService.historicalCorrection`):**
+   Modifying scores in an approved/published gradebook flags affected comments as `isStale: true, status: NEEDS_REVISION` with an audited reason.
+2. **Draft Modifications (`TeacherGradebookService.saveDraft`):**
+   Modifying scores on a draft gradebook automatically flags comments for the affected students as stale requiring re-evaluation.
+3. **Gradebook Reopening (`GradebookWorkflowService.reopenSubmission`):**
+   Reverting a sealed gradebook from `PUBLISHED` or `APPROVED` back to `DRAFT` invalidates all student report card comments in the cohort with an explicit audit reason.
+
+### Correctness Audit Resolution (November 2026)
+Following the formal audit mandate, five critical correctness invariants were hardened:
+1. **Authoritative School Grading Configuration:**
+   Mastery bands (`EXCELLENCE`, `COMMENDABLE`, `SATISFACTORY`, `NEEDS_IMPROVEMENT`, `URGENT_INTERVENTION`) are derived dynamically from each school's configured grading scale (`AcademicGradingConfig` -> `GradingScale` -> `GradeBoundary`). The same numerical profile receives differing classifications when schools legitimately configure different thresholds (e.g. 76% is `EXCELLENCE` in a 75% WAEC distinction scale, but `COMMENDABLE` in an 85% Strict Honors scale; 45% is `NEEDS_IMPROVEMENT` under 40-49 Pass, but `URGENT_INTERVENTION` under <55 Fail). Safe fallback to canonical WAEC thresholds is provided if unconfigured.
+2. **Prevention of Unsupported Achievement Claims:**
+   Comments are strictly prohibited from asserting unverified participation in Olympiads, sports, extracurriculars, physical attendance counts, or conduct ratings. Faculty recommendations are unambiguously framed with forward-looking guidance phrasing ("The student is encouraged to...", "The student is advised to...").
+3. **Assessment Status Handling & Approval Gating:**
+   Incomplete, absent, exempt, or unrecorded results are handled transparently without silent zero-conversions. Formal administrative approval is strictly prevented on incomplete or unpublished results with HTTP 400 (`INCOMPLETE_RESULTS` / `UNPUBLISHED_RESULTS`).
+4. **Stale Comment Guard on Approval:**
+   Administrators cannot approve comments flagged as stale (`isStale: true`); the API rejects with HTTP 400 `COMMENT_IS_STALE`. Stale comments must first be reconciled via `POST /generate` before approval can succeed.
+5. **Teacher Assignment Scoping & Guardian Relational Authorization:**
+   Teachers can only generate or edit comments for students enrolled in their actively assigned classes and arms (`TEACHER_NOT_ASSIGNED`). Guardians can only retrieve approved comments for linked children via verified `StudentGuardian` records. Student peer snooping is blocked (`STUDENT_ID_MISMATCH`).
 
 ---
 
@@ -186,7 +188,7 @@ await tx.studentReportCardComment.updateMany({
 
 ## 7. Automated Test & Verification Ledger
 
-### Priority 3C Comprehensive E2E Suite (`apps/api/test/priority-3c-individualized-comments.e2e.test.js`)
+### Priority 3C Comprehensive E2E & Correctness Audit Suite (`apps/api/test/priority-3c-individualized-comments.e2e.test.js`)
 Executed on disposable database clone `schoolos_v2_disposable_p3c_comments` with 100% teardown:
 
 | Test # | Verification Area | Expected Result | Actual Result | Status |
@@ -203,11 +205,16 @@ Executed on disposable database clone `schoolos_v2_disposable_p3c_comments` with
 | **11** | Historical Correction Invalidation | Post-publication score change marks comment `isStale: true` and `NEEDS_REVISION`; withheld from student | Match | **PASS** |
 | **12** | Multi-Tenant & Cross-School Security Isolation | Cross-school generation and approval strictly rejected with HTTP 403 / 404 | Match | **PASS** |
 | **13** | Student Privacy & Peer Isolation | Student cannot access peer student's comments or report cards (HTTP 403) | Match | **PASS** |
+| **14** | School-Specific Grading Configurations Comparison | Same 76% profile yields `EXCELLENCE` in School A (WAEC >=75) and `COMMENDABLE` in School B (Strict >=85); same 45% yields `NEEDS_IMPROVEMENT` in School A and `URGENT_INTERVENTION` in School B (<55 fail) | Match | **PASS** |
+| **15** | Prevention of Unsupported Claims & Distinct Guidance | Recommendations unambiguously use forward-looking guidance language ("The student is encouraged to...", "The student is advised to..."); zero unrecorded activity claims | Match | **PASS** |
+| **16** | Assessment Status Handling & Approval Integrity | Incomplete assessment transparently noted; Admin approval strictly rejected with HTTP 400 (`INCOMPLETE_RESULTS` / `UNPUBLISHED_RESULTS`) | Match | **PASS** |
+| **17** | Stale Approval Guard, Reconciliation & Reopening Invalidation | Approval blocked on stale comment (`COMMENT_IS_STALE`); re-evaluation reconciles results; Gradebook reopening back to DRAFT invalidates comments | Match | **PASS** |
+| **18** | Teacher Assignment Scope & Guardian Relational Access | Unassigned teacher rejected (`TEACHER_NOT_ASSIGNED`); linked guardian authorized; unlinked guardian rejected | Match | **PASS** |
 
-**Priority 3C Suite Result: 13 / 13 PASS (100%)**
+**Priority 3C Suite Result: 18 / 18 PASS (100%)**
 
 ### Full Monorepo Regression Ledger
-1. `priority-3c-individualized-comments.e2e.test.js`: **13 / 13 PASS**
+1. `priority-3c-individualized-comments.e2e.test.js`: **18 / 18 PASS**
 2. `priority-3b-report-cards.e2e.test.js`: **14 / 14 PASS**
 3. `priority-3a1-assessment-classification.e2e.test.js`: **10 / 10 PASS**
 4. `priority-3a-stage3.e2e.test.js`: **8 / 8 PASS**
@@ -216,7 +223,7 @@ Executed on disposable database clone `schoolos_v2_disposable_p3c_comments` with
 7. `teacher-gradebook.e2e.test.js`: **22 / 22 PASS**
 8. `cbt-gradebook-stage6.integration.test.js`: **16 / 16 PASS**
 
-**Total Monorepo Suite: 99 / 99 PASS (100% with ZERO failures)**
+**Total Monorepo Suite: 104 / 104 PASS (100% with ZERO failures)**
 
 ### Static Analysis & Database Baseline
 - `@schoolos/api` build: 0 errors (Clean).
@@ -230,3 +237,4 @@ Executed on disposable database clone `schoolos_v2_disposable_p3c_comments` with
 
 Priority 3C is **100% Complete, Fully Verified, and Sealed**.
 All criteria for Priority 3A, 3A.1, 3B, and 3C are fulfilled. Per project instructions, user-led manual browser acceptance across all Priority 3 capabilities can now be conducted.
+

@@ -3,6 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "scripts": {
+    "dev": "node dist/main.js",
     "build": "tsc",
     "start": "node dist/main.js",
     "seed": "node dist/seed.js",

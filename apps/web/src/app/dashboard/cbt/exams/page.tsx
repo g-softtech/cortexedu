@@ -213,6 +213,13 @@ export default function CBTExamStudioPage() {
   const router = useRouter();
   const { user, activeWorkspace, isAuthenticated, isLoading: authLoading } = useAuth();
 
+  // Guard: Students should use the dedicated candidate CBT Hub, not the exam authoring studio
+  useEffect(() => {
+    if (user && (user.platformRole === 'STUDENT' || user.roles?.includes('STUDENT'))) {
+      router.replace('/dashboard/cbt');
+    }
+  }, [user, router]);
+
   // State
   const [exams, setExams] = useState<CBTExamListItem[]>([]);
   const [loadingExams, setLoadingExams] = useState(false);

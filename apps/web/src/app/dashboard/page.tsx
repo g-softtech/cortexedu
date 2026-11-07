@@ -25,6 +25,7 @@ import {
   Laptop,
   Inbox,
   Settings,
+  Award,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -38,6 +39,8 @@ export default function DashboardPage() {
   const isAdmin = user?.platformRole === 'SUPER_ADMIN' || roles.includes('TENANT_ADMIN') || roles.includes('SCHOOL_ADMIN');
   const isTeacher = roles.includes('TEACHER');
   const isTeacherOnly = isTeacher && !isAdmin;
+  const isStudent = user?.platformRole === 'STUDENT' || roles.includes('STUDENT');
+  const isGuardian = user?.platformRole === 'GUARDIAN' || roles.includes('GUARDIAN');
 
   const handleLogout = async () => {
     await logout();
@@ -250,8 +253,179 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Teacher Self-Service or Administrator Management Slices */}
-      {isTeacherOnly ? (
+      {/* Student, Guardian, Teacher Self-Service or Administrator Management Slices */}
+      {isStudent ? (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <Sparkles size={22} color="var(--gold-glow)" />
+            <h2 style={{ fontSize: '1.3rem', fontWeight: 700 }}>
+              Student Self-Service Portal
+            </h2>
+            <span style={{ fontSize: '0.75rem', padding: '3px 8px', borderRadius: '6px', background: 'rgba(217, 119, 6, 0.2)', color: '#D2AD36', border: '1px solid rgba(217, 119, 6, 0.4)', fontWeight: 700 }}>
+              Candidate Workspace
+            </span>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+            {/* Student Card 1: CBT Examination Center */}
+            <div className="glass-panel" style={{
+              padding: '1.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1.25rem',
+              background: 'linear-gradient(135deg, rgba(15, 39, 68, 0.7) 0%, rgba(217, 119, 6, 0.15) 100%)',
+              border: '1px solid rgba(217, 119, 6, 0.4)',
+              borderRadius: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+                <div style={{
+                  width: '46px',
+                  height: '46px',
+                  borderRadius: '10px',
+                  background: 'rgba(217, 119, 6, 0.2)',
+                  border: '1px solid var(--gold-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#FDE68A',
+                  flexShrink: 0
+                }}>
+                  <Laptop size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    Computer-Based Testing (CBT) Center
+                    <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(217, 119, 6, 0.2)', color: '#D2AD36', border: '1px solid rgba(217, 119, 6, 0.4)' }}>
+                      Live Sitting
+                    </span>
+                  </h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                    View and take your scheduled computer-based examinations, track active sittings, and view objective scores.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                id="nav-student-cbt-btn"
+                onClick={() => router.push('/dashboard/cbt')}
+                className="btn-primary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%' }}
+              >
+                <span>Launch CBT Exam Center</span>
+                <ArrowRight size={16} />
+              </button>
+            </div>
+
+            {/* Student Card 2: Report Cards */}
+            <div className="glass-panel" style={{
+              padding: '1.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1.25rem',
+              background: 'linear-gradient(135deg, rgba(15, 39, 68, 0.7) 0%, rgba(3, 151, 113, 0.15) 100%)',
+              border: '1px solid rgba(3, 151, 113, 0.4)',
+              borderRadius: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+                <div style={{
+                  width: '46px',
+                  height: '46px',
+                  borderRadius: '10px',
+                  background: 'rgba(3, 151, 113, 0.2)',
+                  border: '1px solid var(--teal-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#5EEAD4',
+                  flexShrink: 0
+                }}>
+                  <Award size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    My Academic Report Cards
+                  </h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                    View verified term results, subject grades, class positions, and personalized principal & teacher remarks.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                id="nav-student-results-btn"
+                onClick={() => router.push('/dashboard/report-cards')}
+                className="btn-secondary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%' }}
+              >
+                <span>View My Report Cards</span>
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : isGuardian ? (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <Sparkles size={22} color="var(--gold-glow)" />
+            <h2 style={{ fontSize: '1.3rem', fontWeight: 700 }}>
+              Parent & Guardian Portal
+            </h2>
+            <span style={{ fontSize: '0.75rem', padding: '3px 8px', borderRadius: '6px', background: 'rgba(217, 119, 6, 0.2)', color: '#D2AD36', border: '1px solid rgba(217, 119, 6, 0.4)', fontWeight: 700 }}>
+              Ward Oversight
+            </span>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+            <div className="glass-panel" style={{
+              padding: '1.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1.25rem',
+              background: 'linear-gradient(135deg, rgba(15, 39, 68, 0.7) 0%, rgba(3, 151, 113, 0.15) 100%)',
+              border: '1px solid rgba(3, 151, 113, 0.4)',
+              borderRadius: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+                <div style={{
+                  width: '46px',
+                  height: '46px',
+                  borderRadius: '10px',
+                  background: 'rgba(3, 151, 113, 0.2)',
+                  border: '1px solid var(--teal-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#5EEAD4',
+                  flexShrink: 0
+                }}>
+                  <Award size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    Ward Terminal Report Cards
+                  </h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                    Access authoritative academic results, attendance, grading breakdown, and official remarks for your linked student.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                id="nav-guardian-results-btn"
+                onClick={() => router.push('/dashboard/report-cards')}
+                className="btn-primary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%' }}
+              >
+                <span>View Ward Results</span>
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : isTeacherOnly ? (
         <section style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
             <Sparkles size={22} color="var(--gold-glow)" />

@@ -30,11 +30,11 @@ export interface ResolvedSchoolBranding {
   isCustomized: boolean;
 }
 
-// Canonical SchoolOS Navy/Gold/Teal default palette
+// Canonical SchoolOS Deep Navy/Gold/Teal default palette
 const DEFAULT_BRANDING = {
-  primaryColor: "#0F172A", // Slate 900 / Deep Navy
-  secondaryColor: "#D97706", // Amber 600 / Warm Gold
-  accentColor: "#0D9488", // Teal 600 / SchoolOS Teal
+  primaryColor: "#0A192E", // SchoolOS Deep Navy
+  secondaryColor: "#D2AD36", // SchoolOS Warm Gold
+  accentColor: "#039771", // SchoolOS Teal
   country: "Nigeria",
   reportHeaderLayout: "STANDARD",
   watermarkEnabled: true,

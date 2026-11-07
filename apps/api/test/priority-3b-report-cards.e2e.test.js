@@ -804,7 +804,9 @@ async function runPriority3BTests() {
     );
     assert.strictEqual(schoolBBranding.status, 200);
     assert.strictEqual(schoolBBranding.data.data.schoolName, schoolB.name);
-    assert.strictEqual(schoolBBranding.data.data.primaryColor, '#0F172A', 'School B must have default primary color, not School A color');
+    assert.strictEqual(schoolBBranding.data.data.primaryColor, '#0A192E', 'School B must have default primary color, not School A color');
+    assert.strictEqual(schoolBBranding.data.data.secondaryColor, '#D2AD36', 'School B must have default secondary color');
+    assert.strictEqual(schoolBBranding.data.data.accentColor, '#039771', 'School B must have default accent color');
     assert.strictEqual(schoolBBranding.data.data.logoUrl, null, 'School B must not leak School A logo');
     assert.strictEqual(schoolBBranding.data.data.isCustomized, false);
     console.log('PASS: Cross-school branding strictly isolated. School A branding never bleeds into School B.\n');

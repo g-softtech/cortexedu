@@ -136,16 +136,16 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
 }) => {
   const { branding, student, academicContext, subjects, aggregate, gradingScale, attendance, meta } = reportCard;
 
-  const primaryColor = branding.primaryColor || '#0F172A';
-  const secondaryColor = branding.secondaryColor || '#D97706';
-  const accentColor = branding.accentColor || '#0D9488';
+  const primaryColor = branding.primaryColor || '#0A192E';
+  const secondaryColor = branding.secondaryColor || '#D2AD36';
+  const accentColor = branding.accentColor || '#039771';
 
   return (
     <div
       className={`report-card-sheet ${className}`}
       style={{
         backgroundColor: '#FFFFFF',
-        color: '#0F172A',
+        color: '#0A192E',
         fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
         borderRadius: '0.75rem',
         border: '1px solid #E2E8F0',
@@ -358,31 +358,31 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
       >
         <div>
           <span style={{ color: '#64748B', display: 'block', fontSize: '0.7rem' }}>STUDENT NAME</span>
-          <strong id="text-student-name" style={{ color: '#0F172A', fontSize: '0.875rem' }}>{student.fullName}</strong>
+          <strong id="text-student-name" style={{ color: '#0A192E', fontSize: '0.875rem' }}>{student.fullName}</strong>
         </div>
         <div>
           <span style={{ color: '#64748B', display: 'block', fontSize: '0.7rem' }}>ADMISSION / ID NO.</span>
-          <strong id="text-student-number" style={{ color: '#0F172A' }}>{student.studentNumber}</strong>
+          <strong id="text-student-number" style={{ color: '#0A192E' }}>{student.studentNumber}</strong>
         </div>
         <div>
           <span style={{ color: '#64748B', display: 'block', fontSize: '0.7rem' }}>CLASS & ARM</span>
-          <strong id="text-student-class" style={{ color: '#0F172A' }}>
+          <strong id="text-student-class" style={{ color: '#0A192E' }}>
             {academicContext.className} {academicContext.classArmName ? `(${academicContext.classArmName})` : ''}
           </strong>
         </div>
         <div>
           <span style={{ color: '#64748B', display: 'block', fontSize: '0.7rem' }}>SESSION & TERM</span>
-          <strong style={{ color: '#0F172A' }}>
+          <strong style={{ color: '#0A192E' }}>
             {academicContext.academicYearName} — {academicContext.termName}
           </strong>
         </div>
         <div>
           <span style={{ color: '#64748B', display: 'block', fontSize: '0.7rem' }}>GENDER</span>
-          <span style={{ color: '#0F172A', fontWeight: 500 }}>{student.gender}</span>
+          <span style={{ color: '#0A192E', fontWeight: 500 }}>{student.gender}</span>
         </div>
         <div>
           <span style={{ color: '#64748B', display: 'block', fontSize: '0.7rem' }}>CAMPUS</span>
-          <span style={{ color: '#0F172A', fontWeight: 500 }}>{academicContext.campusName}</span>
+          <span style={{ color: '#0A192E', fontWeight: 500 }}>{academicContext.campusName}</span>
         </div>
         <div>
           <span style={{ color: '#64748B', display: 'block', fontSize: '0.7rem' }}>TERM AVERAGE</span>
@@ -531,7 +531,7 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
                         border: '1px solid #CBD5E1',
                         textAlign: 'center',
                         fontWeight: 700,
-                        color: sub.isIncomplete ? '#D97706' : '#0F172A',
+                        color: sub.isIncomplete ? '#D2AD36' : '#0A192E',
                       }}
                     >
                       {sub.isIncomplete ? 'INC' : sub.totalScore !== null ? Number(sub.totalScore).toFixed(1) : '-'}
@@ -549,7 +549,7 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
                             ? '#059669'
                             : sub.letterGrade === 'F9'
                             ? '#DC2626'
-                            : '#0F172A',
+                            : '#0A192E',
                       }}
                     >
                       {sub.letterGrade || '-'}
@@ -701,13 +701,13 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
         }}
       >
         <div>
-          <div style={{ height: '40px', borderBottom: '1px solid #0F172A', marginBottom: '0.35rem' }} />
+          <div style={{ height: '40px', borderBottom: '1px solid #0A192E', marginBottom: '0.35rem' }} />
           <strong>Class / Form Teacher</strong>
           <span style={{ display: 'block', color: '#64748B', fontSize: '0.7rem' }}>Signature & Date</span>
         </div>
 
         <div>
-          <div style={{ height: '40px', borderBottom: '1px solid #0F172A', marginBottom: '0.35rem' }} />
+          <div style={{ height: '40px', borderBottom: '1px solid #0A192E', marginBottom: '0.35rem' }} />
           <strong>Principal / Head of School</strong>
           <span style={{ display: 'block', color: '#64748B', fontSize: '0.7rem' }}>Signature & Stamp</span>
         </div>

@@ -19,21 +19,21 @@ export class UpdateSchoolBrandingDto {
   @IsOptional()
   @IsString()
   @Matches(HEX_COLOR_REGEX, {
-    message: "primaryColor must be a valid hex color code (e.g. #0F172A)",
+    message: "primaryColor must be a valid hex color code (e.g. #0A192E)",
   })
   primaryColor?: string | null;
 
   @IsOptional()
   @IsString()
   @Matches(HEX_COLOR_REGEX, {
-    message: "secondaryColor must be a valid hex color code (e.g. #D97706)",
+    message: "secondaryColor must be a valid hex color code (e.g. #D2AD36)",
   })
   secondaryColor?: string | null;
 
   @IsOptional()
   @IsString()
   @Matches(HEX_COLOR_REGEX, {
-    message: "accentColor must be a valid hex color code (e.g. #0D9488)",
+    message: "accentColor must be a valid hex color code (e.g. #039771)",
   })
   accentColor?: string | null;
 

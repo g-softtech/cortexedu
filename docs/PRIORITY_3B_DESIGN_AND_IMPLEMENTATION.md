@@ -14,7 +14,7 @@ Priority 3B establishes a dedicated, professional, school-branded academic resul
 
 ### Key Objectives Accomplished:
 1. **School-Specific Identity & Visual Theming:** Each school independently configures its logo, primary, secondary, and accent colors, institutional motto, contact info (address, phone, email, website), layout format (`STANDARD`, `COMPACT`, `MODERN`), and display toggles (ranks, attendance, grading scale, watermark).
-2. **Multi-Tenant & Cross-School Security Isolation:** School A branding cannot leak into School B. When a school has not customized its branding, the system gracefully falls back to the canonical SchoolOS Navy (`#0F172A`), Gold (`#D97706`), and Teal (`#0D9488`) palette with zero errors or unstyled artifacts.
+2. **Multi-Tenant & Cross-School Security Isolation:** School A branding cannot leak into School B. When a school has not customized its branding, the system gracefully falls back to the canonical SchoolOS Navy (`#0A192E`), Gold (`#D2AD36`), and Teal (`#039771`) palette with zero errors or unstyled artifacts.
 3. **Strict Results Engine Invariants (Zero Secondary Calculation Engines):** Report cards consume scores, grades, positions, and remarks directly from authoritative `SubjectResult` and `AssessmentScore` records. Zero recalculation, zero score falsification.
 4. **Integration with Priority 3A.1 Orthogonal Classification:** Assessment items on report cards independently display their **Assessment Category** (`CONTINUOUS_ASSESSMENT`, `PAPER_EXAMINATION`, custom school categories) and **Delivery Method** (`MANUAL`, `CBT`), completely free of text-matching heuristics.
 5. **Special Academic States & Attendance Truthfulness:** Transparent handling of absent (`ABS`), exempt (`EXM`), and incomplete (`INC`) records. Because SchoolOS v2 lacks a dedicated attendance module, attendance displays `"N/A — Not Recorded"` without fabricating days or percentages.
@@ -35,9 +35,9 @@ model SchoolBranding {
   tenantId           String
   schoolId           String   @unique
   logoUrl            String?
-  primaryColor       String   @default("#0F172A")
-  secondaryColor     String   @default("#D97706")
-  accentColor        String   @default("#0D9488")
+  primaryColor       String   @default("#0A192E")
+  secondaryColor     String   @default("#D2AD36")
+  accentColor        String   @default("#039771")
   motto              String?
   address            String?
   city               String?
@@ -141,7 +141,7 @@ All 14 comprehensive end-to-end scenarios passed with 100% success against an is
 |---|---------------|-------------------|--------|
 | 1 | School-Specific Logo & Color Configuration | Admin updates branding via `PUT /school-branding`; logo, colors, motto, address persist and return `isCustomized: true`. | **PASS** |
 | 2 | Cross-School Branding Isolation | School A custom branding never bleeds into School B. Cross-school admin query rejected with 403; School B defaults returned. | **PASS** |
-| 3 | Missing Branding Professional Fallback | Schools without customized branding receive canonical SchoolOS Navy (`#0F172A`), Gold, and Teal with zero crash. | **PASS** |
+| 3 | Missing Branding Professional Fallback | Schools without customized branding receive canonical SchoolOS Navy (`#0A192E`), Gold, and Teal with zero crash. | **PASS** |
 | 4 | Student & Guardian Unpublished Gating | Student and Guardian rejected with HTTP 403 `RESULTS_NOT_PUBLISHED` when results are in `APPROVED` or `DRAFT` status. | **PASS** |
 | 5 | Admin & Teacher Preview Access with Watermark | Admin and assigned Teacher can preview unreleased report cards; `watermarkText: "OFFICIAL PREVIEW — NOT FINAL"`. | **PASS** |
 | 6 | Publication Workflow & Result Sealing | Gradebook published via workflow; `SubjectResult` transitions to `PUBLISHED` with sealed ranks. | **PASS** |

@@ -293,9 +293,9 @@ function GradebookConfigContent() {
 
   // Tab 5: School Branding & Report Card Settings
   const [brandingLogoUrl, setBrandingLogoUrl] = useState<string>('');
-  const [brandingPrimaryColor, setBrandingPrimaryColor] = useState<string>('#0F172A');
-  const [brandingSecondaryColor, setBrandingSecondaryColor] = useState<string>('#D97706');
-  const [brandingAccentColor, setBrandingAccentColor] = useState<string>('#0D9488');
+  const [brandingPrimaryColor, setBrandingPrimaryColor] = useState<string>('#0A192E');
+  const [brandingSecondaryColor, setBrandingSecondaryColor] = useState<string>('#D2AD36');
+  const [brandingAccentColor, setBrandingAccentColor] = useState<string>('#039771');
   const [brandingMotto, setBrandingMotto] = useState<string>('');
   const [brandingAddress, setBrandingAddress] = useState<string>('');
   const [brandingCity, setBrandingCity] = useState<string>('');
@@ -474,9 +474,9 @@ function GradebookConfigContent() {
         if (res.success && res.data) {
           const b = res.data;
           setBrandingLogoUrl(b.logoUrl || '');
-          setBrandingPrimaryColor(b.primaryColor || '#0F172A');
-          setBrandingSecondaryColor(b.secondaryColor || '#D97706');
-          setBrandingAccentColor(b.accentColor || '#0D9488');
+          setBrandingPrimaryColor(b.primaryColor || '#0A192E');
+          setBrandingSecondaryColor(b.secondaryColor || '#D2AD36');
+          setBrandingAccentColor(b.accentColor || '#039771');
           setBrandingMotto(b.motto || '');
           setBrandingAddress(b.address || '');
           setBrandingCity(b.city || '');
@@ -2007,7 +2007,7 @@ function GradebookConfigContent() {
               <div
                 style={{
                   backgroundColor: '#FFFFFF',
-                  color: '#0F172A',
+                  color: '#0A192E',
                   padding: '1.5rem',
                   borderRadius: '0.75rem',
                   border: '1px solid #E2E8F0',

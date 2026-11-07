@@ -10,7 +10,7 @@ export interface GradebookAuthContext {
   tenantId: string;
   schoolId: string;
   school: any;
-  role: "SUPER_ADMIN" | "TENANT_ADMIN" | "SCHOOL_ADMIN" | "TEACHER";
+  role: "SUPER_ADMIN" | "TENANT_ADMIN" | "SCHOOL_ADMIN" | "TEACHER" | "STUDENT" | "GUARDIAN";
   user: any;
 }
 
@@ -210,6 +210,17 @@ export class GradebookAuthService {
         schoolId: school.id,
         school,
         role: "TEACHER",
+        user,
+      };
+    }
+
+    // Student or Guardian in this school
+    if (roles.includes("STUDENT") || roles.includes("GUARDIAN")) {
+      return {
+        tenantId: school.tenantId,
+        schoolId: school.id,
+        school,
+        role: roles.includes("STUDENT") ? "STUDENT" : "GUARDIAN",
         user,
       };
     }

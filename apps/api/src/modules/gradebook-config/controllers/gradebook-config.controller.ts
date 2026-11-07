@@ -15,6 +15,8 @@ import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { GradingScaleService } from "../services/grading-scale.service.js";
 import { AssessmentTypeService } from "../services/assessment-type.service.js";
 import { AssessmentComponentService } from "../services/assessment-component.service.js";
+import { SchoolBrandingService } from "../services/school-branding.service.js";
+import { UpdateSchoolBrandingDto } from "../dto/school-branding.dto.js";
 import {
   CreateGradingScaleDto,
   UpdateGradingScaleDto,
@@ -37,7 +39,8 @@ export class GradebookConfigController {
   constructor(
     private readonly scaleService: GradingScaleService,
     private readonly typeService: AssessmentTypeService,
-    private readonly componentService: AssessmentComponentService
+    private readonly componentService: AssessmentComponentService,
+    private readonly brandingService: SchoolBrandingService
   ) {}
 
   // -------------------------------------------------------------
@@ -258,5 +261,26 @@ export class GradebookConfigController {
     const targetSchoolId = schoolId || (req.body as any)?.schoolId;
     const data = await this.componentService.deleteComponent(req.user.sub, targetSchoolId, id);
     return { success: true, data };
+  }
+
+  // -------------------------------------------------------------
+  // SCHOOL BRANDING & REPORT CARD SETTINGS
+  // -------------------------------------------------------------
+
+  @Get("school-branding")
+  async getSchoolBranding(@Req() req: any, @Query("schoolId") schoolId: string) {
+    const data = await this.brandingService.getBranding(req.user.sub, schoolId || req.query.schoolId);
+    return { success: true, data };
+  }
+
+  @Put("school-branding")
+  async updateSchoolBranding(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: UpdateSchoolBrandingDto
+  ) {
+    const targetSchoolId = schoolId || (req.body as any)?.schoolId;
+    const data = await this.brandingService.updateBranding(req.user.sub, targetSchoolId, dto);
+    return { success: true, data, message: "School branding updated successfully" };
   }
 }

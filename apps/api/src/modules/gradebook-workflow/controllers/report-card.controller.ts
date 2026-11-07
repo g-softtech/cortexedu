@@ -1,0 +1,44 @@
+import {
+  Controller,
+  Get,
+  Param,
+  Query,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
+import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
+import { ReportCardService } from "../services/report-card.service.js";
+import { GetStudentReportCardDto, GetCohortReportCardsDto } from "../dto/report-card.dto.js";
+
+@Controller("api/v1/academics/report-cards")
+@UseGuards(JwtAuthGuard)
+export class ReportCardController {
+  constructor(private readonly reportCardService: ReportCardService) {}
+
+  @Get("student/:studentId")
+  async getStudentReportCard(
+    @Req() req: any,
+    @Param("studentId") studentId: string,
+    @Query() query: GetStudentReportCardDto
+  ) {
+    const data = await this.reportCardService.getStudentReportCard(
+      req.user,
+      studentId,
+      query
+    );
+    return { success: true, data };
+  }
+
+  @Get("cohort")
+  async getCohortReportCards(
+    @Req() req: any,
+    @Query() query: GetCohortReportCardsDto
+  ) {
+    const data = await this.reportCardService.getCohortReportCards(
+      req.user,
+      query
+    );
+    return { success: true, data, count: data.length };
+  }
+}
+

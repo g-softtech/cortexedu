@@ -27,6 +27,7 @@ import {
   Info,
   Percent,
   Award,
+  RefreshCw,
 } from 'lucide-react';
 
 interface GradeBoundaryItem {
@@ -281,7 +282,7 @@ function GradebookConfigContent() {
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>('');
 
   // Active Tab
-  const [activeTab, setActiveTab] = useState<'scales' | 'types' | 'components' | 'policy'>('scales');
+  const [activeTab, setActiveTab] = useState<'scales' | 'types' | 'components' | 'policy' | 'branding'>('scales');
 
   // Tab 4: Term Policy Binding
   const [gradingConfigs, setGradingConfigs] = useState<any[]>([]);
@@ -289,6 +290,25 @@ function GradebookConfigContent() {
   const [policyTermId, setPolicyTermId] = useState<string>('');
   const [policyScaleId, setPolicyScaleId] = useState<string>('');
   const [savingPolicy, setSavingPolicy] = useState<boolean>(false);
+
+  // Tab 5: School Branding & Report Card Settings
+  const [brandingLogoUrl, setBrandingLogoUrl] = useState<string>('');
+  const [brandingPrimaryColor, setBrandingPrimaryColor] = useState<string>('#0F172A');
+  const [brandingSecondaryColor, setBrandingSecondaryColor] = useState<string>('#D97706');
+  const [brandingAccentColor, setBrandingAccentColor] = useState<string>('#0D9488');
+  const [brandingMotto, setBrandingMotto] = useState<string>('');
+  const [brandingAddress, setBrandingAddress] = useState<string>('');
+  const [brandingCity, setBrandingCity] = useState<string>('');
+  const [brandingState, setBrandingState] = useState<string>('');
+  const [brandingPhone, setBrandingPhone] = useState<string>('');
+  const [brandingEmail, setBrandingEmail] = useState<string>('');
+  const [brandingWebsite, setBrandingWebsite] = useState<string>('');
+  const [brandingHeaderLayout, setBrandingHeaderLayout] = useState<string>('STANDARD');
+  const [brandingWatermark, setBrandingWatermark] = useState<boolean>(true);
+  const [brandingShowRank, setBrandingShowRank] = useState<boolean>(true);
+  const [brandingShowAttendance, setBrandingShowAttendance] = useState<boolean>(true);
+  const [brandingShowGradeScale, setBrandingShowGradeScale] = useState<boolean>(true);
+  const [savingBranding, setSavingBranding] = useState<boolean>(false);
 
   // Feedback states
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -448,6 +468,27 @@ function GradebookConfigContent() {
 
         if (configsRes.success && configsRes.data) {
           setGradingConfigs(configsRes.data);
+        }
+      } else if (activeTab === 'branding') {
+        const res = await apiFetch(`/api/v1/academics/school-branding?schoolId=${selectedSchoolId}`);
+        if (res.success && res.data) {
+          const b = res.data;
+          setBrandingLogoUrl(b.logoUrl || '');
+          setBrandingPrimaryColor(b.primaryColor || '#0F172A');
+          setBrandingSecondaryColor(b.secondaryColor || '#D97706');
+          setBrandingAccentColor(b.accentColor || '#0D9488');
+          setBrandingMotto(b.motto || '');
+          setBrandingAddress(b.address || '');
+          setBrandingCity(b.city || '');
+          setBrandingState(b.state || '');
+          setBrandingPhone(b.phone || '');
+          setBrandingEmail(b.email || '');
+          setBrandingWebsite(b.website || '');
+          setBrandingHeaderLayout(b.reportHeaderLayout || 'STANDARD');
+          setBrandingWatermark(b.watermarkEnabled !== false);
+          setBrandingShowRank(b.showRank !== false);
+          setBrandingShowAttendance(b.showAttendance !== false);
+          setBrandingShowGradeScale(b.showGradeScale !== false);
         }
       }
     } catch (err: any) {
@@ -747,6 +788,45 @@ function GradebookConfigContent() {
     }
   };
 
+  const handleSaveBranding = async () => {
+    if (!selectedSchoolId) return;
+    setSavingBranding(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const res = await apiFetch(`/api/v1/academics/school-branding?schoolId=${selectedSchoolId}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          logoUrl: brandingLogoUrl.trim() || null,
+          primaryColor: brandingPrimaryColor,
+          secondaryColor: brandingSecondaryColor,
+          accentColor: brandingAccentColor,
+          motto: brandingMotto.trim() || null,
+          address: brandingAddress.trim() || null,
+          city: brandingCity.trim() || null,
+          state: brandingState.trim() || null,
+          phone: brandingPhone.trim() || null,
+          email: brandingEmail.trim() || null,
+          website: brandingWebsite.trim() || null,
+          reportHeaderLayout: brandingHeaderLayout,
+          watermarkEnabled: brandingWatermark,
+          showRank: brandingShowRank,
+          showAttendance: brandingShowAttendance,
+          showGradeScale: brandingShowGradeScale,
+        }),
+      });
+      if (res.success) {
+        setSuccessMessage('School branding and report card settings saved successfully.');
+      } else {
+        setErrorMessage(res.message || 'Failed to save school branding.');
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'An error occurred while saving school branding.');
+    } finally {
+      setSavingBranding(false);
+    }
+  };
+
   const selectedPolicyYearObj = years.find((y) => y.id === policyYearId);
   const availablePolicyTerms = selectedPolicyYearObj?.terms || [];
   const selectedPolicyScale = gradingScales.find((s) => s.id === policyScaleId);
@@ -961,6 +1041,28 @@ function GradebookConfigContent() {
         >
           <BookOpen size={18} />
           <span>Term Grading Policy</span>
+        </button>
+
+        <button
+          id="tab-branding-btn"
+          onClick={() => setActiveTab('branding')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.75rem 1.25rem',
+            borderRadius: '8px',
+            border: 'none',
+            cursor: 'pointer',
+            fontWeight: 600,
+            fontSize: '0.95rem',
+            background: activeTab === 'branding' ? 'rgba(217, 119, 6, 0.2)' : 'transparent',
+            color: activeTab === 'branding' ? '#F59E0B' : 'var(--text-secondary)',
+            borderBottom: activeTab === 'branding' ? '2px solid #F59E0B' : '2px solid transparent',
+          }}
+        >
+          <Award size={18} />
+          <span>School Branding & Report Cards</span>
         </button>
       </div>
 
@@ -1636,6 +1738,376 @@ function GradebookConfigContent() {
                   </table>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB 5: SCHOOL BRANDING & REPORT CARD SETTINGS */}
+      {/* ========================================================================= */}
+      {activeTab === 'branding' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>School Branding & Report Card Settings</h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                Configure school logo, institutional colors, contact information, layout style, and report card presentation toggles.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '0.75rem' }}>
+              <Link
+                href={`/dashboard/report-cards?schoolId=${selectedSchoolId}`}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.6rem 1.25rem',
+                  borderRadius: '6px',
+                  backgroundColor: 'rgba(217, 119, 6, 0.2)',
+                  color: '#F59E0B',
+                  border: '1px solid rgba(217, 119, 6, 0.4)',
+                  fontSize: '0.875rem',
+                  fontWeight: 600,
+                  textDecoration: 'none',
+                }}
+              >
+                <BookOpen size={16} />
+                <span>Open Report Cards Portal</span>
+              </Link>
+              <button
+                id="btn-save-branding"
+                onClick={handleSaveBranding}
+                disabled={savingBranding}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.6rem 1.25rem',
+                  borderRadius: '6px',
+                  backgroundColor: '#D2AD36',
+                  color: '#0A192E',
+                  fontWeight: 700,
+                  fontSize: '0.875rem',
+                  border: 'none',
+                  cursor: savingBranding ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {savingBranding ? (
+                  <>
+                    <RefreshCw size={16} className="animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check size={16} />
+                    <span>Save Branding</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
+            {/* Left: Form Fields */}
+            <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              <h3 style={{ fontSize: '1rem', fontWeight: 600, borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '0.5rem', margin: 0 }}>
+                Visual Identity & Institutional Colors
+              </h3>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                  School Logo URL (Image URL or Data URI)
+                </label>
+                <input
+                  id="input-branding-logo"
+                  type="text"
+                  placeholder="https://example.com/logo.png"
+                  value={brandingLogoUrl}
+                  onChange={(e) => setBrandingLogoUrl(e.target.value)}
+                  style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.55rem', borderRadius: '6px', fontSize: '0.85rem' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    Primary Color (Navy / Main)
+                  </label>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                    <input
+                      type="color"
+                      value={brandingPrimaryColor}
+                      onChange={(e) => setBrandingPrimaryColor(e.target.value)}
+                      style={{ width: '38px', height: '38px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: 'transparent' }}
+                    />
+                    <input
+                      id="input-primary-color"
+                      type="text"
+                      value={brandingPrimaryColor}
+                      onChange={(e) => setBrandingPrimaryColor(e.target.value)}
+                      style={{ flex: 1, background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.55rem', borderRadius: '6px', fontSize: '0.85rem' }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    Secondary Color (Gold / Accent)
+                  </label>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                    <input
+                      type="color"
+                      value={brandingSecondaryColor}
+                      onChange={(e) => setBrandingSecondaryColor(e.target.value)}
+                      style={{ width: '38px', height: '38px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: 'transparent' }}
+                    />
+                    <input
+                      id="input-secondary-color"
+                      type="text"
+                      value={brandingSecondaryColor}
+                      onChange={(e) => setBrandingSecondaryColor(e.target.value)}
+                      style={{ flex: 1, background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.55rem', borderRadius: '6px', fontSize: '0.85rem' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                  School Motto
+                </label>
+                <input
+                  id="input-branding-motto"
+                  type="text"
+                  placeholder="e.g. Excellence, Discipline & Integrity"
+                  value={brandingMotto}
+                  onChange={(e) => setBrandingMotto(e.target.value)}
+                  style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.55rem', borderRadius: '6px', fontSize: '0.85rem' }}
+                />
+              </div>
+
+              <h3 style={{ fontSize: '1rem', fontWeight: 600, borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '0.5rem', margin: '0.5rem 0 0 0' }}>
+                Institutional Contact Details
+              </h3>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    Address
+                  </label>
+                  <input
+                    id="input-branding-address"
+                    type="text"
+                    placeholder="123 Education Boulevard"
+                    value={brandingAddress}
+                    onChange={(e) => setBrandingAddress(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.55rem', borderRadius: '6px', fontSize: '0.85rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    City
+                  </label>
+                  <input
+                    id="input-branding-city"
+                    type="text"
+                    placeholder="Lagos"
+                    value={brandingCity}
+                    onChange={(e) => setBrandingCity(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.55rem', borderRadius: '6px', fontSize: '0.85rem' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    Telephone
+                  </label>
+                  <input
+                    id="input-branding-phone"
+                    type="text"
+                    placeholder="+234 800 000 0000"
+                    value={brandingPhone}
+                    onChange={(e) => setBrandingPhone(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.55rem', borderRadius: '6px', fontSize: '0.85rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    Official Email
+                  </label>
+                  <input
+                    id="input-branding-email"
+                    type="text"
+                    placeholder="info@school.edu.ng"
+                    value={brandingEmail}
+                    onChange={(e) => setBrandingEmail(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.55rem', borderRadius: '6px', fontSize: '0.85rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    Website
+                  </label>
+                  <input
+                    id="input-branding-website"
+                    type="text"
+                    placeholder="www.school.edu.ng"
+                    value={brandingWebsite}
+                    onChange={(e) => setBrandingWebsite(e.target.value)}
+                    style={{ width: '100%', background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '0.55rem', borderRadius: '6px', fontSize: '0.85rem' }}
+                  />
+                </div>
+              </div>
+
+              <h3 style={{ fontSize: '1rem', fontWeight: 600, borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '0.5rem', margin: '0.5rem 0 0 0' }}>
+                Report Card Presentation Toggles
+              </h3>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={brandingShowRank}
+                    onChange={(e) => setBrandingShowRank(e.target.checked)}
+                  />
+                  <span>Display Class & Arm Positions</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={brandingShowAttendance}
+                    onChange={(e) => setBrandingShowAttendance(e.target.checked)}
+                  />
+                  <span>Display Attendance Summary</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={brandingShowGradeScale}
+                    onChange={(e) => setBrandingShowGradeScale(e.target.checked)}
+                  />
+                  <span>Display Grading Scale Legend</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={brandingWatermark}
+                    onChange={(e) => setBrandingWatermark(e.target.checked)}
+                  />
+                  <span>Display Preview Watermark on Drafts</span>
+                </label>
+              </div>
+            </div>
+
+            {/* Right: Live Interactive Preview */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  color: '#0F172A',
+                  padding: '1.5rem',
+                  borderRadius: '0.75rem',
+                  border: '1px solid #E2E8F0',
+                  boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+                }}
+              >
+                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', marginBottom: '1rem', letterSpacing: '0.05em' }}>
+                  Live Report Card Header Preview
+                </div>
+
+                <div
+                  style={{
+                    borderBottom: `3px solid ${brandingPrimaryColor}`,
+                    paddingBottom: '1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '1rem',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '64px',
+                      height: '64px',
+                      borderRadius: '0.375rem',
+                      backgroundColor: brandingPrimaryColor,
+                      color: '#FFFFFF',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: 700,
+                      fontSize: '1.25rem',
+                      overflow: 'hidden',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {brandingLogoUrl ? (
+                      <img src={brandingLogoUrl} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                    ) : (
+                      'SCH'
+                    )}
+                  </div>
+
+                  <div style={{ flex: 1, textAlign: 'center' }}>
+                    <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: brandingPrimaryColor, margin: '0 0 0.2rem 0', textTransform: 'uppercase' }}>
+                      {availableSchools.find((s) => s.id === selectedSchoolId)?.name || 'DEMO HIGH SCHOOL'}
+                    </h3>
+                    <p style={{ fontSize: '0.75rem', fontStyle: 'italic', fontWeight: 600, color: brandingSecondaryColor, margin: '0 0 0.25rem 0' }}>
+                      &ldquo;{brandingMotto || 'Excellence in Learning & Character'}&rdquo;
+                    </p>
+                    <p style={{ fontSize: '0.65rem', color: '#64748B', margin: 0 }}>
+                      {[brandingAddress, brandingCity, brandingPhone].filter(Boolean).join(' • ') || '123 Education Boulevard • Tel: +234 800 000 0000'}
+                    </p>
+                  </div>
+
+                  <div
+                    style={{
+                      width: '60px',
+                      height: '60px',
+                      border: `1px solid ${brandingSecondaryColor}`,
+                      borderRadius: '0.25rem',
+                      backgroundColor: '#F8FAFC',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '0.65rem',
+                      color: '#94A3B8',
+                      textAlign: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    PHOTO
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    marginTop: '0.75rem',
+                    backgroundColor: brandingPrimaryColor,
+                    color: '#FFFFFF',
+                    padding: '0.35rem 0.75rem',
+                    borderRadius: '0.25rem',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <span>OFFICIAL STUDENT REPORT CARD</span>
+                  <span style={{ color: brandingSecondaryColor }}>SESSION 2026/2027</span>
+                </div>
+              </div>
+
+              <div className="glass-panel" style={{ padding: '1.25rem' }}>
+                <h4 style={{ fontSize: '0.85rem', fontWeight: 600, color: '#D2AD36', margin: '0 0 0.5rem 0' }}>
+                  Branding Integrity & Tenant Isolation
+                </h4>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
+                  Every school manages its own independent visual identity. Brand colors, logos, and contact information are strictly isolated per school and will never bleed across institutions.
+                </p>
+              </div>
             </div>
           </div>
         </div>

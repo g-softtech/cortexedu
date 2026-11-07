@@ -138,3 +138,4 @@ TOTAL REGRESSION LEDGER                             72 / 72     100%     PASS (A
 - `schoolos_v2_dev`: Pristine at 21 public tables. 0 migrations applied.
 - `schoolos_v2_test`: 46 public tables. Versioned additive migration applied cleanly.
 - Residual disposable databases: Exactly 0.
+

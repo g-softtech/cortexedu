@@ -261,6 +261,7 @@ model Tenant {
   cbtAttempts               CBTAttempt[]
   cbtSchoolConfigs          CBTSchoolConfig[]
   cbtAuditLogs              CBTAuditLog[]
+  schoolBrandings           SchoolBranding[]
 
   @@index([slug])
   @@index([status])
@@ -308,6 +309,7 @@ model School {
   cbtAttempts               CBTAttempt[]
   cbtSchoolConfigs          CBTSchoolConfig[]
   cbtAuditLogs              CBTAuditLog[]
+  branding                  SchoolBranding?
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -556,7 +558,7 @@ model AcademicTerm {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
-  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant               Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school               School                  @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   academicYear         AcademicYear            @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
   gradingConfigs       AcademicGradingConfig[]
@@ -657,9 +659,9 @@ model Student {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school        School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  currentCampus Campus?             @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  currentCampus  Campus?             @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
   guardians      StudentGuardian[]
   enrollments    StudentEnrollment[]
   scoreAuditLogs ScoreAuditLog[]
@@ -757,12 +759,12 @@ model StudentEnrollment {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
-  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school       School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  student      Student      @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  academicYear AcademicYear @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  class        Class        @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  classArm     ClassArm?    @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School          @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  student        Student         @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  academicYear   AcademicYear    @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  class          Class           @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  classArm       ClassArm?       @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: Cascade)
   campus         Campus          @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
   subjectResults SubjectResult[]
 
@@ -1159,14 +1161,14 @@ model AssessmentComponent {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school         School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  academicYear   AcademicYear   @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  term           AcademicTerm   @relation(fields: [termId], references: [id], onDelete: Restrict)
-  class          Class          @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  arm            ClassArm?      @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
-  subject        Subject        @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  assessmentType AssessmentType @relation(fields: [tenantId, schoolId, assessmentTypeId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School            @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear   AcademicYear      @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term           AcademicTerm      @relation(fields: [termId], references: [id], onDelete: Restrict)
+  class          Class             @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  arm            ClassArm?         @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
+  subject        Subject           @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  assessmentType AssessmentType    @relation(fields: [tenantId, schoolId, assessmentTypeId], references: [tenantId, schoolId, id], onDelete: Restrict)
   scores         AssessmentScore[]
   cbtExam        CBTExam?
 
@@ -1405,60 +1407,60 @@ enum CBTAttemptStatus {
 }
 
 model CBTExam {
-  id                    String            @id @default(uuid())
+  id                    String  @id @default(uuid())
   tenantId              String
   schoolId              String
   academicYearId        String
   termId                String
   subjectId             String
-  classId               String?           // Optional class scope
-  classArmId            String?           // Optional arm scope
-  assessmentComponentId String?           // 1:1 anchor to Gradebook Component
-  authorId              String            // FK to StaffProfile
+  classId               String? // Optional class scope
+  classArmId            String? // Optional arm scope
+  assessmentComponentId String? // 1:1 anchor to Gradebook Component
+  authorId              String // FK to StaffProfile
 
-  title                 String
-  instructions          String?
-  durationMinutes       Int
-  totalMarks            Decimal           @db.Decimal(5, 2)
-  passMarks             Decimal?          @db.Decimal(5, 2)
+  title           String
+  instructions    String?
+  durationMinutes Int
+  totalMarks      Decimal  @db.Decimal(5, 2)
+  passMarks       Decimal? @db.Decimal(5, 2)
 
-  startDateTime         DateTime
-  endDateTime           DateTime
-  status                CBTExamStatus     @default(DRAFT)
+  startDateTime DateTime
+  endDateTime   DateTime
+  status        CBTExamStatus @default(DRAFT)
 
-  randomizeQuestions    Boolean           @default(true)
-  randomizeOptions      Boolean           @default(true)
-  allowReview           Boolean           @default(true)
-  showScoreImmediate    Boolean           @default(false)
+  randomizeQuestions Boolean @default(true)
+  randomizeOptions   Boolean @default(true)
+  allowReview        Boolean @default(true)
+  showScoreImmediate Boolean @default(false)
 
-  publishedPayload      Json?             // Authoritative server-side snapshot with keys
-  presentationPayload   Json?             // Sanitized student-facing presentation snapshot
+  publishedPayload    Json? // Authoritative server-side snapshot with keys
+  presentationPayload Json? // Sanitized student-facing presentation snapshot
 
-  submittedBy           String?           // User ID of submitter
-  submittedAt           DateTime?
-  approvedBy            String?           // User ID of approving administrator
-  approvedAt            DateTime?
-  returnedBy            String?           // User ID of returning administrator
-  returnedAt            DateTime?
-  returnReason          String?           // Mandatory review feedback when returned
-  version               Int               @default(1)
+  submittedBy  String? // User ID of submitter
+  submittedAt  DateTime?
+  approvedBy   String? // User ID of approving administrator
+  approvedAt   DateTime?
+  returnedBy   String? // User ID of returning administrator
+  returnedAt   DateTime?
+  returnReason String? // Mandatory review feedback when returned
+  version      Int       @default(1)
 
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  tenant              Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school              School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  academicYear        AcademicYear        @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  term                AcademicTerm        @relation(fields: [termId], references: [id], onDelete: Restrict)
-  subject             Subject             @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  class               Class?              @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  classArm            ClassArm?           @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
-  author              StaffProfile        @relation(fields: [tenantId, schoolId, authorId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school              School               @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear        AcademicYear         @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term                AcademicTerm         @relation(fields: [termId], references: [id], onDelete: Restrict)
+  subject             Subject              @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  class               Class?               @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  classArm            ClassArm?            @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
+  author              StaffProfile         @relation(fields: [tenantId, schoolId, authorId], references: [tenantId, schoolId, id], onDelete: Restrict)
   assessmentComponent AssessmentComponent? @relation(fields: [tenantId, schoolId, assessmentComponentId], references: [tenantId, schoolId, id], onDelete: Restrict)
 
-  questions           CBTQuestion[]
-  attempts            CBTAttempt[]
-  auditLogs           CBTAuditLog[]
+  questions CBTQuestion[]
+  attempts  CBTAttempt[]
+  auditLogs CBTAuditLog[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, assessmentComponentId])
@@ -1468,64 +1470,64 @@ model CBTExam {
 }
 
 model CBTQuestion {
-  id                   String             @id @default(uuid())
-  examId               String
-  questionType         CBTQuestionType    @default(SINGLE_CHOICE)
-  questionText         String
-  explanation          String?            // Hidden from student during exam
-  points               Decimal            @default(1.00) @db.Decimal(5, 2)
-  orderIndex           Int                @default(0)
+  id           String          @id @default(uuid())
+  examId       String
+  questionType CBTQuestionType @default(SINGLE_CHOICE)
+  questionText String
+  explanation  String? // Hidden from student during exam
+  points       Decimal         @default(1.00) @db.Decimal(5, 2)
+  orderIndex   Int             @default(0)
 
-  options              CBTOption[]
-  attemptAnswers       CBTAttemptAnswer[]
+  options        CBTOption[]
+  attemptAnswers CBTAttemptAnswer[]
 
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  exam                 CBTExam            @relation(fields: [examId], references: [id], onDelete: Cascade)
+  exam CBTExam @relation(fields: [examId], references: [id], onDelete: Cascade)
 
   @@index([examId, orderIndex])
   @@map("acd_cbt_questions")
 }
 
 model CBTOption {
-  id                   String             @id @default(uuid())
-  questionId           String
-  content              String
-  isCorrect            Boolean            @default(false)
-  orderIndex           Int                @default(0)
+  id         String  @id @default(uuid())
+  questionId String
+  content    String
+  isCorrect  Boolean @default(false)
+  orderIndex Int     @default(0)
 
-  question             CBTQuestion        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  question CBTQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
   @@index([questionId, orderIndex])
   @@map("acd_cbt_options")
 }
 
 model CBTAttempt {
-  id                   String             @id @default(uuid())
-  tenantId             String
-  schoolId             String
-  examId               String
-  studentId            String
-  status               CBTAttemptStatus   @default(IN_PROGRESS)
+  id        String           @id @default(uuid())
+  tenantId  String
+  schoolId  String
+  examId    String
+  studentId String
+  status    CBTAttemptStatus @default(IN_PROGRESS)
 
-  startedAt            DateTime           @default(now())
-  deadline             DateTime
-  submittedAt          DateTime?
+  startedAt   DateTime  @default(now())
+  deadline    DateTime
+  submittedAt DateTime?
 
-  totalScore           Decimal?           @db.Decimal(5, 2)
-  percentage           Decimal?           @db.Decimal(5, 2)
-  isPassed             Boolean?
-  seed                 String             // Deterministic shuffle seed
+  totalScore Decimal? @db.Decimal(5, 2)
+  percentage Decimal? @db.Decimal(5, 2)
+  isPassed   Boolean?
+  seed       String // Deterministic shuffle seed
 
-  answers              CBTAttemptAnswer[]
+  answers CBTAttemptAnswer[]
 
-  exam                 CBTExam            @relation(fields: [examId], references: [id], onDelete: Cascade)
-  student              Student            @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
-  tenant               Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school               School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  exam    CBTExam @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school  School  @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
 
-  @@unique([examId, studentId])          // Strict Single Attempt Rule
+  @@unique([examId, studentId]) // Strict Single Attempt Rule
   @@unique([tenantId, schoolId, id])
   @@index([studentId, status])
   @@index([tenantId, schoolId, status])
@@ -1533,19 +1535,19 @@ model CBTAttempt {
 }
 
 model CBTAttemptAnswer {
-  id                   String             @id @default(uuid())
-  attemptId            String
-  questionId           String
-  answerPayload        Json?              // null on first insert, updated on autosave
-  isCorrect            Boolean?
-  awardedScore         Decimal?           @db.Decimal(5, 2)
-  version              Int                @default(1)
+  id            String   @id @default(uuid())
+  attemptId     String
+  questionId    String
+  answerPayload Json? // null on first insert, updated on autosave
+  isCorrect     Boolean?
+  awardedScore  Decimal? @db.Decimal(5, 2)
+  version       Int      @default(1)
 
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  attempt              CBTAttempt         @relation(fields: [attemptId], references: [id], onDelete: Cascade)
-  question             CBTQuestion        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  attempt  CBTAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question CBTQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
   @@unique([attemptId, questionId])
   @@map("acd_cbt_attempt_answers")
@@ -1564,8 +1566,8 @@ model CBTSchoolConfig {
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
-  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school           School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId])
@@ -1588,9 +1590,9 @@ model CBTAuditLog {
   metadata    Json?
   createdAt   DateTime       @default(now())
 
-  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school      School         @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  exam        CBTExam?       @relation(fields: [tenantId, schoolId, examId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  tenant Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school School   @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  exam   CBTExam? @relation(fields: [tenantId, schoolId, examId], references: [tenantId, schoolId, id], onDelete: Cascade)
 
   @@unique([tenantId, schoolId, id])
   @@index([tenantId])
@@ -1600,4 +1602,43 @@ model CBTAuditLog {
   @@index([action])
   @@index([createdAt])
   @@map("acd_cbt_audit_logs")
+}
+
+// -------------------------------------------------------------
+// PRIORITY 3B: SCHOOL BRANDING & REPORT CARD SETTINGS
+// -------------------------------------------------------------
+
+model SchoolBranding {
+  id                 String   @id @default(uuid())
+  tenantId           String
+  schoolId           String
+  logoUrl            String?
+  primaryColor       String? // Hex, e.g. "#1E3A8A"
+  secondaryColor     String? // Hex, e.g. "#D97706"
+  accentColor        String? // Hex, e.g. "#0D9488"
+  motto              String?
+  address            String?
+  city               String?
+  state              String?
+  country            String?  @default("Nigeria")
+  postalCode         String?
+  phone              String?
+  email              String?
+  website            String?
+  reportHeaderLayout String?  @default("STANDARD") // STANDARD | COMPACT | MODERN
+  watermarkEnabled   Boolean  @default(true)
+  showRank           Boolean  @default(true)
+  showAttendance     Boolean  @default(true)
+  showGradeScale     Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@map("schools_branding")
 }

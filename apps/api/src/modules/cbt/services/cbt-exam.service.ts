@@ -23,6 +23,7 @@ import { SyncGradebookDto } from "../dto/sync-gradebook.dto.js";
 import {
   CBTExamStatus,
   PlatformRole,
+  StudentStatus,
   Prisma,
 } from "@schoolos/database";
 
@@ -293,6 +294,29 @@ export class CBTExamService {
    * Retrieve full details of an exam.
    */
   async getExamById(userId: string, schoolId: string, examId: string) {
+    const user = await this.repo.findUserWithRoles(userId);
+    if (!user || user.isSuspended || !user.isActive) {
+      throw new ForbiddenException("Authenticated identity not found, inactive, or suspended.");
+    }
+
+    const school = await this.repo.findSchool(schoolId);
+    if (!school) {
+      throw new NotFoundException("Target school not found.");
+    }
+
+    const student = await this.repo.findStudentById(userId, schoolId);
+    if (student && student.status === StudentStatus.ACTIVE) {
+      const exam = await this.repo.findExamById(examId);
+      if (!exam || exam.tenantId !== school.tenantId || exam.schoolId !== schoolId) {
+        throw new NotFoundException("CBT exam not found.");
+      }
+      if (exam.status !== CBTExamStatus.PUBLISHED) {
+        throw new ForbiddenException("This examination is not open for viewing.");
+      }
+      const { publishedPayload, ...safeExam } = exam;
+      return safeExam;
+    }
+
     const auth = await this.authorizeUser(userId, schoolId);
     const exam = await this.repo.findExamById(examId);
 
@@ -324,6 +348,31 @@ export class CBTExamService {
    * List exams matching criteria with role scoping.
    */
   async listExams(userId: string, query: QueryExamsDto) {
+    const user = await this.repo.findUserWithRoles(userId);
+    if (!user || user.isSuspended || !user.isActive) {
+      throw new ForbiddenException("Authenticated identity not found, inactive, or suspended.");
+    }
+
+    const school = await this.repo.findSchool(query.schoolId);
+    if (!school) {
+      throw new NotFoundException("Target school not found.");
+    }
+
+    const student = await this.repo.findStudentById(userId, query.schoolId);
+    if (student && student.status === StudentStatus.ACTIVE) {
+      // Return published exams for this student in this school
+      return this.repo.findExams({
+        tenantId: school.tenantId,
+        schoolId: query.schoolId,
+        academicYearId: query.academicYearId,
+        termId: query.termId,
+        subjectId: query.subjectId,
+        classId: query.classId,
+        classArmId: query.classArmId,
+        status: CBTExamStatus.PUBLISHED,
+      });
+    }
+
     const auth = await this.authorizeUser(userId, query.schoolId);
 
     return this.repo.findExams({

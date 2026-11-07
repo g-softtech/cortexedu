@@ -267,6 +267,13 @@ export class CBTRepository {
         classId: true,
         classArmId: true,
         assessmentComponentId: true,
+        subject: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+          },
+        },
         authorId: true,
         title: true,
         instructions: true,

@@ -262,6 +262,7 @@ model Tenant {
   cbtSchoolConfigs          CBTSchoolConfig[]
   cbtAuditLogs              CBTAuditLog[]
   schoolBrandings           SchoolBranding[]
+  reportCardComments        StudentReportCardComment[]
 
   @@index([slug])
   @@index([status])
@@ -310,6 +311,7 @@ model School {
   cbtSchoolConfigs          CBTSchoolConfig[]
   cbtAuditLogs              CBTAuditLog[]
   branding                  SchoolBranding?
+  reportCardComments        StudentReportCardComment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -535,6 +537,7 @@ model AcademicYear {
   subjectResults            SubjectResult[]
   gradebookSubmissions      GradebookSubmission[]
   cbtExams                  CBTExam[]
+  reportCardComments        StudentReportCardComment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -558,14 +561,15 @@ model AcademicTerm {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
-  tenant               Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school               School                  @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  academicYear         AcademicYear            @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  tenant               Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school               School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear         AcademicYear               @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Cascade)
   gradingConfigs       AcademicGradingConfig[]
   assessmentComponents AssessmentComponent[]
   subjectResults       SubjectResult[]
   gradebookSubmissions GradebookSubmission[]
   cbtExams             CBTExam[]
+  reportCardComments   StudentReportCardComment[]
 
   @@unique([academicYearId, code])
   @@index([tenantId])
@@ -595,6 +599,7 @@ model Class {
   assessmentComponents      AssessmentComponent[]
   gradebookSubmissions      GradebookSubmission[]
   cbtExams                  CBTExam[]
+  reportCardComments        StudentReportCardComment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -626,6 +631,7 @@ model ClassArm {
   assessmentComponents      AssessmentComponent[]
   gradebookSubmissions      GradebookSubmission[]
   cbtExams                  CBTExam[]
+  reportCardComments        StudentReportCardComment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([classId, code])
@@ -659,13 +665,14 @@ model Student {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school         School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
-  currentCampus  Campus?             @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
-  guardians      StudentGuardian[]
-  enrollments    StudentEnrollment[]
-  scoreAuditLogs ScoreAuditLog[]
-  cbtAttempts    CBTAttempt[]
+  tenant             Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school             School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  currentCampus      Campus?                    @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  guardians          StudentGuardian[]
+  enrollments        StudentEnrollment[]
+  scoreAuditLogs     ScoreAuditLog[]
+  cbtAttempts        CBTAttempt[]
+  reportCardComments StudentReportCardComment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -1641,4 +1648,56 @@ model SchoolBranding {
   @@index([tenantId])
   @@index([schoolId])
   @@map("schools_branding")
+}
+
+// -------------------------------------------------------------
+// INDIVIDUALIZED REPORT CARD COMMENTS (Priority 3C)
+// -------------------------------------------------------------
+
+enum ReportCardCommentStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  NEEDS_REVISION
+}
+
+model StudentReportCardComment {
+  id                 String                  @id @default(uuid())
+  tenantId           String
+  schoolId           String
+  academicYearId     String
+  termId             String
+  studentId          String
+  classId            String
+  classArmId         String?
+  commentText        String                  @db.Text
+  academicSummary    String?                 @db.Text
+  strengthsNarrative String?                 @db.Text
+  areasForGrowth     String?                 @db.Text
+  recommendation     String?                 @db.Text
+  status             ReportCardCommentStatus @default(DRAFT)
+  isEdited           Boolean                 @default(false)
+  isStale            Boolean                 @default(false)
+  staleReason        String?
+  authorUserId       String?
+  approverUserId     String?
+  approvedAt         DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term         AcademicTerm @relation(fields: [termId], references: [id], onDelete: Restrict)
+  student      Student      @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  class        Class        @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  classArm     ClassArm?    @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, academicYearId, termId, studentId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([studentId])
+  @@index([tenantId, schoolId, academicYearId, termId, classId])
+  @@index([status])
+  @@map("student_report_card_comments")
 }

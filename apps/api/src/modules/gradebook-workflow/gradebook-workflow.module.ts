@@ -6,8 +6,10 @@ import {
   StudentResultsVisibilityController,
 } from "./controllers/gradebook-workflow.controller.js";
 import { ReportCardController } from "./controllers/report-card.controller.js";
+import { ReportCardCommentController } from "./controllers/report-card-comment.controller.js";
 import { GradebookWorkflowService } from "./services/gradebook-workflow.service.js";
 import { ReportCardService } from "./services/report-card.service.js";
+import { IndividualizedCommentsService } from "./services/individualized-comments.service.js";
 
 @Module({
   imports: [IdentityModule, GradebookConfigModule],
@@ -15,8 +17,17 @@ import { ReportCardService } from "./services/report-card.service.js";
     GradebookWorkflowController,
     StudentResultsVisibilityController,
     ReportCardController,
+    ReportCardCommentController,
   ],
-  providers: [GradebookWorkflowService, ReportCardService],
-  exports: [GradebookWorkflowService, ReportCardService],
+  providers: [
+    GradebookWorkflowService,
+    ReportCardService,
+    IndividualizedCommentsService,
+  ],
+  exports: [
+    GradebookWorkflowService,
+    ReportCardService,
+    IndividualizedCommentsService,
+  ],
 })
 export class GradebookWorkflowModule {}

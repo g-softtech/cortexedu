@@ -1,11 +1,11 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Next Milestone: Priority 3C (Individualized Student Performance Comments) Pending Explicit Owner Instruction
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); All Priority 3 Capabilities Ready for Owner-Led Personal End-to-End Browser Acceptance
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
 - **Database Baseline (Frozen):** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev` (strictly preserved at 21 tables, 5 applied migrations).
-- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (47 tables, 16 applied migrations).
+- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (48 tables, 17 applied migrations).
 - **Backend API:** Port `3005` (`http://localhost:3005`)
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
@@ -3149,4 +3149,37 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
        - `@schoolos/api` build (`tsc`): 0 errors (Clean).
        - `@schoolos/database` build (`tsc -b`): 0 errors (Clean).
      - *Priority 3B Status:* **FULLY COMPLETED, VERIFIED, AND SEALED.**
-   - **3C. Individualized Student Performance Comments (NEXT AUTHORIZED MILESTONE — PENDING EXPLICIT OWNER INSTRUCTION):** Evidence-based, personalized student performance remarks with authorized review workflow.
+    - **3C. Individualized Student Performance Comments — 100% COMPLETE & SEALED (7 November 2026):**
+      - *Authoritative Documentation:* [`docs/PRIORITY_3C_DESIGN_AND_IMPLEMENTATION.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/PRIORITY_3C_DESIGN_AND_IMPLEMENTATION.md)
+      - *Objectives & Accomplishments:*
+        - Designed and implemented deterministic, explainable rule engine (`IndividualizedCommentsService`) evaluating authoritative academic performance profiles from `SubjectResult` and `AssessmentScore` with strictly zero external AI services, zero data egress, and zero recurring token costs.
+        - Profiles mastery bands (`EXCELLENCE`, `COMMENDABLE`, `SATISFACTORY`, `NEEDS_IMPROVEMENT`, `URGENT_INTERVENTION`) across total subjects offered/evaluated, term average, subject-specific scores, distinctions, credits, and fails.
+        - Synthesizes 4-part structured evaluations: academic summary, demonstrated strengths, areas for growth, and concrete faculty recommendations without identical copy-paste across a class cohort.
+        - Absolute institutional truthfulness: zero fabricated attendance counts, conduct claims, or behavioral traits. Special academic states (absent, exempt, incomplete) handled transparently.
+        - Faculty and administrative governance workflow: teachers can review and edit recommendations or phrasing (`isEdited: true`); formal approval requires administrator role (`ReportCardCommentStatus.APPROVED`).
+        - Integrated historical score correction invalidation contract: post-publication score modifications via `TeacherGradebookService.historicalCorrection` immediately flag comments as `isStale: true` and transition status to `NEEDS_REVISION` with an audited reason.
+        - Role-gated visibility: students and guardians can only view officially `APPROVED` and non-stale comments on their published report cards; administrators and faculty can preview unapproved/stale comments with clear warnings.
+        - Extended `SchoolReportCard.tsx` with dedicated branded comment section supporting school-specific palette, print formatting, and status badges.
+        - Extended `/dashboard/report-cards` with batch comment generation trigger, live status alerts, and automated card recompilation.
+      - *Database Safeguards & Versioned Migration:*
+        - Migration: `packages/database/prisma/migrations/20261107170000_add_student_report_card_comments/migration.sql`
+        - Baseline `schoolos_v2_dev` preserved frozen at exactly 21 tables (0 schema mutations applied).
+        - Target `schoolos_v2_test` updated cleanly to exactly 48 tables (17 applied migrations).
+        - All tests executed on disposable database clones with 100% cleanup (0 residual state).
+      - *Complete Automated Verification Ledger:*
+        - `priority-3c-individualized-comments.e2e.test.js`: **13 / 13 PASS (100%)**
+        - Monorepo Full Regression Suites:
+          - `priority-3b-report-cards.e2e.test.js`: 14/14 PASS (100%).
+          - `priority-3a1-assessment-classification.e2e.test.js`: 10/10 PASS (100%).
+          - `priority-3a-stage1.e2e.test.js`: 8/8 PASS (100%).
+          - `priority-3a-stage2.e2e.test.js`: 8/8 PASS (100%).
+          - `priority-3a-stage3.e2e.test.js`: 8/8 PASS (100%).
+          - `teacher-gradebook.e2e.test.js`: 22/22 PASS (100%).
+          - `cbt-gradebook-stage6.integration.test.js`: 16/16 PASS (100%).
+          - **Total Monorepo Suite:** **99 / 99 PASS (100% with ZERO failures)**.
+      - *Static Typing & Production Build:*
+        - `@schoolos/web` typecheck (`tsc --noEmit`): 0 errors (Clean).
+        - `@schoolos/api` build (`tsc`): 0 errors (Clean).
+        - `@schoolos/database` build (`tsc -b`): 0 errors (Clean).
+      - *Priority 3C Status:* **FULLY COMPLETED, VERIFIED, AND SEALED.**
+      - *Priority 3 Milestones Overall Status:* **Priority 3A, 3A.1, 3B, and 3C are ALL fully completed, verified, and sealed. The complete platform is primed and ready for owner-led personal end-to-end browser acceptance.**

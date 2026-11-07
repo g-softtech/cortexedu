@@ -47,6 +47,8 @@ export default function ReportCardsPage() {
   // Loading & Data state
   const [loadingSelectors, setLoadingSelectors] = useState<boolean>(false);
   const [loadingReport, setLoadingReport] = useState<boolean>(false);
+  const [generatingComments, setGeneratingComments] = useState<boolean>(false);
+  const [commentSuccessMsg, setCommentSuccessMsg] = useState<string | null>(null);
   const [reportCards, setReportCards] = useState<StudentReportCardData[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -207,6 +209,36 @@ export default function ReportCardsPage() {
     window.print();
   };
 
+  const handleGenerateComments = async () => {
+    if (!selectedSchoolId || !selectedYearId || !selectedTermId || !selectedClassId) return;
+    setGeneratingComments(true);
+    setCommentSuccessMsg(null);
+    setErrorMessage(null);
+    try {
+      const res = await apiFetch('/api/v1/academics/report-cards/comments/generate', {
+        method: 'POST',
+        body: JSON.stringify({
+          schoolId: selectedSchoolId,
+          academicYearId: selectedYearId,
+          termId: selectedTermId,
+          classId: selectedClassId,
+          classArmId: selectedArmId || undefined,
+          studentId: selectedStudentId !== 'ALL' ? selectedStudentId : undefined,
+        }),
+      });
+      if (res.success) {
+        setCommentSuccessMsg(res.message || 'Comments successfully evaluated and generated.');
+        await fetchReportCards();
+      } else {
+        setErrorMessage(res.message || 'Failed to generate comments.');
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Error communicating with comments service.');
+    } finally {
+      setGeneratingComments(false);
+    }
+  };
+
   return (
     <>
       {/* Print Specific CSS to ensure clean paginated print without web chrome */}
@@ -292,9 +324,54 @@ export default function ReportCardsPage() {
                 <RefreshCw size={16} className={loadingReport ? 'animate-spin' : ''} />
                 <span>Refresh</span>
               </button>
+
+              <button
+                id="btn-generate-comments"
+                onClick={handleGenerateComments}
+                disabled={generatingComments || !selectedClassId}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.6rem 1.1rem',
+                  backgroundColor: '#039771',
+                  color: '#FFFFFF',
+                  borderRadius: '0.5rem',
+                  border: 'none',
+                  fontWeight: 600,
+                  fontSize: '0.875rem',
+                  cursor: generatingComments || !selectedClassId ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <Sparkles size={16} className={generatingComments ? 'animate-spin' : ''} />
+                <span>{generatingComments ? 'Evaluating...' : 'Evaluate & Generate Comments'}</span>
+              </button>
             </div>
           </div>
         </div>
+
+        {/* COMMENT SUCCESS BANNER */}
+        {commentSuccessMsg && (
+          <div
+            className="no-print"
+            style={{
+              padding: '0.85rem 1.25rem',
+              borderRadius: '0.5rem',
+              backgroundColor: 'rgba(3, 151, 113, 0.1)',
+              border: '1px solid rgba(3, 151, 113, 0.3)',
+              color: '#039771',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.75rem',
+              marginBottom: '1.5rem',
+              fontSize: '0.875rem',
+              fontWeight: 500,
+            }}
+          >
+            <Sparkles size={18} />
+            <span>{commentSuccessMsg}</span>
+          </div>
+        )}
 
         {/* SELECTORS STRIP */}
         <div

@@ -10,6 +10,7 @@ import {
   EnrollmentStatus,
   ResultStatus,
   WorkflowStatus,
+  ReportCardCommentStatus,
   Prisma,
 } from "@schoolos/database";
 import { SchoolBrandingService, ResolvedSchoolBranding } from "../../gradebook-config/services/school-branding.service.js";
@@ -42,6 +43,22 @@ export interface ReportCardSubjectRow {
   classRank: number | null;
   isIncomplete: boolean;
   status: ResultStatus;
+}
+
+export interface StudentReportCardCommentSummary {
+  id: string;
+  commentText: string;
+  academicSummary: string | null;
+  strengthsNarrative: string | null;
+  areasForGrowth: string | null;
+  recommendation: string | null;
+  status: ReportCardCommentStatus;
+  isEdited: boolean;
+  isStale: boolean;
+  staleReason: string | null;
+  authorTeacherName: string | null;
+  approverAdminName: string | null;
+  approvedAt: string | null;
 }
 
 export interface StudentReportCard {
@@ -92,6 +109,7 @@ export interface StudentReportCard {
     overallClassPosition: number | null;
     overallArmPosition: number | null;
   };
+  comment: StudentReportCardCommentSummary | null;
   attendance: {
     isRecorded: boolean;
     daysPresent: number | null;
@@ -530,6 +548,79 @@ export class ReportCardService {
     const allPublished = visibleResults.length > 0 && visibleResults.every((sr) => sr.status === ResultStatus.PUBLISHED);
     const publicationStatus: "PUBLISHED" | "PREVIEW" = allPublished ? "PUBLISHED" : "PREVIEW";
 
+    // 7. Fetch Student Performance Comment
+    const commentRecord = await db.studentReportCardComment.findUnique({
+      where: {
+        tenantId_schoolId_academicYearId_termId_studentId: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          studentId: enrollment.student.id,
+        },
+      },
+    });
+
+    let commentPayload: StudentReportCardCommentSummary | null = null;
+    if (commentRecord) {
+      if (isStudentOrGuardian) {
+        if (commentRecord.status === ReportCardCommentStatus.APPROVED && !commentRecord.isStale) {
+          commentPayload = {
+            id: commentRecord.id,
+            commentText: commentRecord.commentText,
+            academicSummary: commentRecord.academicSummary,
+            strengthsNarrative: commentRecord.strengthsNarrative,
+            areasForGrowth: commentRecord.areasForGrowth,
+            recommendation: commentRecord.recommendation,
+            status: commentRecord.status,
+            isEdited: commentRecord.isEdited,
+            isStale: commentRecord.isStale,
+            staleReason: null,
+            authorTeacherName: null,
+            approverAdminName: null,
+            approvedAt: commentRecord.approvedAt ? commentRecord.approvedAt.toISOString() : null,
+          };
+        }
+      } else {
+        commentPayload = {
+          id: commentRecord.id,
+          commentText: commentRecord.commentText,
+          academicSummary: commentRecord.academicSummary,
+          strengthsNarrative: commentRecord.strengthsNarrative,
+          areasForGrowth: commentRecord.areasForGrowth,
+          recommendation: commentRecord.recommendation,
+          status: commentRecord.status,
+          isEdited: commentRecord.isEdited,
+          isStale: commentRecord.isStale,
+          staleReason: commentRecord.staleReason,
+          authorTeacherName: null,
+          approverAdminName: null,
+          approvedAt: commentRecord.approvedAt ? commentRecord.approvedAt.toISOString() : null,
+        };
+      }
+
+      if (commentPayload) {
+        if (commentRecord.authorUserId) {
+          const author = await db.user.findUnique({
+            where: { id: commentRecord.authorUserId },
+            select: { firstName: true, lastName: true },
+          });
+          if (author) {
+            commentPayload.authorTeacherName = `${author.firstName} ${author.lastName}`;
+          }
+        }
+        if (commentRecord.approverUserId) {
+          const approver = await db.user.findUnique({
+            where: { id: commentRecord.approverUserId },
+            select: { firstName: true, lastName: true },
+          });
+          if (approver) {
+            commentPayload.approverAdminName = `${approver.firstName} ${approver.lastName}`;
+          }
+        }
+      }
+    }
+
     return {
       reportCardId: `${enrollment.id}-${dto.termId}`,
       branding,
@@ -578,6 +669,7 @@ export class ReportCardService {
         overallClassPosition: evaluatedSubjects.length > 0 ? (subjectRows[0]?.classRank ?? null) : null,
         overallArmPosition: evaluatedSubjects.length > 0 ? (subjectRows[0]?.armRank ?? null) : null,
       },
+      comment: commentPayload,
       attendance: {
         isRecorded: false,
         daysPresent: null,

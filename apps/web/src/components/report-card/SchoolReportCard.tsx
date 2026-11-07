@@ -106,6 +106,21 @@ export interface StudentReportCardData {
     overallClassPosition: number | null;
     overallArmPosition: number | null;
   };
+  comment?: {
+    id: string;
+    commentText: string;
+    academicSummary: string | null;
+    strengthsNarrative: string | null;
+    areasForGrowth: string | null;
+    recommendation: string | null;
+    status: string;
+    isEdited: boolean;
+    isStale: boolean;
+    staleReason: string | null;
+    authorTeacherName: string | null;
+    approverAdminName: string | null;
+    approvedAt: string | null;
+  } | null;
   attendance: {
     isRecorded: boolean;
     daysPresent: number | null;
@@ -687,6 +702,173 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
           </div>
         )}
       </div>
+
+      {/* INDIVIDUALIZED PERFORMANCE COMMENTS & EVALUATION */}
+      {reportCard.comment && (
+        <div
+          data-testid="report-card-comment-section"
+          style={{
+            border: `1.5px solid ${secondaryColor}`,
+            borderRadius: '0.5rem',
+            padding: '1.25rem',
+            marginBottom: '2rem',
+            backgroundColor: '#FCFDFF',
+            pageBreakInside: 'avoid',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              borderBottom: '1px solid #E2E8F0',
+              paddingBottom: '0.5rem',
+              marginBottom: '0.75rem',
+            }}
+          >
+            <h3
+              style={{
+                fontSize: '0.9rem',
+                fontWeight: 700,
+                color: primaryColor,
+                margin: 0,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+              }}
+            >
+              <span>Academic Performance Evaluation & Narrative</span>
+              {reportCard.comment.status === 'APPROVED' ? (
+                <span
+                  style={{
+                    fontSize: '0.65rem',
+                    padding: '0.15rem 0.4rem',
+                    backgroundColor: '#ECFDF5',
+                    color: '#065F46',
+                    borderRadius: '0.25rem',
+                    border: '1px solid #A7F3D0',
+                    fontWeight: 600,
+                  }}
+                >
+                  OFFICIALLY APPROVED
+                </span>
+              ) : (
+                <span
+                  style={{
+                    fontSize: '0.65rem',
+                    padding: '0.15rem 0.4rem',
+                    backgroundColor: '#FEF3C7',
+                    color: '#92400E',
+                    borderRadius: '0.25rem',
+                    border: '1px solid #FDE68A',
+                    fontWeight: 600,
+                  }}
+                >
+                  {reportCard.comment.status} PREVIEW
+                </span>
+              )}
+              {reportCard.comment.isStale && (
+                <span
+                  style={{
+                    fontSize: '0.65rem',
+                    padding: '0.15rem 0.4rem',
+                    backgroundColor: '#FEE2E2',
+                    color: '#991B1B',
+                    borderRadius: '0.25rem',
+                    border: '1px solid #FECACA',
+                    fontWeight: 600,
+                  }}
+                >
+                  REQUIRES REVISION
+                </span>
+              )}
+            </h3>
+            {reportCard.comment.isEdited && (
+              <span style={{ fontSize: '0.7rem', color: '#64748B', fontStyle: 'italic' }}>
+                (Faculty Customized)
+              </span>
+            )}
+          </div>
+
+          <p
+            style={{
+              fontSize: '0.85rem',
+              lineHeight: 1.6,
+              color: '#1E293B',
+              margin: '0 0 1rem 0',
+              fontWeight: 500,
+            }}
+          >
+            {reportCard.comment.commentText}
+          </p>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+              gap: '1rem',
+              fontSize: '0.78rem',
+              backgroundColor: '#F8FAFC',
+              padding: '0.85rem',
+              borderRadius: '0.375rem',
+              border: '1px solid #E2E8F0',
+            }}
+          >
+            {reportCard.comment.strengthsNarrative && (
+              <div>
+                <strong style={{ color: '#039771', display: 'block', marginBottom: '0.25rem' }}>
+                  ★ Demonstrated Strengths:
+                </strong>
+                <p style={{ margin: 0, color: '#334155', lineHeight: 1.45 }}>
+                  {reportCard.comment.strengthsNarrative}
+                </p>
+              </div>
+            )}
+            {reportCard.comment.areasForGrowth && (
+              <div>
+                <strong style={{ color: '#D97706', display: 'block', marginBottom: '0.25rem' }}>
+                  ▲ Areas for Growth:
+                </strong>
+                <p style={{ margin: 0, color: '#334155', lineHeight: 1.45 }}>
+                  {reportCard.comment.areasForGrowth}
+                </p>
+              </div>
+            )}
+            {reportCard.comment.recommendation && (
+              <div>
+                <strong style={{ color: primaryColor, display: 'block', marginBottom: '0.25rem' }}>
+                  ✦ Faculty Recommendation:
+                </strong>
+                <p style={{ margin: 0, color: '#334155', lineHeight: 1.45 }}>
+                  {reportCard.comment.recommendation}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {(reportCard.comment.authorTeacherName || reportCard.comment.approverAdminName) && (
+            <div
+              style={{
+                display: 'flex',
+                gap: '1.5rem',
+                marginTop: '0.75rem',
+                fontSize: '0.7rem',
+                color: '#64748B',
+                justifyContent: 'flex-end',
+              }}
+            >
+              {reportCard.comment.authorTeacherName && (
+                <span>Prepared by: <strong>{reportCard.comment.authorTeacherName}</strong></span>
+              )}
+              {reportCard.comment.approverAdminName && (
+                <span>Approved by: <strong>{reportCard.comment.approverAdminName}</strong></span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* SIGNATURES & ENDORSEMENTS */}
       <footer

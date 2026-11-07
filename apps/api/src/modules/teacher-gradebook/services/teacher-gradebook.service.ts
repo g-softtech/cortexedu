@@ -1558,6 +1558,22 @@ export class TeacherGradebookService {
         }
       }
 
+      // Invalidate existing report card comment if present (mark as stale requiring revision)
+      await tx.studentReportCardComment.updateMany({
+        where: {
+          tenantId: school.tenantId,
+          schoolId: dto.schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          studentId: dto.studentId,
+        },
+        data: {
+          isStale: true,
+          status: "NEEDS_REVISION",
+          staleReason: `Historical score correction in ${comp.title} (${existingScore?.score !== undefined && existingScore?.score !== null ? existingScore.score : "unentered"} -> ${newScoreVal !== null ? newScoreVal : "cleared"}) requires comment re-evaluation.`,
+        },
+      });
+
       return {
         studentId: dto.studentId,
         assessmentComponentId: dto.assessmentComponentId,

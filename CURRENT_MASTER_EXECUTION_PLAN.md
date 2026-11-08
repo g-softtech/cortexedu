@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); All Priority 3 Capabilities Ready for Owner-Led Personal End-to-End Browser Acceptance
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Next Priority: Attendance Parity Review & Implementation
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Step 5G Stage 6 Implementation Checkpoint `8c55d53` on branch `main`.
+- **Current Git Checkpoint:** Combined Examination Acceptance Checkpoint `163e7bf` on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -34,6 +34,7 @@
   - Step 5G Stage 6 Implementation Checkpoint: `8c55d53` on branch `main`
   - Step 5G Stage 6 Final Acceptance Checkpoint: `8f64783960d501037b0da8c98c78b8fe469ab5e5` on branch `main`
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
+  - Combined Examination Acceptance Checkpoint: `163e7bf` on branch `main` (Formal Owner Acceptance: 8 November 2026)
 - **Current Git Checkpoint:** Step 5G Stage 7 Final Ledger Seal on branch `main`.
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
@@ -3184,28 +3185,19 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
         - `@schoolos/database` build (`tsc -b`): 0 errors (Clean).
       - *Priority 3C Status:* **FULLY COMPLETED, VERIFIED, AUDITED, AND SEALED.**
       - *Priority 3 Milestones Overall Status:* **Priority 3A, 3A.1, 3B, and 3C are ALL fully completed, verified, audited, and sealed.**
-       - *Current Milestone:* **Combined E2E Examination-to-Results Acceptance Environment Prepared (7 November 2026)**
-       - *Approved CBT Scope Decision:*
-         - Confirmed Option 1: Complete the core CBT scope using the existing, verified authenticated student examination workflow (`/dashboard/cbt` $\to$ `/cbt/runner/[attemptId]`).
-         - Dedicated examination entry URLs, examination-specific temporary credentials (PINs), and configurable invigilator verification remain explicitly deferred to a separate future hardening phase.
-         - Separate CBT browser walkthrough avoided to eliminate duplicate testing; live candidate sitting integrated into the upcoming combined examination-to-results acceptance exercise.
-       - *Test Environment Preparation Ledger (`schoolos_v2_test`):*
-         - Target Database: `schoolos_v2_test` (48 tables, 17 versioned migrations). Baseline `schoolos_v2_dev` untouched at 21 tables.
-         - Fixture Seed Script: [`scripts/seed-combined-e2e-fixture.js`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/scripts/seed-combined-e2e-fixture.js)
-         - Fixture IDs Manifest: [`scripts/combined-acceptance-fixture-ids.json`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/scripts/combined-acceptance-fixture-ids.json)
-         - Hierarchy: Tenant `Apex Collegiate Network` (`apex-schools`), School `Apex Main School` (`MAIN`), Campus `Apex Main Campus`, Year `2026/2027 Academic Session`, Term `First Term`, Class `Senior Secondary 1` (`SS1`), Arms `Gold` (eligible) & `Silver` (ineligible).
-         - School Branding: Navy (`#0A192E`), Gold (`#D2AD36`), Teal (`#039771`), motto, full institutional contacts, and official report card layout toggles.
-         - Grading Scale: Standard WAEC Scale (`SWS_2026`, 8 boundaries: A1 to F9) bound via `AcademicGradingConfig`.
-         - Assessment Components: Physics (`Mid-Term CA Test` 30pts manual + `Terminal Examination (CBT)` 70pts CBT); Mathematics (`Continuous Assessment` 30pts + `Terminal Examination (Paper)` 70pts manual); English Language (`Continuous Assessment` 30pts + `Terminal Examination (Paper)` 70pts manual).
-         - CBT Exam Ready for Sitting: `SS1 Physics Terminal CBT Examination` (`PUBLISHED`, 3 objective questions, 70 pts total, 30-min duration, randomized delivery, sanitized presentation payload).
-         - Pre-Seeded CA Scores: DRAFT CA scores populated for Students 1, 2, and 3 across Physics, Math, and English to enable instant composite result computation.
-         - Verified Test Accounts (Password: `Password123!`):
-           1. School Admin: `admin@apex.test` (Grace Hopper)
-           2. Science Teacher: `teacher.science@apex.test` (Ada Lovelace, Physics & Math)
-           3. Arts Teacher: `teacher.arts@apex.test` (William Shakespeare, English)
-           4. Student 1: `student.kareem@apex.test` (Adewale Kareem, Rank 1 Distinction Profile)
-           5. Student 2: `student.chioma@apex.test` (Chioma Eze, Rank 2 Credit Profile)
-           6. Student 3: `student.ibrahim@apex.test` (Ibrahim Suleiman, Rank 3 Remediation Profile)
-           7. Student 4: `student.zainab@apex.test` (Zainab Yusuf, Ineligible Silver Arm)
-           8. Guardian: `guardian.kareem@apex.test` (Rasheed Kareem, Father of Student 1)
-       - *Next Action:* **Await owner instruction to initiate the comprehensive CBT & Manual Examination-to-Results Acceptance Walkthrough.**
+       - *Final Milestone:* **Combined CBT & Manual Examination E2E Acceptance Walkthrough — 100% PASS & FORMALLY CLOSED (8 November 2026)**
+       - *Formal Acceptance Record Document:* [`docs/COMBINED_EXAMINATION_E2E_ACCEPTANCE_RECORD.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/COMBINED_EXAMINATION_E2E_ACCEPTANCE_RECORD.md)
+       - *Owner Acceptance Date:* **8 November 2026**
+       - *Owner-Reported Result:* **21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED (100% Acceptance)**
+       - *Test Area Breakdown:*
+         1. **Authentication:** **3/3 PASS** (Multi-role identity, workspace selection, session resolution across Admin, Teacher, Student, Guardian)
+         2. **CBT Examination:** **7/7 PASS** (Candidate sitting, question presentation, answer auto-save, timer enforcement, submission, auto-grading, closure & sync)
+         3. **Security and Eligibility:** **1/1 PASS** (Arm-level candidate eligibility; Silver arm blocked from Gold sitting)
+         4. **Manual Examination:** **3/3 PASS** (Teacher score matrix draft auto-save, score adjustments, exemption renormalization, absent evaluation)
+         5. **Admin Approval:** **2/2 PASS** (Gradebook workflow submission inspection across student rows, admin approval & seal)
+         6. **Report Cards and Results:** **4/4 PASS** (School-branded report cards, WAEC grading breakdown, class/arm rankings, AI comments, batch & single print layout)
+         7. **Guardian Access:** **1/1 PASS** (Parent/guardian ward results lookup, linked student auto-selection, published results gating, unauthorized cohort protection)
+       - *Independent Testing Disclosure:* In accordance with owner instruction, this plan records the owner-reported personal acceptance results directly; no claim is made that an independent automated test or database verification was performed by the project owner.
+       - *Examination Domain Closure:* **THE EXAMINATION DOMAIN (CBT, MANUAL GRADEBOOK, APPROVAL WORKFLOW, REPORT CARDS, INDIVIDUALIZED COMMENTS, AND GUARDIAN RESULTS) IS FORMALLY CLOSED AND SEALED.** No passed functionality shall be reopened and no new examination features introduced without a demonstrated defect or separately approved scope.
+       - *Next Authorized Implementation Priority:* **Attendance parity review and implementation**, using the abandoned legacy SchoolOS strictly as a functional reference and SchoolOS v2 as the only implementation target.
+       - *Sequencing Precedence:* The **Student Portal** remains strictly subsequent to verified Attendance completion. Do not begin Student Portal implementation, unrelated modules, production deployment, or additional CBT enhancements under this instruction.

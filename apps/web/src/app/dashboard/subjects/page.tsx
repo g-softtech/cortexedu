@@ -375,8 +375,13 @@ function SubjectsContent() {
     }
   };
 
-  if (!isAuthenticated && !isLoading) {
-    router.push('/login');
+  useEffect(() => {
+    if (!isLoading && (!isAuthenticated || !user)) {
+      router.push('/login');
+    }
+  }, [isLoading, isAuthenticated, user, router]);
+
+  if (!isAuthenticated || !user || isLoading) {
     return null;
   }
 

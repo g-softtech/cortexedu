@@ -65,17 +65,18 @@ export default function DashboardPage() {
     }
   };
 
-  if (isLoading) {
+  useEffect(() => {
+    if (!isLoading && (!isAuthenticated || !user)) {
+      router.push('/login');
+    }
+  }, [isLoading, isAuthenticated, user, router]);
+
+  if (isLoading || !isAuthenticated || !user) {
     return (
       <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <p style={{ color: 'var(--text-secondary)' }}>Loading authenticated session...</p>
       </main>
     );
-  }
-
-  if (!isAuthenticated || !user) {
-    router.push('/login');
-    return null;
   }
 
   return (

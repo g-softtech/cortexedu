@@ -300,17 +300,18 @@ function StudentsDirectoryContent() {
     }
   };
 
-  if (isLoading) {
+  useEffect(() => {
+    if (!isLoading && (!isAuthenticated || !user)) {
+      router.push('/login');
+    }
+  }, [isLoading, isAuthenticated, user, router]);
+
+  if (isLoading || !isAuthenticated || !user) {
     return (
       <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <p style={{ color: 'var(--text-secondary)' }}>Loading student directory...</p>
       </main>
     );
-  }
-
-  if (!isAuthenticated || !user) {
-    router.push('/login');
-    return null;
   }
 
   return (

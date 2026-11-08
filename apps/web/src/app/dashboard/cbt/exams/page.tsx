@@ -1314,19 +1314,19 @@ export default function CBTExamStudioPage() {
     });
   }, [exams, searchQuery]);
 
+  useEffect(() => {
+    if (!authLoading && (!isAuthenticated || !user)) {
+      router.push('/login');
+    }
+  }, [authLoading, isAuthenticated, user, router]);
+
   // Auth Loading Screen
-  if (authLoading) {
+  if (authLoading || !isAuthenticated || !user) {
     return (
       <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <Loader2 className="animate-spin" size={32} color="#D2AD36" />
       </main>
     );
-  }
-
-  // Not Authenticated
-  if (!isAuthenticated || !user) {
-    router.push('/login');
-    return null;
   }
 
   const isDraft = selectedExam?.status === 'DRAFT';

@@ -497,6 +497,16 @@ export default function DashboardPage() {
                   <span>Open Teacher Gradebook Portal</span>
                   <ArrowRight size={16} />
                 </button>
+                <button
+                  id="nav-teacher-report-cards-btn"
+                  onClick={() => router.push('/dashboard/report-cards')}
+                  className="btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', width: '100%', border: '1px solid rgba(217, 119, 6, 0.4)', color: '#FDE68A' }}
+                >
+                  <Award size={15} />
+                  <span>Cohort Report Cards & Remarks</span>
+                  <ArrowRight size={16} />
+                </button>
               </div>
             </div>
 
@@ -1046,6 +1056,16 @@ export default function DashboardPage() {
             <span>Review & Publication</span>
             <ArrowRight size={16} />
           </button>
+          <button
+            id="nav-gradebook-report-cards-btn"
+            onClick={() => router.push('/dashboard/report-cards')}
+            className="btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', border: '1px solid rgba(217, 119, 6, 0.4)', color: '#FDE68A' }}
+          >
+            <Award size={16} />
+            <span>Report Cards</span>
+            <ArrowRight size={16} />
+          </button>
         </div>
       </section>
 
@@ -1120,6 +1140,56 @@ export default function DashboardPage() {
             <ArrowRight size={16} />
           </button>
         </div>
+      </section>
+
+      {/* Step 5H: Official Student Report Cards & Academic Transcripts Banner */}
+      <section className="glass-panel" style={{
+        padding: '1.25rem 1.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.15) 0%, rgba(3, 151, 113, 0.15) 100%)',
+        border: '1px solid rgba(217, 119, 6, 0.4)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '10px',
+            background: 'rgba(217, 119, 6, 0.2)',
+            border: '1px solid var(--gold-primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#FDE68A'
+          }}>
+            <Award size={22} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              Student Report Cards & Academic Transcripts
+              <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(217, 119, 6, 0.2)', color: '#D2AD36', border: '1px solid rgba(217, 119, 6, 0.4)' }}>
+                Step 5H
+              </span>
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Authoritative terminal report cards, branded institution themes, position rosters, and AI principal remarks
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="nav-admin-report-cards-btn"
+          onClick={() => router.push('/dashboard/report-cards')}
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', background: 'linear-gradient(135deg, #D97706 0%, #B45309 100%)' }}
+        >
+          <Award size={16} />
+          <span>Generate & Print Report Cards</span>
+          <ArrowRight size={16} />
+        </button>
       </section>
       </>
       )}

@@ -768,6 +768,18 @@ export class ReportCardService {
       throw new ForbiddenException("Authenticated identity not found or suspended");
     }
 
+    if (schoolId) {
+      const targetSchool = await db.school.findUnique({ where: { id: schoolId } });
+      if (!targetSchool) {
+        throw new NotFoundException("School not found");
+      }
+      const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
+      const tenantMatch = user.tenantMemberships.some((m) => m.tenantId === targetSchool.tenantId);
+      if (!isSuperAdmin && !tenantMatch) {
+        throw new ForbiddenException("Unauthorized school access");
+      }
+    }
+
     const roles = user.tenantMemberships.flatMap((m) =>
       m.roleAssignments.map((ra) => ra.role.code)
     );
@@ -800,22 +812,24 @@ export class ReportCardService {
 
       if (!guardian) return [];
 
-      return guardian.students.map((sg) => {
-        const primaryEnrollment = sg.student.enrollments[0];
-        return {
-          id: sg.student.id,
-          studentNumber: sg.student.studentNumber,
-          firstName: sg.student.firstName,
-          lastName: sg.student.lastName,
-          classId: primaryEnrollment?.classId || null,
-          className: primaryEnrollment?.class?.name || null,
-          classArmId: primaryEnrollment?.classArmId || null,
-          classArmName: primaryEnrollment?.classArm?.name || null,
-          academicYearId: primaryEnrollment?.academicYearId || null,
-          academicYearName: primaryEnrollment?.academicYear?.name || null,
-          isWard: true,
-        };
-      });
+      return guardian.students
+        .filter((sg) => !schoolId || sg.student.enrollments.length > 0)
+        .map((sg) => {
+          const primaryEnrollment = sg.student.enrollments[0];
+          return {
+            id: sg.student.id,
+            studentNumber: sg.student.studentNumber,
+            firstName: sg.student.firstName,
+            lastName: sg.student.lastName,
+            classId: primaryEnrollment?.classId || null,
+            className: primaryEnrollment?.class?.name || null,
+            classArmId: primaryEnrollment?.classArmId || null,
+            classArmName: primaryEnrollment?.classArm?.name || null,
+            academicYearId: primaryEnrollment?.academicYearId || null,
+            academicYearName: primaryEnrollment?.academicYear?.name || null,
+            isWard: true,
+          };
+        });
     }
 
     if (roles.includes("STUDENT")) {

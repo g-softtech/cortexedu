@@ -3206,3 +3206,56 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
        - *Examination Domain Closure:* **THE EXAMINATION DOMAIN (CBT, MANUAL GRADEBOOK, APPROVAL WORKFLOW, REPORT CARDS, INDIVIDUALIZED COMMENTS, AND GUARDIAN RESULTS) IS FORMALLY CLOSED AND SEALED.** No passed functionality shall be reopened and no new examination features introduced without a demonstrated defect or separately approved scope.
        - *Next Authorized Implementation Priority:* **Attendance parity review and implementation**, using the abandoned legacy SchoolOS strictly as a functional reference and SchoolOS v2 as the only implementation target.
        - *Sequencing Precedence:* The **Student Portal** remains strictly subsequent to verified Attendance completion. Do not begin Student Portal implementation, unrelated modules, production deployment, or additional CBT enhancements under this instruction.
+
+---
+
+### Verification and Closure: Five Screenshot UI Defects (Resolved & Verified 8 November 2026)
+
+- **Instruction & Scope:** Targeted verification and closure of five specific UI issues identified via screenshot evidence on 8 November 2026. Strictly scoped with zero schema alterations, zero weakening of authentication, RBAC, tenant or campus isolation, and zero modifications to the Attendance architecture or legacy project.
+- **Defect Ledger & Resolutions:**
+  1. **Issue 1 (Dashboard Redirect Warning in React Render Cycle):**
+     - *Original Root Cause:* Calling `router.push('/login')` directly within the component render body of `apps/web/src/app/dashboard/page.tsx` triggered React's setState-during-render console error: `"Cannot update a component ('Router') while rendering a different component ('DashboardPage')"`.
+     - *Correction:* Unauthenticated redirect moved inside a React `useEffect` hook; render body displays a clean, accessible loading placeholder (`"Loading authenticated session..."`) while authentication status resolves. No redirect loops or render-phase update warnings remain.
+     - *Files Changed:* `apps/web/src/app/dashboard/page.tsx`.
+     - *Status:* **FULLY RESOLVED & VERIFIED**.
+  2. **Issue 2 (Missing useEffect Import ReferenceError):**
+     - *Original Root Cause:* Initial relocation of the unauthenticated redirect into `useEffect` lacked the explicit named import from React, causing runtime `ReferenceError: useEffect is not defined`.
+     - *Correction:* Added `useEffect` to `import React, { useState, useEffect } from 'react';` at line 3 of `apps/web/src/app/dashboard/page.tsx`. Verified dashboard loads with zero ReferenceError.
+     - *Files Changed:* `apps/web/src/app/dashboard/page.tsx`.
+     - *Status:* **FULLY RESOLVED & VERIFIED**.
+  3. **Issue 3 (Report Cards: Empty Selectors & Context Resolution Failure):**
+     - *Original Root Cause:* (a) In `apps/web/src/context/auth-context.tsx`, `loadWorkspaces()` was called inside a `.then()` without `await`, causing `setIsLoading(false)` in `.finally()` to fire synchronously before workspaces and authorized schools loaded into state. (b) In `apps/web/src/app/dashboard/report-cards/page.tsx`, `useAuth()` was destructured as `authLoading` without the alias `isLoading: authLoading`, evaluating to `undefined` and bypassing the loading state. (c) Missing dedicated empty-state guard when user session possesses no authorized school assignments.
+     - *Correction:*
+       - Updated `auth-context.tsx` to await `loadWorkspaces()` before clearing `isLoading`, ensuring atomic readiness of identity and discovered schools.
+       - Fixed `useAuth()` destructuring in `report-cards/page.tsx` (`isLoading: authLoading`).
+       - Added early authenticated session loading guard and explicit `"No Authorized School Context"` alert card when `availableSchools.length === 0`.
+       - Wrapped `ReportCardsContent` in React `<Suspense>` boundary to fulfill Next.js App Router `useSearchParams()` CSR bailout requirement.
+     - *Files Changed:* `apps/web/src/context/auth-context.tsx`, `apps/web/src/app/dashboard/report-cards/page.tsx`.
+     - *Status:* **FULLY RESOLVED & VERIFIED**.
+  4. **Issue 4 (Gradebook Inspect Modal: studentRows Contract & Defensive Handling):**
+     - *Original Root Cause:* Backend API returned `students` while frontend modal attempted to read `selectedDetail.studentRows.length`, throwing `Runtime TypeError: Cannot read properties of undefined (reading 'length')` when inspecting submissions.
+     - *Correction:*
+       - Established canonical contract on backend (`getSubmissionById`) returning `studentRows` and backward-compatible `students`.
+       - Updated frontend in `apps/web/src/app/dashboard/gradebook-workflow/page.tsx` to read canonical `studentRows` with defensive fallback `(selectedDetail.studentRows ?? selectedDetail.students)`.
+       - Implemented explicit malformed-data alert banner (`"Malformed Submission Data"`) so invalid/non-array server payloads never crash the UI or silently hide errors.
+       - Implemented clear empty-cohort row notice (`"No enrolled student records found in this cohort submission."`) for cohorts with 0 enrolled students.
+     - *Files Changed:* `apps/api/src/modules/gradebook-workflow/services/gradebook-workflow.service.ts`, `apps/web/src/app/dashboard/gradebook-workflow/page.tsx`.
+     - *Status:* **FULLY RESOLVED & VERIFIED**.
+  5. **Issue 5 (Guardian Report-Card Workflow & Enforced Ward Scoping):**
+     - *Original Root Cause:* Because `authLoading` was undefined in `report-cards/page.tsx`, guardian accounts loaded before session role resolution, causing `isWardOrStudent` to evaluate to `false` on initial render. The component executed the admin/staff cohort branch, populating `All Students (4)` and triggering `GET /api/v1/academics/report-cards/cohort`. The backend rejected this with `HTTP 403: "Guardian profile not authorized or student not specified"`.
+     - *Correction:*
+       - Fixed auth readiness so `isGuardian` and `isWardOrStudent` evaluate authoritatively.
+       - Scoped guardian dropdown strictly to linked wards fetched via `/api/v1/academics/report-cards/my-students`.
+       - Hidden `All Students` option for guardians/students; defaulted selector to linked ward (or prompted ward selection when multiple wards exist).
+       - Prevented automatic report card fetch until a valid, authorized individual student ID is selected.
+       - Updated print button to render `"Print Report Card"` for guardians.
+       - Hardened `/api/v1/academics/report-cards/my-students` on backend to validate `schoolId` ownership and filter out students not enrolled in the requested school.
+       - Enforced backend authorization in `ReportCardService`: Guardians calling `/cohort` receive HTTP 403; guardians attempting to query unlinked students receive HTTP 403 (`"You are not authorized as a guardian for this student"`).
+     - *Files Changed:* `apps/web/src/app/dashboard/report-cards/page.tsx`, `apps/api/src/modules/gradebook-workflow/services/report-card.service.ts`, `apps/api/test/priority-3b-report-cards.e2e.test.js`.
+     - *Status:* **FULLY RESOLVED & VERIFIED**.
+- **Automated Test Evidence:**
+  - Automated verification suite `scripts/verify-five-issues.js`: **100% PASS across all 5 defect areas**.
+  - Priority 3B E2E test suite `apps/api/test/priority-3b-report-cards.e2e.test.js`: **14 / 14 PASS (100%)** including negative tests for guardian cohort batch rejection and cross-student snoop rejection.
+  - Next.js Web Production Build (`@schoolos/web` `next build`): **20 / 20 routes static/dynamic compiled cleanly with 0 errors**.
+  - TypeScript Compilation: 0 errors across `@schoolos/web` (`tsc --noEmit`), `@schoolos/api` (`tsc`), and `@schoolos/database` (`tsc -b`).
+

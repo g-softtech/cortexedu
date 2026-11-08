@@ -129,9 +129,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const token = getAccessToken();
     if (token) {
       fetchIdentity()
-        .then((userData) => {
+        .then(async (userData) => {
           if (userData) {
-            loadWorkspaces();
+            await loadWorkspaces();
           }
         })
         .finally(() => setIsLoading(false));

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Printer, Download, Users, FileText, RefreshCw, AlertCircle, Sparkles } from 'lucide-react';
 import { SchoolReportCard, StudentReportCardData } from '@/components/report-card/SchoolReportCard';
@@ -27,13 +27,22 @@ interface StudentOption {
   lastName: string;
 }
 
-export default function ReportCardsPage() {
+function ReportCardsContent() {
   const searchParams = useSearchParams();
   const querySchoolId = searchParams.get('schoolId') || '';
   const router = useRouter();
-  const { user, activeWorkspace, workspaces, authLoading, isAuthenticated } = useAuth();
+  const { user, activeWorkspace, workspaces, isLoading: authLoading, isAuthenticated } = useAuth();
 
-  const roles = user?.roles || [];
+  const roles = useMemo(() => {
+    const list = [...(user?.roles || [])];
+    if (activeWorkspace?.roles) {
+      for (const r of activeWorkspace.roles) {
+        if (!list.includes(r)) list.push(r);
+      }
+    }
+    return list;
+  }, [user, activeWorkspace]);
+
   const isAdmin = user?.platformRole === 'SUPER_ADMIN' || roles.includes('TENANT_ADMIN') || roles.includes('SCHOOL_ADMIN');
   const isGuardian = user?.platformRole === 'GUARDIAN' || roles.includes('GUARDIAN');
   const isStudent = user?.platformRole === 'STUDENT' || roles.includes('STUDENT');
@@ -101,7 +110,7 @@ export default function ReportCardsPage() {
   const [selectedTermId, setSelectedTermId] = useState<string>('');
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   const [selectedArmId, setSelectedArmId] = useState<string>('');
-  const [selectedStudentId, setSelectedStudentId] = useState<string>('ALL');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(isWardOrStudent ? '' : 'ALL');
 
   // Loading & Data state
   const [loadingSelectors, setLoadingSelectors] = useState<boolean>(false);
@@ -267,9 +276,12 @@ export default function ReportCardsPage() {
 
   useEffect(() => {
     if (selectedSchoolId && selectedYearId && selectedTermId && selectedClassId) {
+      if (isWardOrStudent && (!selectedStudentId || selectedStudentId === 'ALL')) {
+        return;
+      }
       fetchReportCards();
     }
-  }, [fetchReportCards]);
+  }, [fetchReportCards, selectedSchoolId, selectedYearId, selectedTermId, selectedClassId, isWardOrStudent, selectedStudentId]);
 
   // Derived options for selectors
   const activeYearObj = years.find((y) => y.id === selectedYearId);
@@ -310,6 +322,39 @@ export default function ReportCardsPage() {
       setGeneratingComments(false);
     }
   };
+
+  if (authLoading || !isAuthenticated || !user) {
+    return (
+      <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <p style={{ color: 'var(--text-secondary)' }}>Loading authenticated session...</p>
+      </main>
+    );
+  }
+
+  if (availableSchools.length === 0) {
+    return (
+      <main style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
+        <div style={{
+          padding: '1.5rem',
+          borderRadius: '0.75rem',
+          backgroundColor: 'rgba(239, 68, 68, 0.1)',
+          border: '1px solid rgba(239, 68, 68, 0.3)',
+          color: '#EF4444',
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: '0.75rem',
+        }}>
+          <AlertCircle size={22} style={{ marginTop: '0.1rem', flexShrink: 0 }} />
+          <div>
+            <h3 style={{ margin: '0 0 0.25rem 0', fontWeight: 700, fontSize: '1rem' }}>No Authorized School Context</h3>
+            <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+              No authorized school context was found in your session. Please ensure your account has been granted access to an active school or select an active workspace.
+            </p>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <>
@@ -375,7 +420,7 @@ export default function ReportCardsPage() {
                 }}
               >
                 <Printer size={16} />
-                <span>Print {selectedStudentId === 'ALL' ? 'Batch Cards' : 'Report Card'}</span>
+                <span>Print {isWardOrStudent ? 'Report Card' : selectedStudentId === 'ALL' ? 'Batch Cards' : 'Report Card'}</span>
               </button>
 
               <button
@@ -616,6 +661,9 @@ export default function ReportCardsPage() {
               }}
             >
               {!isWardOrStudent && <option value="ALL">All Students ({students.length})</option>}
+              {isWardOrStudent && students.length > 1 && (
+                <option value="">Select a student ward...</option>
+              )}
               {students.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.lastName}, {s.firstName} ({s.studentNumber})
@@ -694,6 +742,20 @@ export default function ReportCardsPage() {
         )}
       </div>
     </>
+  );
+}
+
+export default function ReportCardsPage() {
+  return (
+    <Suspense
+      fallback={
+        <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <p style={{ color: 'var(--text-secondary)' }}>Loading Academic Report Cards Portal...</p>
+        </main>
+      }
+    >
+      <ReportCardsContent />
+    </Suspense>
   );
 }
 

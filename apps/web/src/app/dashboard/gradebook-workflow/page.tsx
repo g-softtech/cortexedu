@@ -871,7 +871,37 @@ function GradebookWorkflowContent() {
 
                 {/* Score Matrix Table */}
                 {(() => {
-                  const studentRows = selectedDetail.studentRows || selectedDetail.students || [];
+                  const rawList = selectedDetail.studentRows ?? selectedDetail.students;
+                  const isMalformed = rawList !== undefined && !Array.isArray(rawList);
+                  const isMissing = rawList === undefined;
+                  const studentRows = Array.isArray(rawList) ? rawList : [];
+
+                  if (isMalformed || isMissing) {
+                    return (
+                      <div style={{
+                        padding: '1.25rem',
+                        borderRadius: '8px',
+                        backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                        border: '1px solid rgba(239, 68, 68, 0.3)',
+                        color: '#F87171',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                        marginBottom: '1rem',
+                      }}>
+                        <AlertCircle size={18} />
+                        <div>
+                          <strong>Malformed Submission Data</strong>
+                          <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                            The server did not return valid student cohort records for this submission.
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const components = selectedDetail.components || [];
+
                   return (
                     <div>
                       <h3 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -885,7 +915,7 @@ function GradebookWorkflowContent() {
                             <tr style={{ background: 'rgba(255,255,255,0.03)', color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
                               <th style={{ padding: '0.65rem' }}>Student No</th>
                               <th style={{ padding: '0.65rem' }}>Student Name</th>
-                              {selectedDetail.components.map((c) => (
+                              {components.map((c) => (
                                 <th key={c.id} style={{ padding: '0.65rem', textAlign: 'center' }}>
                                   <div>{c.title}</div>
                                   <div style={{ fontSize: '0.7rem', color: '#D2AD36' }}>
@@ -903,58 +933,66 @@ function GradebookWorkflowContent() {
                             </tr>
                           </thead>
                           <tbody>
-                            {studentRows.map((st) => (
-                          <tr key={st.studentId} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
-                            <td style={{ padding: '0.65rem', fontFamily: 'monospace' }}>{st.studentNumber}</td>
-                            <td style={{ padding: '0.65rem', fontWeight: 600 }}>{st.lastName}, {st.firstName}</td>
-                            {selectedDetail.components.map((c) => {
-                              const scoreObj = st.scores.find((s) => s.assessmentComponentId === c.id);
-                              return (
-                                <td key={c.id} style={{ padding: '0.65rem', textAlign: 'center' }}>
-                                  {scoreObj?.isAbsent ? (
-                                    <span style={{ color: '#F87171', fontWeight: 700, fontSize: '0.75rem' }}>ABS</span>
-                                  ) : scoreObj?.isExempt ? (
-                                    <span style={{ color: '#FBBF24', fontWeight: 700, fontSize: '0.75rem' }}>EXM</span>
-                                  ) : scoreObj?.score !== null && scoreObj?.score !== undefined ? (
-                                    Number(scoreObj.score).toFixed(1)
-                                  ) : (
-                                    <span style={{ color: 'var(--text-secondary)' }}>—</span>
-                                  )}
+                            {studentRows.length === 0 ? (
+                              <tr>
+                                <td colSpan={components.length + 6} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                                  No enrolled student records found in this cohort submission.
                                 </td>
-                              );
-                            })}
-                            <td style={{ padding: '0.65rem', textAlign: 'center', fontWeight: 700, background: 'rgba(210, 173, 54, 0.08)', color: '#FBBF24' }}>
-                              {st.totalScore !== null && st.totalScore !== undefined ? st.totalScore.toFixed(2) : '—'}
-                            </td>
-                            <td style={{ padding: '0.65rem', textAlign: 'center', fontWeight: 700 }}>
-                              {st.letterGrade || '—'}
-                            </td>
-                            <td style={{ padding: '0.65rem', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                              {st.remark || '—'}
-                            </td>
-                            <td style={{ padding: '0.65rem', textAlign: 'center', fontWeight: 600 }}>
-                              {st.classRank ? `#${st.classRank}` : '—'}
-                            </td>
-                            <td style={{ padding: '0.65rem', textAlign: 'center' }}>
-                              <span style={{
-                                padding: '0.15rem 0.5rem',
-                                borderRadius: '9999px',
-                                fontSize: '0.7rem',
-                                fontWeight: 600,
-                                background: st.isIncomplete ? 'rgba(239, 68, 68, 0.2)' : 'rgba(3, 151, 113, 0.2)',
-                                color: st.isIncomplete ? '#FCA5A5' : '#5EEAD4',
-                              }}>
-                                {st.isIncomplete ? 'Incomplete' : 'Complete'}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              );
-            })()}
+                              </tr>
+                            ) : (
+                              studentRows.map((st) => (
+                                <tr key={st.studentId} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                                  <td style={{ padding: '0.65rem', fontFamily: 'monospace' }}>{st.studentNumber}</td>
+                                  <td style={{ padding: '0.65rem', fontWeight: 600 }}>{st.lastName}, {st.firstName}</td>
+                                  {components.map((c) => {
+                                    const scoreObj = (st.scores || []).find((s) => s.assessmentComponentId === c.id);
+                                    return (
+                                      <td key={c.id} style={{ padding: '0.65rem', textAlign: 'center' }}>
+                                        {scoreObj?.isAbsent ? (
+                                          <span style={{ color: '#F87171', fontWeight: 700, fontSize: '0.75rem' }}>ABS</span>
+                                        ) : scoreObj?.isExempt ? (
+                                          <span style={{ color: '#FBBF24', fontWeight: 700, fontSize: '0.75rem' }}>EXM</span>
+                                        ) : scoreObj?.score !== null && scoreObj?.score !== undefined ? (
+                                          Number(scoreObj.score).toFixed(1)
+                                        ) : (
+                                          <span style={{ color: 'var(--text-secondary)' }}>—</span>
+                                        )}
+                                      </td>
+                                    );
+                                  })}
+                                  <td style={{ padding: '0.65rem', textAlign: 'center', fontWeight: 700, background: 'rgba(210, 173, 54, 0.08)', color: '#FBBF24' }}>
+                                    {st.totalScore !== null && st.totalScore !== undefined ? st.totalScore.toFixed(2) : '—'}
+                                  </td>
+                                  <td style={{ padding: '0.65rem', textAlign: 'center', fontWeight: 700 }}>
+                                    {st.letterGrade || '—'}
+                                  </td>
+                                  <td style={{ padding: '0.65rem', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                    {st.remark || '—'}
+                                  </td>
+                                  <td style={{ padding: '0.65rem', textAlign: 'center', fontWeight: 600 }}>
+                                    {st.classRank ? `#${st.classRank}` : '—'}
+                                  </td>
+                                  <td style={{ padding: '0.65rem', textAlign: 'center' }}>
+                                    <span style={{
+                                      padding: '0.15rem 0.5rem',
+                                      borderRadius: '9999px',
+                                      fontSize: '0.7rem',
+                                      fontWeight: 600,
+                                      background: st.isIncomplete ? 'rgba(239, 68, 68, 0.2)' : 'rgba(3, 151, 113, 0.2)',
+                                      color: st.isIncomplete ? '#FCA5A5' : '#5EEAD4',
+                                    }}>
+                                      {st.isIncomplete ? 'Incomplete' : 'Complete'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Audit Logs */}
                 <div>

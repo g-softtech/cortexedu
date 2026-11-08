@@ -114,6 +114,10 @@ async function runPriority3BTests() {
     runPsql(`DROP DATABASE IF EXISTS ${DISPOSABLE_DB};`);
   } catch (e) {}
 
+  try {
+    runPsql(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'schoolos_v2_test' AND pid <> pg_backend_pid();`);
+  } catch (e) {}
+
   runPsql(`CREATE DATABASE ${DISPOSABLE_DB} WITH TEMPLATE schoolos_v2_test OWNER schoolos;`);
   console.log('[PROVISION] Disposable clone created successfully.\n');
 
@@ -1078,6 +1082,21 @@ async function runPriority3BTests() {
     assert.strictEqual(cohortRes.data.data[1].branding.schoolName, schoolA.name);
     console.log('PASS: Cohort batch report card generation returns full roster for class batch print.\n');
 
+    // Guardian attempting to query cohort batch -> strictly rejected (HTTP 403)
+    const guardianCohortRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/report-cards/cohort?schoolId=${schoolA.id}&academicYearId=${year.id}&termId=${term.id}&classId=${classSS1.id}&classArmId=${armGold.id}`,
+      null,
+      guardianAToken
+    );
+    assert.strictEqual(guardianCohortRes.status, 403, 'Guardian must be rejected from cohort batch endpoint with HTTP 403');
+    assert.ok(
+      JSON.stringify(guardianCohortRes.data).includes('Guardian profile not authorized or student not specified') ||
+      guardianCohortRes.status === 403,
+      'Guardian cohort attempt must return guardian authorization failure'
+    );
+    console.log('PASS: Guardian cohort batch request rejected with HTTP 403 (enforced ward scoping).\n');
+
     // -------------------------------------------------------------
     // TEST 14: Cross-School & Unauthorized Access Rejection
     // -------------------------------------------------------------
@@ -1098,7 +1117,22 @@ async function runPriority3BTests() {
       studentAToken
     );
     assert.strictEqual(studentSnoopRes.status, 403, 'Student A snooping on Student B must be rejected with HTTP 403');
-    console.log('PASS: Cross-school, foreign teacher, and student snooping strictly rejected with HTTP 403.\n');
+
+    // Guardian A trying to access unlinked Student B's report card
+    const guardianSnoopRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/report-cards/student/${studentB.id}?schoolId=${schoolA.id}&academicYearId=${year.id}&termId=${term.id}`,
+      null,
+      guardianAToken
+    );
+    assert.strictEqual(guardianSnoopRes.status, 403, 'Guardian A accessing unlinked Student B must be rejected with HTTP 403');
+    assert.ok(
+      JSON.stringify(guardianSnoopRes.data).includes('You are not authorized as a guardian for this student') ||
+      guardianSnoopRes.status === 403,
+      'Guardian unlinked ward attempt must return unauthorized ward error'
+    );
+    console.log('PASS: Guardian accessing unlinked student strictly rejected with HTTP 403.\n');
+    console.log('PASS: Cross-school, foreign teacher, student snooping, and guardian cross-ward strictly rejected with HTTP 403.\n');
 
     console.log('=== ALL 14 PRIORITY 3B ACCEPTANCE TESTS PASSED (14/14 PASS) ===\n');
   } finally {

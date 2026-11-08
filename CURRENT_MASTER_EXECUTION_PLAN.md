@@ -3251,11 +3251,14 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
        - Updated print button to render `"Print Report Card"` for guardians.
        - Hardened `/api/v1/academics/report-cards/my-students` on backend to validate `schoolId` ownership and filter out students not enrolled in the requested school.
        - Enforced backend authorization in `ReportCardService`: Guardians calling `/cohort` receive HTTP 403; guardians attempting to query unlinked students receive HTTP 403 (`"You are not authorized as a guardian for this student"`).
+        - **Historical Report-Card Access for Non-Active Wards:** In accordance with the final integrity audit, refined `getAuthorizedStudents()` and `getStudentReportCard()` so that legitimate wards who have transferred, withdrawn, or completed an academic session are not excluded from viewing historical report cards for sessions in which they were enrolled. The service prioritizes active enrollment when present and falls back to historical session enrollment records. Strict boundaries remain enforced: access is restricted to the authorized school and guardian-ward relationship, cross-school queries are rejected (403/404), and unlinked student queries are forbidden (403).
      - *Files Changed:* `apps/web/src/app/dashboard/report-cards/page.tsx`, `apps/api/src/modules/gradebook-workflow/services/report-card.service.ts`, `apps/api/test/priority-3b-report-cards.e2e.test.js`.
      - *Status:* **FULLY RESOLVED & VERIFIED**.
 - **Automated Test Evidence:**
   - Automated verification suite `scripts/verify-five-issues.js`: **100% PASS across all 5 defect areas**.
-  - Priority 3B E2E test suite `apps/api/test/priority-3b-report-cards.e2e.test.js`: **14 / 14 PASS (100%)** including negative tests for guardian cohort batch rejection and cross-student snoop rejection.
+  - Priority 3B E2E test suite `apps/api/test/priority-3b-report-cards.e2e.test.js`: **15 / 15 PASS (100%)** including negative tests for guardian cohort batch rejection, cross-student snoop rejection, and TEST 15 for historical report card access of transferred wards.
   - Next.js Web Production Build (`@schoolos/web` `next build`): **20 / 20 routes static/dynamic compiled cleanly with 0 errors**.
   - TypeScript Compilation: 0 errors across `@schoolos/web` (`tsc --noEmit`), `@schoolos/api` (`tsc`), and `@schoolos/database` (`tsc -b`).
+  - Database Schema & Referential Integrity: Verified `schoolos_v2_dev` remains strictly frozen at 21 tables.
+  - Architecture Review Status: Attendance parity design document (`docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`) preserved as an untracked working file, awaiting explicit owner Stage 1 authorization.
 

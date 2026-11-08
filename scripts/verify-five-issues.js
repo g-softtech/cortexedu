@@ -242,6 +242,10 @@ async function runVerification() {
   assert.ok(unauthMe.status === 403 || unauthMe.status === 404, 'Accessing invalid/unauthorized school must return HTTP 403 or 404');
   console.log(`✓ PASS: User accessing unauthorized/nonexistent school scope rejected with HTTP ${unauthMe.status}`);
 
+  // Step 7: Historical Access Verification — Student enrollmentStatus attribute present
+  assert.ok('enrollmentStatus' in linkedWard, 'Ward payload must contain enrollmentStatus to support historical filtering');
+  console.log(`✓ PASS: Ward payload supports historical enrollment tracking (status: ${linkedWard.enrollmentStatus || 'ACTIVE'})`);
+
   console.log('\n=== ALL FIVE SCREENSHOT DEFECTS VERIFIED AND CLOSED SUCCESSFULLY (100% PASS) ===\n');
 }
 

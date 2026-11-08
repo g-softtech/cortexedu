@@ -333,14 +333,13 @@ export class ReportCardService {
   ): Promise<StudentReportCard> {
     const auth = await this.authorizeCaller(authUser, dto.schoolId, { studentId });
 
-    // 1. Fetch Student and Active Enrollment for target academic year
-    const enrollment = await db.studentEnrollment.findFirst({
+    // 1. Fetch Student and Enrollment for target academic year (prioritize active, permit historical)
+    const enrollments = await db.studentEnrollment.findMany({
       where: {
         tenantId: auth.tenantId,
         schoolId: auth.schoolId,
         studentId,
         academicYearId: dto.academicYearId,
-        status: EnrollmentStatus.ACTIVE,
       },
       include: {
         student: true,
@@ -349,12 +348,16 @@ export class ReportCardService {
         classArm: true,
         campus: true,
       },
+      orderBy: [{ createdAt: "desc" }],
     });
+
+    const enrollment =
+      enrollments.find((e) => e.status === EnrollmentStatus.ACTIVE) || enrollments[0];
 
     if (!enrollment) {
       throw new NotFoundException({
         code: "ENROLLMENT_NOT_FOUND",
-        message: "No active enrollment found for this student in the specified academic year.",
+        message: "No enrollment record found for this student in the specified academic year.",
       });
     }
 
@@ -768,8 +771,9 @@ export class ReportCardService {
       throw new ForbiddenException("Authenticated identity not found or suspended");
     }
 
+    let targetSchool: any = null;
     if (schoolId) {
-      const targetSchool = await db.school.findUnique({ where: { id: schoolId } });
+      targetSchool = await db.school.findUnique({ where: { id: schoolId } });
       if (!targetSchool) {
         throw new NotFoundException("School not found");
       }
@@ -786,7 +790,10 @@ export class ReportCardService {
 
     if (roles.includes("GUARDIAN")) {
       const guardian = await db.guardian.findFirst({
-        where: { email: user.email },
+        where: {
+          email: user.email,
+          ...(targetSchool ? { tenantId: targetSchool.tenantId } : {}),
+        },
         include: {
           students: {
             include: {
@@ -794,9 +801,12 @@ export class ReportCardService {
                 include: {
                   enrollments: {
                     where: {
-                      status: EnrollmentStatus.ACTIVE,
                       ...(schoolId ? { schoolId } : {}),
                     },
+                    orderBy: [
+                      { academicYear: { startDate: "desc" } },
+                      { createdAt: "desc" },
+                    ],
                     include: {
                       class: true,
                       classArm: true,
@@ -813,9 +823,14 @@ export class ReportCardService {
       if (!guardian) return [];
 
       return guardian.students
-        .filter((sg) => !schoolId || sg.student.enrollments.length > 0)
+        .filter((sg) => {
+          if (!schoolId) return true;
+          return sg.student.schoolId === schoolId || sg.student.enrollments.some((e) => e.schoolId === schoolId);
+        })
         .map((sg) => {
-          const primaryEnrollment = sg.student.enrollments[0];
+          // Prefer active enrollment if one exists, otherwise most recent historical enrollment
+          const activeEnrollment = sg.student.enrollments.find((e) => e.status === EnrollmentStatus.ACTIVE);
+          const primaryEnrollment = activeEnrollment || sg.student.enrollments[0];
           return {
             id: sg.student.id,
             studentNumber: sg.student.studentNumber,
@@ -827,6 +842,7 @@ export class ReportCardService {
             classArmName: primaryEnrollment?.classArm?.name || null,
             academicYearId: primaryEnrollment?.academicYearId || null,
             academicYearName: primaryEnrollment?.academicYear?.name || null,
+            enrollmentStatus: primaryEnrollment?.status || null,
             isWard: true,
           };
         });
@@ -847,9 +863,12 @@ export class ReportCardService {
         include: {
           enrollments: {
             where: {
-              status: EnrollmentStatus.ACTIVE,
               ...(schoolId ? { schoolId } : {}),
             },
+            orderBy: [
+              { academicYear: { startDate: "desc" } },
+              { createdAt: "desc" },
+            ],
             include: {
               class: true,
               classArm: true,
@@ -860,7 +879,8 @@ export class ReportCardService {
       });
 
       if (!student) return [];
-      const primaryEnrollment = student.enrollments[0];
+      const activeEnrollment = student.enrollments.find((e) => e.status === EnrollmentStatus.ACTIVE);
+      const primaryEnrollment = activeEnrollment || student.enrollments[0];
       return [
         {
           id: student.id,
@@ -873,6 +893,7 @@ export class ReportCardService {
           classArmName: primaryEnrollment?.classArm?.name || null,
           academicYearId: primaryEnrollment?.academicYearId || null,
           academicYearName: primaryEnrollment?.academicYear?.name || null,
+          enrollmentStatus: primaryEnrollment?.status || null,
           isWard: false,
         },
       ];

@@ -1134,7 +1134,52 @@ async function runPriority3BTests() {
     console.log('PASS: Guardian accessing unlinked student strictly rejected with HTTP 403.\n');
     console.log('PASS: Cross-school, foreign teacher, student snooping, and guardian cross-ward strictly rejected with HTTP 403.\n');
 
-    console.log('=== ALL 14 PRIORITY 3B ACCEPTANCE TESTS PASSED (14/14 PASS) ===\n');
+    // -------------------------------------------------------------
+    // TEST 15: Guardian Historical Report-Card Access for Non-Active Wards
+    // -------------------------------------------------------------
+    console.log('--- TEST 15: Guardian Historical Report-Card Access for Non-Active Wards ---');
+    // Transition Student A's enrollment to TRANSFERRED (historical)
+    await prisma.studentEnrollment.update({
+      where: { id: enrollA.id },
+      data: { status: 'TRANSFERRED' },
+    });
+
+    // 1. Guardian queries /my-students: Student A must STILL appear with historical context
+    const myWardsRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/report-cards/my-students?schoolId=${schoolA.id}`,
+      null,
+      guardianAToken
+    );
+    assert.strictEqual(myWardsRes.status, 200, 'Guardian /my-students must succeed for historical wards');
+    assert.ok(myWardsRes.data.data.some((w) => w.id === studentA.id), 'Transferred ward must remain accessible in my-students');
+    const transferredWard = myWardsRes.data.data.find((w) => w.id === studentA.id);
+    assert.strictEqual(transferredWard.enrollmentStatus, 'TRANSFERRED');
+
+    // 2. Guardian accesses historical published report card for Student A: SUCCEEDS (HTTP 200)
+    const historicalRcRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/report-cards/student/${studentA.id}?schoolId=${schoolA.id}&academicYearId=${year.id}&termId=${term.id}`,
+      null,
+      guardianAToken
+    );
+    assert.strictEqual(historicalRcRes.status, 200, 'Guardian can access historical report card of transferred ward');
+    assert.strictEqual(historicalRcRes.data.data.student.studentNumber, `HPC/2026/001_${suffix}`);
+
+    // 3. Foreign school historical query: Querying School B with Student A's ID -> strictly rejected (HTTP 403 or 404)
+    const crossSchoolRcRes = await makeRequest(
+      'GET',
+      `/api/v1/academics/report-cards/student/${studentA.id}?schoolId=${schoolB.id}&academicYearId=${year.id}&termId=${term.id}`,
+      null,
+      guardianAToken
+    );
+    assert.ok(
+      crossSchoolRcRes.status === 403 || crossSchoolRcRes.status === 404,
+      'Guardian cannot access ward records across school boundaries'
+    );
+    console.log('PASS: Historical report card accessible for transferred ward; cross-school access strictly prevented.\n');
+
+    console.log('=== ALL 15 PRIORITY 3B ACCEPTANCE TESTS PASSED (15/15 PASS) ===\n');
   } finally {
     // 4. Teardown Test API Server and Disposable Database
     console.log('[TEARDOWN] Stopping test API server...');

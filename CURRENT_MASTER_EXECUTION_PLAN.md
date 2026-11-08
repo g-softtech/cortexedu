@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Combined Examination Acceptance Checkpoint `163e7bf` on branch `main`.
+- **Current Git Checkpoint:** Combined Examination Implementation Checkpoint `163e7bf5bfc1144a42a8440474beb30d9e504189` | Acceptance Documentation Checkpoint `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -34,7 +34,8 @@
   - Step 5G Stage 6 Implementation Checkpoint: `8c55d53` on branch `main`
   - Step 5G Stage 6 Final Acceptance Checkpoint: `8f64783960d501037b0da8c98c78b8fe469ab5e5` on branch `main`
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
-  - Combined Examination Acceptance Checkpoint: `163e7bf` on branch `main` (Formal Owner Acceptance: 8 November 2026)
+  - Combined Examination Implementation Checkpoint: `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
+  - Combined Examination Acceptance Documentation Checkpoint: `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main` (Formal Owner Acceptance: 8 November 2026)
 - **Current Git Checkpoint:** Step 5G Stage 7 Final Ledger Seal on branch `main`.
 - **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
 
@@ -3189,14 +3190,18 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
        - *Formal Acceptance Record Document:* [`docs/COMBINED_EXAMINATION_E2E_ACCEPTANCE_RECORD.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/COMBINED_EXAMINATION_E2E_ACCEPTANCE_RECORD.md)
        - *Owner Acceptance Date:* **8 November 2026**
        - *Owner-Reported Result:* **21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED (100% Acceptance)**
-       - *Test Area Breakdown:*
-         1. **Authentication:** **3/3 PASS** (Multi-role identity, workspace selection, session resolution across Admin, Teacher, Student, Guardian)
-         2. **CBT Examination:** **7/7 PASS** (Candidate sitting, question presentation, answer auto-save, timer enforcement, submission, auto-grading, closure & sync)
-         3. **Security and Eligibility:** **1/1 PASS** (Arm-level candidate eligibility; Silver arm blocked from Gold sitting)
-         4. **Manual Examination:** **3/3 PASS** (Teacher score matrix draft auto-save, score adjustments, exemption renormalization, absent evaluation)
-         5. **Admin Approval:** **2/2 PASS** (Gradebook workflow submission inspection across student rows, admin approval & seal)
-         6. **Report Cards and Results:** **4/4 PASS** (School-branded report cards, WAEC grading breakdown, class/arm rankings, AI comments, batch & single print layout)
-         7. **Guardian Access:** **1/1 PASS** (Parent/guardian ward results lookup, linked student auto-selection, published results gating, unauthorized cohort protection)
+       - *Test Area Breakdown (Exact Owner-Reported Browser Walkthrough):*
+         1. **Authentication:** **3/3 PASS** (Test account login and session establishment across Admin, Teacher, Student)
+         2. **CBT Examination:** **7/7 PASS** (Candidate exam listing, attempt launch, question navigation, answer entry/saving, timer, submission, and score computation)
+         3. **Security and Eligibility:** **1/1 PASS** (Candidate cohort/arm eligibility validation preventing unauthorized student examination sitting)
+         4. **Manual Examination:** **3/3 PASS** (Teacher Gradebook score matrix navigation, manual score entry, score editing, and draft auto-saving)
+         5. **Admin Approval:** **2/2 PASS** (Administrative workflow review, submission inspection modal across student rows, and gradebook approval)
+         6. **Report Cards and Results:** **4/4 PASS** (Report cards navigation, student results lookup, subject score and grade display, and performance card rendering)
+         7. **Guardian Access:** **1/1 PASS** (Parent/Guardian login, linked ward identification, and authorized terminal report card access)
+       - *Feature Attribution & Verification Distinction:*
+         - Features directly verified in owner browser acceptance: 21 test cases above.
+         - Features verified via technical/automated test suites (not part of owner's 21-case manual walkthrough): Exemption renormalization (`EXM`) and absent evaluation (`ABS`) in `ResultsEngineService`; AI comment generation with tone controls in Priority 3C (`priority-3c.e2e.test.js`); concurrency locks and database check constraints.
+         - Implemented baseline capabilities not independently exercised in this acceptance: Batch print pagination across multiple student records (`@media print`); custom grading scale tier authoring (2-, 4-, 5-, 9-tier cutoffs); deferred external CBT entry URLs / PINs.
        - *Independent Testing Disclosure:* In accordance with owner instruction, this plan records the owner-reported personal acceptance results directly; no claim is made that an independent automated test or database verification was performed by the project owner.
        - *Examination Domain Closure:* **THE EXAMINATION DOMAIN (CBT, MANUAL GRADEBOOK, APPROVAL WORKFLOW, REPORT CARDS, INDIVIDUALIZED COMMENTS, AND GUARDIAN RESULTS) IS FORMALLY CLOSED AND SEALED.** No passed functionality shall be reopened and no new examination features introduced without a demonstrated defect or separately approved scope.
        - *Next Authorized Implementation Priority:* **Attendance parity review and implementation**, using the abandoned legacy SchoolOS strictly as a functional reference and SchoolOS v2 as the only implementation target.

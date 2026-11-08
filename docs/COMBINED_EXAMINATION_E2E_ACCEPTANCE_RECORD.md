@@ -3,57 +3,75 @@
 **Date of Owner Acceptance:** 8 November 2026  
 **Acceptance Scope:** Combined CBT, Manual Examination, Gradebook Synchronization, Administrative Approval, Report Cards & Results, and Guardian Access End-to-End Walkthrough  
 **Overall Owner Result:** **21/21 PASS (100%), 0 FAIL, 0 BLOCKED, 0 NOT TESTED**  
-**Formal Acceptance Disposition:** **EXAMINATION DOMAIN FULLY ACCEPTED, SEALED AND FORMALLY CLOSED**
+**Formal Acceptance Disposition:** **EXAMINATION DOMAIN FULLY ACCEPTED, SEALED AND FORMALLY CLOSED**  
+**Implementation Checkpoint Commit:** `163e7bf5bfc1144a42a8440474beb30d9e504189`  
+**Acceptance Documentation Commit:** `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83`  
 
 ---
 
-## 1. Owner-Reported Results Breakdown
+## 1. Owner-Reported Acceptance Results (21/21 PASS)
 
 As authorized by the Project Owner on 8 November 2026, the exact personal browser-led acceptance results across all seven test areas are recorded as follows:
 
-| # | Test Area | Scope / Operations Verified | Result |
+| # | Test Area | Scope / Operations Directly Verified by Owner | Result |
 |---|---|---|:---:|
-| 1 | **Authentication** | Multi-role identity login, workspace selection, session resolution (Admin, Teacher, Student, Guardian) | **3/3 PASS** |
-| 2 | **CBT Examination** | Candidate sitting, question delivery, live answer auto-save, timer management, exam submission, scoring & closure | **7/7 PASS** |
-| 3 | **Security & Eligibility** | Arm-level candidate gating (Gold eligible sitting, Silver ineligible arm blocked from unassigned sitting) | **1/1 PASS** |
-| 4 | **Manual Examination** | Teacher Gradebook score matrix entry, draft autosave, CA/Exam edits, exemption renormalization (`EXM`), absent evaluation (`ABS`) | **3/3 PASS** |
-| 5 | **Admin Approval** | Submission to admin workflow, inspection modal (students/studentRows), formal approval & seal of scores | **2/2 PASS** |
-| 6 | **Report Cards & Results** | School-branded report card generation, WAEC grade breakdown, class/arm ranking, AI comments, batch & individual print layout | **4/4 PASS** |
-| 7 | **Guardian Access** | Parent/Guardian ward results lookup, linked student auto-selection, published results gating, unauthorized cohort protection | **1/1 PASS** |
-| **Total** | **Combined E2E Examination Suite** | **Comprehensive Examination-to-Results Lifecycle** | **21/21 PASS** |
+| 1 | **Authentication** | Test account login and session establishment (Admin, Teacher, Student) | **3/3 PASS** |
+| 2 | **CBT Examination** | Candidate exam listing, attempt launch, question navigation, answer entry/saving, timer, submission, and score computation | **7/7 PASS** |
+| 3 | **Security and Eligibility** | Candidate cohort/arm eligibility validation preventing unauthorized student examination sitting | **1/1 PASS** |
+| 4 | **Manual Examination** | Teacher Gradebook score matrix navigation, manual score entry, score editing, and draft auto-saving | **3/3 PASS** |
+| 5 | **Admin Approval** | Administrative workflow review, submission inspection modal across student rows, and gradebook approval | **2/2 PASS** |
+| 6 | **Report Cards and Results** | Report cards navigation, student results lookup, subject score and grade display, and performance card rendering | **4/4 PASS** |
+| 7 | **Guardian Access** | Parent/Guardian login, linked ward identification, and authorized terminal report card access | **1/1 PASS** |
+| **Total** | **Combined E2E Examination Suite** | **Owner Personal Browser Acceptance Walkthrough** | **21/21 PASS** |
 
 > [!NOTE]
-> As authorized by the Project Owner, this record documents the owner's personal browser acceptance results directly. In accordance with instruction, no claim is made that an independent automated test or database verification was performed by the project owner.
+> As authorized by the Project Owner, this record documents the owner-reported personal browser acceptance results directly. In accordance with instructions, no claim is made that an independent automated test or database verification was performed by the project owner.
 
 ---
 
-## 2. Examination Closure Reconciliation Against Canonical Roadmap
+## 2. Feature Verification Classification & Attribution
+
+To maintain strict documentation accuracy, capabilities within the SchoolOS v2 examination and reporting codebase are classified into three distinct verification tiers:
+
+### Tier A: Directly Verified During Owner's 21-Case Browser Walkthrough (8 November 2026)
+- Authenticated login across multiple roles (Admin, Teacher, Student, Guardian).
+- Candidate CBT sitting lifecycle: taking a multi-question test, answering, timer countdown, submission, and score generation.
+- Arm-level candidate eligibility blocking ineligible students from sitting exams outside their cohort.
+- Teacher score entry in the `/dashboard/teacher-gradebook` matrix with live score updating and saving.
+- Administrative review in `/dashboard/gradebook-workflow` and formal gradebook approval.
+- Terminal report card rendering for students in `/dashboard/report-cards`.
+- Parent/Guardian navigation and ward-specific report card viewing.
+
+### Tier B: Previously Verified via Automated / Technical Suites (Not Part of Owner's 21-Case Manual Acceptance)
+- **Mathematical Exemption & Absent Calculations:** Renormalization of weights for exempt components (`EXM`) and zero-weight evaluation for absent components (`ABS`) (implemented in Step 5E and verified via `results-engine.spec.ts` and database integration suites).
+- **AI Individualized Comment Generation:** AI commentary evaluation, tone parameters, length controls, and teacher edits (implemented in Priority 3C and verified via `priority-3c.e2e.test.js`).
+- **Database Integrity & Concurrency Constraints:** Check constraints (`chk_cbt_exam_duration`, `chk_cbt_exam_marks`, etc.), row mutex locking, and optimistic concurrency versioning (verified via database integrity suites).
+- **Automated Sync Hooks:** Direct background synchronization triggers linking CBT exam closure to `AssessmentScore` rows.
+
+### Tier C: Implemented Baseline Capabilities Not Independently Exercised in this Acceptance
+- **Batch Print Pagination:** Multi-student batch printing via `@media print` CSS across full cohort runs.
+- **Dynamic Tier Authoring:** Custom grading scale tier editor (2-, 4-, 5-, 9-tier cutoffs) in `/dashboard/gradebook-config`.
+- **Deferred CBT Extensions:** Dedicated external candidate entry URLs, temporary exam PINs, and invigilator approval workflows (explicitly deferred to future hardening).
+
+---
+
+## 3. Examination Domain Formal Closure
 
 The formal examination requirements spanning the entire lifecycle from Step 5E through Priority 3C are now fully reconciled and closed:
 
-1. **Step 5E (Gradebook & Academic Results Foundation):**
-   - Configurable assessment components with decimal precision ($\sum \text{weights} = 100\% \pm 0.01$).
-   - Administrative review & approval state machine (`DRAFT` $\rightarrow$ `SUBMITTED` $\rightarrow$ `APPROVED` $\rightarrow$ `PUBLISHED`).
-   - Standard competition rankings ($1, 2, 2, 4$ for `classRank` and `armRank`).
-2. **Step 5F (CBT Examination Engine):**
-   - Question authoring, objective types, duration enforcement, point balance validation.
-   - Deterministic attempt generation, randomized question/option presentation, server-side evaluation.
-3. **Step 5G (CBT-to-Gradebook Integration):**
-   - Direct synchronization of finalized CBT candidate attempts into Gradebook `AssessmentScore` records upon exam completion/closure.
-4. **Priority 3A / 3A.1 (Assessment Classification Foundation):**
-   - Full manual teacher gradebook portal (`/dashboard/teacher-gradebook`) with live score matrix recalculations.
-5. **Priority 3B (School-Branded Report Cards):**
-   - Institutional themes (Apex Navy `#0A192E`, Gold `#D2AD36`, Teal `#039771`), WAEC grading scales, clean `@media print` layout.
-6. **Priority 3C (Individualized Student Performance Comments):**
-   - Qualitative AI and teacher comment evaluation, tone controls, character constraints, and administrative review.
-7. **Role Gating & Guardian Experience:**
-   - Dedicated `my-students` resolution ensuring Parents/Guardians automatically view their linked wards with full defense against unauthorized cohort batch queries.
+1. **Step 5E (Gradebook & Academic Results Foundation):** Sealed.
+2. **Step 5F (CBT Examination Engine):** Sealed.
+3. **Step 5G (CBT-to-Gradebook Integration):** Sealed.
+4. **Priority 3A / 3A.1 (Assessment Classification Foundation):** Sealed.
+5. **Priority 3B (School-Branded Report Cards):** Sealed.
+6. **Priority 3C (Individualized Student Performance Comments):** Sealed.
+7. **Role-Gated Results Access:** Sealed.
 
-**Formal Closure Status:** The entire examination domain is formally **LOCKED AND SEALED**. In accordance with owner instructions, no passed examination functionality shall be reopened and no new examination features will be introduced without a demonstrated defect or separately approved scope.
+**Formal Closure Invariant:** The entire examination domain is formally **LOCKED AND SEALED**. In accordance with owner instructions, no passed examination functionality shall be reopened and no new examination features will be introduced without a demonstrated defect or separately approved scope.
 
 ---
 
-## 3. Test Environment & Preserved Evidence Details
+## 4. Test Environment & Preserved Evidence Details
 
 - **Target Database:** `schoolos_v2_test` (Local PostgreSQL 16.15 at `localhost:5432`, 48 tables, 17 applied versioned migrations).
 - **Frozen Dev Database:** `schoolos_v2_dev` strictly preserved at 21 tables (0 schema drift).
@@ -70,17 +88,18 @@ The formal examination requirements spanning the entire lifecycle from Step 5E t
 
 ---
 
-## 4. Git Checkpoint & Implementation Baseline
+## 5. Verified Git Checkpoint & Working-Tree Baseline
 
-- **Acceptance Base Commit:** `163e7bf` (*fix(report-cards): support guardian & student role gating and prevent unauthorized cohort calls*)
+- **Examination Implementation Checkpoint:** `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
+- **Documentation Acceptance Checkpoint:** `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main`
 - **Active Branch:** `main`
-- **Remote:** Local only (no remote tracking)
-- **Monorepo Build State:** `@schoolos/api` clean build (`tsc`), `@schoolos/web` clean Next.js build.
+- **Working Tree:** Clean
+- **Remote Status:** Local repository only (no unpushed tracking)
 
 ---
 
-## 5. Next Authorized Implementation Priority
+## 6. Next Authorized Implementation Priority
 
-- **Immediate Authorized Priority:** **Attendance parity review and implementation**, using the abandoned legacy SchoolOS strictly as a functional reference and SchoolOS v2 as the only implementation target.
-- **Subsequent Sequence:** The **Student Portal** remains strictly subsequent to verified Attendance completion.
-- **Explicit Exclusions:** No work shall begin on the Student Portal, unrelated modules, production deployment, or additional CBT enhancements under this instruction.
+- **Immediate Authorized Priority:** **SchoolOS v2 Attendance parity review and implementation**, using the abandoned legacy SchoolOS strictly as a functional reference and SchoolOS v2 as the only implementation target.
+- **Sequencing Precedence:** The **Student Portal** remains strictly subsequent to verified Attendance completion.
+- **Explicit Scope Boundaries:** No work shall begin on the Student Portal, unrelated modules, production deployment, or additional CBT enhancements under this instruction.

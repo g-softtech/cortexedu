@@ -87,7 +87,8 @@ interface AuditLogItem {
 interface SubmissionDetail {
   submission: SubmissionItem & { auditLogs?: AuditLogItem[] };
   components: ComponentItem[];
-  studentRows: StudentDetailRow[];
+  studentRows?: StudentDetailRow[];
+  students?: StudentDetailRow[];
 }
 
 interface TermOption {
@@ -869,37 +870,40 @@ function GradebookWorkflowContent() {
                 </div>
 
                 {/* Score Matrix Table */}
-                <div>
-                  <h3 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <BookOpen size={16} style={{ color: 'var(--teal-primary)' }} />
-                    <span>Cohort Score Matrix ({selectedDetail.studentRows.length} Students)</span>
-                  </h3>
+                {(() => {
+                  const studentRows = selectedDetail.studentRows || selectedDetail.students || [];
+                  return (
+                    <div>
+                      <h3 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <BookOpen size={16} style={{ color: 'var(--teal-primary)' }} />
+                        <span>Cohort Score Matrix ({studentRows.length} Students)</span>
+                      </h3>
 
-                  <div style={{ overflowX: 'auto', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px' }}>
-                    <table style={{ width: '100%', fontSize: '0.85rem', textAlign: 'left', borderCollapse: 'collapse' }}>
-                      <thead>
-                        <tr style={{ background: 'rgba(255,255,255,0.03)', color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
-                          <th style={{ padding: '0.65rem' }}>Student No</th>
-                          <th style={{ padding: '0.65rem' }}>Student Name</th>
-                          {selectedDetail.components.map((c) => (
-                            <th key={c.id} style={{ padding: '0.65rem', textAlign: 'center' }}>
-                              <div>{c.title}</div>
-                              <div style={{ fontSize: '0.7rem', color: '#D2AD36' }}>
-                                (Max {c.maxScore} | {c.weight}%)
-                              </div>
-                            </th>
-                          ))}
-                          <th style={{ padding: '0.65rem', textAlign: 'center', background: 'rgba(210, 173, 54, 0.08)' }}>
-                            Total (100%)
-                          </th>
-                          <th style={{ padding: '0.65rem', textAlign: 'center' }}>Grade</th>
-                          <th style={{ padding: '0.65rem', textAlign: 'center' }}>Remark</th>
-                          <th style={{ padding: '0.65rem', textAlign: 'center' }}>Class Rank</th>
-                          <th style={{ padding: '0.65rem', textAlign: 'center' }}>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {selectedDetail.studentRows.map((st) => (
+                      <div style={{ overflowX: 'auto', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px' }}>
+                        <table style={{ width: '100%', fontSize: '0.85rem', textAlign: 'left', borderCollapse: 'collapse' }}>
+                          <thead>
+                            <tr style={{ background: 'rgba(255,255,255,0.03)', color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                              <th style={{ padding: '0.65rem' }}>Student No</th>
+                              <th style={{ padding: '0.65rem' }}>Student Name</th>
+                              {selectedDetail.components.map((c) => (
+                                <th key={c.id} style={{ padding: '0.65rem', textAlign: 'center' }}>
+                                  <div>{c.title}</div>
+                                  <div style={{ fontSize: '0.7rem', color: '#D2AD36' }}>
+                                    (Max {c.maxScore} | {c.weight}%)
+                                  </div>
+                                </th>
+                              ))}
+                              <th style={{ padding: '0.65rem', textAlign: 'center', background: 'rgba(210, 173, 54, 0.08)' }}>
+                                Total (100%)
+                              </th>
+                              <th style={{ padding: '0.65rem', textAlign: 'center' }}>Grade</th>
+                              <th style={{ padding: '0.65rem', textAlign: 'center' }}>Remark</th>
+                              <th style={{ padding: '0.65rem', textAlign: 'center' }}>Class Rank</th>
+                              <th style={{ padding: '0.65rem', textAlign: 'center' }}>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {studentRows.map((st) => (
                           <tr key={st.studentId} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
                             <td style={{ padding: '0.65rem', fontFamily: 'monospace' }}>{st.studentNumber}</td>
                             <td style={{ padding: '0.65rem', fontWeight: 600 }}>{st.lastName}, {st.firstName}</td>
@@ -949,6 +953,8 @@ function GradebookWorkflowContent() {
                     </table>
                   </div>
                 </div>
+              );
+            })()}
 
                 {/* Audit Logs */}
                 <div>

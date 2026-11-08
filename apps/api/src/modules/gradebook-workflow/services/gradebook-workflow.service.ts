@@ -313,6 +313,7 @@ export class GradebookWorkflowService {
         classArmId: c.classArmId,
       })),
       students: studentRows,
+      studentRows,
     };
   }
 

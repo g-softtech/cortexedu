@@ -40,5 +40,17 @@ export class ReportCardController {
     );
     return { success: true, data, count: data.length };
   }
+
+  @Get("my-students")
+  async getMyStudents(
+    @Req() req: any,
+    @Query("schoolId") schoolId?: string
+  ) {
+    const data = await this.reportCardService.getAuthorizedStudents(
+      req.user,
+      schoolId
+    );
+    return { success: true, data };
+  }
 }
 

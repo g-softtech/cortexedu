@@ -739,4 +739,131 @@ export class ReportCardService {
 
     return reportCards;
   }
+
+  /**
+   * Resolve authorized students for the current user.
+   * If caller is GUARDIAN, returns their linked wards.
+   * If caller is STUDENT, returns the student's own record.
+   * If caller is STAFF (Admin / Teacher), returns empty array indicating general class roster lookup.
+   */
+  async getAuthorizedStudents(authUser: any, schoolId?: string) {
+    const userId = typeof authUser === "string" ? authUser : authUser?.sub || authUser?.id;
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      include: {
+        tenantMemberships: {
+          where: { status: "ACTIVE" },
+          include: {
+            roleAssignments: {
+              include: {
+                role: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user || user.isSuspended || !user.isActive) {
+      throw new ForbiddenException("Authenticated identity not found or suspended");
+    }
+
+    const roles = user.tenantMemberships.flatMap((m) =>
+      m.roleAssignments.map((ra) => ra.role.code)
+    );
+
+    if (roles.includes("GUARDIAN")) {
+      const guardian = await db.guardian.findFirst({
+        where: { email: user.email },
+        include: {
+          students: {
+            include: {
+              student: {
+                include: {
+                  enrollments: {
+                    where: {
+                      status: EnrollmentStatus.ACTIVE,
+                      ...(schoolId ? { schoolId } : {}),
+                    },
+                    include: {
+                      class: true,
+                      classArm: true,
+                      academicYear: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      if (!guardian) return [];
+
+      return guardian.students.map((sg) => {
+        const primaryEnrollment = sg.student.enrollments[0];
+        return {
+          id: sg.student.id,
+          studentNumber: sg.student.studentNumber,
+          firstName: sg.student.firstName,
+          lastName: sg.student.lastName,
+          classId: primaryEnrollment?.classId || null,
+          className: primaryEnrollment?.class?.name || null,
+          classArmId: primaryEnrollment?.classArmId || null,
+          classArmName: primaryEnrollment?.classArm?.name || null,
+          academicYearId: primaryEnrollment?.academicYearId || null,
+          academicYearName: primaryEnrollment?.academicYear?.name || null,
+          isWard: true,
+        };
+      });
+    }
+
+    if (roles.includes("STUDENT")) {
+      const student = await db.student.findFirst({
+        where: {
+          ...(schoolId ? { schoolId } : {}),
+          OR: [
+            { studentNumber: user.email.split("@")[0].toUpperCase() },
+            {
+              firstName: { equals: user.firstName, mode: "insensitive" },
+              lastName: { equals: user.lastName, mode: "insensitive" },
+            },
+          ],
+        },
+        include: {
+          enrollments: {
+            where: {
+              status: EnrollmentStatus.ACTIVE,
+              ...(schoolId ? { schoolId } : {}),
+            },
+            include: {
+              class: true,
+              classArm: true,
+              academicYear: true,
+            },
+          },
+        },
+      });
+
+      if (!student) return [];
+      const primaryEnrollment = student.enrollments[0];
+      return [
+        {
+          id: student.id,
+          studentNumber: student.studentNumber,
+          firstName: student.firstName,
+          lastName: student.lastName,
+          classId: primaryEnrollment?.classId || null,
+          className: primaryEnrollment?.class?.name || null,
+          classArmId: primaryEnrollment?.classArmId || null,
+          classArmName: primaryEnrollment?.classArm?.name || null,
+          academicYearId: primaryEnrollment?.academicYearId || null,
+          academicYearName: primaryEnrollment?.academicYear?.name || null,
+          isWard: false,
+        },
+      ];
+    }
+
+    return [];
+  }
 }

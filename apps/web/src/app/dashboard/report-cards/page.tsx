@@ -33,6 +33,12 @@ export default function ReportCardsPage() {
   const router = useRouter();
   const { user, activeWorkspace, workspaces, authLoading, isAuthenticated } = useAuth();
 
+  const roles = user?.roles || [];
+  const isAdmin = user?.platformRole === 'SUPER_ADMIN' || roles.includes('TENANT_ADMIN') || roles.includes('SCHOOL_ADMIN');
+  const isGuardian = user?.platformRole === 'GUARDIAN' || roles.includes('GUARDIAN');
+  const isStudent = user?.platformRole === 'STUDENT' || roles.includes('STUDENT');
+  const isWardOrStudent = !isAdmin && (isGuardian || isStudent);
+
   // Redirect unauthenticated visitors to login
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || !user)) {
@@ -143,34 +149,72 @@ export default function ReportCardsPage() {
     fetchContext();
   }, [selectedSchoolId]);
 
-  // 3. Fetch Enrolled Students for selected Class / Arm
+  // 3. Fetch Authorized Students
   useEffect(() => {
-    if (!selectedSchoolId || !selectedYearId || !selectedClassId) return;
+    if (!selectedSchoolId) return;
 
-    const fetchStudents = async () => {
-      try {
-        const armParam = selectedArmId ? `&classArmId=${selectedArmId}` : '';
-        const res = await apiFetch(
-          `/api/v1/academics/classes/${selectedClassId}/roster?schoolId=${selectedSchoolId}&academicYearId=${selectedYearId}${armParam}&limit=100`
-        );
-        if (res.success && res.data) {
-          const items = (res.data as any).items || (Array.isArray(res.data) ? res.data : []);
-          const studentList: StudentOption[] = items.map((e: any) => ({
-            id: e.student?.id || e.id,
-            studentNumber: e.student?.studentNumber || e.studentNumber || '',
-            firstName: e.student?.firstName || e.firstName || '',
-            lastName: e.student?.lastName || e.lastName || '',
-          }));
-          setStudents(studentList);
-          setSelectedStudentId('ALL');
+    if (isWardOrStudent) {
+      // Guardian or Student: Fetch strictly their linked wards/profile
+      const fetchMyStudents = async () => {
+        try {
+          const res = await apiFetch<any[]>(
+            `/api/v1/academics/report-cards/my-students?schoolId=${selectedSchoolId}`
+          );
+          if (res.success && res.data && res.data.length > 0) {
+            const wardList = res.data.map((w: any) => ({
+              id: w.id,
+              studentNumber: w.studentNumber,
+              firstName: w.firstName,
+              lastName: w.lastName,
+              classId: w.classId,
+              classArmId: w.classArmId,
+              academicYearId: w.academicYearId,
+            }));
+            setStudents(wardList);
+            setSelectedStudentId(wardList[0].id);
+            if (wardList[0].classId) setSelectedClassId(wardList[0].classId);
+            if (wardList[0].classArmId) setSelectedArmId(wardList[0].classArmId);
+            if (wardList[0].academicYearId) setSelectedYearId(wardList[0].academicYearId);
+          } else {
+            setStudents([]);
+            setErrorMessage('No linked student profiles found for this account.');
+          }
+        } catch (err: any) {
+          setStudents([]);
+          setErrorMessage(err.message || 'Failed to resolve student identity.');
         }
-      } catch (err) {
-        setStudents([]);
-      }
-    };
+      };
 
-    fetchStudents();
-  }, [selectedSchoolId, selectedYearId, selectedClassId, selectedArmId]);
+      fetchMyStudents();
+    } else {
+      // Staff / Admin: Fetch enrolled students for selected Class / Arm
+      if (!selectedYearId || !selectedClassId) return;
+
+      const fetchStudents = async () => {
+        try {
+          const armParam = selectedArmId ? `&classArmId=${selectedArmId}` : '';
+          const res = await apiFetch(
+            `/api/v1/academics/classes/${selectedClassId}/roster?schoolId=${selectedSchoolId}&academicYearId=${selectedYearId}${armParam}&limit=100`
+          );
+          if (res.success && res.data) {
+            const items = (res.data as any).items || (Array.isArray(res.data) ? res.data : []);
+            const studentList: StudentOption[] = items.map((e: any) => ({
+              id: e.student?.id || e.id,
+              studentNumber: e.student?.studentNumber || e.studentNumber || '',
+              firstName: e.student?.firstName || e.firstName || '',
+              lastName: e.student?.lastName || e.lastName || '',
+            }));
+            setStudents(studentList);
+            setSelectedStudentId('ALL');
+          }
+        } catch (err) {
+          setStudents([]);
+        }
+      };
+
+      fetchStudents();
+    }
+  }, [selectedSchoolId, selectedYearId, selectedClassId, selectedArmId, isWardOrStudent]);
 
   // 4. Fetch Report Card Data
   const fetchReportCards = useCallback(async () => {
@@ -191,6 +235,13 @@ export default function ReportCardsPage() {
           setReportCards([]);
         }
       } else {
+        // Guardians and students are strictly unauthorized for cohort-wide batch requests
+        if (isWardOrStudent) {
+          setErrorMessage('Please select a student record to view.');
+          setReportCards([]);
+          return;
+        }
+
         // Cohort Batch Report Cards
         const armParam = selectedArmId ? `&classArmId=${selectedArmId}` : '';
         const res = await apiFetch(
@@ -212,7 +263,7 @@ export default function ReportCardsPage() {
     } finally {
       setLoadingReport(false);
     }
-  }, [selectedSchoolId, selectedYearId, selectedTermId, selectedClassId, selectedArmId, selectedStudentId]);
+  }, [selectedSchoolId, selectedYearId, selectedTermId, selectedClassId, selectedArmId, selectedStudentId, isWardOrStudent]);
 
   useEffect(() => {
     if (selectedSchoolId && selectedYearId && selectedTermId && selectedClassId) {
@@ -295,10 +346,12 @@ export default function ReportCardsPage() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
             <div>
               <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                Academic Report Cards Portal
+                {isGuardian ? 'Ward Terminal Report Card' : isStudent ? 'My Terminal Report Card' : 'Academic Report Cards Portal'}
               </h1>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.25rem' }}>
-                Generate, preview, and print school-branded student academic results and terminal performance cards.
+                {isWardOrStudent
+                  ? 'Official school-branded academic terminal results and performance card.'
+                  : 'Generate, preview, and print school-branded student academic results and terminal performance cards.'}
               </p>
             </div>
 
@@ -346,27 +399,29 @@ export default function ReportCardsPage() {
                 <span>Refresh</span>
               </button>
 
-              <button
-                id="btn-generate-comments"
-                onClick={handleGenerateComments}
-                disabled={generatingComments || !selectedClassId}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  padding: '0.6rem 1.1rem',
-                  backgroundColor: '#039771',
-                  color: '#FFFFFF',
-                  borderRadius: '0.5rem',
-                  border: 'none',
-                  fontWeight: 600,
-                  fontSize: '0.875rem',
-                  cursor: generatingComments || !selectedClassId ? 'not-allowed' : 'pointer',
-                }}
-              >
-                <Sparkles size={16} className={generatingComments ? 'animate-spin' : ''} />
-                <span>{generatingComments ? 'Evaluating...' : 'Evaluate & Generate Comments'}</span>
-              </button>
+              {!isWardOrStudent && (
+                <button
+                  id="btn-generate-comments"
+                  onClick={handleGenerateComments}
+                  disabled={generatingComments || !selectedClassId}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    padding: '0.6rem 1.1rem',
+                    backgroundColor: '#039771',
+                    color: '#FFFFFF',
+                    borderRadius: '0.5rem',
+                    border: 'none',
+                    fontWeight: 600,
+                    fontSize: '0.875rem',
+                    cursor: generatingComments || !selectedClassId ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <Sparkles size={16} className={generatingComments ? 'animate-spin' : ''} />
+                  <span>{generatingComments ? 'Evaluating...' : 'Evaluate & Generate Comments'}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -560,7 +615,7 @@ export default function ReportCardsPage() {
                 fontSize: '0.85rem',
               }}
             >
-              <option value="ALL">All Students ({students.length})</option>
+              {!isWardOrStudent && <option value="ALL">All Students ({students.length})</option>}
               {students.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.lastName}, {s.firstName} ({s.studentNumber})

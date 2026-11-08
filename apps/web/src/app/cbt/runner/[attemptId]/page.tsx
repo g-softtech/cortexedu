@@ -155,10 +155,12 @@ export default function CBTStudentRunnerPage() {
         const initialStatuses: Record<string, QuestionSaveStatus> = {};
 
         (data.savedAnswers || []).forEach((sa) => {
-          if (sa.questionId && sa.answerPayload) {
-            initialAnswers[sa.questionId] = sa.answerPayload;
-            initialVersions[sa.questionId] = sa.version;
-            initialStatuses[sa.questionId] = 'saved';
+          if (sa.questionId) {
+            initialVersions[sa.questionId] = sa.version ?? 1;
+            if (sa.answerPayload) {
+              initialAnswers[sa.questionId] = sa.answerPayload;
+              initialStatuses[sa.questionId] = 'saved';
+            }
           }
         });
 
@@ -261,7 +263,7 @@ export default function CBTStudentRunnerPage() {
     inFlightRef.current[questionId] = true;
     setSaveStatuses((prev) => ({ ...prev, [questionId]: 'saving' }));
 
-    const expectedVersion = versionsRef.current[questionId] || 0;
+    const expectedVersion = versionsRef.current[questionId] !== undefined ? versionsRef.current[questionId] : 1;
 
     try {
       const res = await apiFetch<{ success: boolean; questionId: string; newVersion: number }>(
@@ -311,25 +313,16 @@ export default function CBTStudentRunnerPage() {
 
       // Handle Optimistic Concurrency Conflict (CAS Version Mismatch)
       if (err.statusCode === 409 && err.response?.code === 'VERSION_CONFLICT') {
-        const serverVersion = err.response.currentVersion ?? expectedVersion;
-        const serverPayload = err.response.currentPayload;
+        const serverVersion = err.response.currentVersion ?? (expectedVersion + 1);
         versionsRef.current[questionId] = serverVersion;
 
-        const buffered = pendingBufferRef.current[questionId];
-        if (buffered !== undefined) {
-          delete pendingBufferRef.current[questionId];
-          // Retry save with server's updated version and local user payload
-          persistAnswerToServer(questionId, buffered);
-        } else {
-          // Reconcile with server payload if user has not typed further
-          if (serverPayload) {
-            setAnswers((prev) => ({ ...prev, [questionId]: serverPayload }));
-          }
-          setSaveStatuses((prev) => ({ ...prev, [questionId]: 'conflict' }));
-          setTimeout(() => {
-            setSaveStatuses((prev) => ({ ...prev, [questionId]: 'saved' }));
-          }, 3000);
-        }
+        const payloadToSave = pendingBufferRef.current[questionId] !== undefined
+          ? pendingBufferRef.current[questionId]
+          : payload;
+        delete pendingBufferRef.current[questionId];
+        inFlightRef.current[questionId] = false;
+        // Resend with updated server version immediately
+        persistAnswerToServer(questionId, payloadToSave);
         return;
       }
 

@@ -747,6 +747,12 @@ export class TeacherGradebookService {
       }
 
       const updatedVersions: Record<string, number> = {};
+      const calculatedSummaries: Record<string, {
+        totalScore: number | null;
+        letterGrade: string | null;
+        remark: string | null;
+        isIncomplete: boolean;
+      }> = {};
       const savedScoresList: Array<{
         studentId: string;
         assessmentComponentId: string;
@@ -929,6 +935,14 @@ export class TeacherGradebookService {
           });
 
           updatedVersions[entry.studentId] = calcResult.subjectResult.version;
+          calculatedSummaries[entry.studentId] = {
+            totalScore: calcResult.subjectResult.totalScore !== null && calcResult.subjectResult.totalScore !== undefined
+              ? Number(calcResult.subjectResult.totalScore)
+              : null,
+            letterGrade: calcResult.subjectResult.letterGrade || null,
+            remark: calcResult.subjectResult.remark || null,
+            isIncomplete: Boolean(calcResult.subjectResult.isIncomplete),
+          };
         }
 
         // Ensure GradebookSubmission exists in DRAFT status
@@ -984,6 +998,7 @@ export class TeacherGradebookService {
           status: "DRAFT",
           scores: savedScoresList,
           updatedVersions,
+          calculations: calculatedSummaries,
         };
       });
   }

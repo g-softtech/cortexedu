@@ -366,15 +366,26 @@ export function GradebookScoreMatrix({
           dirtyKeysRef.current.delete(`${s.studentId}:${s.assessmentComponentId}`);
         }
 
-        if (res.data.updatedVersions) {
+        if (res.data.updatedVersions || res.data.calculations) {
           setMatrixData((prev) => {
             if (!prev) return prev;
             const updatedMatrix = {
               ...prev,
               students: prev.students.map((st) => {
                 const sId = st.id || st.studentId;
-                if (sId && res.data.updatedVersions[sId]) {
-                  return { ...st, expectedVersion: res.data.updatedVersions[sId] };
+                const newVer = sId && res.data.updatedVersions ? res.data.updatedVersions[sId] : undefined;
+                const calc = sId && res.data.calculations ? res.data.calculations[sId] : undefined;
+                if (newVer !== undefined || calc) {
+                  return {
+                    ...st,
+                    ...(newVer !== undefined ? { expectedVersion: newVer } : {}),
+                    ...(calc ? {
+                      totalScore: calc.totalScore,
+                      letterGrade: calc.letterGrade,
+                      remark: calc.remark,
+                      isIncomplete: calc.isIncomplete,
+                    } : {}),
+                  };
                 }
                 return st;
               }),
@@ -1568,6 +1579,31 @@ export function GradebookScoreMatrix({
               matrixData.students.map((student, idx) => {
                 const sId = student.id || student.studentId || '';
                 const sNumber = student.studentNumber || student.admissionNumber || '';
+
+                const isRowComplete = matrixData.components.every((comp) => {
+                  const cell = cellMap[`${sId}:${comp.id}`];
+                  return cell && ((cell.score !== '' && cell.score !== null) || cell.isAbsent || cell.isExempt);
+                });
+
+                // Compute live weighted total if not yet returned by backend
+                let displayTotal = student.totalScore;
+                if ((displayTotal === null || displayTotal === undefined) && isRowComplete) {
+                  let rawWeightedSum = 0;
+                  let activeWeightSum = 0;
+                  for (const comp of matrixData.components) {
+                    const cell = cellMap[`${sId}:${comp.id}`];
+                    if (!cell || cell.isExempt) continue;
+                    activeWeightSum += comp.weight;
+                    if (!cell.isAbsent && cell.score !== null && cell.score !== '') {
+                      rawWeightedSum += (Number(cell.score) / comp.maxScore) * comp.weight;
+                    }
+                  }
+                  if (activeWeightSum > 0) {
+                    displayTotal = (rawWeightedSum / activeWeightSum) * 100;
+                  }
+                }
+
+                const isDisplayIncomplete = isRowComplete ? false : (student.isIncomplete ?? true);
                 return (
                   <tr
                     key={sId}
@@ -1823,14 +1859,14 @@ export function GradebookScoreMatrix({
                         borderRight: '1px solid rgba(255, 255, 255, 0.06)',
                         fontWeight: 700,
                         fontSize: '0.95rem',
-                        color: student.totalScore !== null && student.totalScore !== undefined
+                        color: displayTotal !== null && displayTotal !== undefined
                           ? '#F8FAFC'
                           : '#94A3B8',
                         backgroundColor: 'rgba(30, 41, 59, 0.25)',
                       }}
                     >
-                      {student.totalScore !== null && student.totalScore !== undefined
-                        ? student.totalScore.toFixed(2)
+                      {displayTotal !== null && displayTotal !== undefined
+                        ? displayTotal.toFixed(2)
                         : student.isAllExempt
                         ? 'EXM'
                         : '—'}
@@ -1902,7 +1938,7 @@ export function GradebookScoreMatrix({
                         backgroundColor: 'rgba(30, 41, 59, 0.25)',
                       }}
                     >
-                      {student.isIncomplete ? (
+                      {isDisplayIncomplete ? (
                         <span
                           style={{
                             display: 'inline-flex',

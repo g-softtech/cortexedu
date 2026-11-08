@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'next/navigation';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { Printer, Download, Users, FileText, RefreshCw, AlertCircle, Sparkles } from 'lucide-react';
 import { SchoolReportCard, StudentReportCardData } from '@/components/report-card/SchoolReportCard';
+import { useAuth, WorkspaceItem, TenantWorkspace } from '@/context/auth-context';
+import { apiFetch } from '@/lib/api-client';
 
 interface YearOption {
   id: string;
@@ -28,10 +30,61 @@ interface StudentOption {
 export default function ReportCardsPage() {
   const searchParams = useSearchParams();
   const querySchoolId = searchParams.get('schoolId') || '';
+  const router = useRouter();
+  const { user, activeWorkspace, workspaces, authLoading, isAuthenticated } = useAuth();
 
-  // Auth / School state
-  const [availableSchools, setAvailableSchools] = useState<Array<{ id: string; name: string; code: string }>>([]);
-  const [selectedSchoolId, setSelectedSchoolId] = useState<string>('');
+  // Redirect unauthenticated visitors to login
+  useEffect(() => {
+    if (!authLoading && (!isAuthenticated || !user)) {
+      router.push('/login');
+    }
+  }, [authLoading, isAuthenticated, user, router]);
+
+  // Discover available schools for current user
+  const availableSchools = useMemo(() => {
+    const list: { id: string; name: string }[] = [];
+    if (user?.schoolId) {
+      list.push({
+        id: user.schoolId,
+        name: user.schoolName || 'School',
+      });
+    }
+    if (activeWorkspace?.schoolId && !list.some((item) => item.id === activeWorkspace.schoolId)) {
+      list.push({
+        id: activeWorkspace.schoolId,
+        name: activeWorkspace.schoolName || 'School',
+      });
+    }
+    for (const ws of workspaces) {
+      if (ws.type === 'TENANT') {
+        const tw = ws as TenantWorkspace;
+        for (const s of tw.schools || []) {
+          if (!list.some((item) => item.id === s.schoolId)) {
+            list.push({ id: s.schoolId, name: s.schoolName });
+          }
+        }
+      }
+    }
+    return list;
+  }, [user, activeWorkspace, workspaces]);
+
+  const defaultSchoolId = useMemo(() => {
+    return (
+      querySchoolId ||
+      activeWorkspace?.schoolId ||
+      user?.schoolId ||
+      availableSchools[0]?.id ||
+      ''
+    );
+  }, [querySchoolId, activeWorkspace, user, availableSchools]);
+
+  const [selectedSchoolId, setSelectedSchoolId] = useState<string>(defaultSchoolId);
+
+  useEffect(() => {
+    if (!selectedSchoolId && defaultSchoolId) {
+      setSelectedSchoolId(defaultSchoolId);
+    }
+  }, [defaultSchoolId, selectedSchoolId]);
 
   // Selector state
   const [years, setYears] = useState<YearOption[]>([]);
@@ -51,39 +104,6 @@ export default function ReportCardsPage() {
   const [commentSuccessMsg, setCommentSuccessMsg] = useState<string | null>(null);
   const [reportCards, setReportCards] = useState<StudentReportCardData[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const getAuthToken = () => {
-    if (typeof window === 'undefined') return '';
-    return localStorage.getItem('schoolos_token') || localStorage.getItem('token') || '';
-  };
-
-  const apiFetch = async (url: string, options: RequestInit = {}) => {
-    const token = getAuthToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers as Record<string, string> || {}),
-    };
-    const res = await fetch(url, { ...options, headers });
-    return res.json();
-  };
-
-  // 1. Initial Load: Fetch Schools
-  useEffect(() => {
-    const fetchSchools = async () => {
-      try {
-        const res = await apiFetch('/api/v1/users/me/schools');
-        if (res.success && res.data && res.data.length > 0) {
-          setAvailableSchools(res.data);
-          const defaultSchool = querySchoolId || res.data[0].id;
-          setSelectedSchoolId(defaultSchool);
-        }
-      } catch (err: any) {
-        setErrorMessage('Failed to load authorized schools.');
-      }
-    };
-    fetchSchools();
-  }, [querySchoolId]);
 
   // 2. Fetch Academic Years & Classes when School changes
   useEffect(() => {
@@ -131,14 +151,15 @@ export default function ReportCardsPage() {
       try {
         const armParam = selectedArmId ? `&classArmId=${selectedArmId}` : '';
         const res = await apiFetch(
-          `/api/v1/students/enrollments?schoolId=${selectedSchoolId}&academicYearId=${selectedYearId}&classId=${selectedClassId}${armParam}&status=ACTIVE`
+          `/api/v1/academics/classes/${selectedClassId}/roster?schoolId=${selectedSchoolId}&academicYearId=${selectedYearId}${armParam}&limit=100`
         );
         if (res.success && res.data) {
-          const studentList: StudentOption[] = res.data.map((e: any) => ({
-            id: e.student.id,
-            studentNumber: e.student.studentNumber,
-            firstName: e.student.firstName,
-            lastName: e.student.lastName,
+          const items = (res.data as any).items || (Array.isArray(res.data) ? res.data : []);
+          const studentList: StudentOption[] = items.map((e: any) => ({
+            id: e.student?.id || e.id,
+            studentNumber: e.student?.studentNumber || e.studentNumber || '',
+            firstName: e.student?.firstName || e.firstName || '',
+            lastName: e.student?.lastName || e.lastName || '',
           }));
           setStudents(studentList);
           setSelectedStudentId('ALL');

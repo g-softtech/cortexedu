@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Student Attendance Stage 2 Formal Owner Acceptance Checkpoint `09a9bd7f3f9078fb493cd23341838fd1881bc6e0` (Implementation `b1652b9337a3a6a10774c677c1182448e11ce8c5`) on branch `main`.
+- **Current Git Checkpoint:** Student Attendance Stage 3 Implementation Checkpoint `b59c4cc3a6d49b32c9a0acee5bf58ddba75c90f6` on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -36,7 +36,7 @@
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
   - Combined Examination Implementation Checkpoint: `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
   - Combined Examination Acceptance Documentation Checkpoint: `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main` (Formal Owner Acceptance: 8 November 2026)
-- **Current Git Checkpoint:** Student Attendance Stage 2 Formal Owner Acceptance Checkpoint `09a9bd7f3f9078fb493cd23341838fd1881bc6e0` (Implementation `b1652b9337a3a6a10774c677c1182448e11ce8c5`) on branch `main`.
+- **Current Git Checkpoint:** Student Attendance Stage 3 Implementation Checkpoint `b59c4cc3a6d49b32c9a0acee5bf58ddba75c90f6` on branch `main`.
 - **Git Remote Status:** No remote configured (`git remote -v` empty; no push claimed; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
@@ -3472,6 +3472,7 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
   - `schoolos_v2_test`: 52 tables, 22 applied migrations.
   - Legacy `schoolOS` project: Completely untouched.
 - **Git Checkpoint Status:**
+  - Stage 3 Implementation Checkpoint: `b59c4cc3a6d49b32c9a0acee5bf58ddba75c90f6` on branch `main`.
   - Local repository only; no git remote configured (no push claimed).
   - Preserved untracked artifact: `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
 - **Current Roadmap Position:** Student Attendance Stage 3 is FULLY COMPLETED, VERIFIED, AND SEALED. Awaiting formal Project Owner Review and Acceptance. Stage 4 (Frontend Roll-Call Matrix) is strictly NOT AUTHORIZED.

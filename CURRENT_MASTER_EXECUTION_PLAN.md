@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Next Priority: Attendance Parity Review & Implementation
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1 (Database Schema & Referential Integrity): FULLY COMPLETED, VERIFIED & TESTED (9 November 2026 — 28/28 PASS); Next Priority: Student Attendance Stage 2 (Attendance API, Eligibility & Services)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -3261,4 +3261,62 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
   - TypeScript Compilation: 0 errors across `@schoolos/web` (`tsc --noEmit`), `@schoolos/api` (`tsc`), and `@schoolos/database` (`tsc -b`).
   - Database Schema & Referential Integrity: Verified `schoolos_v2_dev` remains strictly frozen at 21 tables.
   - Architecture Review Status: Attendance parity design document (`docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`) preserved as an untracked working file, awaiting explicit owner Stage 1 authorization.
+
+---
+
+### Student Attendance — Stage 1: Database Schema and Referential Integrity (COMPLETED & VERIFIED — 9 November 2026)
+
+- **Instruction & Scope:** Implement the database foundation for the Student Attendance module in accordance with the owner-approved architecture decisions:
+  - Default excused-absence policy: `EXCLUDE_FROM_DENOMINATOR`, configurable at school level.
+  - Arm-level registers required when a class has active arms; class-wide registers permitted only where the class has no active arms.
+  - Class-wide and arm-level registers must never overlap for the same date, school, campus, and class context.
+  - `UNMARKED` is an explicit persisted draft state, never treated as `PRESENT`.
+  - Finalization requires every student to have an explicit non-UNMARKED attendance status.
+  - Administrative reopening requires authorization, a mandatory justification (>= 5 chars), and immutable audit history.
+  - Strict preservation of `schoolos_v2_dev` baseline at 21 tables.
+- **Database Artifacts Implemented:**
+  - **Prisma Models:**
+    - `AttendanceSchoolPolicy` (`att_school_policies`): School-level configuration (`EXCLUDE_FROM_DENOMINATOR`, `COUNT_AS_PRESENT`, `COUNT_AS_ABSENT`) with composite unique keys.
+    - `AttendanceRegister` (`att_registers`): Daily roll-call ledger scoped by tenant, school, campus, academic year, term, class, and optional arm with composite foreign keys.
+    - `AttendanceRecord` (`att_records`): Student daily attendance status (`PRESENT`, `ABSENT`, `LATE`, `EXCUSED`, `UNMARKED`), excuse reasons, verification metadata, and composite foreign keys to student and enrollment.
+    - `AttendanceAuditLog` (`att_audit_logs`): Immutable audit tracking of register lifecycle events (`REGISTER_CREATED`, `RECORD_MARKED`, `RECORD_UPDATED`, `REGISTER_FINALIZED`, `REGISTER_REOPENED`).
+  - **Prisma Enums:**
+    - `AttendanceStatus` (`PRESENT`, `ABSENT`, `LATE`, `EXCUSED`, `UNMARKED`)
+    - `AttendanceRegisterStatus` (`DRAFT`, `FINALIZED`, `REOPENED`)
+    - `AttendanceAuditAction` (`REGISTER_CREATED`, `RECORD_MARKED`, `RECORD_UPDATED`, `REGISTER_FINALIZED`, `REGISTER_REOPENED`)
+    - `AttendanceExcusedPolicy` (`EXCLUDE_FROM_DENOMINATOR`, `COUNT_AS_PRESENT`, `COUNT_AS_ABSENT`)
+  - **Relational Integrity Extensions in `AcademicTerm` and `StudentEnrollment`:**
+    - Added `@@unique([tenantId, schoolId, id])` and `@@unique([tenantId, schoolId, academicYearId, id])` to `AcademicTerm` to support composite foreign key linkage from `AttendanceRegister`.
+    - Added `@@unique([tenantId, schoolId, studentId, id])` to `StudentEnrollment` to guarantee that an `AttendanceRecord` cannot link an enrollment belonging to a different student.
+  - **PostgreSQL Partial Unique Indexes:**
+    - `att_registers_unique_class_wide`: `ON "att_registers" ("tenantId", "schoolId", "classId", "date") WHERE "classArmId" IS NULL;`
+    - `att_registers_unique_arm`: `ON "att_registers" ("tenantId", "schoolId", "classId", "classArmId", "date") WHERE "classArmId" IS NOT NULL;`
+  - **PostgreSQL Database Trigger:**
+    - `trg_check_attendance_register_overlap` calling `check_attendance_register_overlap()`:
+      - Enforces that class-wide registers cannot be created if active class arms exist for the class.
+      - Enforces cross-type mutual exclusion: rejects arm-level register if a class-wide register exists on that date, and rejects class-wide register if arm-level registers exist on that date.
+  - **PostgreSQL Check Constraints:**
+    - `att_registers_finalization_check`: Requires `finalizedAt` and `finalizedByUserId` when `isFinalized = true` and `status = 'FINALIZED'`.
+    - `att_registers_reopen_check`: Requires `reopenedAt`, `reopenedByUserId`, and `reopenReason` (>= 5 chars) when `status = 'REOPENED'`.
+    - `att_records_excuse_reason_check`: Enforces `excuseReason IS NOT NULL AND length(trim(excuseReason)) >= 3` when `status = 'EXCUSED'`, and `excuseReason IS NULL` when `status != 'EXCUSED'`.
+- **Migration & Deploy Verification:**
+  - Migration `20261109050000_add_student_attendance_stage1` applied cleanly to `schoolos_v2_test` with 0 errors.
+  - `schoolos_v2_test` table count increased from 48 to 52 tables.
+  - `schoolos_v2_dev` verified strictly frozen at exactly 21 tables.
+- **Automated Test Results:**
+  - `packages/database/test/attendance.integrity.test.js`: **28 / 28 PASS (100%)**:
+    - Tests 1–3: `AttendanceSchoolPolicy` creation, defaults, updates, and school uniqueness.
+    - Tests 4–7: Composite FK rejection of mismatched tenant, school, campus, class, and arm.
+    - Tests 8–14: Class-wide vs arm-level rules, partial unique indexes, and overlap trigger prevention.
+    - Tests 15–18: Attendance record persistence, default `UNMARKED`, student uniqueness, and cross-student enrollment rejection.
+    - Tests 19–22: Excuse reason check constraints (null rejection, short reason rejection, non-excused reason rejection, valid acceptance).
+    - Tests 23–26: Finalization and reopening check constraints.
+    - Test 27: Audit log persistence.
+    - Test 28: Live `schoolos_v2_dev` 21-table baseline verification.
+  - Full Database Regression Suite (`pnpm test` in `packages/database`): **12 / 12 test suites passing (100%)**.
+- **Build Verification:**
+  - `@schoolos/database` build (`tsc -b`): exit code 0.
+- **Legacy Project Safeguard:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS` confirmed untouched with zero attendance changes.
+- **Next Authorized Implementation Priority:** **Student Attendance — Stage 2: Attendance Service, Eligibility & APIs**.
+
 

@@ -179,6 +179,34 @@ enum AuditAction {
   STAFF_ACCOUNT_UNLINKED
 }
 
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+  UNMARKED
+}
+
+enum AttendanceRegisterStatus {
+  DRAFT
+  FINALIZED
+  REOPENED
+}
+
+enum AttendanceAuditAction {
+  REGISTER_CREATED
+  RECORD_MARKED
+  RECORD_UPDATED
+  REGISTER_FINALIZED
+  REGISTER_REOPENED
+}
+
+enum AttendanceExcusedPolicy {
+  EXCLUDE_FROM_DENOMINATOR
+  COUNT_AS_PRESENT
+  COUNT_AS_ABSENT
+}
+
 // -------------------------------------------------------------
 // IDENTITY & ACCOUNTS
 // -------------------------------------------------------------
@@ -263,6 +291,10 @@ model Tenant {
   cbtAuditLogs              CBTAuditLog[]
   schoolBrandings           SchoolBranding[]
   reportCardComments        StudentReportCardComment[]
+  attendanceRegisters       AttendanceRegister[]
+  attendanceRecords         AttendanceRecord[]
+  attendanceAuditLogs       AttendanceAuditLog[]
+  attendanceSchoolPolicies  AttendanceSchoolPolicy[]
 
   @@index([slug])
   @@index([status])
@@ -312,6 +344,10 @@ model School {
   cbtAuditLogs              CBTAuditLog[]
   branding                  SchoolBranding?
   reportCardComments        StudentReportCardComment[]
+  attendanceRegisters       AttendanceRegister[]
+  attendanceRecords         AttendanceRecord[]
+  attendanceAuditLogs       AttendanceAuditLog[]
+  attendancePolicy          AttendanceSchoolPolicy?
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -338,6 +374,7 @@ model Campus {
   primaryStaffProfiles   StaffProfile[]
   staffCampusAllocations StaffCampusAllocation[]
   departments            Department[]
+  attendanceRegisters    AttendanceRegister[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -538,6 +575,7 @@ model AcademicYear {
   gradebookSubmissions      GradebookSubmission[]
   cbtExams                  CBTExam[]
   reportCardComments        StudentReportCardComment[]
+  attendanceRegisters       AttendanceRegister[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -570,8 +608,11 @@ model AcademicTerm {
   gradebookSubmissions GradebookSubmission[]
   cbtExams             CBTExam[]
   reportCardComments   StudentReportCardComment[]
+  attendanceRegisters  AttendanceRegister[]
 
   @@unique([academicYearId, code])
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, academicYearId, id])
   @@index([tenantId])
   @@index([schoolId])
   @@index([academicYearId])
@@ -600,6 +641,7 @@ model Class {
   gradebookSubmissions      GradebookSubmission[]
   cbtExams                  CBTExam[]
   reportCardComments        StudentReportCardComment[]
+  attendanceRegisters       AttendanceRegister[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -632,6 +674,7 @@ model ClassArm {
   gradebookSubmissions      GradebookSubmission[]
   cbtExams                  CBTExam[]
   reportCardComments        StudentReportCardComment[]
+  attendanceRegisters       AttendanceRegister[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([classId, code])
@@ -673,6 +716,7 @@ model Student {
   scoreAuditLogs     ScoreAuditLog[]
   cbtAttempts        CBTAttempt[]
   reportCardComments StudentReportCardComment[]
+  attendanceRecords  AttendanceRecord[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -774,8 +818,10 @@ model StudentEnrollment {
   classArm       ClassArm?       @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: Cascade)
   campus         Campus          @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Cascade)
   subjectResults SubjectResult[]
+  attendanceRecords AttendanceRecord[]
 
   @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, studentId, id])
   @@index([tenantId])
   @@index([schoolId])
   @@index([studentId])
@@ -1700,4 +1746,135 @@ model StudentReportCardComment {
   @@index([tenantId, schoolId, academicYearId, termId, classId])
   @@index([status])
   @@map("student_report_card_comments")
+}
+
+// -------------------------------------------------------------
+// STUDENT ATTENDANCE MODULE (Stage 1)
+// -------------------------------------------------------------
+
+model AttendanceSchoolPolicy {
+  id              String                  @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  excusedPolicy   AttendanceExcusedPolicy @default(EXCLUDE_FROM_DENOMINATOR)
+  updatedByUserId String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId])
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@map("att_school_policies")
+}
+
+model AttendanceRegister {
+  id                String                   @id @default(uuid())
+  tenantId          String
+  schoolId          String
+  campusId          String?
+  academicYearId    String
+  termId            String
+  classId           String
+  classArmId        String?                  // null for class-wide register
+  date              DateTime                 @db.Date
+  status            AttendanceRegisterStatus @default(DRAFT)
+  isFinalized       Boolean                  @default(false)
+  finalizedAt       DateTime?
+  finalizedByUserId String?
+  reopenedAt        DateTime?
+  reopenedByUserId  String?
+  reopenReason      String?
+  createdByUserId   String?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School               @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus       Campus?              @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  academicYear AcademicYear         @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term         AcademicTerm         @relation(fields: [tenantId, schoolId, academicYearId, termId], references: [tenantId, schoolId, academicYearId, id], onDelete: Restrict)
+  class        Class                @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  classArm     ClassArm?            @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
+  records      AttendanceRecord[]
+  auditLogs    AttendanceAuditLog[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([campusId])
+  @@index([academicYearId])
+  @@index([termId])
+  @@index([classId])
+  @@index([classArmId])
+  @@index([date])
+  @@index([status])
+  @@index([tenantId, schoolId, academicYearId, termId, classId, date])
+  @@map("att_registers")
+}
+
+model AttendanceRecord {
+  id                     String           @id @default(uuid())
+  tenantId               String
+  schoolId               String
+  registerId             String
+  enrollmentId           String
+  studentId              String
+  status                 AttendanceStatus @default(UNMARKED)
+  excuseReason           String?
+  excuseVerifiedByUserId String?
+  markedByUserId         String?
+  markedAt               DateTime?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school     School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  register   AttendanceRegister @relation(fields: [tenantId, schoolId, registerId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  student    Student            @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  enrollment StudentEnrollment  @relation(fields: [tenantId, schoolId, studentId, enrollmentId], references: [tenantId, schoolId, studentId, id], onDelete: Restrict)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([registerId, enrollmentId])
+  @@unique([registerId, studentId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([registerId])
+  @@index([enrollmentId])
+  @@index([studentId])
+  @@index([status])
+  @@index([tenantId, schoolId, status])
+  @@map("att_records")
+}
+
+model AttendanceAuditLog {
+  id             String                    @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  registerId     String
+  targetRecordId String?
+  actorUserId    String
+  actorRole      String
+  action         AttendanceAuditAction
+  previousStatus AttendanceRegisterStatus?
+  newStatus      AttendanceRegisterStatus?
+  reason         String?
+  metadata       Json?
+  createdAt      DateTime                  @default(now())
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school   School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  register AttendanceRegister @relation(fields: [tenantId, schoolId, registerId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([registerId])
+  @@index([action])
+  @@index([actorUserId])
+  @@index([createdAt])
+  @@map("att_audit_logs")
 }

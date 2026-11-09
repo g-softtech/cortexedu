@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1 (Hardened Referential & Concurrency Integrity): FULLY COMPLETED, VERIFIED & TESTED (9 November 2026 — 44/44 PASS); Next Priority: Formal Owner Acceptance of Stage 1 (Stage 2 NOT AUTHORIZED)
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1 (Hardened Campus/Arm Referential & Concurrency Integrity): FULLY COMPLETED, VERIFIED & TESTED (9 November 2026 — 52/52 PASS); Next Priority: Formal Owner Acceptance of Stage 1 (Stage 2 NOT AUTHORIZED)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -3296,10 +3296,16 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
     - `trg_check_attendance_register_overlap` calling `check_attendance_register_overlap()`:
       - **Dual Advisory Locking:** Acquires (1) a class-level transaction advisory lock (`tenantId:schoolId:classId`) to coordinate with structural changes, and (2) a cohort-date transaction advisory lock (`tenantId:schoolId:campusId:classId:date`) to serialize concurrent register creations.
       - **Campus-Aware Scope:** Overlap checks use `"campusId" IS NOT DISTINCT FROM NEW."campusId"` to isolate multi-campus cohorts.
-      - **Bidirectional Class/Arm Granularity:**
-        - Rejects class-wide registers if active class arms exist for the class (`ACTIVE_ARMS_EXIST_USE_ARM_REGISTER`).
-        - Rejects arm-level registers if no active class arms exist for the class (`NO_ACTIVE_ARMS_USE_CLASS_REGISTER`).
+      - **Register-to-Arm Campus Consistency:**
+        - A campus-specific register (`campusId IS NOT NULL`) cannot reference an arm belonging to a different campus (`ARM_CAMPUS_MISMATCH`). It can only reference arms assigned to that campus or school-wide arms (`campusId IS NULL`).
+        - A school-wide register (`campusId IS NULL`) cannot reference a campus-specific arm (`CAMPUS_ARM_IN_SCHOOLWIDE_REGISTER_PROHIBITED`).
+        - Rejects arm-level registers if the arm does not belong to the same tenant, school, and class.
         - Rejects arm-level registers if the specified arm is archived or inactive (`ARM_INACTIVE`).
+      - **Campus-Aware Active Arm Checks:**
+        - Active arm queries in both branches explicitly respect campus scope: `("campusId" = NEW."campusId" OR "campusId" IS NULL)`. A class with active arms on Campus A does not block class-wide registers on Campus B if Campus B has no active arms.
+        - If active arms exist within the register's campus scope, class-wide register is rejected (`ACTIVE_ARMS_EXIST_USE_ARM_REGISTER`).
+        - If no active arms exist within the register's campus scope, arm-level register is rejected (`NO_ACTIVE_ARMS_USE_CLASS_REGISTER`).
+      - **Bidirectional Class/Arm Granularity & Cross-Type Overlap:**
         - Rejects cross-type collisions (class-wide vs arm-level) for the same date and campus scope (`CROSS_GRANULARITY_REGISTER_EXISTS`).
       - **Structural Evolution Safety:** Date-scoped enforcement ensures adding or deactivating arms in future terms does not retroactively invalidate historical registers.
     - `trg_coordinate_class_arm_structural_change` calling `coordinate_class_arm_structural_change()`:
@@ -3318,27 +3324,32 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
     - `att_registers_finalization_check`: Requires `finalizedAt` and `finalizedByUserId` when `isFinalized = true` and `status = 'FINALIZED'`.
     - `att_registers_reopen_check`: Requires `reopenedAt`, `reopenedByUserId`, and `reopenReason` (>= 5 chars) when `status = 'REOPENED'`.
     - `att_records_excuse_reason_check`: Enforces `excuseReason IS NOT NULL AND length(trim(excuseReason)) >= 3` when `status = 'EXCUSED'`, and `excuseReason IS NULL` when `status != 'EXCUSED'`.
+  - **Historical Limitations & Stage 2 Service Contract:**
+    - `ClassArm` has no `effectiveFromDate` in the schema. Historical registers are immutable and protected by date-scoped unique indexes and `onDelete: Restrict` on `att_registers.classArmId`.
+    - Student historical eligibility resolution belongs strictly to Stage 2 service logic based on `StudentEnrollment` (`enrollmentDate`, `exitDate`), not reconstructed `ClassArm` validity windows.
 - **Migrations & Deploy Verification:**
   - Initial Migration `20261109050000_add_student_attendance_stage1` applied to `schoolos_v2_test`.
   - Correction Migration `20261109060000_attendance_stage1_integrity_corrections` applied to `schoolos_v2_test` (added `NULLS NOT DISTINCT` campus-aware indexes, concurrency-safe overlap trigger, and audit immutability trigger).
   - Advanced Correction Migration `20261109070000_attendance_stage1_advanced_integrity_corrections` applied to `schoolos_v2_test` (removed audit bypass setting; added class_arms structural coordination trigger; dual advisory locks; and enrollment context verification trigger).
-  - `schoolos_v2_test` table count confirmed at 52 tables; 21 total migrations applied.
-  - `schoolos_v2_dev` verified strictly frozen at exactly 21 tables.
+  - Campus/Arm Integrity Migration `20261109080000_attendance_stage1_campus_arm_integrity` applied to `schoolos_v2_test` (enforced register-to-arm campus consistency and campus-aware active arm queries in both branches of `check_attendance_register_overlap`).
+  - `schoolos_v2_test` table count confirmed at 52 tables; 22 total migrations applied.
+  - `schoolos_v2_dev` verified strictly frozen at exactly 21 tables (5 migrations).
 - **Automated Test Results:**
-  - `packages/database/test/attendance.integrity.test.js`: **44 / 44 PASS (100%)**:
+  - `packages/database/test/attendance.integrity.test.js`: **52 / 52 PASS (100%)**:
     - Tests 1–3: `AttendanceSchoolPolicy` creation, defaults (`EXCLUDE_FROM_DENOMINATOR`), updates, and school uniqueness.
     - Tests 4–8: Composite FK rejection of mismatched tenant, school, campus, class, arm, and term/year.
     - Tests 9–13: Campus-aware register uniqueness (null campus duplicate rejection via `NULLS NOT DISTINCT`, cross-campus independence).
-    - Tests 14–17: Granularity rules (reject class-wide when active arms exist; reject arm-level when no active arms exist; reject arm-level when arm inactive; structural evolution safety).
-    - Test 18: Structural coordination & deletion protection (arm deactivation preserves historical registers; physical DELETE rejected by `onDelete: Restrict`).
-    - Tests 19–22: Proven multi-client concurrency safety (forward race, reverse race, non-interference of unrelated classes/dates, 5-iteration stress loop).
-    - Tests 23–26: Attendance record persistence, default `UNMARKED`, student uniqueness, and cross-student enrollment rejection.
-    - Tests 27–31: Enrollment context integrity trigger (rejection of mismatched class, arm, campus, future enrollment date, and exited student).
-    - Tests 32–35: Excuse reason check constraints (null rejection, short reason rejection, non-excused reason rejection, valid acceptance).
-    - Tests 36–39: Finalization and reopening check constraints.
-    - Tests 40–43: Unconditional audit log immutability (UPDATE rejected, DELETE rejected, setting bypass forgery rejected, TRUNCATE teardown).
-    - Test 44: Live `schoolos_v2_dev` 21-table baseline verification.
-  - Full Database Regression Suite (`pnpm test` in `packages/database`): **12 / 12 test suites passing (100%) — 154 / 154 tests passing**.
+    - Tests 14–17: Register-to-class-arm campus consistency (reject cross-campus arm with `ARM_CAMPUS_MISMATCH`; reject school-wide register referencing campus arm with `CAMPUS_ARM_IN_SCHOOLWIDE_REGISTER_PROHIBITED`; permit school-wide arm on campus register; permit campus-matched arm).
+    - Tests 18–21: Granularity rules (reject class-wide when active arms exist; reject arm-level when no active arms exist; reject arm-level when arm inactive; structural evolution safety).
+    - Tests 22–25: Campus-scoped active arm checks and deletion protection (active arms on Campus A do not block class-wide registers on Campus B; historical registers preserved across arm deactivation; physical arm DELETE rejected by `onDelete: Restrict`).
+    - Tests 26–30: Proven multi-client concurrency safety under `READ COMMITTED` isolation using independent client connections (forward race, reverse race, structural arm modification race with class advisory lock duration verification, non-interference of unrelated classes/dates, 5-iteration stress loop).
+    - Tests 31–34: Attendance record persistence, default `UNMARKED`, student uniqueness, and cross-student enrollment rejection.
+    - Tests 35–39: Enrollment context integrity trigger (rejection of mismatched class, arm, campus, future enrollment date, and exited student).
+    - Tests 40–43: Excuse reason check constraints (null rejection, short reason rejection, non-excused reason rejection, valid acceptance).
+    - Tests 44–47: Finalization and reopening check constraints.
+    - Tests 48–51: Unconditional audit log immutability (UPDATE rejected, DELETE rejected, setting bypass forgery rejected, TRUNCATE teardown).
+    - Test 52: Live `schoolos_v2_dev` 21-table baseline verification.
+  - Full Database Regression Suite (`pnpm test` in `packages/database`): **12 / 12 test suites passing (100%) — 162 / 162 tests passing**.
 - **Build Verification:**
   - `@schoolos/database` build (`tsc -b`): exit code 0.
   - `@schoolos/api` build (`tsc`): exit code 0.

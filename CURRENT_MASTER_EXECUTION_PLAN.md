@@ -1,16 +1,16 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1 (Hardened Campus/Arm Referential & Concurrency Integrity): FULLY COMPLETED, VERIFIED & TESTED (9 November 2026 — 52/52 PASS); Next Priority: Formal Owner Acceptance of Stage 1 (Stage 2 NOT AUTHORIZED)
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2 (Backend Module, Services, Eligibility Resolution and APIs): FULLY COMPLETED, VERIFIED & TESTED (9 November 2026 — 42/42 PASS); Next Priority: Formal Owner Acceptance of Stage 2 (Stage 3 NOT AUTHORIZED)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
 - **Database Baseline (Frozen):** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev` (strictly preserved at 21 tables, 5 applied migrations).
-- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (48 tables, 17 applied migrations).
+- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (52 tables, 22 applied migrations).
 - **Backend API:** Port `3005` (`http://localhost:3005`)
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Combined Examination Implementation Checkpoint `163e7bf5bfc1144a42a8440474beb30d9e504189` | Acceptance Documentation Checkpoint `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main`.
+- **Current Git Checkpoint:** Student Attendance Stage 1 Acceptance Checkpoint `174bb7dae63d8e0d7bf3645fd47a1321c416b61d` on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -36,8 +36,8 @@
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
   - Combined Examination Implementation Checkpoint: `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
   - Combined Examination Acceptance Documentation Checkpoint: `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main` (Formal Owner Acceptance: 8 November 2026)
-- **Current Git Checkpoint:** Step 5G Stage 7 Final Ledger Seal on branch `main`.
-- **Git Remote Status:** No remote configured (`git remote -v` empty; all history tracked locally on `main`).
+- **Current Git Checkpoint:** Student Attendance Stage 1 Formal Owner Acceptance Checkpoint `174bb7dae63d8e0d7bf3645fd47a1321c416b61d` on branch `main`.
+- **Git Remote Status:** No remote configured (`git remote -v` empty; no push claimed; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
@@ -3354,6 +3354,69 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
   - `@schoolos/database` build (`tsc -b`): exit code 0.
   - `@schoolos/api` build (`tsc`): exit code 0.
 - **Legacy Project Safeguard:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS` confirmed untouched with zero attendance changes.
-- **Current Status:** **Stage 1 Final Integrity Review Complete & Formally Verified. Awaiting Owner Acceptance. Stage 2 NOT AUTHORIZED.**
+- **Current Status:** **Stage 1 FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (9 November 2026 — Checkpoint `174bb7dae63d8e0d7bf3645fd47a1321c416b61d` on branch `main`). Stage 2 (Backend Module, Services, Eligibility Resolution and APIs) FORMALLY AUTHORIZED AND IN PROGRESS.**
+- **Preserved Assets:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved untracked. No remote configured (no push claimed; all history tracked locally on `main`).
+
+---
+
+### Student Attendance — Stage 2: Backend Module, Services, Eligibility Resolution and APIs (COMPLETED & VERIFIED — 9 November 2026)
+
+- **Instruction & Scope:** Implement core attendance backend capabilities strictly adhering to v2 architecture, existing RBAC, and Stage 1 database invariants:
+  1. Attendance module structure, routing, controllers, DTOs, services, and repositories (`apps/api/src/modules/attendance/`).
+  2. Multi-tenant, school, and campus isolation on every operation.
+  3. RBAC authorization (Admins: full school-wide authority; Teachers: restricted to assigned classes/arms; Guardians: linked wards only; Students: self history only).
+  4. Register discovery, listing with filters (`startDate`, `endDate`, `academicYearId`, `termId`, `classId`, `classArmId`, `campusId`), and single register retrieval with records, enrollments, and audit timeline.
+  5. Correct class-wide versus arm-level register handling respecting Stage 1 rules (`check_attendance_register_overlap()` triggers and advisory locks).
+  6. Dynamic student roster and eligibility resolution from `StudentEnrollment`, evaluating `enrollmentDate <= date` and `exitDate IS NULL OR exitDate >= date` across `ACTIVE`, `TRANSFERRED`, `COMPLETED`, `PROMOTED`, `WITHDRAWN` states.
+  7. Idempotent bulk record marking, safe against duplicates and partial failures.
+  8. Four attendance statuses: `PRESENT`, `ABSENT`, `LATE`, `EXCUSED` (and `UNMARKED` as draft state).
+  9. Excuse-reason validation (`excuseReason` required and length >= 3 for `EXCUSED`, null otherwise).
+  10. Register completeness validation and finalization (all eligible students must have non-`UNMARKED` status; row lock `FOR UPDATE`).
+  11. Protection against unauthorized mutations to finalized registers; authorized administrative reopening workflow (`reopenReason` >= 5 chars).
+  12. Student attendance history retrieval with RBAC (`GET /api/v1/attendance/students/:studentId`).
+  13. Immutable audit-log creation (`REGISTER_CREATED`, `RECORD_MARKED`, `RECORD_UPDATED`, `REGISTER_FINALIZED`, `REGISTER_REOPENED`).
+  14. School attendance policy retrieval and administrative update (`EXCLUDE_FROM_DENOMINATOR` default).
+- **Files Created & Implemented:**
+  - `apps/api/src/modules/attendance/dto/attendance.dto.ts`: Comprehensive DTOs with `class-validator` pipes for queries, bulk save, finalization, reopening, student history, and policy updates.
+  - `apps/api/src/modules/attendance/repositories/attendance.repository.ts`: Data access layer for registers, row locking `FOR UPDATE`, listing with aggregated counts, audit logs, student history, and policy.
+  - `apps/api/src/modules/attendance/services/attendance-roster.service.ts`: Dynamic temporal eligibility engine evaluating calendar dates against `enrollmentDate` and `exitDate` from `StudentEnrollment`.
+  - `apps/api/src/modules/attendance/services/attendance-policy.service.ts`: School-level policy service managing excused absence denominator math defaults and administrative updates.
+  - `apps/api/src/modules/attendance/services/attendance.service.ts`: Core orchestrator enforcing RBAC, draft saves, idempotent bulk marking, completeness validation, finalization locking, administrative reopening, student history, and PostgreSQL trigger error mapping.
+  - `apps/api/src/modules/attendance/controllers/attendance.controller.ts`: NestJS REST controller exposing routes under `/api/v1/attendance`.
+  - `apps/api/src/modules/attendance/attendance.module.ts`: Modular NestJS provider registration exported to `app.module.ts`.
+  - `apps/api/test/attendance.e2e.test.js`: Dedicated 21-section end-to-end test suite running on port 3028.
+- **Automated Test Results:**
+  - `apps/api/test/attendance.e2e.test.js`: **42 / 42 PASS (100%)**:
+    - TEST 1A & 1B: Unauthenticated and malformed tokens rejected with HTTP 401.
+    - TEST 2A & 2B: Foreign tenant denied access (HTTP 403); non-existent school returns HTTP 404.
+    - TEST 3: Initial policy retrieval returns default `EXCLUDE_FROM_DENOMINATOR` with `isDefault: true`.
+    - TEST 4A & 4B: Admin updates policy to `COUNT_AS_PRESENT` (HTTP 200); verified in `att_school_policies`.
+    - TEST 5: Teacher blocked from updating policy with HTTP 403 (`ADMINISTRATIVE_AUTHORITY_REQUIRED`).
+    - TEST 6: Temporal eligibility on 2026-11-09 correctly includes active and future-exit students; excludes future-admitted and past-exited students.
+    - TEST 7A, 7B & 7C: Assigned teacher allowed access to SS1 Gold; teacher denied access to unassigned arm Silver (HTTP 403); unassigned teacher denied access (HTTP 403).
+    - TEST 8A & 8B: Bulk register creation in DRAFT status with UNMARKED records; `REGISTER_CREATED` and `RECORD_MARKED` audit logs appended.
+    - TEST 9A, 9B & 9C: Resubmitting bulk payload updates existing records idempotently without duplicate rows; `RECORD_UPDATED` audit logs appended.
+    - TEST 10A, 10B, 10C & 10D: Excuse reason validation (missing reason rejected with 400; short reason rejected with 400; non-EXCUSED reason rejected with 400; valid reason accepted with 200).
+    - TEST 11: Class-wide register rejected for class with active arms (`ACTIVE_ARMS_EXIST_USE_ARM_REGISTER` mapped to HTTP 400).
+    - TEST 12: Incomplete register finalization rejected with HTTP 400 (`INCOMPLETE_REGISTER`) when UNMARKED records exist.
+    - TEST 13A, 13B & 13C: Complete finalization succeeds (HTTP 200, `isFinalized: true`, `status: FINALIZED`); finalized metadata and `REGISTER_FINALIZED` audit log recorded.
+    - TEST 14: Modifying finalized register rejected with HTTP 409 (`REGISTER_LOCKED`).
+    - TEST 15A & 15B: Teacher denied reopening with HTTP 403; admin reopening with short reason (< 5 chars) rejected with HTTP 400.
+    - TEST 16A, 16B, 16C & 16D: Valid admin reopening succeeds (HTTP 200, `isFinalized: false`, `status: REOPENED`); metadata and `REGISTER_REOPENED` audit log recorded; register editable and re-finalizable.
+    - TEST 17: Concurrent finalization handles row lock cleanly: exactly one succeeds (200) and one receives `ALREADY_FINALIZED` (409).
+    - TEST 18A, 18B & 18C: Admin retrieves student history; guardian retrieves linked ward history; guardian accessing unlinked student denied with HTTP 403.
+    - TEST 19: Listing registers returns calculated summary counts (`totalStudents`, `presentCount`, `excusedCount`, `unmarkedCount`).
+    - TEST 20A, 20B & 20C: Complete audit log history verified in `att_audit_logs`; direct database `UPDATE` and `DELETE` strictly rejected by `AUDIT_LOG_IMMUTABLE` trigger.
+    - TEST 21: Local baseline database `schoolos_v2_dev` strictly verified frozen at exactly 21 tables.
+  - Database Regression Suites (`pnpm --filter @schoolos/database test`): **12 / 12 test suites PASS (100%) — 169 / 169 tests passing**.
+  - Prisma Schema Validation: Valid (`The schema at prisma\schema.prisma is valid 🚀`).
+- **Build Verification:**
+  - `@schoolos/database` build (`tsc -b`): Clean (exit code 0).
+  - `@schoolos/api` build (`tsc`): Clean (exit code 0).
+- **Environment & Database Safety:**
+  - `schoolos_v2_dev`: Strictly preserved at 21 tables, 5 applied migrations.
+  - `schoolos_v2_test`: 52 tables, 22 applied migrations.
+  - Legacy `schoolOS` project: Completely untouched.
+- **Current Status:** **Stage 2 FULLY COMPLETED, VERIFIED & TESTED. Awaiting Formal Owner Acceptance. Stage 3 (Analytics Engine & Report Card Integration) NOT AUTHORIZED.**
 
 

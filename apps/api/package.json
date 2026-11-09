@@ -17,7 +17,8 @@
     "test:gradebook-config": "node test/grading-scale-validation.unit.test.js && node test/gradebook-config.e2e.test.js",
     "test:cbt-authoring": "node test/cbt-authoring.e2e.test.js",
     "test:cbt-attempt": "node test/cbt-attempt.e2e.test.js",
-    "test:cbt": "node test/cbt-authoring.e2e.test.js && node test/cbt-attempt.e2e.test.js"
+    "test:cbt": "node test/cbt-authoring.e2e.test.js && node test/cbt-attempt.e2e.test.js",
+    "test:attendance": "node test/attendance.e2e.test.js"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",

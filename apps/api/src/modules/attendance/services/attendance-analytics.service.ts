@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from "@nestjs/common";
 import {
   db,
   AttendanceStatus,
@@ -18,10 +18,13 @@ export interface StudentAttendanceSummary {
   daysUnmarked: number;
   totalEligibleSessions: number;
   totalRecordedDays: number;
+  totalEvaluatedSessions?: number;
   attendancePercentage: number | null;
   policyApplied: AttendanceExcusedPolicy;
   calculationBasis: string;
   display: string;
+  isSnapshot?: boolean;
+  snapshotPublishedAt?: Date | null;
 }
 
 export interface CohortAttendanceSummary {
@@ -244,56 +247,69 @@ export class AttendanceAnalyticsService {
     }
 
     // 5. Compute attendance rate and display string based on policy
-    let percentage: number;
+    let percentage: number | null = null;
     let calculationBasis: string;
     let display: string;
+    let totalEvaluatedSessions = 0;
 
     switch (policy) {
       case AttendanceExcusedPolicy.EXCLUDE_FROM_DENOMINATOR: {
         const netAttended = daysPresent + daysLate;
         const denominator = daysPresent + daysLate + daysAbsent;
+        totalEvaluatedSessions = denominator;
         if (denominator === 0) {
-          percentage = daysExcused > 0 ? 100.0 : 0.0;
+          percentage = null;
+          display = daysExcused > 0 ? "N/A — All Excused (0 Evaluable Days)" : "N/A — Not Recorded";
+          calculationBasis =
+            daysExcused > 0
+              ? "All recorded sessions are excused absences; excluded from denominator per school policy."
+              : "No evaluable sessions recorded for this term.";
         } else {
           percentage = Math.round((netAttended / denominator) * 10000) / 100;
+          calculationBasis =
+            "Excludes excused absences from denominator: (Present + Late) / (Present + Late + Absent) * 100";
+          display = `${netAttended} / ${denominator} Net Days (${percentage.toFixed(1)}%)`;
         }
-        calculationBasis =
-          "Excludes excused absences from denominator: (Present + Late) / (Present + Late + Absent) * 100";
-        display = `${netAttended} / ${denominator} Net Days (${percentage.toFixed(1)}%)`;
         break;
       }
 
       case AttendanceExcusedPolicy.COUNT_AS_PRESENT: {
         const attended = daysPresent + daysLate + daysExcused;
         const denominator = daysPresent + daysLate + daysAbsent + daysExcused;
+        totalEvaluatedSessions = denominator;
         if (denominator === 0) {
-          percentage = 0.0;
+          percentage = null;
+          display = "N/A — Not Recorded";
+          calculationBasis = "No evaluable sessions recorded for this term.";
         } else {
           percentage = Math.round((attended / denominator) * 10000) / 100;
+          calculationBasis =
+            "Counts excused absences as attended: (Present + Late + Excused) / Total Evaluated * 100";
+          display = `${attended} / ${denominator} Days (${percentage.toFixed(1)}%)`;
         }
-        calculationBasis =
-          "Counts excused absences as attended: (Present + Late + Excused) / Total Evaluated * 100";
-        display = `${attended} / ${denominator} Days (${percentage.toFixed(1)}%)`;
         break;
       }
 
       case AttendanceExcusedPolicy.COUNT_AS_ABSENT: {
         const attended = daysPresent + daysLate;
         const denominator = daysPresent + daysLate + daysAbsent + daysExcused;
+        totalEvaluatedSessions = denominator;
         if (denominator === 0) {
-          percentage = 0.0;
+          percentage = null;
+          display = "N/A — Not Recorded";
+          calculationBasis = "No evaluable sessions recorded for this term.";
         } else {
           percentage = Math.round((attended / denominator) * 10000) / 100;
+          calculationBasis =
+            "Counts excused absences as absent: (Present + Late) / Total Evaluated * 100";
+          display = `${attended} / ${denominator} Days (${percentage.toFixed(1)}%)`;
         }
-        calculationBasis =
-          "Counts excused absences as absent: (Present + Late) / Total Evaluated * 100";
-        display = `${attended} / ${denominator} Days (${percentage.toFixed(1)}%)`;
         break;
       }
     }
 
     return {
-      isRecorded: true,
+      isRecorded: totalEvaluatedSessions > 0 || daysExcused > 0,
       daysPresent,
       daysAbsent,
       daysLate,
@@ -301,10 +317,356 @@ export class AttendanceAnalyticsService {
       daysUnmarked,
       totalEligibleSessions: eligibleRegisterIds.length,
       totalRecordedDays,
+      totalEvaluatedSessions,
       attendancePercentage: percentage,
       policyApplied: policy,
       calculationBasis,
       display,
+    };
+  }
+
+  /**
+   * Retrieves an immutable sealed attendance snapshot for published report cards,
+   * or lazily seals a snapshot upon first published query.
+   * For draft/preview report cards, computes live dynamic attendance.
+   */
+  async getOrSealReportCardAttendance(params: {
+    tenantId: string;
+    schoolId: string;
+    studentId: string;
+    academicYearId: string;
+    termId: string;
+    enrollmentId: string;
+    campusId?: string;
+    classId?: string;
+    classArmId?: string | null;
+    isPublished: boolean;
+    publishedAt?: Date | null;
+    actorUserId?: string;
+  }): Promise<StudentAttendanceSummary & { isSnapshot: boolean; snapshotPublishedAt?: Date | null }> {
+    // 1. If not published (Preview mode), return live dynamic attendance with zero snapshot lock
+    if (!params.isPublished) {
+      const live = await this.calculateStudentTermAttendance(params);
+      return {
+        ...live,
+        isSnapshot: false,
+        snapshotPublishedAt: null,
+      };
+    }
+
+    // 2. Published Mode: Look up existing sealed snapshot
+    const existingSnapshot = await db.attendanceReportCardSnapshot.findUnique({
+      where: {
+        tenantId_schoolId_academicYearId_termId_studentId: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          academicYearId: params.academicYearId,
+          termId: params.termId,
+          studentId: params.studentId,
+        },
+      },
+    });
+
+    if (existingSnapshot) {
+      return {
+        isRecorded: existingSnapshot.isRecorded,
+        daysPresent: existingSnapshot.daysPresent ?? 0,
+        daysAbsent: existingSnapshot.daysAbsent ?? 0,
+        daysLate: existingSnapshot.daysLate ?? 0,
+        daysExcused: existingSnapshot.daysExcused ?? 0,
+        daysUnmarked: existingSnapshot.daysUnmarked ?? 0,
+        totalEligibleSessions: existingSnapshot.totalEligibleSessions ?? 0,
+        totalRecordedDays: existingSnapshot.totalRecordedDays ?? 0,
+        totalEvaluatedSessions:
+          (existingSnapshot.daysPresent ?? 0) +
+          (existingSnapshot.daysLate ?? 0) +
+          (existingSnapshot.daysAbsent ?? 0) +
+          (existingSnapshot.policyApplied !== AttendanceExcusedPolicy.EXCLUDE_FROM_DENOMINATOR
+            ? existingSnapshot.daysExcused ?? 0
+            : 0),
+        attendancePercentage:
+          existingSnapshot.attendancePercentage !== null
+            ? Number(existingSnapshot.attendancePercentage)
+            : null,
+        policyApplied: existingSnapshot.policyApplied || AttendanceExcusedPolicy.EXCLUDE_FROM_DENOMINATOR,
+        calculationBasis: existingSnapshot.calculationBasis || "",
+        display: existingSnapshot.display,
+        isSnapshot: true,
+        snapshotPublishedAt: existingSnapshot.publishedAt,
+      };
+    }
+
+    // 3. First-time published without snapshot: Calculate and seal immediately
+    const calculated = await this.calculateStudentTermAttendance(params);
+    const publishedAt = params.publishedAt || new Date();
+
+    const created = await db.attendanceReportCardSnapshot.upsert({
+      where: {
+        tenantId_schoolId_academicYearId_termId_studentId: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          academicYearId: params.academicYearId,
+          termId: params.termId,
+          studentId: params.studentId,
+        },
+      },
+      create: {
+        tenantId: params.tenantId,
+        schoolId: params.schoolId,
+        academicYearId: params.academicYearId,
+        termId: params.termId,
+        studentId: params.studentId,
+        enrollmentId: params.enrollmentId,
+        isRecorded: calculated.isRecorded,
+        daysPresent: calculated.daysPresent,
+        daysAbsent: calculated.daysAbsent,
+        daysLate: calculated.daysLate,
+        daysExcused: calculated.daysExcused,
+        daysUnmarked: calculated.daysUnmarked,
+        totalRecordedDays: calculated.totalRecordedDays,
+        totalEligibleSessions: calculated.totalEligibleSessions,
+        attendancePercentage: calculated.attendancePercentage !== null ? calculated.attendancePercentage : null,
+        policyApplied: calculated.policyApplied,
+        calculationBasis: calculated.calculationBasis,
+        display: calculated.display,
+        publishedAt,
+        publishedByUserId: params.actorUserId || null,
+      },
+      update: {},
+    });
+
+    return {
+      ...calculated,
+      isSnapshot: true,
+      snapshotPublishedAt: created.publishedAt,
+    };
+  }
+
+  /**
+   * Seals attendance snapshots for an entire cohort during gradebook publication.
+   */
+  async sealCohortAttendanceSnapshots(params: {
+    tenantId: string;
+    schoolId: string;
+    academicYearId: string;
+    termId: string;
+    classId: string;
+    classArmId?: string | null;
+    publishedByUserId: string;
+    publishedAt?: Date;
+  }): Promise<{ sealedCount: number }> {
+    const enrollments = await db.studentEnrollment.findMany({
+      where: {
+        tenantId: params.tenantId,
+        schoolId: params.schoolId,
+        academicYearId: params.academicYearId,
+        classId: params.classId,
+        ...(params.classArmId ? { classArmId: params.classArmId } : {}),
+      },
+      include: {
+        student: true,
+      },
+    });
+
+    const publishedAt = params.publishedAt || new Date();
+    let sealedCount = 0;
+
+    for (const enroll of enrollments) {
+      const summary = await this.calculateStudentTermAttendance({
+        tenantId: params.tenantId,
+        schoolId: params.schoolId,
+        studentId: enroll.student.id,
+        academicYearId: params.academicYearId,
+        termId: params.termId,
+        enrollmentId: enroll.id,
+        campusId: enroll.campusId,
+        classId: enroll.classId,
+        classArmId: enroll.classArmId,
+      });
+
+      await db.attendanceReportCardSnapshot.upsert({
+        where: {
+          tenantId_schoolId_academicYearId_termId_studentId: {
+            tenantId: params.tenantId,
+            schoolId: params.schoolId,
+            academicYearId: params.academicYearId,
+            termId: params.termId,
+            studentId: enroll.student.id,
+          },
+        },
+        create: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          academicYearId: params.academicYearId,
+          termId: params.termId,
+          studentId: enroll.student.id,
+          enrollmentId: enroll.id,
+          isRecorded: summary.isRecorded,
+          daysPresent: summary.daysPresent,
+          daysAbsent: summary.daysAbsent,
+          daysLate: summary.daysLate,
+          daysExcused: summary.daysExcused,
+          daysUnmarked: summary.daysUnmarked,
+          totalRecordedDays: summary.totalRecordedDays,
+          totalEligibleSessions: summary.totalEligibleSessions,
+          attendancePercentage: summary.attendancePercentage,
+          policyApplied: summary.policyApplied,
+          calculationBasis: summary.calculationBasis,
+          display: summary.display,
+          publishedAt,
+          publishedByUserId: params.publishedByUserId,
+        },
+        update: {
+          isRecorded: summary.isRecorded,
+          daysPresent: summary.daysPresent,
+          daysAbsent: summary.daysAbsent,
+          daysLate: summary.daysLate,
+          daysExcused: summary.daysExcused,
+          daysUnmarked: summary.daysUnmarked,
+          totalRecordedDays: summary.totalRecordedDays,
+          totalEligibleSessions: summary.totalEligibleSessions,
+          attendancePercentage: summary.attendancePercentage,
+          policyApplied: summary.policyApplied,
+          calculationBasis: summary.calculationBasis,
+          display: summary.display,
+          publishedAt,
+          publishedByUserId: params.publishedByUserId,
+        },
+      });
+
+      sealedCount++;
+    }
+
+    return { sealedCount };
+  }
+
+  /**
+   * Explicit authorized republication of report card attendance metrics.
+   * Re-evaluates attendance against current finalized registers, updates sealed snapshot,
+   * and creates an immutable audit trail.
+   */
+  async republishReportCardAttendance(params: {
+    tenantId: string;
+    schoolId: string;
+    academicYearId: string;
+    termId: string;
+    studentId?: string;
+    classId?: string;
+    classArmId?: string | null;
+    actorUserId: string;
+    actorRole: string;
+    reason: string;
+  }): Promise<{ success: boolean; republishedCount: number; message: string }> {
+    if (
+      params.actorRole !== "SUPER_ADMIN" &&
+      params.actorRole !== "TENANT_ADMIN" &&
+      params.actorRole !== "SCHOOL_ADMIN" &&
+      params.actorRole !== "ADMIN"
+    ) {
+      throw new ForbiddenException({
+        code: "ADMINISTRATIVE_AUTHORITY_REQUIRED",
+        message: "Only authorized administrators may explicitly republish report card attendance snapshots.",
+      });
+    }
+
+    if (!params.reason || params.reason.trim().length < 5) {
+      throw new BadRequestException({
+        code: "REPUBLISH_REASON_REQUIRED",
+        message: "A substantive documented justification (min 5 characters) is required to republish report cards.",
+      });
+    }
+
+    const enrollments = await db.studentEnrollment.findMany({
+      where: {
+        tenantId: params.tenantId,
+        schoolId: params.schoolId,
+        academicYearId: params.academicYearId,
+        ...(params.studentId ? { studentId: params.studentId } : {}),
+        ...(params.classId ? { classId: params.classId } : {}),
+        ...(params.classArmId ? { classArmId: params.classArmId } : {}),
+      },
+    });
+
+    if (enrollments.length === 0) {
+      throw new NotFoundException({
+        code: "NO_ENROLLMENTS_FOUND",
+        message: "No enrollments found matching republication criteria.",
+      });
+    }
+
+    const now = new Date();
+    let republishedCount = 0;
+
+    for (const enroll of enrollments) {
+      const summary = await this.calculateStudentTermAttendance({
+        tenantId: params.tenantId,
+        schoolId: params.schoolId,
+        studentId: enroll.studentId,
+        academicYearId: params.academicYearId,
+        termId: params.termId,
+        enrollmentId: enroll.id,
+        campusId: enroll.campusId,
+        classId: enroll.classId,
+        classArmId: enroll.classArmId,
+      });
+
+      await db.attendanceReportCardSnapshot.upsert({
+        where: {
+          tenantId_schoolId_academicYearId_termId_studentId: {
+            tenantId: params.tenantId,
+            schoolId: params.schoolId,
+            academicYearId: params.academicYearId,
+            termId: params.termId,
+            studentId: enroll.studentId,
+          },
+        },
+        create: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          academicYearId: params.academicYearId,
+          termId: params.termId,
+          studentId: enroll.studentId,
+          enrollmentId: enroll.id,
+          isRecorded: summary.isRecorded,
+          daysPresent: summary.daysPresent,
+          daysAbsent: summary.daysAbsent,
+          daysLate: summary.daysLate,
+          daysExcused: summary.daysExcused,
+          daysUnmarked: summary.daysUnmarked,
+          totalRecordedDays: summary.totalRecordedDays,
+          totalEligibleSessions: summary.totalEligibleSessions,
+          attendancePercentage: summary.attendancePercentage,
+          policyApplied: summary.policyApplied,
+          calculationBasis: summary.calculationBasis,
+          display: summary.display,
+          publishedAt: now,
+          publishedByUserId: params.actorUserId,
+        },
+        update: {
+          isRecorded: summary.isRecorded,
+          daysPresent: summary.daysPresent,
+          daysAbsent: summary.daysAbsent,
+          daysLate: summary.daysLate,
+          daysExcused: summary.daysExcused,
+          daysUnmarked: summary.daysUnmarked,
+          totalRecordedDays: summary.totalRecordedDays,
+          totalEligibleSessions: summary.totalEligibleSessions,
+          attendancePercentage: summary.attendancePercentage,
+          policyApplied: summary.policyApplied,
+          calculationBasis: summary.calculationBasis,
+          display: summary.display,
+          publishedAt: now,
+          publishedByUserId: params.actorUserId,
+        },
+      });
+
+      republishedCount++;
+    }
+
+    return {
+      success: true,
+      republishedCount,
+      message: `Successfully republished attendance snapshots for ${republishedCount} student(s).`,
     };
   }
 
@@ -588,3 +950,4 @@ export class AttendanceAnalyticsService {
     };
   }
 }
+

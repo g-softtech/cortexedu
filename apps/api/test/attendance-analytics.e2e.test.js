@@ -141,6 +141,13 @@ async function runTests() {
       }
     });
 
+    serverProcess.stdout.on('data', (chunk) => {
+      const msg = chunk.toString();
+      if (msg.includes('Error') || msg.includes('error') || msg.includes('ReportCardService')) {
+        console.log('[SERVER LOG]', msg);
+      }
+    });
+
     const start = Date.now();
     while (Date.now() - start < 15000) {
       const status = await queryApiDatabaseIdentity();
@@ -530,8 +537,8 @@ async function runTests() {
         totalScore: 82.0,
         letterGrade: 'A1',
         remark: 'Distinction',
-        status: ResultStatus.PUBLISHED,
-        publishedAt: new Date(),
+        status: ResultStatus.APPROVED,
+        publishedAt: null,
         classRank: 1,
         armRank: 1,
       },
@@ -671,17 +678,20 @@ async function runTests() {
       const regId = createRes.data?.data?.id;
       if (!regId) throw new Error(`Failed to create register on ${dateStr}`);
 
-      await makeRequest(
+      const finRes = await makeRequest(
         'PATCH',
         `/api/v1/attendance/registers/${regId}/finalize`,
         { schoolId: schoolA.id },
         adminToken
       );
+      if (finRes.status !== 200) {
+        throw new Error(`Failed to finalize register on ${dateStr}: ${JSON.stringify(finRes.data)}`);
+      }
       return regId;
     }
 
     // Register 1: 2026-10-01
-    await createAndFinalizeRegister('2026-10-01', term1.id, [
+    const reg1Id = await createAndFinalizeRegister('2026-10-01', term1.id, [
       { studentId: student1.id, enrollmentId: enroll1.id, status: 'PRESENT' },
       { studentId: student2.id, enrollmentId: enroll2.id, status: 'PRESENT' },
       { studentId: studentTransferred.id, enrollmentId: enrollTransferred.id, status: 'PRESENT' },
@@ -973,6 +983,20 @@ async function runTests() {
         adminToken
       );
 
+      // Publish academic results so report card transitions from PREVIEW to PUBLISHED and attendance seals
+      await prisma.subjectResult.updateMany({
+        where: {
+          tenantId: tenant.id,
+          schoolId: schoolA.id,
+          academicYearId: academicYear.id,
+          termId: term1.id,
+        },
+        data: {
+          status: ResultStatus.PUBLISHED,
+          publishedAt: new Date(),
+        },
+      });
+
       const resReportCard = await makeRequest(
         'GET',
         `/api/v1/academics/report-cards/student/${student1.id}?schoolId=${schoolA.id}&academicYearId=${academicYear.id}&termId=${term1.id}`,
@@ -1060,7 +1084,332 @@ async function runTests() {
     }
 
     // -------------------------------------------------------------
-    // TEST 10: Baseline Local Database Safety Check
+    // TEST 10A: Historical Published Report-Card Stability Under Policy Change
+    // Changing the school attendance policy must NOT alter sealed published report cards!
+    // -------------------------------------------------------------
+    {
+      // Admin changes policy from EXCLUDE_FROM_DENOMINATOR to COUNT_AS_PRESENT
+      await makeRequest(
+        'PUT',
+        '/api/v1/attendance/policy',
+        { schoolId: schoolA.id, excusedPolicy: 'COUNT_AS_PRESENT' },
+        adminToken
+      );
+
+      // Query published report card for Student 1
+      const resPostPolicyRC = await makeRequest(
+        'GET',
+        `/api/v1/academics/report-cards/student/${student1.id}?schoolId=${schoolA.id}&academicYearId=${academicYear.id}&termId=${term1.id}`,
+        null,
+        adminToken
+      );
+
+      const att = resPostPolicyRC.data?.data?.attendance;
+      reportResult(
+        'TEST 10A: Historical published report card remains stable when school excused-absence policy changes',
+        resPostPolicyRC.status === 200 &&
+          att?.attendancePercentage === 75.0 &&
+          att?.policyApplied === 'EXCLUDE_FROM_DENOMINATOR' &&
+          att?.display === '3 / 4 Net Days (75.0%)',
+        `Current Att: ${JSON.stringify(att)}`
+      );
+    }
+
+    // -------------------------------------------------------------
+    // TEST 10B: Historical Published Report-Card Stability Under Register Reopening
+    // Reopening a register must NOT alter previously published report cards!
+    // -------------------------------------------------------------
+    {
+      const reopenRes = await makeRequest(
+        'POST',
+        `/api/v1/attendance/registers/${reg1Id}/reopen`,
+        { schoolId: schoolA.id, reopenReason: 'Auditing October 1 attendance entries' },
+        adminToken
+      );
+      assert.strictEqual(reopenRes.status, 200, 'Admin can reopen register');
+
+      // Query published report card for Student 1
+      const resPostReopenRC = await makeRequest(
+        'GET',
+        `/api/v1/academics/report-cards/student/${student1.id}?schoolId=${schoolA.id}&academicYearId=${academicYear.id}&termId=${term1.id}`,
+        null,
+        adminToken
+      );
+
+      const att = resPostReopenRC.data?.data?.attendance;
+      reportResult(
+        'TEST 10B: Historical published report card remains stable when an attendance register is reopened',
+        resPostReopenRC.status === 200 &&
+          att?.attendancePercentage === 75.0 &&
+          att?.daysPresent === 2 &&
+          att?.display === '3 / 4 Net Days (75.0%)',
+        `Post-reopen Att: ${JSON.stringify(att)}`
+      );
+    }
+
+    // -------------------------------------------------------------
+    // TEST 10C: Historical Published Report-Card Stability Under Subsequent Record Editing
+    // Editing attendance records in a reopened register must NOT corrupt published report cards!
+    // -------------------------------------------------------------
+    {
+      // In reopened register 1, modify Student 1 from PRESENT to ABSENT
+      const editRes = await makeRequest(
+        'POST',
+        '/api/v1/attendance/registers/bulk',
+        {
+          schoolId: schoolA.id,
+          academicYearId: academicYear.id,
+          termId: term1.id,
+          classId: classSS2.id,
+          classArmId: armDiamond.id,
+          campusId: campus1.id,
+          date: '2026-10-01',
+          records: [
+            { studentId: student1.id, enrollmentId: enroll1.id, status: 'ABSENT' },
+            { studentId: student2.id, enrollmentId: enroll2.id, status: 'PRESENT' },
+            { studentId: studentTransferred.id, enrollmentId: enrollTransferred.id, status: 'PRESENT' },
+          ],
+        },
+        adminToken
+      );
+      assert.strictEqual(editRes.status, 200, 'Record edit in reopened register accepted');
+
+      // Query published report card for Student 1
+      const resPostEditRC = await makeRequest(
+        'GET',
+        `/api/v1/academics/report-cards/student/${student1.id}?schoolId=${schoolA.id}&academicYearId=${academicYear.id}&termId=${term1.id}`,
+        null,
+        adminToken
+      );
+
+      const att = resPostEditRC.data?.data?.attendance;
+      reportResult(
+        'TEST 10C: Historical published report card remains stable when attendance records are subsequent edited',
+        resPostEditRC.status === 200 &&
+          att?.attendancePercentage === 75.0 &&
+          att?.daysPresent === 2 &&
+          att?.display === '3 / 4 Net Days (75.0%)',
+        `Post-edit Att: ${JSON.stringify(att)}`
+      );
+    }
+
+    // -------------------------------------------------------------
+    // TEST 10D: Historical Published Report-Card Stability Under Subsequent Register Finalization
+    // Finalizing a new register for the term must NOT retroactively alter published report cards!
+    // -------------------------------------------------------------
+    {
+      // Finalize reg1Id again
+      await makeRequest('PATCH', `/api/v1/attendance/registers/${reg1Id}/finalize`, { schoolId: schoolA.id }, adminToken);
+
+      // Create and finalize a brand new register on 2026-11-06
+      const regPostPubId = await createAndFinalizeRegister('2026-11-06', term1.id, [
+        { studentId: student1.id, enrollmentId: enroll1.id, status: 'PRESENT' },
+        { studentId: student2.id, enrollmentId: enroll2.id, status: 'PRESENT' },
+      ]);
+      assert.ok(regPostPubId, 'New register created after report card publication');
+
+      // Query published report card for Student 1
+      const resPostNewRegRC = await makeRequest(
+        'GET',
+        `/api/v1/academics/report-cards/student/${student1.id}?schoolId=${schoolA.id}&academicYearId=${academicYear.id}&termId=${term1.id}`,
+        null,
+        adminToken
+      );
+
+      const att = resPostNewRegRC.data?.data?.attendance;
+      reportResult(
+        'TEST 10D: Historical published report card remains stable when a new register is finalized after publication',
+        resPostNewRegRC.status === 200 &&
+          att?.totalRecordedDays === 5 &&
+          att?.attendancePercentage === 75.0 &&
+          att?.display === '3 / 4 Net Days (75.0%)',
+        `Post-new-reg Att: ${JSON.stringify(att)}`
+      );
+    }
+
+    // -------------------------------------------------------------
+    // TEST 10E: Explicit Authorized Republication Workflow & Gating
+    // Republication requires admin authority and substantive reason, and updates the sealed snapshot
+    // -------------------------------------------------------------
+    {
+      // Teacher denied republication with HTTP 403
+      const teacherRepublishRes = await makeRequest(
+        'POST',
+        '/api/v1/academics/report-cards/republish',
+        {
+          schoolId: schoolA.id,
+          academicYearId: academicYear.id,
+          termId: term1.id,
+          studentId: student1.id,
+          reason: 'Teacher attempting republication',
+        },
+        teacherToken
+      );
+      assert.strictEqual(teacherRepublishRes.status, 403, 'Teacher denied republication');
+
+      // Admin with short reason (< 5 chars) rejected with HTTP 400
+      const shortReasonRes = await makeRequest(
+        'POST',
+        '/api/v1/academics/report-cards/republish',
+        {
+          schoolId: schoolA.id,
+          academicYearId: academicYear.id,
+          termId: term1.id,
+          studentId: student1.id,
+          reason: 'fix',
+        },
+        adminToken
+      );
+      assert.strictEqual(shortReasonRes.status, 400, 'Admin short reason rejected');
+
+      // Admin with valid reason republishes successfully
+      const adminRepublishRes = await makeRequest(
+        'POST',
+        '/api/v1/academics/report-cards/republish',
+        {
+          schoolId: schoolA.id,
+          academicYearId: academicYear.id,
+          termId: term1.id,
+          studentId: student1.id,
+          reason: 'Authorized administrative recalculation following register audits',
+        },
+        adminToken
+      );
+      assert.strictEqual(adminRepublishRes.status, 200, 'Admin can republish report cards');
+
+      // Query published report card for Student 1
+      const resAfterRepublishRC = await makeRequest(
+        'GET',
+        `/api/v1/academics/report-cards/student/${student1.id}?schoolId=${schoolA.id}&academicYearId=${academicYear.id}&termId=${term1.id}`,
+        null,
+        adminToken
+      );
+
+      const att = resAfterRepublishRC.data?.data?.attendance;
+      reportResult(
+        'TEST 10E: Explicit authorized republication updates sealed snapshot with documented justification',
+        resAfterRepublishRC.status === 200 &&
+          att?.totalRecordedDays === 6 &&
+          att?.policyApplied === 'COUNT_AS_PRESENT',
+        `After republish Att: ${JSON.stringify(att)}`
+      );
+    }
+
+    // -------------------------------------------------------------
+    // TEST 11: Semantics: All-Excused Days Under EXCLUDE_FROM_DENOMINATOR
+    // Denominator = 0 must return null percentage, NOT 100%, NOT 0%, NOT NaN
+    // -------------------------------------------------------------
+    {
+      // Provision StudentAllExcused
+      const studentExcusedUser = await prisma.user.create({
+        data: {
+          email: `student.excused.${suffix}@apex.test`,
+          passwordHash: '$2b$10$abcdefghijklmnopqrstuvwxyz0123456789ABCDEF',
+          firstName: 'Fatima',
+          lastName: 'AllExcused',
+        },
+      });
+
+      const studentAllExcused = await prisma.student.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: schoolA.id,
+          studentNumber: `STU/EXC/${suffix}`.slice(0, 16),
+          firstName: 'Fatima',
+          lastName: 'AllExcused',
+          gender: 'FEMALE',
+        },
+      });
+
+      const enrollAllExcused = await prisma.studentEnrollment.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: schoolA.id,
+          studentId: studentAllExcused.id,
+          academicYearId: academicYear.id,
+          classId: classSS2.id,
+          classArmId: armDiamond.id,
+          campusId: campus1.id,
+          enrollmentDate: new Date('2026-10-01'),
+          status: EnrollmentStatus.ACTIVE,
+        },
+      });
+
+      // Reset policy to EXCLUDE_FROM_DENOMINATOR
+      await makeRequest(
+        'PUT',
+        '/api/v1/attendance/policy',
+        { schoolId: schoolA.id, excusedPolicy: 'EXCLUDE_FROM_DENOMINATOR' },
+        adminToken
+      );
+
+      // Create separate term 3 with 2 registers where Fatima is EXCUSED both days
+      const term3 = await prisma.academicTerm.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: schoolA.id,
+          academicYearId: academicYear.id,
+          name: `Third Term ${suffix}`,
+          code: `T3_${suffix}`.slice(0, 16),
+          startDate: new Date('2027-05-01'),
+          endDate: new Date('2027-07-31'),
+        },
+      });
+
+      await createAndFinalizeRegister('2027-05-05', term3.id, [
+        { studentId: student1.id, enrollmentId: enroll1.id, status: 'PRESENT' },
+        { studentId: student2.id, enrollmentId: enroll2.id, status: 'PRESENT' },
+        { studentId: studentAllExcused.id, enrollmentId: enrollAllExcused.id, status: 'EXCUSED', excuseReason: 'Hospitalization' },
+      ]);
+      await createAndFinalizeRegister('2027-05-06', term3.id, [
+        { studentId: student1.id, enrollmentId: enroll1.id, status: 'PRESENT' },
+        { studentId: student2.id, enrollmentId: enroll2.id, status: 'PRESENT' },
+        { studentId: studentAllExcused.id, enrollmentId: enrollAllExcused.id, status: 'EXCUSED', excuseReason: 'Convalescence' },
+      ]);
+
+      const resAllExcused = await makeRequest(
+        'GET',
+        `/api/v1/attendance/summary/student/${studentAllExcused.id}?schoolId=${schoolA.id}&academicYearId=${academicYear.id}&termId=${term3.id}`,
+        null,
+        adminToken
+      );
+
+      const s = resAllExcused.data?.data;
+      reportResult(
+        'TEST 11: All-excused days under EXCLUDE_FROM_DENOMINATOR returns null percentage and non-misleading display',
+        resAllExcused.status === 200 &&
+          s?.attendancePercentage === null &&
+          s?.daysExcused === 2 &&
+          s?.daysPresent === 0 &&
+          s?.daysAbsent === 0 &&
+          s?.totalEvaluatedSessions === 0 &&
+          s?.display === 'N/A — All Excused (0 Evaluable Days)',
+        `All-excused summary: ${JSON.stringify(s)}`
+      );
+    }
+
+    // -------------------------------------------------------------
+    // TEST 12: Multi-Campus Isolation
+    // Campus A1 finalized registers do NOT bleed into Campus A2 cohort analytics
+    // -------------------------------------------------------------
+    {
+      const resCampus2 = await makeRequest(
+        'GET',
+        `/api/v1/attendance/summary/cohort?schoolId=${schoolA.id}&academicYearId=${academicYear.id}&termId=${term1.id}&classId=${classSS2.id}&campusId=${campus2.id}`,
+        null,
+        adminToken
+      );
+
+      const c2 = resCampus2.data?.data;
+      reportResult(
+        'TEST 12: Multi-campus isolation: Campus A2 query contains zero Campus A1 finalized registers',
+        resCampus2.status === 200 && c2?.totalFinalizedRegisters === 0,
+        `Campus A2 registers count: ${c2?.totalFinalizedRegisters}`
+      );
+    }
+
+    // -------------------------------------------------------------
+    // TEST 13: Baseline Local Database Safety Check
     // -------------------------------------------------------------
     {
       const devPrisma = new PrismaClient({
@@ -1074,7 +1423,7 @@ async function runTests() {
       );
 
       reportResult(
-        'TEST 10: Baseline local database schoolos_v2_dev remains strictly frozen at exactly 21 tables',
+        'TEST 13: Baseline local database schoolos_v2_dev remains strictly frozen at exactly 21 tables',
         tCount.count === 21,
         `Table count in schoolos_v2_dev: ${tCount.count}`
       );
@@ -1087,6 +1436,7 @@ async function runTests() {
     // -------------------------------------------------------------
     console.log('\n[TEARDOWN] Cleaning up test fixtures...');
     await prisma.$executeRawUnsafe('TRUNCATE TABLE "att_audit_logs" CASCADE;');
+    await prisma.attendanceReportCardSnapshot.deleteMany({ where: { tenantId: tenant.id } });
     await prisma.attendanceRecord.deleteMany({ where: { tenantId: tenant.id } });
     await prisma.attendanceRegister.deleteMany({ where: { tenantId: tenant.id } });
     await prisma.attendanceSchoolPolicy.deleteMany({ where: { tenantId: tenant.id } });

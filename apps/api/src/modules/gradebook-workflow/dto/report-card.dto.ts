@@ -36,3 +36,32 @@ export class GetCohortReportCardsDto {
   classArmId?: string;
 }
 
+export class RepublishReportCardDto {
+  @IsNotEmpty({ message: "schoolId is required." })
+  @IsUUID()
+  schoolId!: string;
+
+  @IsNotEmpty({ message: "academicYearId is required." })
+  @IsUUID()
+  academicYearId!: string;
+
+  @IsNotEmpty({ message: "termId is required." })
+  @IsUUID()
+  termId!: string;
+
+  @IsOptional()
+  @IsUUID()
+  studentId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  classId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  classArmId?: string;
+
+  @IsNotEmpty({ message: "reason is required." })
+  reason!: string;
+}
+

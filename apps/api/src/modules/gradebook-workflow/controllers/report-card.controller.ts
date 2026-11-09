@@ -1,6 +1,10 @@
 import {
   Controller,
   Get,
+  Post,
+  Body,
+  HttpCode,
+  HttpStatus,
   Param,
   Query,
   Req,
@@ -8,7 +12,7 @@ import {
 } from "@nestjs/common";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { ReportCardService } from "../services/report-card.service.js";
-import { GetStudentReportCardDto, GetCohortReportCardsDto } from "../dto/report-card.dto.js";
+import { GetStudentReportCardDto, GetCohortReportCardsDto, RepublishReportCardDto } from "../dto/report-card.dto.js";
 
 @Controller("api/v1/academics/report-cards")
 @UseGuards(JwtAuthGuard)
@@ -50,6 +54,16 @@ export class ReportCardController {
       req.user,
       schoolId
     );
+    return { success: true, data };
+  }
+
+  @Post("republish")
+  @HttpCode(HttpStatus.OK)
+  async republishReportCard(
+    @Req() req: any,
+    @Body() dto: RepublishReportCardDto
+  ) {
+    const data = await this.reportCardService.republishReportCard(req.user, dto);
     return { success: true, data };
   }
 }

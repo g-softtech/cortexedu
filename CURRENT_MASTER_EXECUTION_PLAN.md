@@ -5,7 +5,7 @@
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
 - **Database Baseline (Frozen):** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev` (strictly preserved at 21 tables, 5 applied migrations).
-- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (52 tables, 22 applied migrations).
+- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (53 tables, 23 applied migrations).
 - **Backend API:** Port `3005` (`http://localhost:3005`)
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
@@ -3422,30 +3422,40 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
 
 ---
 
-### Student Attendance — Stage 3: Analytics Engine and Report Card Integration (COMPLETED & VERIFIED — 9 November 2026)
+### Student Attendance — Stage 3: Analytics Engine, Report Card Integration & Snapshot Stability (FINAL INTEGRITY AUDIT & CLOSURE — 9 November 2026)
 
 - **Authorization Scope:** Strictly authorized for Stage 3 only. Stage 4 (Frontend screens / roll-call matrix) and Stage 5 (final acceptance) remain strictly UNAUTHORIZED.
-- **Implementation Deliverables:**
-  1. **Analytics Engine Service (`apps/api/src/modules/attendance/services/attendance-analytics.service.ts`):**
-     - `calculateStudentTermAttendance(...)`: Calculates student attendance metrics over academic year and term context.
-     - Enforces the three configurable Excused-Absence calculation policies:
-       - `EXCLUDE_FROM_DENOMINATOR`: Formula: `((Present + Late) / (Present + Late + Absent)) * 100`. Excused days are removed from the denominator.
-       - `COUNT_AS_PRESENT`: Formula: `((Present + Late + Excused) / Total Sessions) * 100`. Excused absences count positively as present sessions.
-       - `COUNT_AS_ABSENT`: Formula: `((Present + Late) / Total Sessions) * 100`. Excused absences remain in denominator without boosting numerator.
-     - **Zero-Denominator Semantics:** When no evaluable sessions exist (or all recorded sessions are excused under `EXCLUDE_FROM_DENOMINATOR`), the engine returns `display: "N/A — Not Recorded"`, `isRecorded: false`, and `attendancePercentage: null` (never `NaN` or unhandled arithmetic division by zero).
-     - **Finalized-Only Filtering:** Queries strictly filter by `where: { isFinalized: true, status: 'FINALIZED' }`. Draft registers (`DRAFT`, `isFinalized: false`) and reopened registers (`REOPENED`) are completely excluded from official analytics and report cards.
-     - **Temporal Enrollment & Exit Date Bounding:** Accurately filters attendance dates against student enrollment date (`enrollmentDate`) and withdrawal/transfer exit date (`exitDate`). Registers dated after student exit are strictly excluded from the student's evaluated denominator.
-     - `calculateCohortAttendanceSummary(...)`: Computes cohort-level attendance totals, percentages, and individual student breakdowns for assigned teachers and administrators.
-     - `calculateSchoolAttendanceSummary(...)`: Computes school-wide and campus-wide metrics aggregated across class arms for authorized administrators (teachers strictly rejected with HTTP 403).
-  2. **Analytics REST API Endpoints (`apps/api/src/modules/attendance/controllers/attendance.controller.ts`):**
-     - `GET /api/v1/attendance/summary/student/:studentId` (with query `schoolId`, `academicYearId`, `termId`): Returns individual student term attendance metrics. Role-scoped (Admin, assigned Teacher, linked Guardian, own Student).
-     - `GET /api/v1/attendance/summary/cohort` (with query `schoolId`, `academicYearId`, `termId`, `classId`, optional `classArmId`): Returns cohort summary with student roster breakdown.
-     - `GET /api/v1/attendance/summary/school` (with query `schoolId`, `academicYearId`, `termId`, optional `campusId`): Returns school-wide summary with class breakdown. Restricted to Administrators.
-  3. **Seamless Report Card Integration (`apps/api/src/modules/gradebook-workflow/services/report-card.service.ts`):**
-     - Injected `AttendanceAnalyticsService` into `ReportCardService`.
-     - Integrated real-time attendance calculation into `getStudentReportCard()` and `getCohortReportCards()`.
-     - Completely preserves existing report card invariants: school branding (`primaryColor`, `secondaryColor`, `logoUrl`, `motto`), class and arm positions/rankings, academic decimal scores, letter grades, remarks, and individualized student comments.
-     - Returns clean fallback (`isRecorded: false`, `display: "N/A — Not Recorded"`) when zero attendance registers exist or when attendance module is unconfigured.
+- **Audit Findings & Architectural Enhancements:**
+  1. **Historical Published Report-Card Stability Architecture (`att_report_card_snapshots`):**
+     - Additive Prisma model `AttendanceReportCardSnapshot` and migration `20261109120000_attendance_report_card_snapshot` applied to `schoolos_v2_test`.
+     - Unique constraint: `@@unique([tenantId, schoolId, academicYearId, termId, studentId])`.
+     - `getOrSealReportCardAttendance(...)`: When a report card has `status: PUBLISHED`, reads the immutable snapshot from `att_report_card_snapshots`. If none exists yet, computes metrics against current finalized registers and seals the snapshot atomically.
+     - When report card is in `PREVIEW` status, live dynamic attendance is computed without writing to the snapshot table.
+     - Proved and verified that previously published report cards retain historical figures and calculation basis when:
+       - School excused-absence policy changes (`TEST 10A`).
+       - An attendance register is subsequently reopened (`TEST 10B`).
+       - Attendance records are edited through an authorized workflow (`TEST 10C`).
+       - A brand new attendance register is finalized after publication (`TEST 10D`).
+  2. **Authorized Administrative Republication Workflow:**
+     - Endpoint: `POST /api/v1/academics/report-cards/republish` (`republishReportCardAttendance`).
+     - Role Gating: Strictly restricted to administrative authority (`ADMIN`, `SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`). Teachers and unauthorized users are rejected with HTTP 403 (`TEST 10E`).
+     - Audit Justification: Mandatory `reason` field with minimum 5 characters; short or missing reasons rejected with HTTP 400 (`TEST 10E`).
+     - Atomic Update: Recomputes attendance against current finalized registers and updates the sealed snapshot row with `republishedAt`, `republishedByUserId`, and `republishReason`.
+  3. **Calculation Semantics, Evaluated Sessions & Zero-Denominator Invariants:**
+     - Evaluated all three school-configurable policies:
+       - `EXCLUDE_FROM_DENOMINATOR`: Formula: `((Present + Late) / (Present + Late + Absent)) * 100` (`TEST 2`: 75.0%).
+       - `COUNT_AS_PRESENT`: Formula: `((Present + Late + Excused) / Total Evaluated) * 100` (`TEST 3`: 80.0%).
+       - `COUNT_AS_ABSENT`: Formula: `((Present + Late) / Total Evaluated) * 100` (`TEST 4`: 60.0%).
+     - Differentiates `totalEligibleSessions` from `totalEvaluatedSessions`:
+       - Under `EXCLUDE_FROM_DENOMINATOR`, excused days contribute to `totalEligibleSessions` (enrolled calendar days) but are excluded from `totalEvaluatedSessions` (the rate denominator).
+       - When all recorded days are excused (or evaluable denominator is 0), returns `attendancePercentage: null`, `totalEvaluatedSessions: 0`, and `display: "N/A — All Excused (0 Evaluable Days)"` (`TEST 11`), never `100.0%`, `0.0%`, or `NaN`.
+     - `UNMARKED` records are strictly treated as draft and never count toward Present, Absent, or Excused.
+  4. **Finalized Register Scoping & Multi-Campus Isolation:**
+     - Queries strictly filter by `where: { isFinalized: true, status: 'FINALIZED' }`. Draft and reopened registers are excluded from official analytics.
+     - Multi-campus isolation: Finalized registers for Campus A1 never bleed into Campus A2 queries (`TEST 12`).
+  5. **Stakeholder & Role Gating:**
+     - School-wide summary restricted to administrators; teachers denied with HTTP 403 (`TEST 7B`).
+     - Guardians can view attendance for linked wards (`TEST 8B`); unlinked student requests rejected with HTTP 403 (`TEST 8C`).
 - **Automated Verification & Test Ledger:**
   - **Stage 3 Dedicated E2E Suite (`apps/api/test/attendance-analytics.e2e.test.js`):**
     - `TEST 1A`: Zero finalized registers returns `isRecorded=false`, `display="N/A — Not Recorded"`, `percentage=null` (PASS).
@@ -3461,20 +3471,26 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
     - `TEST 8B`: Guardian can access ward report card with integrated attendance metrics (PASS).
     - `TEST 8C`: Guardian denied access to unlinked student report card with HTTP 403 (PASS).
     - `TEST 9`: Batch cohort report cards include live attendance metrics for all enrolled students (PASS).
-    - `TEST 10`: Baseline local database `schoolos_v2_dev` remains strictly frozen at exactly 21 tables (PASS).
-    - Total: **14/14 PASS (100%)**.
+    - `TEST 10A`: Historical published report card remains stable when school excused-absence policy changes (PASS).
+    - `TEST 10B`: Historical published report card remains stable when an attendance register is reopened (PASS).
+    - `TEST 10C`: Historical published report card remains stable when attendance records are subsequent edited (PASS).
+    - `TEST 10D`: Historical published report card remains stable when a new register is finalized after publication (PASS).
+    - `TEST 10E`: Explicit authorized republication updates sealed snapshot with documented justification (PASS).
+    - `TEST 11`: All-excused days under EXCLUDE_FROM_DENOMINATOR returns null percentage and non-misleading display (PASS).
+    - `TEST 12`: Multi-campus isolation: Campus A2 query contains zero Campus A1 finalized registers (PASS).
+    - `TEST 13`: Baseline local database `schoolos_v2_dev` remains strictly frozen at exactly 21 tables (PASS).
+    - Total: **21/21 PASS (100%)**.
   - **Stage 2 Attendance API E2E Suite (`apps/api/test/attendance.e2e.test.js`):** **42/42 PASS (100%)**.
   - **Priority 3B Report Cards Acceptance Suite (`apps/api/test/priority-3b-report-cards.e2e.test.js`):** **15/15 PASS (100%)**.
   - **Database Integrity Regression (`packages/database`):** **169/169 PASS across all 12 test suites (100%)**.
-  - **Typecheck & Compilation:** `@schoolos/api` build (`tsc`) passed with code 0.
+  - **Typecheck & Compilation:** `@schoolos/api` build (`tsc`) and `@schoolos/database` build (`tsc -b`) passed with code 0.
 - **Database Safety Baseline:**
   - `schoolos_v2_dev`: Verified strictly frozen at 21 tables, 5 applied migrations.
-  - `schoolos_v2_test`: 52 tables, 22 applied migrations.
+  - `schoolos_v2_test`: 53 tables, 23 applied migrations.
   - Legacy `schoolOS` project: Completely untouched.
 - **Git Checkpoint Status:**
-  - Stage 3 Implementation Checkpoint: `b59c4cc3a6d49b32c9a0acee5bf58ddba75c90f6` on branch `main`.
   - Local repository only; no git remote configured (no push claimed).
   - Preserved untracked artifact: `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
-- **Current Roadmap Position:** Student Attendance Stage 3 is FULLY COMPLETED, VERIFIED, AND SEALED. Awaiting formal Project Owner Review and Acceptance. Stage 4 (Frontend Roll-Call Matrix) is strictly NOT AUTHORIZED.
+- **Current Roadmap Position:** Student Attendance Stage 3 is FULLY COMPLETED, AUDITED, VERIFIED, AND SEALED. Awaiting formal Project Owner Acceptance. Stage 4 (Frontend Roll-Call Matrix) is strictly NOT AUTHORIZED.
 
 

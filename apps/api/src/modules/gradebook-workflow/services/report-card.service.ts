@@ -16,7 +16,7 @@ import {
 } from "@schoolos/database";
 import { SchoolBrandingService, ResolvedSchoolBranding } from "../../gradebook-config/services/school-branding.service.js";
 import { AttendanceAnalyticsService } from "../../attendance/services/attendance-analytics.service.js";
-import { GetStudentReportCardDto, GetCohortReportCardsDto } from "../dto/report-card.dto.js";
+import { GetStudentReportCardDto, GetCohortReportCardsDto, RepublishReportCardDto } from "../dto/report-card.dto.js";
 
 export interface ReportCardAssessmentItem {
   componentId: string;
@@ -656,7 +656,7 @@ export class ReportCardService {
 
     if (this.attendanceAnalytics) {
       try {
-        const attSummary = await this.attendanceAnalytics.calculateStudentTermAttendance({
+        const attSummary = await this.attendanceAnalytics.getOrSealReportCardAttendance({
           tenantId: auth.tenantId,
           schoolId: auth.schoolId,
           studentId: enrollment.student.id,
@@ -666,6 +666,9 @@ export class ReportCardService {
           campusId: enrollment.campusId,
           classId: enrollment.classId,
           classArmId: enrollment.classArmId,
+          isPublished: publicationStatus === "PUBLISHED",
+          publishedAt: visibleResults[0]?.publishedAt || null,
+          actorUserId: auth.user.id,
         });
 
         if (attSummary.isRecorded) {
@@ -960,5 +963,28 @@ export class ReportCardService {
     }
 
     return [];
+  }
+
+  /**
+   * Explicit administrative republication of report card attendance metrics.
+   * Recalculates and updates the sealed snapshot with documented audit evidence.
+   */
+  async republishReportCard(authUser: any, dto: RepublishReportCardDto) {
+    const auth = await this.authorizeCaller(authUser, dto.schoolId);
+    if (!this.attendanceAnalytics) {
+      throw new Error("Attendance analytics service not available.");
+    }
+    return this.attendanceAnalytics.republishReportCardAttendance({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: dto.academicYearId,
+      termId: dto.termId,
+      studentId: dto.studentId,
+      classId: dto.classId,
+      classArmId: dto.classArmId,
+      actorUserId: auth.user.id,
+      actorRole: auth.role,
+      reason: dto.reason,
+    });
   }
 }

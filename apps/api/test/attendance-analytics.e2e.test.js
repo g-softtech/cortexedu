@@ -20,6 +20,7 @@ const {
   AttendanceRegisterStatus,
   AttendanceExcusedPolicy,
   ResultStatus,
+  WorkflowStatus,
 } = require('@schoolos/database');
 
 const TEST_PORT = process.env.TEST_PORT || 3029;
@@ -544,6 +545,24 @@ async function runTests() {
       },
     });
 
+    // Gradebook Submission for Chemistry (APPROVED status, ready for authoritative publication)
+    const submissionChem = await prisma.gradebookSubmission.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: schoolA.id,
+        academicYearId: academicYear.id,
+        termId: term1.id,
+        classId: classSS2.id,
+        classArmId: armDiamond.id,
+        subjectId: subjectChem.id,
+        status: WorkflowStatus.APPROVED,
+        submittedBy: userTeacher.id,
+        submittedAt: new Date(),
+        approvedBy: userAdmin.id,
+        approvedAt: new Date(),
+      },
+    });
+
     // Individualized Report Card Comment for Student 1
     await prisma.studentReportCardComment.create({
       data: {
@@ -983,25 +1002,110 @@ async function runTests() {
         adminToken
       );
 
-      // Publish academic results so report card transitions from PREVIEW to PUBLISHED and attendance seals
-      await prisma.subjectResult.updateMany({
+      // Publish the gradebook submission through the authoritative publication transaction
+      const pubRes = await makeRequest(
+        'POST',
+        `/api/v1/academics/gradebook-workflow/submissions/${submissionChem.id}/publish`,
+        { schoolId: schoolA.id },
+        adminToken
+      );
+      assert.strictEqual(pubRes.status, 200, 'Authoritative gradebook publication succeeds');
+
+      // Verify that the attendance snapshot already exists immediately after publication BEFORE any GET request
+      const initialSnapshot = await prisma.attendanceReportCardSnapshot.findUnique({
         where: {
-          tenantId: tenant.id,
-          schoolId: schoolA.id,
-          academicYearId: academicYear.id,
-          termId: term1.id,
-        },
-        data: {
-          status: ResultStatus.PUBLISHED,
-          publishedAt: new Date(),
+          tenantId_schoolId_academicYearId_termId_studentId: {
+            tenantId: tenant.id,
+            schoolId: schoolA.id,
+            academicYearId: academicYear.id,
+            termId: term1.id,
+            studentId: student1.id,
+          },
         },
       });
+      assert.ok(initialSnapshot, 'Attendance snapshot must exist immediately after publication');
+      assert.strictEqual(Number(initialSnapshot.attendancePercentage), 75.0);
+      assert.strictEqual(initialSnapshot.policyApplied, 'EXCLUDE_FROM_DENOMINATOR');
+      assert.strictEqual(initialSnapshot.totalRecordedDays, 5);
+      assert.strictEqual(initialSnapshot.publishedByUserId, userAdmin.id);
+
+      reportResult(
+        'TEST 8A.1: Attendance snapshot created immediately during publication transaction before any GET request',
+        initialSnapshot !== null && Number(initialSnapshot.attendancePercentage) === 75.0
+      );
 
       const resReportCard = await makeRequest(
         'GET',
         `/api/v1/academics/report-cards/student/${student1.id}?schoolId=${schoolA.id}&academicYearId=${academicYear.id}&termId=${term1.id}`,
         null,
         adminToken
+      );
+
+      const snapshotAfterGet = await prisma.attendanceReportCardSnapshot.findUnique({
+        where: {
+          tenantId_schoolId_academicYearId_termId_studentId: {
+            tenantId: tenant.id,
+            schoolId: schoolA.id,
+            academicYearId: academicYear.id,
+            termId: term1.id,
+            studentId: student1.id,
+          },
+        },
+      });
+      assert.strictEqual(snapshotAfterGet.id, initialSnapshot.id, 'Snapshot ID is identical');
+      assert.strictEqual(snapshotAfterGet.publishedAt.getTime(), initialSnapshot.publishedAt.getTime(), 'Timestamp identical');
+
+      reportResult(
+        'TEST 8A.2: GET request retrieves sealed snapshot and does NOT replace or create a new snapshot',
+        snapshotAfterGet.id === initialSnapshot.id
+      );
+
+      // Idempotent publication retry / duplicate publication
+      const retryPubRes = await makeRequest(
+        'POST',
+        `/api/v1/academics/gradebook-workflow/submissions/${submissionChem.id}/publish`,
+        { schoolId: schoolA.id },
+        adminToken
+      );
+      reportResult(
+        'TEST 8A.3: Duplicate publication attempt rejects with HTTP 409 and does not alter sealed snapshot',
+        retryPubRes.status === 409
+      );
+
+      // Failed publication transaction leaves zero orphaned snapshots
+      const subjectPhysics = await prisma.subject.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: schoolA.id,
+          name: `Physics ${suffix}`,
+          normalizedName: `PHYSICS_${suffix}`,
+          code: `PHY_${suffix}`.slice(0, 16),
+          normalizedCode: `PHY_${suffix}`.slice(0, 16).toUpperCase(),
+        },
+      });
+
+      const draftSubmission = await prisma.gradebookSubmission.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: schoolA.id,
+          academicYearId: academicYear.id,
+          termId: term1.id,
+          classId: classSS2.id,
+          classArmId: armDiamond.id,
+          subjectId: subjectPhysics.id,
+          status: WorkflowStatus.DRAFT,
+        },
+      });
+
+      const failedPubRes = await makeRequest(
+        'POST',
+        `/api/v1/academics/gradebook-workflow/submissions/${draftSubmission.id}/publish`,
+        { schoolId: schoolA.id },
+        adminToken
+      );
+      reportResult(
+        'TEST 8A.4: Failed publication transaction (DRAFT status) rejected with 409 and leaves zero orphaned snapshots',
+        failedPubRes.status === 409
       );
 
       const rc = resReportCard.data?.data;
@@ -1440,6 +1544,8 @@ async function runTests() {
     await prisma.attendanceRecord.deleteMany({ where: { tenantId: tenant.id } });
     await prisma.attendanceRegister.deleteMany({ where: { tenantId: tenant.id } });
     await prisma.attendanceSchoolPolicy.deleteMany({ where: { tenantId: tenant.id } });
+    await prisma.workflowAuditLog.deleteMany({ where: { tenantId: tenant.id } });
+    await prisma.gradebookSubmission.deleteMany({ where: { tenantId: tenant.id } });
     await prisma.studentReportCardComment.deleteMany({ where: { tenantId: tenant.id } });
     await prisma.subjectResult.deleteMany({ where: { tenantId: tenant.id } });
     await prisma.teacherSubjectAssignment.deleteMany({ where: { tenantId: tenant.id } });

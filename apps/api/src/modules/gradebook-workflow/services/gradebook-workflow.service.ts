@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import {
   db,
@@ -19,9 +20,14 @@ import {
   ReopenGradebookDto,
   QuerySubmissionsDto,
 } from "../dto/workflow-action.dto";
+import { AttendanceAnalyticsService } from "../../attendance/services/attendance-analytics.service.js";
 
 @Injectable()
 export class GradebookWorkflowService {
+  constructor(
+    @Optional() private readonly attendanceAnalytics?: AttendanceAnalyticsService,
+  ) {}
+
   /**
    * Authorize administrative access.
    * SUPER_ADMIN, TENANT_ADMIN, and SCHOOL_ADMIN hold administrative authority.
@@ -599,6 +605,21 @@ export class GradebookWorkflowService {
           reason: "Administrative publication",
         },
       });
+
+      // 7. Authoritatively seal attendance snapshots for all students in scope at publication time
+      if (this.attendanceAnalytics) {
+        await this.attendanceAnalytics.sealAttendanceSnapshotsTransactional(tx, {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          academicYearId: submission.academicYearId,
+          termId: submission.termId,
+          classId: submission.classId,
+          classArmId: submission.classArmId,
+          enrollments,
+          publishedAt: now,
+          publishedByUserId: userId,
+        });
+      }
 
       return {
         success: true,

@@ -62,3 +62,4 @@ ALTER TABLE "att_report_card_snapshots" ADD CONSTRAINT "att_report_card_snapshot
 
 -- AddForeignKey
 ALTER TABLE "att_report_card_snapshots" ADD CONSTRAINT "att_report_card_snapshots_tenantId_schoolId_studentId_enrollmentId_fkey" FOREIGN KEY ("tenantId", "schoolId", "studentId", "enrollmentId") REFERENCES "student_enrollments"("tenantId", "schoolId", "studentId", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from "@nestjs/common";
 import {
   db,
+  Prisma,
   AttendanceStatus,
   AttendanceRegisterStatus,
   AttendanceExcusedPolicy,
@@ -96,23 +97,26 @@ export class AttendanceAnalyticsService {
    * Calculates official attendance metrics for an individual student in an academic term.
    * CRITICAL RULE: Only FINALIZED attendance registers contribute to official metrics.
    */
-  async calculateStudentTermAttendance(params: {
-    tenantId: string;
-    schoolId: string;
-    studentId: string;
-    academicYearId: string;
-    termId: string;
-    enrollmentId?: string;
-    campusId?: string;
-    classId?: string;
-    classArmId?: string | null;
-  }): Promise<StudentAttendanceSummary> {
+  async calculateStudentTermAttendance(
+    params: {
+      tenantId: string;
+      schoolId: string;
+      studentId: string;
+      academicYearId: string;
+      termId: string;
+      enrollmentId?: string;
+      campusId?: string | null;
+      classId?: string;
+      classArmId?: string | null;
+    },
+    client: any = db
+  ): Promise<StudentAttendanceSummary> {
     // 1. Resolve school attendance policy (defaults to EXCLUDE_FROM_DENOMINATOR)
-    const policyRecord = await this.repo.findSchoolPolicy(params.tenantId, params.schoolId);
+    const policyRecord = await this.repo.findSchoolPolicy(params.tenantId, params.schoolId, client);
     const policy = policyRecord?.excusedPolicy || AttendanceExcusedPolicy.EXCLUDE_FROM_DENOMINATOR;
 
     // 2. Resolve student enrollment context
-    const enrollments = await db.studentEnrollment.findMany({
+    const enrollments = await client.studentEnrollment.findMany({
       where: {
         tenantId: params.tenantId,
         schoolId: params.schoolId,
@@ -124,7 +128,7 @@ export class AttendanceAnalyticsService {
     });
 
     const enrollment =
-      enrollments.find((e) => e.status === EnrollmentStatus.ACTIVE) || enrollments[0];
+      enrollments.find((e: any) => e.status === EnrollmentStatus.ACTIVE) || enrollments[0];
 
     if (!enrollment) {
       return {
@@ -136,6 +140,7 @@ export class AttendanceAnalyticsService {
         daysUnmarked: 0,
         totalEligibleSessions: 0,
         totalRecordedDays: 0,
+        totalEvaluatedSessions: 0,
         attendancePercentage: null,
         policyApplied: policy,
         calculationBasis: "No enrollment found for student in specified academic session.",
@@ -147,7 +152,7 @@ export class AttendanceAnalyticsService {
     const exitDate = enrollment.exitDate ? this.rosterService.normalizeDate(enrollment.exitDate) : null;
 
     // 3. Find finalized registers for this academic term and cohort
-    const registers = await db.attendanceRegister.findMany({
+    const registers = await client.attendanceRegister.findMany({
       where: {
         tenantId: params.tenantId,
         schoolId: params.schoolId,
@@ -192,6 +197,7 @@ export class AttendanceAnalyticsService {
         daysUnmarked: 0,
         totalEligibleSessions: 0,
         totalRecordedDays: 0,
+        totalEvaluatedSessions: 0,
         attendancePercentage: null,
         policyApplied: policy,
         calculationBasis: "No finalized attendance registers exist during the student's enrollment period.",
@@ -200,7 +206,7 @@ export class AttendanceAnalyticsService {
     }
 
     // 4. Fetch attendance records for this student across eligible finalized registers
-    const records = await db.attendanceRecord.findMany({
+    const records = await client.attendanceRecord.findMany({
       where: {
         tenantId: params.tenantId,
         schoolId: params.schoolId,
@@ -396,102 +402,68 @@ export class AttendanceAnalyticsService {
       };
     }
 
-    // 3. First-time published without snapshot: Calculate and seal immediately
+    // 3. Fallback: If published but no snapshot exists (e.g. edge case or unconfigured attendance):
+    // A subsequent GET must NEVER create or replace a snapshot for an already-published report card.
     const calculated = await this.calculateStudentTermAttendance(params);
-    const publishedAt = params.publishedAt || new Date();
-
-    const created = await db.attendanceReportCardSnapshot.upsert({
-      where: {
-        tenantId_schoolId_academicYearId_termId_studentId: {
-          tenantId: params.tenantId,
-          schoolId: params.schoolId,
-          academicYearId: params.academicYearId,
-          termId: params.termId,
-          studentId: params.studentId,
-        },
-      },
-      create: {
-        tenantId: params.tenantId,
-        schoolId: params.schoolId,
-        academicYearId: params.academicYearId,
-        termId: params.termId,
-        studentId: params.studentId,
-        enrollmentId: params.enrollmentId,
-        isRecorded: calculated.isRecorded,
-        daysPresent: calculated.daysPresent,
-        daysAbsent: calculated.daysAbsent,
-        daysLate: calculated.daysLate,
-        daysExcused: calculated.daysExcused,
-        daysUnmarked: calculated.daysUnmarked,
-        totalRecordedDays: calculated.totalRecordedDays,
-        totalEligibleSessions: calculated.totalEligibleSessions,
-        attendancePercentage: calculated.attendancePercentage !== null ? calculated.attendancePercentage : null,
-        policyApplied: calculated.policyApplied,
-        calculationBasis: calculated.calculationBasis,
-        display: calculated.display,
-        publishedAt,
-        publishedByUserId: params.actorUserId || null,
-      },
-      update: {},
-    });
-
     return {
       ...calculated,
-      isSnapshot: true,
-      snapshotPublishedAt: created.publishedAt,
+      isSnapshot: false,
     };
   }
 
   /**
-   * Seals attendance snapshots for an entire cohort during gradebook publication.
+   * Authoritatively seals attendance snapshots for an entire cohort within a database transaction during publication.
+   * Ensures snapshots exist BEFORE any GET request can read them, and that retries/concurrency are idempotent.
    */
-  async sealCohortAttendanceSnapshots(params: {
-    tenantId: string;
-    schoolId: string;
-    academicYearId: string;
-    termId: string;
-    classId: string;
-    classArmId?: string | null;
-    publishedByUserId: string;
-    publishedAt?: Date;
-  }): Promise<{ sealedCount: number }> {
-    const enrollments = await db.studentEnrollment.findMany({
-      where: {
-        tenantId: params.tenantId,
-        schoolId: params.schoolId,
-        academicYearId: params.academicYearId,
-        classId: params.classId,
-        ...(params.classArmId ? { classArmId: params.classArmId } : {}),
-      },
-      include: {
-        student: true,
-      },
-    });
-
-    const publishedAt = params.publishedAt || new Date();
+  async sealAttendanceSnapshotsTransactional(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: string;
+      schoolId: string;
+      academicYearId: string;
+      termId: string;
+      classId: string;
+      classArmId?: string | null;
+      enrollments: Array<{
+        id: string;
+        studentId: string;
+        campusId?: string | null;
+        classId: string;
+        classArmId?: string | null;
+      }>;
+      publishedByUserId: string;
+      publishedAt: Date;
+    }
+  ): Promise<{ sealedCount: number }> {
     let sealedCount = 0;
 
-    for (const enroll of enrollments) {
-      const summary = await this.calculateStudentTermAttendance({
-        tenantId: params.tenantId,
-        schoolId: params.schoolId,
-        studentId: enroll.student.id,
-        academicYearId: params.academicYearId,
-        termId: params.termId,
-        enrollmentId: enroll.id,
-        campusId: enroll.campusId,
-        classId: enroll.classId,
-        classArmId: enroll.classArmId,
-      });
+    for (const enroll of params.enrollments) {
+      // Calculate attendance using current finalized registers and policy within tx
+      const summary = await this.calculateStudentTermAttendance(
+        {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          studentId: enroll.studentId,
+          academicYearId: params.academicYearId,
+          termId: params.termId,
+          enrollmentId: enroll.id,
+          campusId: enroll.campusId,
+          classId: enroll.classId,
+          classArmId: enroll.classArmId,
+        },
+        tx
+      );
 
-      await db.attendanceReportCardSnapshot.upsert({
+      // Upsert snapshot: if not already sealed, create it.
+      // If already sealed from a previous publication, preserve historical values (idempotent).
+      await tx.attendanceReportCardSnapshot.upsert({
         where: {
           tenantId_schoolId_academicYearId_termId_studentId: {
             tenantId: params.tenantId,
             schoolId: params.schoolId,
             academicYearId: params.academicYearId,
             termId: params.termId,
-            studentId: enroll.student.id,
+            studentId: enroll.studentId,
           },
         },
         create: {
@@ -499,7 +471,7 @@ export class AttendanceAnalyticsService {
           schoolId: params.schoolId,
           academicYearId: params.academicYearId,
           termId: params.termId,
-          studentId: enroll.student.id,
+          studentId: enroll.studentId,
           enrollmentId: enroll.id,
           isRecorded: summary.isRecorded,
           daysPresent: summary.daysPresent,
@@ -509,35 +481,77 @@ export class AttendanceAnalyticsService {
           daysUnmarked: summary.daysUnmarked,
           totalRecordedDays: summary.totalRecordedDays,
           totalEligibleSessions: summary.totalEligibleSessions,
-          attendancePercentage: summary.attendancePercentage,
+          attendancePercentage: summary.attendancePercentage !== null ? summary.attendancePercentage : null,
           policyApplied: summary.policyApplied,
           calculationBasis: summary.calculationBasis,
           display: summary.display,
-          publishedAt,
+          publishedAt: params.publishedAt,
           publishedByUserId: params.publishedByUserId,
         },
-        update: {
-          isRecorded: summary.isRecorded,
-          daysPresent: summary.daysPresent,
-          daysAbsent: summary.daysAbsent,
-          daysLate: summary.daysLate,
-          daysExcused: summary.daysExcused,
-          daysUnmarked: summary.daysUnmarked,
-          totalRecordedDays: summary.totalRecordedDays,
-          totalEligibleSessions: summary.totalEligibleSessions,
-          attendancePercentage: summary.attendancePercentage,
-          policyApplied: summary.policyApplied,
-          calculationBasis: summary.calculationBasis,
-          display: summary.display,
-          publishedAt,
-          publishedByUserId: params.publishedByUserId,
-        },
+        update: {},
       });
 
       sealedCount++;
     }
 
     return { sealedCount };
+  }
+
+  /**
+   * Seals attendance snapshots for an entire cohort during gradebook publication.
+   */
+  async sealCohortAttendanceSnapshots(
+    params: {
+      tenantId: string;
+      schoolId: string;
+      academicYearId: string;
+      termId: string;
+      classId: string;
+      classArmId?: string | null;
+      publishedByUserId: string;
+      publishedAt?: Date;
+    },
+    tx?: Prisma.TransactionClient
+  ): Promise<{ sealedCount: number }> {
+    const client = tx || db;
+    const enrollments = await client.studentEnrollment.findMany({
+      where: {
+        tenantId: params.tenantId,
+        schoolId: params.schoolId,
+        academicYearId: params.academicYearId,
+        classId: params.classId,
+        ...(params.classArmId ? { classArmId: params.classArmId } : {}),
+      },
+    });
+
+    const publishedAt = params.publishedAt || new Date();
+    if (tx) {
+      return this.sealAttendanceSnapshotsTransactional(tx, {
+        tenantId: params.tenantId,
+        schoolId: params.schoolId,
+        academicYearId: params.academicYearId,
+        termId: params.termId,
+        classId: params.classId,
+        classArmId: params.classArmId,
+        enrollments,
+        publishedByUserId: params.publishedByUserId,
+        publishedAt,
+      });
+    }
+
+    return db.$transaction((t) =>
+      this.sealAttendanceSnapshotsTransactional(t, {
+        tenantId: params.tenantId,
+        schoolId: params.schoolId,
+        academicYearId: params.academicYearId,
+        termId: params.termId,
+        classId: params.classId,
+        classArmId: params.classArmId,
+        enrollments,
+        publishedByUserId: params.publishedByUserId,
+        publishedAt,
+      })
+    );
   }
 
   /**

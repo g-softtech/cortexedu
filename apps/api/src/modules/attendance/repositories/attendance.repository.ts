@@ -214,8 +214,8 @@ export class AttendanceRepository {
   /**
    * Find school attendance policy.
    */
-  async findSchoolPolicy(tenantId: string, schoolId: string) {
-    return this.client.attendanceSchoolPolicy.findFirst({
+  async findSchoolPolicy(tenantId: string, schoolId: string, client?: Prisma.TransactionClient | typeof db) {
+    return (client || this.client).attendanceSchoolPolicy.findFirst({
       where: { tenantId, schoolId },
     });
   }

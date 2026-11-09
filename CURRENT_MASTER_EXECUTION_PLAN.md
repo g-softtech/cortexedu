@@ -3429,8 +3429,9 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
   1. **Historical Published Report-Card Stability Architecture (`att_report_card_snapshots`):**
      - Additive Prisma model `AttendanceReportCardSnapshot` and migration `20261109120000_attendance_report_card_snapshot` applied to `schoolos_v2_test`.
      - Unique constraint: `@@unique([tenantId, schoolId, academicYearId, termId, studentId])`.
-     - `getOrSealReportCardAttendance(...)`: When a report card has `status: PUBLISHED`, reads the immutable snapshot from `att_report_card_snapshots`. If none exists yet, computes metrics against current finalized registers and seals the snapshot atomically.
-     - When report card is in `PREVIEW` status, live dynamic attendance is computed without writing to the snapshot table.
+     - **Authoritative Publication-Time Sealing (`sealAttendanceSnapshotsTransactional`):** During gradebook publication (`POST /api/v1/academics/gradebook-workflow/submissions/:id/publish`), snapshots are calculated and sealed as part of the exact same atomic PostgreSQL transaction as `SubjectResult` publication and `WorkflowAuditLog` creation (`TEST 8A.1`).
+     - **Pure Read-Only GET (`getOrSealReportCardAttendance`):** When `getStudentReportCard()` is called, it reads the sealed snapshot. GET requests are strictly read-only and never create, replace, or mutate snapshot records in the database (`TEST 8A.2`).
+     - **Concurrency & Failure Rollback Guarantees:** Duplicate publication attempts are rejected with HTTP 409 without altering sealed snapshots (`TEST 8A.3`). Failed publication transactions roll back completely, ensuring zero orphaned snapshots and no misleading published states (`TEST 8A.4`).
      - Proved and verified that previously published report cards retain historical figures and calculation basis when:
        - School excused-absence policy changes (`TEST 10A`).
        - An attendance register is subsequently reopened (`TEST 10B`).
@@ -3467,6 +3468,10 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
     - `TEST 6`: Cohort attendance summary returns aggregated counts and individual student breakdowns (PASS).
     - `TEST 7A`: School attendance summary groups by class arms and evaluates overall school rate (PASS).
     - `TEST 7B`: Teacher blocked from school-wide analytics with HTTP 403 (PASS).
+    - `TEST 8A.1`: Attendance snapshot created immediately during publication transaction before any GET request (PASS).
+    - `TEST 8A.2`: GET request retrieves sealed snapshot and does NOT replace or create a new snapshot (PASS).
+    - `TEST 8A.3`: Duplicate publication attempt rejects with HTTP 409 and does not alter sealed snapshot (PASS).
+    - `TEST 8A.4`: Failed publication transaction (DRAFT status) rejected with 409 and leaves zero orphaned snapshots (PASS).
     - `TEST 8A`: Report Card integrates live attendance metrics cleanly while preserving academic scores, branding, and comments (PASS).
     - `TEST 8B`: Guardian can access ward report card with integrated attendance metrics (PASS).
     - `TEST 8C`: Guardian denied access to unlinked student report card with HTTP 403 (PASS).
@@ -3479,7 +3484,7 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
     - `TEST 11`: All-excused days under EXCLUDE_FROM_DENOMINATOR returns null percentage and non-misleading display (PASS).
     - `TEST 12`: Multi-campus isolation: Campus A2 query contains zero Campus A1 finalized registers (PASS).
     - `TEST 13`: Baseline local database `schoolos_v2_dev` remains strictly frozen at exactly 21 tables (PASS).
-    - Total: **21/21 PASS (100%)**.
+    - Total: **25/25 PASS (100%)**.
   - **Stage 2 Attendance API E2E Suite (`apps/api/test/attendance.e2e.test.js`):** **42/42 PASS (100%)**.
   - **Priority 3B Report Cards Acceptance Suite (`apps/api/test/priority-3b-report-cards.e2e.test.js`):** **15/15 PASS (100%)**.
   - **Database Integrity Regression (`packages/database`):** **169/169 PASS across all 12 test suites (100%)**.

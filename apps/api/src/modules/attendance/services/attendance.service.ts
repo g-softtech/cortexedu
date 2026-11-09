@@ -404,8 +404,10 @@ export class AttendanceService {
       }
     }
 
-    const startDate = query.startDate ? this.rosterService.normalizeDate(query.startDate) : undefined;
-    const endDate = query.endDate ? this.rosterService.normalizeDate(query.endDate) : undefined;
+    const rawStartDate = query.date || query.startDate;
+    const rawEndDate = query.date || query.endDate;
+    const startDate = rawStartDate ? this.rosterService.normalizeDate(rawStartDate) : undefined;
+    const endDate = rawEndDate ? this.rosterService.normalizeDate(rawEndDate) : undefined;
 
     return this.repo.listRegisters({
       tenantId: auth.tenantId,
@@ -830,7 +832,8 @@ export class AttendanceService {
       });
     }
 
-    if (!dto.reopenReason || dto.reopenReason.trim().length < 5) {
+    const finalReason = (dto.reopenReason || dto.reason || "").trim();
+    if (finalReason.length < 5) {
       throw new BadRequestException("A valid reopen reason of at least 5 characters is required.");
     }
 
@@ -864,7 +867,7 @@ export class AttendanceService {
           finalizedByUserId: null,
           reopenedAt: new Date(),
           reopenedByUserId: auth.userId,
-          reopenReason: dto.reopenReason.trim(),
+          reopenReason: finalReason,
         },
       });
 
@@ -878,7 +881,7 @@ export class AttendanceService {
           action: AttendanceAuditAction.REGISTER_REOPENED,
           previousStatus: AttendanceRegisterStatus.FINALIZED,
           newStatus: AttendanceRegisterStatus.REOPENED,
-          reason: dto.reopenReason.trim(),
+          reason: finalReason,
         },
       });
 
@@ -897,8 +900,10 @@ export class AttendanceService {
   ) {
     const auth = await this.authorizeStudentHistoryAccess(userId, schoolId, studentId);
 
-    const startDate = query.startDate ? this.rosterService.normalizeDate(query.startDate) : undefined;
-    const endDate = query.endDate ? this.rosterService.normalizeDate(query.endDate) : undefined;
+    const rawStartDate = query.date || query.startDate;
+    const rawEndDate = query.date || query.endDate;
+    const startDate = rawStartDate ? this.rosterService.normalizeDate(rawStartDate) : undefined;
+    const endDate = rawEndDate ? this.rosterService.normalizeDate(rawEndDate) : undefined;
 
     // Students and Guardians only see finalized registers
     const onlyFinalized = auth.isStudent || auth.isGuardian;
@@ -951,7 +956,7 @@ export class AttendanceService {
       classArmId: query.classArmId,
     });
 
-    return this.analyticsService.calculateCohortAttendanceSummary({
+    const result = await this.analyticsService.calculateCohortAttendanceSummary({
       tenantId: auth.tenantId,
       schoolId: auth.schoolId,
       academicYearId: query.academicYearId,
@@ -960,6 +965,35 @@ export class AttendanceService {
       classArmId: query.classArmId,
       campusId: query.campusId,
     });
+
+    return {
+      ...result,
+      policy: result.policyApplied,
+      cohortSummary: {
+        cohortAttendanceRate: result.cohortAttendancePercentage,
+        cohortAttendanceRateDisplay:
+          result.cohortAttendancePercentage !== null ? `${result.cohortAttendancePercentage}%` : "N/A",
+        totalFinalizedRegisters: result.totalFinalizedRegisters,
+        totalEligibleStudents: result.totalEnrolledStudents,
+        rawCounts: result.totals,
+      },
+      studentBreakdown: result.students.map((s) => ({
+        studentId: s.studentId,
+        studentNumber: s.studentNumber,
+        firstName: s.firstName,
+        lastName: s.lastName,
+        attendanceRate: s.summary.attendancePercentage,
+        attendanceRateDisplay:
+          s.summary.attendancePercentage !== null ? `${s.summary.attendancePercentage}%` : "N/A",
+        rawCounts: {
+          present: s.summary.daysPresent,
+          late: s.summary.daysLate,
+          absent: s.summary.daysAbsent,
+          excused: s.summary.daysExcused,
+        },
+        evaluatedDays: s.summary.totalEvaluatedSessions,
+      })),
+    };
   }
 
   /**
@@ -980,12 +1014,18 @@ export class AttendanceService {
       });
     }
 
-    return this.analyticsService.calculateSchoolAttendanceSummary({
+    const result = await this.analyticsService.calculateSchoolAttendanceSummary({
       tenantId: auth.tenantId,
       schoolId: auth.schoolId,
       academicYearId: query.academicYearId,
       termId: query.termId,
       campusId: query.campusId,
     });
+
+    return {
+      ...result,
+      schoolAttendanceRate: result.overallAttendancePercentage,
+      classBreakdown: result.classBreakdowns,
+    };
   }
 }

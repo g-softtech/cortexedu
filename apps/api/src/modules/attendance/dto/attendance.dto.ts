@@ -49,6 +49,11 @@ export class QueryAttendanceRegistersDto {
 
   @IsString()
   @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "date must follow YYYY-MM-DD format" })
+  date?: string;
+
+  @IsString()
+  @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "startDate must follow YYYY-MM-DD format" })
   startDate?: string;
 
@@ -95,6 +100,10 @@ export class GetEligibleStudentsQueryDto {
   @IsNotEmpty()
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "date must follow YYYY-MM-DD format" })
   date!: string;
+
+  @IsEnum(AttendanceRegisterStatus)
+  @IsOptional()
+  status?: AttendanceRegisterStatus;
 }
 
 export class AttendanceRecordInputDto {
@@ -145,6 +154,10 @@ export class BulkCreateAttendanceRegisterDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "date must follow YYYY-MM-DD format" })
   date!: string;
 
+  @IsEnum(AttendanceRegisterStatus)
+  @IsOptional()
+  status?: AttendanceRegisterStatus;
+
   @IsArray()
   @IsOptional()
   @ValidateNested({ each: true })
@@ -154,20 +167,24 @@ export class BulkCreateAttendanceRegisterDto {
 
 export class FinalizeAttendanceRegisterDto {
   @IsString()
-  @IsNotEmpty()
-  schoolId!: string;
+  @IsOptional()
+  schoolId?: string;
 }
 
 export class ReopenAttendanceRegisterDto {
   @IsString()
-  @IsNotEmpty()
-  schoolId!: string;
+  @IsOptional()
+  schoolId?: string;
 
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
+  reason?: string;
+
+  @IsString()
+  @IsOptional()
   @MinLength(5, { message: "reopenReason must be at least 5 characters long" })
   @MaxLength(500, { message: "reopenReason cannot exceed 500 characters" })
-  reopenReason!: string;
+  reopenReason?: string;
 }
 
 export class StudentAttendanceHistoryQueryDto {
@@ -182,6 +199,11 @@ export class StudentAttendanceHistoryQueryDto {
   @IsString()
   @IsOptional()
   termId?: string;
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "date must follow YYYY-MM-DD format" })
+  date?: string;
 
   @IsString()
   @IsOptional()

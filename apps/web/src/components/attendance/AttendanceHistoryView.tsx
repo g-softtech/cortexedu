@@ -56,7 +56,8 @@ export function AttendanceHistoryView({
           throw new Error(res.message || 'Failed to fetch registers');
         }
         if (isMounted) {
-          setRegisters(Array.isArray(res.data) ? res.data : []);
+          const list = Array.isArray(res.data) ? res.data : (res.data as any)?.items || [];
+          setRegisters(list);
           setLoading(false);
         }
       })

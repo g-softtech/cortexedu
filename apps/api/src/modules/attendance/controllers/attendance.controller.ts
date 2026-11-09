@@ -107,7 +107,8 @@ export class AttendanceController {
     @Param("id") id: string,
     @Body() dto: FinalizeAttendanceRegisterDto,
   ) {
-    const data = await this.attendanceService.finalizeRegister(req.user.sub, dto.schoolId, id);
+    const schoolId = dto.schoolId || req.query.schoolId;
+    const data = await this.attendanceService.finalizeRegister(req.user.sub, schoolId, id);
     return { success: true, data };
   }
 
@@ -121,7 +122,11 @@ export class AttendanceController {
     @Param("id") id: string,
     @Body() dto: ReopenAttendanceRegisterDto,
   ) {
-    const data = await this.attendanceService.reopenRegister(req.user.sub, dto.schoolId, id, dto);
+    const schoolId = dto.schoolId || req.query.schoolId;
+    if (!dto.reopenReason && dto.reason) {
+      dto.reopenReason = dto.reason;
+    }
+    const data = await this.attendanceService.reopenRegister(req.user.sub, schoolId, id, dto);
     return { success: true, data };
   }
 

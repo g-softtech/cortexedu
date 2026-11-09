@@ -295,8 +295,9 @@ function AttendanceWorkspaceContent() {
       const regRes = await apiFetch<any[]>(`/api/v1/attendance/registers?${regParams.toString()}`);
 
       let foundRegister: any = null;
-      if (regRes.success && Array.isArray(regRes.data) && regRes.data.length > 0) {
-        foundRegister = regRes.data[0];
+      const registerItems = Array.isArray(regRes.data) ? regRes.data : (regRes.data as any)?.items || [];
+      if (regRes.success && registerItems.length > 0) {
+        foundRegister = registerItems[0];
       }
 
       if (foundRegister) {
@@ -423,7 +424,6 @@ function AttendanceWorkspaceContent() {
         classId: selectedClassId,
         classArmId: selectedArmId || undefined,
         date: selectedDate,
-        status: 'DRAFT',
         records: students.map((s) => ({
           studentId: s.studentId,
           enrollmentId: s.enrollmentId,
@@ -481,7 +481,6 @@ function AttendanceWorkspaceContent() {
             classId: selectedClassId,
             classArmId: selectedArmId || undefined,
             date: selectedDate,
-            status: 'DRAFT',
             records: students.map((s) => ({
               studentId: s.studentId,
               enrollmentId: s.enrollmentId,
@@ -506,6 +505,7 @@ function AttendanceWorkspaceContent() {
         `/api/v1/attendance/registers/${activeRegId}/finalize?schoolId=${selectedSchoolId}`,
         {
           method: 'PATCH',
+          body: JSON.stringify({ schoolId: selectedSchoolId }),
         }
       );
 
@@ -534,7 +534,7 @@ function AttendanceWorkspaceContent() {
         `/api/v1/attendance/registers/${registerId}/reopen?schoolId=${selectedSchoolId}`,
         {
           method: 'POST',
-          body: JSON.stringify({ reason }),
+          body: JSON.stringify({ schoolId: selectedSchoolId, reopenReason: reason, reason }),
         }
       );
 

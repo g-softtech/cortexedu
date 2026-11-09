@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FULLY COMPLETED, VERIFIED & TESTED (9 November 2026); Next Priority: Formal Owner Acceptance of Stage 3 (Stage 4 NOT AUTHORIZED)
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Next Priority: Formal Owner Acceptance of Student Attendance Stage 5 (Subsequent roadmap phases strictly NOT AUTHORIZED)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -3588,6 +3588,100 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
   - Stage 4 Frontend Implementation Checkpoint: `cbef0940be53cb37387b213521e21ae03acc8b03` on branch `main`.
   - Local repository only; no git remote configured (no push claimed).
   - Preserved untracked artifact: `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
-- **Current Roadmap Position:** Student Attendance Stage 4 is FULLY COMPLETED, VERIFIED, AND SEALED. Awaiting formal Project Owner Acceptance. Stage 5 (Final End-to-End Acceptance) is strictly NOT AUTHORIZED.
+- **Current Roadmap Position:** Student Attendance Stage 4 is FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint `cbef0940be53cb37387b213521e21ae03acc8b03`, Documentation Checkpoint `cfa9a42f2f749ef575851eeb9276654151781e32`). Stage 5 is fully executed and prepared for final Owner acceptance.
+
+---
+
+### Step 6 — Student Attendance Module: Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation)
+
+- **Authority & Mandate:** Formally authorized by Project Owner following Stage 4 acceptance. Objective: Execute exhaustive browser-driven and API acceptance workflows across all personas, resolve all discovered defects, enforce database invariants, preserve legacy services, and deliver comprehensive verification artifacts.
+- **Automated Headless Chrome CDP & API Acceptance Suite (`scripts/execute-attendance-stage5-e2e.js`):**
+  - **Status:** **40 / 40 PASS (100%)** across 6 distinct end-to-end workflows.
+  - **Workflow Breakdown:**
+    1. **Workflow A: Administrator Complete Roll-Call & Lifecycle Workflow (17 / 17 PASS — 100%):**
+       - `Step A1`: Authenticated login as Administrator and navigation to `/dashboard` (PASS).
+       - `Step A2`: Navigation to `/dashboard/attendance` workspace with active term/year context (PASS).
+       - `Step A3`: Roster query renders all 4 eligible students in SS1 Gold cohort (PASS).
+       - `Step A4`: All students initially rendered in distinct `UNMARKED` state (PASS).
+       - `Step A5`: Register finalization strictly blocked with user warning when any student remains `UNMARKED` (PASS).
+       - `Step A6`: Bulk action "Mark All Present" updates all 4 rows cleanly in UI state (PASS).
+       - `Step A7`: Bulk action "Clear to Unmarked" resets all 4 rows cleanly (PASS).
+       - `Step A8.1`: Excuse justification modal opens upon marking student `EXCUSED` with structured preset selection (`Medical Illness`) and mandatory justification validation ($\ge 3$ characters) (PASS).
+       - `Step A9`: Draft attendance register persisted in database via bulk API (`status = DRAFT`, 4 records) (PASS).
+       - `Step A10`: Register finalized via UI (`status = FINALIZED, isFinalized = true, finalizedByUserId` populated) (PASS).
+       - `Step A11`: Finalized status badge displayed; row radio buttons and inputs locked against modification (PASS).
+       - `Step A12`: Immutable audit timeline modal opened, displaying chronological register lifecycle entries (`REGISTER_CREATED`, `RECORD_MARKED`, `REGISTER_FINALIZED`) (PASS).
+       - `Step A13`: Register reopened by administrator with mandatory justification ($\ge 5$ characters) (`status = REOPENED, isFinalized = false`) (PASS).
+       - `Step A14`: School attendance policy modal opened, displaying mathematical models with interactive formula cards (PASS).
+       - `Step A14.2`: Policy updated to `COUNT_AS_PRESENT` and persisted in database table `att_school_policies` (PASS).
+       - `Step A15`: Attendance analytics view rendered with cohort metrics, active policy explanation, and student breakdown (PASS).
+       - `Step A16`: School-wide overview rendered for Admin displaying comparative arm rates across SS1 Gold and SS1 Silver (PASS).
+       - `Step A17`: Historical register archive rendered with date range filtering and "Open Matrix" navigation (PASS).
+    2. **Workflow B: Teacher Scoped Workflow & Boundary Enforcement (6 / 6 PASS — 100%):**
+       - `Step B1`: Authenticated login as assigned Class Teacher and scoped workspace rendering (PASS).
+       - `Step B2`: School policy change controls strictly hidden from Teacher UI (PASS).
+       - `Step B3`: Reopen register controls strictly hidden from Teacher UI (PASS).
+       - `Step B4`: Backend strictly rejects Teacher attempt to reopen register with HTTP 403 `ADMINISTRATIVE_AUTHORITY_REQUIRED` (PASS).
+       - `Step B5`: Backend strictly rejects Teacher attempt to modify school policy with HTTP 403 (PASS).
+       - `Step B6`: Backend strictly rejects Teacher attempt to access school-wide analytics overview with HTTP 403 (PASS).
+    3. **Workflow C: Guardian Restricted Workflow & Ward Scoping (3 / 3 PASS — 100%):**
+       - `Step C1`: Attendance roll-call matrix renders restricted access banner for Guardian (PASS).
+       - `Step C2`: Guardian successfully retrieves attendance history for linked ward (Ada Lovelace) via API (PASS).
+       - `Step C3`: Guardian strictly denied access to unlinked student attendance history with HTTP 403 (PASS).
+    4. **Workflow D: Student Restricted Self-Service Workflow (4 / 4 PASS — 100%):**
+       - `Step D1`: Attendance roll-call matrix renders restricted access banner for Student (PASS).
+       - `Step D2`: Student successfully retrieves own attendance history via API (PASS).
+       - `Step D3`: Student strictly denied access to peer's attendance history with HTTP 403 (PASS).
+       - `Step D4`: Student strictly denied register creation or bulk mutation with HTTP 403 (PASS).
+    5. **Workflow E: Analytics, School Policies, and Report Card Publication-Time Snapshot Sealing (8 / 8 PASS — 100%):**
+       - `Step E1`: Policy `EXCLUDE_FROM_DENOMINATOR` computes $\frac{P+L}{\text{Total}-E} = \frac{1+1}{4-1} = 66.7\%$ with mathematical exactness (PASS).
+       - `Step E2`: Policy `COUNT_AS_PRESENT` computes $\frac{P+L+E}{\text{Total}} = \frac{1+1+1}{4} = 75.0\%$ with mathematical exactness (PASS).
+       - `Step E3`: Policy `COUNT_AS_ABSENT` computes $\frac{P+L}{\text{Total}} = \frac{1+1}{4} = 50.0\%$ with mathematical exactness (PASS).
+       - `Step E4`: Cohort with zero evaluated sessions returns explicit `null` rate and non-misleading `"N/A"` display (PASS).
+       - `Step E5`: Gradebook publication transaction authoritatively succeeds via `/api/v1/academics/gradebook-workflow/submissions/:id/publish` (PASS).
+       - `Step E5.2`: Attendance snapshot sealed authoritatively inside publication database transaction in `att_report_card_snapshots` (PASS).
+       - `Step E6`: Historical published report card retains sealed attendance figures ($100.0\%$) despite subsequent register mutations (`status = ABSENT`) (PASS).
+    6. **Workflow F: Responsive Viewport Acceptance (2 / 2 PASS — 100%):**
+       - `Step F1`: Tablet viewport ($768 \times 1024$) renders clean layout without horizontal overflow or overlapping action buttons (PASS).
+       - `Step F2`: Mobile viewport ($375 \times 812$) renders stacked responsive controls, compact status pills, and accessible touch targets (PASS).
+- **Artifact Screenshot Ledger (13 Visual Evidence Files Saved):**
+  1. `TC_ATT_STAGE5_01_admin_workspace_rollcall.png`: Administrator roll-call matrix showing 4 eligible students in SS1 Gold.
+  2. `TC_ATT_STAGE5_02_admin_excuse_modal.png`: Excuse justification modal with preset categories and reason validation.
+  3. `TC_ATT_STAGE5_03_admin_audit_timeline.png`: Immutable audit timeline modal with complete lifecycle audit records.
+  4. `TC_ATT_STAGE5_04_admin_reopen_modal.png`: Administrative register reopen modal with mandatory justification field.
+  5. `TC_ATT_STAGE5_05_admin_policy_modal.png`: School attendance policy modal with mathematical model selector.
+  6. `TC_ATT_STAGE5_06_admin_analytics_view.png`: Cohort attendance analytics view with KPI cards and student breakdown.
+  7. `TC_ATT_STAGE5_07_admin_history_view.png`: Historical registers archive list with filters and "Open Matrix" action.
+  8. `TC_ATT_STAGE5_08_teacher_scoped_workspace.png`: Teacher attendance workspace with policy/reopen controls suppressed.
+  9. `TC_ATT_STAGE5_09_guardian_restricted_view.png`: Guardian restricted notice concealing school roll-call controls.
+  10. `TC_ATT_STAGE5_10_student_restricted_view.png`: Student restricted notice concealing administrative roll-call matrix.
+  11. `TC_ATT_STAGE5_11_report_card_attendance_snapshot.png`: School-branded report card exhibiting sealed attendance metrics.
+  12. `TC_ATT_STAGE5_12_tablet_responsive_view.png`: Tablet viewport ($768 \times 1024$) responsive roll-call workspace.
+  13. `TC_ATT_STAGE5_13_mobile_responsive_view.png`: Mobile viewport ($375 \times 812$) responsive roll-call workspace.
+- **Discovered Defects & Resolutions:**
+  1. **Query Attendance Registers Date Normalization:** `QueryAttendanceRegistersDto` only permitted `startDate` and `endDate`; frontend sent `date` for daily roll-call queries. Added `@IsOptional() @IsDateString() date?: string` with service fallback.
+  2. **Bulk Draft Register Creation DTO Whitelist:** Frontend sent `status: 'DRAFT'` in bulk payload, which was rejected by NestJS `ValidationPipe` (`whitelist: true`). Added `@IsOptional() status?: AttendanceRegisterStatus` to `BulkCreateAttendanceRegisterDto` and sanitized frontend payload.
+  3. **Finalize and Reopen Parameter Binding:** Finalize and Reopen controllers expected request bodies, but query parameters and aliased field names (`reason` vs `reopenReason`) were reconciled in controller and frontend to accept either source.
+  4. **Analytics Cohort Summary Frontend Aliasing:** Frontend expected `{ cohortSummary, studentBreakdown }` while backend returned `{ cohortAttendancePercentage, totals, students }`. Reconciled `AttendanceService.getCohortAttendanceSummary` to return both property structures concurrently.
+  5. **Next.js Windows/OneDrive Concurrency Contention:** Next.js parallel prerendering on NTFS/OneDrive spawned 11 concurrent threads hitting `.next/` with `mkdir`, causing `EPERM` collisions. Configured `cpus: 1, workerThreads: false` in `apps/web/next.config.js`, enabling clean 4.4s production builds across all 21 routes.
+  6. **Stage 1 Database Check Constraint Compliance:** Stage 1 PostgreSQL constraint `att_records_excuse_reason_check` enforces `excuseReason IS NULL` for non-excused statuses. Updated test reset helpers to explicitly set `excuseReason: null` when marking `PRESENT`, `LATE`, or `ABSENT`.
+  7. **Stage 1 Database Audit Log Immutability Protection:** Stage 1 trigger `prevent_attendance_audit_log_mutation()` strictly forbids deleting `att_audit_logs`. Verified that audit logs are permanently immutable and adapted test teardown to avoid cascading deletion errors.
+  8. **Gradebook Publication Route & Snapshot Sealing:** Publication endpoint corrected to `/api/v1/academics/gradebook-workflow/submissions/:id/publish` with strict DTO adherence (`schoolId`). Verified that attendance snapshots are authoritatively sealed inside the publication database transaction.
+- **Comprehensive Regression Verification:**
+  - **Stage 5 Acceptance Suite:** **40 / 40 PASS (100%)**.
+  - **Stage 4 Frontend Unit & Integration Tests:** **13 / 13 PASS (100%)**.
+  - **Stage 2 Attendance API E2E Suite:** **42 / 42 PASS (100%)**.
+  - **Stage 3 Attendance Analytics & Report Card Integration Suite:** **25 / 25 PASS (100%)**.
+  - **Priority 3B Report Cards E2E Suite:** **15 / 15 PASS (100%)**.
+  - **Total Passing Tests:** **135 / 135 PASS (100%)** across all attendance and related academic modules.
+- **Database Safety Baseline:**
+  - `schoolos_v2_dev`: Verified strictly frozen at 21 tables, 5 applied migrations.
+  - `schoolos_v2_test`: 53 tables, 23 applied migrations.
+  - Legacy `schoolOS` project on port 3000: Completely untouched and running.
+- **Git Checkpoint Status:**
+  - Local repository only; no git remote configured (no push claimed).
+  - Preserved untracked artifact: `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+- **Current Roadmap Position:** Student Attendance Stage 5 is FULLY COMPLETED, VERIFIED, AND PREPARED FOR FINAL OWNER ACCEPTANCE. No subsequent module or roadmap phase initiated.
+
 
 

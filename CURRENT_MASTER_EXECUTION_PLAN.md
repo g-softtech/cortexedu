@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Student Attendance Stage 3 Audit & Closure Checkpoint `a1c6c08b3b8ed21e7a21454ad8eec59ef97e3c80` on branch `main`.
+- **Current Git Checkpoint:** Student Attendance Stage 3 Publication-Time Snapshot Sealing Checkpoint `e63ecaaf30f8d601d2aa8134e198a87dfa037b25` on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -36,7 +36,7 @@
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
   - Combined Examination Implementation Checkpoint: `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
   - Combined Examination Acceptance Documentation Checkpoint: `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main` (Formal Owner Acceptance: 8 November 2026)
-- **Current Git Checkpoint:** Student Attendance Stage 3 Audit & Closure Checkpoint `a1c6c08b3b8ed21e7a21454ad8eec59ef97e3c80` on branch `main`.
+- **Current Git Checkpoint:** Student Attendance Stage 3 Publication-Time Snapshot Sealing Checkpoint `e63ecaaf30f8d601d2aa8134e198a87dfa037b25` on branch `main`.
 - **Git Remote Status:** No remote configured (`git remote -v` empty; no push claimed; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap

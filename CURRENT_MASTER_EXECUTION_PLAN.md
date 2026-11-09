@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1 (Database Schema, Referential Integrity & Stage 1 Corrections): FULLY COMPLETED, VERIFIED & TESTED (9 November 2026 — 34/34 PASS); Next Priority: Owner Acceptance of Stage 1 Corrections (Stage 2 NOT YET AUTHORIZED)
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1 (Hardened Referential & Concurrency Integrity): FULLY COMPLETED, VERIFIED & TESTED (9 November 2026 — 44/44 PASS); Next Priority: Formal Owner Acceptance of Stage 1 (Stage 2 NOT AUTHORIZED)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -3294,7 +3294,7 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
     - Handles `campusId = NULL` correctly without treating NULLs as distinct (PostgreSQL 16 `NULLS NOT DISTINCT`), preventing duplicate school-wide registers on the same date while allowing independent campus registers.
   - **PostgreSQL Database Triggers & Concurrency Controls:**
     - `trg_check_attendance_register_overlap` calling `check_attendance_register_overlap()`:
-      - **Concurrency-Safe Advisory Lock:** Implements a 64-bit transaction-scoped advisory lock derived from MD5 hash of `tenantId:schoolId:campusId:classId:date` (`pg_advisory_xact_lock`), eliminating race conditions between concurrent register creations.
+      - **Dual Advisory Locking:** Acquires (1) a class-level transaction advisory lock (`tenantId:schoolId:classId`) to coordinate with structural changes, and (2) a cohort-date transaction advisory lock (`tenantId:schoolId:campusId:classId:date`) to serialize concurrent register creations.
       - **Campus-Aware Scope:** Overlap checks use `"campusId" IS NOT DISTINCT FROM NEW."campusId"` to isolate multi-campus cohorts.
       - **Bidirectional Class/Arm Granularity:**
         - Rejects class-wide registers if active class arms exist for the class (`ACTIVE_ARMS_EXIST_USE_ARM_REGISTER`).
@@ -3302,8 +3302,18 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
         - Rejects arm-level registers if the specified arm is archived or inactive (`ARM_INACTIVE`).
         - Rejects cross-type collisions (class-wide vs arm-level) for the same date and campus scope (`CROSS_GRANULARITY_REGISTER_EXISTS`).
       - **Structural Evolution Safety:** Date-scoped enforcement ensures adding or deactivating arms in future terms does not retroactively invalidate historical registers.
+    - `trg_coordinate_class_arm_structural_change` calling `coordinate_class_arm_structural_change()`:
+      - Installed on `class_arms` `BEFORE INSERT OR UPDATE OR DELETE`. Acquires the class-level advisory lock (`tenantId:schoolId:classId`) to guarantee that arm creation, status deactivation, or arm mutations serialize deterministically against concurrent register insertions.
+    - `trg_check_attendance_record_context` calling `check_attendance_record_context()`:
+      - Installed on `att_records` `BEFORE INSERT OR UPDATE`. Enforces relational context invariants:
+        - Rejects mismatched academic year (`ENROLLMENT_ACADEMIC_YEAR_MISMATCH`).
+        - Rejects mismatched class (`ENROLLMENT_CLASS_MISMATCH`).
+        - Rejects mismatched arm on arm-level registers (`ENROLLMENT_ARM_MISMATCH`).
+        - Rejects mismatched campus on campus-scoped registers (`ENROLLMENT_CAMPUS_MISMATCH`).
+        - Rejects attendance dates prior to student enrollment start (`ENROLLMENT_DATE_FUTURE`).
+        - Rejects attendance dates after student withdrawal/transfer exit (`ENROLLMENT_EXITED_BEFORE_DATE`).
     - `trg_prevent_attendance_audit_log_modification` calling `prevent_attendance_audit_log_modification()`:
-      - Database-level immutability enforcement on `att_audit_logs`. Rejects any `UPDATE` or `DELETE` statement with PostgreSQL exception `AUDIT_LOG_IMMUTABLE`. Bypassable solely in test cleanup via transaction-scoped `schoolos.allow_audit_cleanup = 'true'`.
+      - Unconditional database-level immutability enforcement on `att_audit_logs`. Rejects any `UPDATE` or `DELETE` statement with PostgreSQL exception `AUDIT_LOG_IMMUTABLE`. Zero session variable bypasses or backdoors exist. Test cleanup uses `TRUNCATE TABLE "att_audit_logs" CASCADE;`.
   - **PostgreSQL Check Constraints:**
     - `att_registers_finalization_check`: Requires `finalizedAt` and `finalizedByUserId` when `isFinalized = true` and `status = 'FINALIZED'`.
     - `att_registers_reopen_check`: Requires `reopenedAt`, `reopenedByUserId`, and `reopenReason` (>= 5 chars) when `status = 'REOPENED'`.
@@ -3311,25 +3321,28 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
 - **Migrations & Deploy Verification:**
   - Initial Migration `20261109050000_add_student_attendance_stage1` applied to `schoolos_v2_test`.
   - Correction Migration `20261109060000_attendance_stage1_integrity_corrections` applied to `schoolos_v2_test` (added `NULLS NOT DISTINCT` campus-aware indexes, concurrency-safe overlap trigger, and audit immutability trigger).
-  - `schoolos_v2_test` table count confirmed at 52 tables; 20 total migrations applied.
+  - Advanced Correction Migration `20261109070000_attendance_stage1_advanced_integrity_corrections` applied to `schoolos_v2_test` (removed audit bypass setting; added class_arms structural coordination trigger; dual advisory locks; and enrollment context verification trigger).
+  - `schoolos_v2_test` table count confirmed at 52 tables; 21 total migrations applied.
   - `schoolos_v2_dev` verified strictly frozen at exactly 21 tables.
 - **Automated Test Results:**
-  - `packages/database/test/attendance.integrity.test.js`: **34 / 34 PASS (100%)**:
+  - `packages/database/test/attendance.integrity.test.js`: **44 / 44 PASS (100%)**:
     - Tests 1–3: `AttendanceSchoolPolicy` creation, defaults (`EXCLUDE_FROM_DENOMINATOR`), updates, and school uniqueness.
-    - Tests 4–7: Composite FK rejection of mismatched tenant, school, campus, class, and arm.
-    - Tests 8–10: Class-wide and arm-level register creation and mutual exclusion.
-    - Tests 11–13: Campus-aware register uniqueness (null campus duplicate rejection via `NULLS NOT DISTINCT`, cross-campus independence).
+    - Tests 4–8: Composite FK rejection of mismatched tenant, school, campus, class, arm, and term/year.
+    - Tests 9–13: Campus-aware register uniqueness (null campus duplicate rejection via `NULLS NOT DISTINCT`, cross-campus independence).
     - Tests 14–17: Granularity rules (reject class-wide when active arms exist; reject arm-level when no active arms exist; reject arm-level when arm inactive; structural evolution safety).
-    - Test 18: Concurrency safety with `Promise.allSettled` verifying serialized advisory locking and clean rejection of concurrent overlap.
-    - Tests 19–22: Attendance record persistence, default `UNMARKED`, student uniqueness, and cross-student enrollment rejection.
-    - Tests 23–26: Excuse reason check constraints (null rejection, short reason rejection, non-excused reason rejection, valid acceptance).
-    - Tests 27–30: Finalization and reopening check constraints.
-    - Tests 31–33: Audit log persistence and database-level immutability (rejection of `UPDATE` and `DELETE`).
-    - Test 34: Live `schoolos_v2_dev` 21-table baseline verification.
-  - Full Database Regression Suite (`pnpm test` in `packages/database`): **12 / 12 test suites passing (100%)**.
+    - Test 18: Structural coordination & deletion protection (arm deactivation preserves historical registers; physical DELETE rejected by `onDelete: Restrict`).
+    - Tests 19–22: Proven multi-client concurrency safety (forward race, reverse race, non-interference of unrelated classes/dates, 5-iteration stress loop).
+    - Tests 23–26: Attendance record persistence, default `UNMARKED`, student uniqueness, and cross-student enrollment rejection.
+    - Tests 27–31: Enrollment context integrity trigger (rejection of mismatched class, arm, campus, future enrollment date, and exited student).
+    - Tests 32–35: Excuse reason check constraints (null rejection, short reason rejection, non-excused reason rejection, valid acceptance).
+    - Tests 36–39: Finalization and reopening check constraints.
+    - Tests 40–43: Unconditional audit log immutability (UPDATE rejected, DELETE rejected, setting bypass forgery rejected, TRUNCATE teardown).
+    - Test 44: Live `schoolos_v2_dev` 21-table baseline verification.
+  - Full Database Regression Suite (`pnpm test` in `packages/database`): **12 / 12 test suites passing (100%) — 154 / 154 tests passing**.
 - **Build Verification:**
   - `@schoolos/database` build (`tsc -b`): exit code 0.
+  - `@schoolos/api` build (`tsc`): exit code 0.
 - **Legacy Project Safeguard:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS` confirmed untouched with zero attendance changes.
-- **Current Status:** **Stage 1 Corrections Completed and Verified. Awaiting Owner Acceptance. Stage 2 NOT YET AUTHORIZED.**
+- **Current Status:** **Stage 1 Final Integrity Review Complete & Formally Verified. Awaiting Owner Acceptance. Stage 2 NOT AUTHORIZED.**
 
 

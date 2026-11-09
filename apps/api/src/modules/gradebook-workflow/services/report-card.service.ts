@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  Optional,
 } from "@nestjs/common";
 import {
   db,
@@ -14,6 +15,7 @@ import {
   Prisma,
 } from "@schoolos/database";
 import { SchoolBrandingService, ResolvedSchoolBranding } from "../../gradebook-config/services/school-branding.service.js";
+import { AttendanceAnalyticsService } from "../../attendance/services/attendance-analytics.service.js";
 import { GetStudentReportCardDto, GetCohortReportCardsDto } from "../dto/report-card.dto.js";
 
 export interface ReportCardAssessmentItem {
@@ -114,7 +116,15 @@ export interface StudentReportCard {
     isRecorded: boolean;
     daysPresent: number | null;
     daysAbsent: number | null;
+    daysLate?: number | null;
+    daysExcused?: number | null;
+    daysUnmarked?: number | null;
     totalDays: number | null;
+    totalRecordedDays?: number | null;
+    totalEligibleSessions?: number | null;
+    attendancePercentage?: number | null;
+    policyApplied?: string | null;
+    calculationBasis?: string | null;
     display: string;
   };
   publication: {
@@ -131,7 +141,10 @@ export interface StudentReportCard {
 
 @Injectable()
 export class ReportCardService {
-  constructor(private readonly brandingService: SchoolBrandingService) {}
+  constructor(
+    private readonly brandingService: SchoolBrandingService,
+    @Optional() private readonly attendanceAnalytics?: AttendanceAnalyticsService,
+  ) {}
 
   /**
    * Authorize caller access to report cards.
@@ -624,6 +637,59 @@ export class ReportCardService {
       }
     }
 
+    // 6. Calculate Authoritative Term Attendance via AttendanceAnalyticsService
+    let attendanceData = {
+      isRecorded: false,
+      daysPresent: null as number | null,
+      daysAbsent: null as number | null,
+      daysLate: null as number | null,
+      daysExcused: null as number | null,
+      daysUnmarked: null as number | null,
+      totalDays: null as number | null,
+      totalRecordedDays: null as number | null,
+      totalEligibleSessions: null as number | null,
+      attendancePercentage: null as number | null,
+      policyApplied: null as string | null,
+      calculationBasis: "No finalized attendance recorded for this term.",
+      display: "N/A — Not Recorded",
+    };
+
+    if (this.attendanceAnalytics) {
+      try {
+        const attSummary = await this.attendanceAnalytics.calculateStudentTermAttendance({
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          studentId: enrollment.student.id,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          enrollmentId: enrollment.id,
+          campusId: enrollment.campusId,
+          classId: enrollment.classId,
+          classArmId: enrollment.classArmId,
+        });
+
+        if (attSummary.isRecorded) {
+          attendanceData = {
+            isRecorded: true,
+            daysPresent: attSummary.daysPresent,
+            daysAbsent: attSummary.daysAbsent,
+            daysLate: attSummary.daysLate,
+            daysExcused: attSummary.daysExcused,
+            daysUnmarked: attSummary.daysUnmarked,
+            totalDays: attSummary.totalRecordedDays,
+            totalRecordedDays: attSummary.totalRecordedDays,
+            totalEligibleSessions: attSummary.totalEligibleSessions,
+            attendancePercentage: attSummary.attendancePercentage,
+            policyApplied: attSummary.policyApplied,
+            calculationBasis: attSummary.calculationBasis,
+            display: attSummary.display,
+          };
+        }
+      } catch (e) {
+        console.error("[ReportCardService] Error calculating attendance metrics:", e);
+      }
+    }
+
     return {
       reportCardId: `${enrollment.id}-${dto.termId}`,
       branding,
@@ -673,13 +739,7 @@ export class ReportCardService {
         overallArmPosition: evaluatedSubjects.length > 0 ? (subjectRows[0]?.armRank ?? null) : null,
       },
       comment: commentPayload,
-      attendance: {
-        isRecorded: false,
-        daysPresent: null,
-        daysAbsent: null,
-        totalDays: null,
-        display: "N/A — Not Recorded",
-      },
+      attendance: attendanceData,
       publication: {
         status: publicationStatus,
         publishedAt: allPublished && visibleResults[0]?.publishedAt ? visibleResults[0].publishedAt.toISOString() : null,

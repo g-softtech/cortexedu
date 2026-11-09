@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2 (Backend Module, Services, Eligibility Resolution and APIs): FULLY COMPLETED, VERIFIED & TESTED (9 November 2026 — 42/42 PASS); Next Priority: Formal Owner Acceptance of Stage 2 (Stage 3 NOT AUTHORIZED)
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FULLY COMPLETED, VERIFIED & TESTED (9 November 2026); Next Priority: Formal Owner Acceptance of Stage 3 (Stage 4 NOT AUTHORIZED)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Student Attendance Stage 2 Implementation Checkpoint `b1652b9337a3a6a10774c677c1182448e11ce8c5` | Documentation Seal Checkpoint `6c7fdd5021878ae07efcd1eca681f630ea36fc07` on branch `main`.
+- **Current Git Checkpoint:** Student Attendance Stage 2 Formal Owner Acceptance Checkpoint `09a9bd7f3f9078fb493cd23341838fd1881bc6e0` (Implementation `b1652b9337a3a6a10774c677c1182448e11ce8c5`) on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -36,7 +36,7 @@
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
   - Combined Examination Implementation Checkpoint: `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
   - Combined Examination Acceptance Documentation Checkpoint: `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main` (Formal Owner Acceptance: 8 November 2026)
-- **Current Git Checkpoint:** Student Attendance Stage 2 Implementation Checkpoint `b1652b9337a3a6a10774c677c1182448e11ce8c5` | Documentation Seal Checkpoint `6c7fdd5021878ae07efcd1eca681f630ea36fc07` on branch `main`.
+- **Current Git Checkpoint:** Student Attendance Stage 2 Formal Owner Acceptance Checkpoint `09a9bd7f3f9078fb493cd23341838fd1881bc6e0` (Implementation `b1652b9337a3a6a10774c677c1182448e11ce8c5`) on branch `main`.
 - **Git Remote Status:** No remote configured (`git remote -v` empty; no push claimed; all history tracked locally on `main`).
 
 ### Module Milestones Roadmap
@@ -3417,6 +3417,63 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
   - `schoolos_v2_dev`: Strictly preserved at 21 tables, 5 applied migrations.
   - `schoolos_v2_test`: 52 tables, 22 applied migrations.
   - Legacy `schoolOS` project: Completely untouched.
-- **Current Status:** **Stage 2 FULLY COMPLETED, VERIFIED & TESTED. Awaiting Formal Owner Acceptance. Stage 3 (Analytics Engine & Report Card Integration) NOT AUTHORIZED.**
+- **Current Status:** **Stage 2 FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint `b1652b9337a3a6a10774c677c1182448e11ce8c5`, Documentation Checkpoint `09a9bd7f3f9078fb493cd23341838fd1881bc6e0`). Stage 3 (Analytics Engine and Report Card Integration) FORMALLY AUTHORIZED AND IN PROGRESS.**
+- **Preserved Assets:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved untracked. No remote configured (no push claimed; all history tracked locally on `main`).
+
+---
+
+### Student Attendance — Stage 3: Analytics Engine and Report Card Integration (COMPLETED & VERIFIED — 9 November 2026)
+
+- **Authorization Scope:** Strictly authorized for Stage 3 only. Stage 4 (Frontend screens / roll-call matrix) and Stage 5 (final acceptance) remain strictly UNAUTHORIZED.
+- **Implementation Deliverables:**
+  1. **Analytics Engine Service (`apps/api/src/modules/attendance/services/attendance-analytics.service.ts`):**
+     - `calculateStudentTermAttendance(...)`: Calculates student attendance metrics over academic year and term context.
+     - Enforces the three configurable Excused-Absence calculation policies:
+       - `EXCLUDE_FROM_DENOMINATOR`: Formula: `((Present + Late) / (Present + Late + Absent)) * 100`. Excused days are removed from the denominator.
+       - `COUNT_AS_PRESENT`: Formula: `((Present + Late + Excused) / Total Sessions) * 100`. Excused absences count positively as present sessions.
+       - `COUNT_AS_ABSENT`: Formula: `((Present + Late) / Total Sessions) * 100`. Excused absences remain in denominator without boosting numerator.
+     - **Zero-Denominator Semantics:** When no evaluable sessions exist (or all recorded sessions are excused under `EXCLUDE_FROM_DENOMINATOR`), the engine returns `display: "N/A — Not Recorded"`, `isRecorded: false`, and `attendancePercentage: null` (never `NaN` or unhandled arithmetic division by zero).
+     - **Finalized-Only Filtering:** Queries strictly filter by `where: { isFinalized: true, status: 'FINALIZED' }`. Draft registers (`DRAFT`, `isFinalized: false`) and reopened registers (`REOPENED`) are completely excluded from official analytics and report cards.
+     - **Temporal Enrollment & Exit Date Bounding:** Accurately filters attendance dates against student enrollment date (`enrollmentDate`) and withdrawal/transfer exit date (`exitDate`). Registers dated after student exit are strictly excluded from the student's evaluated denominator.
+     - `calculateCohortAttendanceSummary(...)`: Computes cohort-level attendance totals, percentages, and individual student breakdowns for assigned teachers and administrators.
+     - `calculateSchoolAttendanceSummary(...)`: Computes school-wide and campus-wide metrics aggregated across class arms for authorized administrators (teachers strictly rejected with HTTP 403).
+  2. **Analytics REST API Endpoints (`apps/api/src/modules/attendance/controllers/attendance.controller.ts`):**
+     - `GET /api/v1/attendance/summary/student/:studentId` (with query `schoolId`, `academicYearId`, `termId`): Returns individual student term attendance metrics. Role-scoped (Admin, assigned Teacher, linked Guardian, own Student).
+     - `GET /api/v1/attendance/summary/cohort` (with query `schoolId`, `academicYearId`, `termId`, `classId`, optional `classArmId`): Returns cohort summary with student roster breakdown.
+     - `GET /api/v1/attendance/summary/school` (with query `schoolId`, `academicYearId`, `termId`, optional `campusId`): Returns school-wide summary with class breakdown. Restricted to Administrators.
+  3. **Seamless Report Card Integration (`apps/api/src/modules/gradebook-workflow/services/report-card.service.ts`):**
+     - Injected `AttendanceAnalyticsService` into `ReportCardService`.
+     - Integrated real-time attendance calculation into `getStudentReportCard()` and `getCohortReportCards()`.
+     - Completely preserves existing report card invariants: school branding (`primaryColor`, `secondaryColor`, `logoUrl`, `motto`), class and arm positions/rankings, academic decimal scores, letter grades, remarks, and individualized student comments.
+     - Returns clean fallback (`isRecorded: false`, `display: "N/A — Not Recorded"`) when zero attendance registers exist or when attendance module is unconfigured.
+- **Automated Verification & Test Ledger:**
+  - **Stage 3 Dedicated E2E Suite (`apps/api/test/attendance-analytics.e2e.test.js`):**
+    - `TEST 1A`: Zero finalized registers returns `isRecorded=false`, `display="N/A — Not Recorded"`, `percentage=null` (PASS).
+    - `TEST 1B`: Report card returns `isRecorded=false` and `"N/A — Not Recorded"` when zero attendance recorded (PASS).
+    - `TEST 2`: `EXCLUDE_FROM_DENOMINATOR` policy computes `(P + L) / (P + L + A) = 75.0%` (PASS).
+    - `TEST 3`: `COUNT_AS_PRESENT` policy computes `(P + L + E) / Total = 80.0%` (PASS).
+    - `TEST 4`: `COUNT_AS_ABSENT` policy computes `(P + L) / Total = 60.0%` (PASS).
+    - `TEST 5`: Transferred student attendance accurately bounds to eligible window (totalSessions = 4, Nov 1 excluded) (PASS).
+    - `TEST 6`: Cohort attendance summary returns aggregated counts and individual student breakdowns (PASS).
+    - `TEST 7A`: School attendance summary groups by class arms and evaluates overall school rate (PASS).
+    - `TEST 7B`: Teacher blocked from school-wide analytics with HTTP 403 (PASS).
+    - `TEST 8A`: Report Card integrates live attendance metrics cleanly while preserving academic scores, branding, and comments (PASS).
+    - `TEST 8B`: Guardian can access ward report card with integrated attendance metrics (PASS).
+    - `TEST 8C`: Guardian denied access to unlinked student report card with HTTP 403 (PASS).
+    - `TEST 9`: Batch cohort report cards include live attendance metrics for all enrolled students (PASS).
+    - `TEST 10`: Baseline local database `schoolos_v2_dev` remains strictly frozen at exactly 21 tables (PASS).
+    - Total: **14/14 PASS (100%)**.
+  - **Stage 2 Attendance API E2E Suite (`apps/api/test/attendance.e2e.test.js`):** **42/42 PASS (100%)**.
+  - **Priority 3B Report Cards Acceptance Suite (`apps/api/test/priority-3b-report-cards.e2e.test.js`):** **15/15 PASS (100%)**.
+  - **Database Integrity Regression (`packages/database`):** **169/169 PASS across all 12 test suites (100%)**.
+  - **Typecheck & Compilation:** `@schoolos/api` build (`tsc`) passed with code 0.
+- **Database Safety Baseline:**
+  - `schoolos_v2_dev`: Verified strictly frozen at 21 tables, 5 applied migrations.
+  - `schoolos_v2_test`: 52 tables, 22 applied migrations.
+  - Legacy `schoolOS` project: Completely untouched.
+- **Git Checkpoint Status:**
+  - Local repository only; no git remote configured (no push claimed).
+  - Preserved untracked artifact: `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+- **Current Roadmap Position:** Student Attendance Stage 3 is FULLY COMPLETED, VERIFIED, AND SEALED. Awaiting formal Project Owner Review and Acceptance. Stage 4 (Frontend Roll-Call Matrix) is strictly NOT AUTHORIZED.
 
 

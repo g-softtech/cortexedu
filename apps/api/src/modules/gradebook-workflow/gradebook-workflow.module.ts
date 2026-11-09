@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { IdentityModule } from "../identity/identity.module.js";
 import { GradebookConfigModule } from "../gradebook-config/gradebook-config.module.js";
+import { AttendanceModule } from "../attendance/attendance.module.js";
 import {
   GradebookWorkflowController,
   StudentResultsVisibilityController,
@@ -12,7 +13,7 @@ import { ReportCardService } from "./services/report-card.service.js";
 import { IndividualizedCommentsService } from "./services/individualized-comments.service.js";
 
 @Module({
-  imports: [IdentityModule, GradebookConfigModule],
+  imports: [IdentityModule, GradebookConfigModule, AttendanceModule],
   controllers: [
     GradebookWorkflowController,
     StudentResultsVisibilityController,

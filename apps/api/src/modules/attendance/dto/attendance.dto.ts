@@ -221,3 +221,61 @@ export class UpdateAttendancePolicyDto {
   excusedPolicy!: AttendanceExcusedPolicy;
 }
 
+export class GetStudentAttendanceSummaryQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  schoolId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  academicYearId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  termId!: string;
+}
+
+export class GetCohortAttendanceSummaryQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  schoolId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  academicYearId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  termId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  classId!: string;
+
+  @IsString()
+  @IsOptional()
+  classArmId?: string;
+
+  @IsString()
+  @IsOptional()
+  campusId?: string;
+}
+
+export class GetSchoolAttendanceSummaryQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  schoolId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  academicYearId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  termId!: string;
+
+  @IsString()
+  @IsOptional()
+  campusId?: string;
+}
+

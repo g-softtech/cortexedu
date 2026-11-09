@@ -24,6 +24,9 @@ import {
   StudentAttendanceHistoryQueryDto,
   GetAttendancePolicyQueryDto,
   UpdateAttendancePolicyDto,
+  GetStudentAttendanceSummaryQueryDto,
+  GetCohortAttendanceSummaryQueryDto,
+  GetSchoolAttendanceSummaryQueryDto,
 } from "../dto/attendance.dto.js";
 
 @Controller("api/v1/attendance")
@@ -135,6 +138,50 @@ export class AttendanceController {
       req.user.sub,
       query.schoolId,
       studentId,
+      query,
+    );
+    return { success: true, data };
+  }
+
+  /**
+   * GET /api/v1/attendance/summary/student/:studentId
+   */
+  @Get("summary/student/:studentId")
+  async getStudentSummary(
+    @Req() req: any,
+    @Param("studentId") studentId: string,
+    @Query() query: GetStudentAttendanceSummaryQueryDto,
+  ) {
+    const data = await this.attendanceService.getStudentAttendanceSummary(
+      req.user.sub,
+      query.schoolId,
+      studentId,
+      query,
+    );
+    return { success: true, data };
+  }
+
+  /**
+   * GET /api/v1/attendance/summary/cohort
+   */
+  @Get("summary/cohort")
+  async getCohortSummary(@Req() req: any, @Query() query: GetCohortAttendanceSummaryQueryDto) {
+    const data = await this.attendanceService.getCohortAttendanceSummary(
+      req.user.sub,
+      query.schoolId,
+      query,
+    );
+    return { success: true, data };
+  }
+
+  /**
+   * GET /api/v1/attendance/summary/school
+   */
+  @Get("summary/school")
+  async getSchoolSummary(@Req() req: any, @Query() query: GetSchoolAttendanceSummaryQueryDto) {
+    const data = await this.attendanceService.getSchoolAttendanceSummary(
+      req.user.sub,
+      query.schoolId,
       query,
     );
     return { success: true, data };

@@ -15,12 +15,16 @@ import {
 } from "@schoolos/database";
 import { AttendanceRepository } from "../repositories/attendance.repository.js";
 import { AttendanceRosterService } from "./attendance-roster.service.js";
+import { AttendanceAnalyticsService } from "./attendance-analytics.service.js";
 import {
   QueryAttendanceRegistersDto,
   GetEligibleStudentsQueryDto,
   BulkCreateAttendanceRegisterDto,
   ReopenAttendanceRegisterDto,
   StudentAttendanceHistoryQueryDto,
+  GetStudentAttendanceSummaryQueryDto,
+  GetCohortAttendanceSummaryQueryDto,
+  GetSchoolAttendanceSummaryQueryDto,
 } from "../dto/attendance.dto.js";
 
 export interface AttendanceAuthContext {
@@ -39,6 +43,7 @@ export class AttendanceService {
   constructor(
     private readonly repo: AttendanceRepository,
     private readonly rosterService: AttendanceRosterService,
+    private readonly analyticsService: AttendanceAnalyticsService,
   ) {}
 
   /**
@@ -909,6 +914,78 @@ export class AttendanceService {
       onlyFinalized,
       skip: query.skip,
       take: query.take,
+    });
+  }
+
+  /**
+   * Get authoritative term attendance summary for an individual student.
+   */
+  async getStudentAttendanceSummary(
+    userId: string,
+    schoolId: string,
+    studentId: string,
+    query: GetStudentAttendanceSummaryQueryDto
+  ) {
+    const auth = await this.authorizeStudentHistoryAccess(userId, schoolId, studentId);
+
+    return this.analyticsService.calculateStudentTermAttendance({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      studentId,
+      academicYearId: query.academicYearId,
+      termId: query.termId,
+    });
+  }
+
+  /**
+   * Get cohort attendance summary (class or arm level).
+   */
+  async getCohortAttendanceSummary(
+    userId: string,
+    schoolId: string,
+    query: GetCohortAttendanceSummaryQueryDto
+  ) {
+    const auth = await this.authorizeCohortAccess(userId, schoolId, {
+      academicYearId: query.academicYearId,
+      classId: query.classId,
+      classArmId: query.classArmId,
+    });
+
+    return this.analyticsService.calculateCohortAttendanceSummary({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: query.academicYearId,
+      termId: query.termId,
+      classId: query.classId,
+      classArmId: query.classArmId,
+      campusId: query.campusId,
+    });
+  }
+
+  /**
+   * Get school or campus level attendance summary.
+   * Gated to administrators.
+   */
+  async getSchoolAttendanceSummary(
+    userId: string,
+    schoolId: string,
+    query: GetSchoolAttendanceSummaryQueryDto
+  ) {
+    const auth = await this.authorizeCohortAccess(userId, schoolId);
+
+    if (!auth.isAdmin) {
+      throw new ForbiddenException({
+        code: "ADMINISTRATIVE_AUTHORITY_REQUIRED",
+        message: "Only administrators can view school-level attendance analytics.",
+      });
+    }
+
+    return this.analyticsService.calculateSchoolAttendanceSummary({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: query.academicYearId,
+      termId: query.termId,
+      campusId: query.campusId,
     });
   }
 }

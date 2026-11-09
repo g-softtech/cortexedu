@@ -26,6 +26,7 @@ import {
   Inbox,
   Settings,
   Award,
+  Calendar,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -363,6 +364,17 @@ export default function DashboardPage() {
                 <span>View My Report Cards</span>
                 <ArrowRight size={16} />
               </button>
+
+              <button
+                id="nav-student-attendance-btn"
+                onClick={() => router.push('/dashboard/attendance')}
+                className="btn-secondary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%', marginTop: '0.75rem', border: '1px solid rgba(56, 189, 248, 0.4)', color: '#38BDF8' }}
+              >
+                <Calendar size={16} />
+                <span>View My Attendance Analytics</span>
+                <ArrowRight size={16} />
+              </button>
             </div>
           </div>
         </section>
@@ -421,6 +433,17 @@ export default function DashboardPage() {
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%' }}
               >
                 <span>View Ward Results</span>
+                <ArrowRight size={16} />
+              </button>
+
+              <button
+                id="nav-guardian-attendance-btn"
+                onClick={() => router.push('/dashboard/attendance')}
+                className="btn-secondary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%', marginTop: '0.75rem', border: '1px solid rgba(56, 189, 248, 0.4)', color: '#38BDF8' }}
+              >
+                <Calendar size={16} />
+                <span>View Ward Attendance Breakdown</span>
                 <ArrowRight size={16} />
               </button>
             </div>
@@ -505,6 +528,16 @@ export default function DashboardPage() {
                 >
                   <Award size={15} />
                   <span>Cohort Report Cards & Remarks</span>
+                  <ArrowRight size={16} />
+                </button>
+                <button
+                  id="nav-teacher-attendance-btn"
+                  onClick={() => router.push('/dashboard/attendance')}
+                  className="btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', width: '100%', border: '1px solid rgba(56, 189, 248, 0.4)', color: '#38BDF8' }}
+                >
+                  <Calendar size={15} />
+                  <span>Take Daily Roll-Call & Class Attendance</span>
                   <ArrowRight size={16} />
                 </button>
               </div>
@@ -1188,6 +1221,56 @@ export default function DashboardPage() {
         >
           <Award size={16} />
           <span>Generate & Print Report Cards</span>
+          <ArrowRight size={16} />
+        </button>
+      </section>
+
+      {/* Student Attendance Hub Banner (Stage 4) */}
+      <section className="glass-panel" style={{
+        padding: '1.25rem 1.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.15) 0%, rgba(16, 185, 129, 0.15) 100%)',
+        border: '1px solid rgba(56, 189, 248, 0.4)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '10px',
+            background: 'rgba(56, 189, 248, 0.2)',
+            border: '1px solid #38BDF8',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#38BDF8'
+          }}>
+            <Calendar size={22} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              Student Attendance & Roll-Call Governance
+              <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.2)', color: '#38BDF8', border: '1px solid rgba(56, 189, 248, 0.4)' }}>
+                Stage 4
+              </span>
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Daily roll-call matrices, excused-absence policies, administrative reopening, audit trails, and cohort analytics
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="nav-admin-attendance-btn"
+          onClick={() => router.push('/dashboard/attendance')}
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', background: 'linear-gradient(135deg, #0284C7 0%, #0369A1 100%)' }}
+        >
+          <Calendar size={16} />
+          <span>Open Attendance Workspace</span>
           <ArrowRight size={16} />
         </button>
       </section>

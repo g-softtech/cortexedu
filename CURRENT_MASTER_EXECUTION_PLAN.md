@@ -3494,9 +3494,99 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
   - `schoolos_v2_test`: 53 tables, 23 applied migrations.
   - Legacy `schoolOS` project: Completely untouched.
 - **Git Checkpoint Status:**
-  - Stage 3 Implementation & Audit Closure Checkpoint: `a1c6c08b3b8ed21e7a21454ad8eec59ef97e3c80` on branch `main`.
+  - Stage 3 Final Sealing Implementation Checkpoint: `e63ecaaf30f8d601d2aa8134e198a87dfa037b25` on branch `main`.
+  - Stage 3 Final Documentation Checkpoint: `823f5a28c464bfd4841b5a5b51dd338db714fe04` on branch `main`.
   - Local repository only; no git remote configured (no push claimed).
   - Preserved untracked artifact: `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
-- **Current Roadmap Position:** Student Attendance Stage 3 is FULLY COMPLETED, AUDITED, VERIFIED, AND SEALED. Awaiting formal Project Owner Acceptance. Stage 4 (Frontend Roll-Call Matrix) is strictly NOT AUTHORIZED.
+- **Current Status:** **Stage 3 FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER. Stage 4 (Frontend Implementation) FORMALLY AUTHORIZED AND COMPLETED.**
+
+---
+
+### Student Attendance - Stage 4: Frontend Implementation (COMPLETED & VERIFIED - 9 November 2026)
+
+- **Authorization:** Formally authorized by Project Owner following Stage 3 acceptance (Implementation Checkpoint `e63ecaaf30f8d601d2aa8134e198a87dfa037b25`, Documentation Checkpoint `823f5a28c464bfd4841b5a5b51dd338db714fe04`). Stage 5 (Final End-to-End Acceptance) remains strictly UNAUTHORIZED.
+- **Frontend Architecture & Components Implemented:**
+  1. **Autosave & Persistence Pill (`apps/web/src/components/attendance/AttendanceAutosavePill.tsx`):**
+     - Renders reactive status pill for `SAVED` (emerald), `SAVING` (sky spinner), `UNSAVED` (amber pulse), `FINALIZED` (blue shield), `REOPENED` (purple unlock), and `ERROR` (rose alert with retry callback).
+  2. **Excused Absence Justification Modal (`apps/web/src/components/attendance/AttendanceExcuseModal.tsx`):**
+     - Modal for capturing structured medical, family, official, and custom absence reasons.
+     - 7 common preset quick-picks with live character counter.
+     - Strict client-side validation enforcing $\ge 3$ characters mandatory.
+  3. **Administrative Reopening Modal (`apps/web/src/components/attendance/AttendanceReopenModal.tsx`):**
+     - Restrictive modal accessible only to administrative roles (`SUPER_ADMIN`, `TENANT_ADMIN`, `SCHOOL_ADMIN`).
+     - Mandatory justification reason with $\ge 5$ characters enforced.
+     - Prominent audit notice warning that reopening is logged immutably to `att_audit_logs`.
+  4. **Immutable Audit Trail Viewer (`apps/web/src/components/attendance/AttendanceAuditModal.tsx`):**
+     - Chronological event timeline detailing register lifecycle actions: `REGISTER_CREATED`, `RECORD_MARKED`, `RECORD_UPDATED`, `REGISTER_FINALIZED`, `REGISTER_REOPENED`.
+     - Displays formatted timestamp, actor role, user identifier, metadata, and justification reasons.
+  5. **School Excused-Absence Policy Modal (`apps/web/src/components/attendance/AttendancePolicyModal.tsx`):**
+     - Administrative control interface to inspect and update the school attendance policy via `PUT /api/v1/attendance/policy`.
+     - Displays visual mathematical equations, calculation examples, and impact analyses for:
+       - `EXCLUDE_FROM_DENOMINATOR`: $\text{Rate} = \frac{\text{Present} + \text{Late}}{\text{Total Sessions} - \text{Excused}} \times 100$
+       - `COUNT_AS_PRESENT`: $\text{Rate} = \frac{\text{Present} + \text{Late} + \text{Excused}}{\text{Total Sessions}} \times 100$
+       - `COUNT_AS_ABSENT`: $\text{Rate} = \frac{\text{Present} + \text{Late}}{\text{Total Sessions}} \times 100$
+  6. **Interactive Roll-Call Matrix (`apps/web/src/components/attendance/AttendanceRollCallMatrix.tsx`):**
+     - Full roll-call tabular matrix listing all eligible students for the selected class/arm and date.
+     - Displays student initials badge, full name, student number, and gender.
+     - Four interactive state buttons per student: `PRESENT` (emerald), `ABSENT` (rose), `LATE` (amber), `EXCUSED` (sky, triggers excuse modal).
+     - Distinct `UNMARKED` state: dashed neutral styling, never counted as present, prevents register finalization.
+     - Bulk marking workflows: "Mark All Present" and "Clear All to Unmarked".
+     - Real-time search by name/number and status filtering pills (`ALL`, `UNMARKED`, `PRESENT`, `ABSENT`, `LATE`, `EXCUSED`).
+     - Completeness progress bar and live counters (`markedCount / totalStudents`).
+     - Incomplete register warning banner and disabled "Finalize Register" button whenever any eligible student is unmarked.
+     - Read-only cell locking and status indicators when the register is in `FINALIZED` state.
+  7. **Attendance Analytics & School Overview (`apps/web/src/components/attendance/AttendanceAnalyticsView.tsx`):**
+     - Cohort KPI cards: Overall Cohort Rate %, Total Eligible Students, Attended Sessions (Present + Late), Absences & Excuses.
+     - Active school policy explanation banner.
+     - Searchable and sortable roster table showing student attendance rate badges, raw counts (present, late, absent, excused), evaluated session ratios, and formula basis.
+     - Student attendance history drawer / modal with detailed session breakdown and dates.
+     - School-wide summary view (for Admins): Class/arm comparative breakdown and aggregate school attendance rate (blocked for teachers).
+     - Explicit fallback states for unrecorded periods (`null` rate, "N/A — Not Recorded").
+  8. **Historical Register Archive (`apps/web/src/components/attendance/AttendanceHistoryView.tsx`):**
+     - Historical registers list with status badges (`FINALIZED`, `DRAFT`, `REOPENED`), record counts, recorded by, and finalization dates.
+     - Filters by status and date range (`startDate`, `endDate`).
+     - Direct actions: "Open Matrix" (switches to date and loads roll-call matrix) and "Audit" (opens audit modal).
+  9. **Unified Attendance Workspace (`apps/web/src/app/dashboard/attendance/page.tsx`):**
+     - Context selectors: School (multi-school discovery), Academic Year, Term, Class, Class Arm (mandatory when class has active arms).
+     - Date switcher with previous/next arrows and "Today" shortcut.
+     - Tab navigation between "Roll-Call Matrix", "Attendance Analytics", and "Register History".
+     - Role capability enforcement:
+       - Admins: full oversight, policy settings, register reopening, school summary.
+       - Teachers: restricted to assigned classes/arms, roll-call entry, draft save, finalize (reopening and school summary blocked).
+       - Guardians/Students: read-only access to ward/personal attendance analytics (roll-call entry restricted).
+     - Integrated `apiFetch` HTTP client with authentication headers and URL resolution.
+  10. **Dashboard Navigation Integration (`apps/web/src/app/dashboard/page.tsx`):**
+      - Added "Student Attendance & Roll-Call Governance" card in Admin dashboard with "Step 6 — Student Attendance" badge.
+      - Added "Take Daily Roll-Call & Class Attendance" shortcut in Teacher Self-Service portal.
+      - Added "View Ward Attendance Breakdown" shortcut in Parent & Guardian portal.
+      - Added "View My Attendance Analytics" shortcut in Student portal.
+- **Verification Evidence:**
+  - **Stage 4 Frontend Test Suite (`apps/web/test/attendance.frontend.test.mjs`):** **13 / 13 PASS (100%)**:
+    - Physical file integrity and component export verification (PASS).
+    - Matrix row state isolation: Mutating student A never touches student B (PASS).
+    - Bulk marking updates all rows cleanly without side effects (PASS).
+    - Incomplete register finalization prevention: strictly blocked when any student remains `UNMARKED` (PASS).
+    - Excused absence justification validator: enforces $\ge 3$ characters mandatory (PASS).
+    - Administrative reopening reason validator: enforces $\ge 5$ characters mandatory (PASS).
+    - `EXCLUDE_FROM_DENOMINATOR` mathematical formula validation (PASS).
+    - `COUNT_AS_PRESENT` mathematical formula validation (PASS).
+    - `COUNT_AS_ABSENT` mathematical formula validation (PASS).
+    - Zero evaluated sessions yields explicit `null` rate and `"N/A — Not Recorded"` display (PASS).
+    - Role capability matrix: Admin full governance (PASS).
+    - Role capability matrix: Teacher restricted from reopening and policy (PASS).
+    - Role capability matrix: Guardian/Student view-only restriction (PASS).
+  - **All Frontend Suites (`pnpm --filter @schoolos/web test`):** **100% PASS** across login, staff, departments, subjects, teacher assignments, class curriculum, and attendance.
+  - **Next.js Production Build (`pnpm --filter @schoolos/web build`):** **Exit code 0**; Turbopack static page generation (21/21 routes) including `/dashboard/attendance`; 0 TypeScript errors.
+  - **Backend Regression Safety:**
+    - Stage 2 E2E Suite (`apps/api/test/attendance.e2e.test.js`): **42 / 42 PASS (100%)**.
+    - Stage 3 E2E Suite (`apps/api/test/attendance-analytics.e2e.test.js`): **25 / 25 PASS (100%)**.
+- **Database Safety Baseline:**
+  - `schoolos_v2_dev`: Verified strictly frozen at 21 tables, 5 applied migrations.
+  - `schoolos_v2_test`: 53 tables, 23 applied migrations.
+  - Legacy `schoolOS` project: Completely untouched.
+- **Git Checkpoint Status:**
+  - Local repository only; no git remote configured (no push claimed).
+  - Preserved untracked artifact: `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+- **Current Roadmap Position:** Student Attendance Stage 4 is FULLY COMPLETED, VERIFIED, AND SEALED. Awaiting formal Project Owner Acceptance. Stage 5 (Final End-to-End Acceptance) is strictly NOT AUTHORIZED.
 
 

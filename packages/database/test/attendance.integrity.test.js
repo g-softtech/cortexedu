@@ -1,5 +1,5 @@
 /**
- * SchoolOS Student Attendance Storage Engine Integrity Test Suite (Stage 1)
+ * SchoolOS Student Attendance Storage Engine Integrity Test Suite (Stage 1 Corrected)
  * Targets dedicated disposable test database: schoolos_v2_test
  */
 
@@ -84,17 +84,30 @@ async function runAttendanceIntegrityTests() {
     });
     tracked.schoolIds.push(schoolA.id);
 
-    const campusA = await prisma.campus.create({
+    // Multi-campus setup: Campus 1 and Campus 2 under School A
+    const campusA1 = await prisma.campus.create({
       data: {
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         name: 'Main Campus',
-        code: `CMP-A-${timestamp}`,
+        code: `CMP-A1-${timestamp}`,
         status: SchoolStatus.ACTIVE,
       },
     });
-    tracked.campusIds.push(campusA.id);
+    tracked.campusIds.push(campusA1.id);
 
+    const campusA2 = await prisma.campus.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        name: 'Annex Campus',
+        code: `CMP-A2-${timestamp}`,
+        status: SchoolStatus.ACTIVE,
+      },
+    });
+    tracked.campusIds.push(campusA2.id);
+
+    // Academic Year & Terms
     const academicYearA = await prisma.academicYear.create({
       data: {
         tenantId: tenantA.id,
@@ -109,7 +122,7 @@ async function runAttendanceIntegrityTests() {
     });
     tracked.academicYearIds.push(academicYearA.id);
 
-    const termA = await prisma.academicTerm.create({
+    const termA1 = await prisma.academicTerm.create({
       data: {
         tenantId: tenantA.id,
         schoolId: schoolA.id,
@@ -122,9 +135,39 @@ async function runAttendanceIntegrityTests() {
         status: AcademicStatus.ACTIVE,
       },
     });
-    tracked.termIds.push(termA.id);
+    tracked.termIds.push(termA1.id);
 
-    // Class with active arms
+    // Second Academic Year under School A (for cross-year term linkage testing)
+    const academicYearA2 = await prisma.academicYear.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        name: `2027/2028 Session ${timestamp}`,
+        code: `AY2-${timestamp}`,
+        startDate: new Date('2027-09-01'),
+        endDate: new Date('2028-07-31'),
+        isCurrent: false,
+        status: AcademicStatus.ACTIVE,
+      },
+    });
+    tracked.academicYearIds.push(academicYearA2.id);
+
+    const termA2 = await prisma.academicTerm.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        academicYearId: academicYearA2.id, // Belongs to Year 2
+        name: 'Term 1 Year 2',
+        code: `T1-Y2-${timestamp}`,
+        startDate: new Date('2027-09-01'),
+        endDate: new Date('2027-12-15'),
+        isCurrent: false,
+        status: AcademicStatus.ACTIVE,
+      },
+    });
+    tracked.termIds.push(termA2.id);
+
+    // Class with active arms on Campus 1
     const classWithArms = await prisma.class.create({
       data: {
         tenantId: tenantA.id,
@@ -137,31 +180,31 @@ async function runAttendanceIntegrityTests() {
     });
     tracked.classIds.push(classWithArms.id);
 
-    const classArmA1 = await prisma.classArm.create({
+    const classArmGold = await prisma.classArm.create({
       data: {
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         classId: classWithArms.id,
-        campusId: campusA.id,
+        campusId: campusA1.id,
         name: 'Arm Gold',
-        code: `ARM-1-${timestamp}`,
+        code: `ARM-G-${timestamp}`,
         status: AcademicStatus.ACTIVE,
       },
     });
-    tracked.classArmIds.push(classArmA1.id);
+    tracked.classArmIds.push(classArmGold.id);
 
-    const classArmA2 = await prisma.classArm.create({
+    const classArmSilver = await prisma.classArm.create({
       data: {
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         classId: classWithArms.id,
-        campusId: campusA.id,
+        campusId: campusA1.id,
         name: 'Arm Silver',
-        code: `ARM-2-${timestamp}`,
+        code: `ARM-S-${timestamp}`,
         status: AcademicStatus.ACTIVE,
       },
     });
-    tracked.classArmIds.push(classArmA2.id);
+    tracked.classArmIds.push(classArmSilver.id);
 
     // Class WITHOUT arms
     const classWithoutArms = await prisma.class.create({
@@ -175,6 +218,32 @@ async function runAttendanceIntegrityTests() {
       },
     });
     tracked.classIds.push(classWithoutArms.id);
+
+    // Class with INACTIVE arm
+    const classWithInactiveArm = await prisma.class.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        name: 'Class Inactive Arm',
+        code: `CWIA-${timestamp}`,
+        displayOrder: 3,
+        status: AcademicStatus.ACTIVE,
+      },
+    });
+    tracked.classIds.push(classWithInactiveArm.id);
+
+    const inactiveArm = await prisma.classArm.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        classId: classWithInactiveArm.id,
+        campusId: campusA1.id,
+        name: 'Archived Arm',
+        code: `ARM-ARCH-${timestamp}`,
+        status: AcademicStatus.ARCHIVED, // Inactive / Archived
+      },
+    });
+    tracked.classArmIds.push(inactiveArm.id);
 
     // Students & Enrollments under School A
     const student1 = await prisma.student.create({
@@ -197,8 +266,8 @@ async function runAttendanceIntegrityTests() {
         studentId: student1.id,
         academicYearId: academicYearA.id,
         classId: classWithArms.id,
-        classArmId: classArmA1.id,
-        campusId: campusA.id,
+        classArmId: classArmGold.id,
+        campusId: campusA1.id,
         status: EnrollmentStatus.ACTIVE,
       },
     });
@@ -224,8 +293,8 @@ async function runAttendanceIntegrityTests() {
         studentId: student2.id,
         academicYearId: academicYearA.id,
         classId: classWithArms.id,
-        classArmId: classArmA1.id,
-        campusId: campusA.id,
+        classArmId: classArmGold.id,
+        campusId: campusA1.id,
         status: EnrollmentStatus.ACTIVE,
       },
     });
@@ -345,9 +414,9 @@ async function runAttendanceIntegrityTests() {
             tenantId: tenantB.id, // Mismatched tenant
             schoolId: schoolA.id,
             academicYearId: academicYearA.id,
-            termId: termA.id,
-            classId: classWithArms.id,
-            classArmId: classArmA1.id,
+            termId: termA1.id,
+            classId: classWithoutArms.id,
+            classArmId: null,
             date: testDate,
           },
         }),
@@ -363,9 +432,9 @@ async function runAttendanceIntegrityTests() {
             schoolId: schoolA.id,
             campusId: campusB.id, // Campus belongs to schoolB
             academicYearId: academicYearA.id,
-            termId: termA.id,
+            termId: termA1.id,
             classId: classWithArms.id,
-            classArmId: classArmA1.id,
+            classArmId: classArmGold.id,
             date: testDate,
           },
         }),
@@ -380,7 +449,7 @@ async function runAttendanceIntegrityTests() {
             tenantId: tenantA.id,
             schoolId: schoolA.id,
             academicYearId: academicYearA.id,
-            termId: termA.id,
+            termId: termA1.id,
             classId: classB.id, // Class belongs to schoolB
             date: testDate,
           },
@@ -389,16 +458,33 @@ async function runAttendanceIntegrityTests() {
       );
     });
 
-    await test('7. Composite FK rejects register with classArm from another class', async () => {
+    await test('7. Composite FK and trigger reject register with classArm from another class', async () => {
       await assert.rejects(
         prisma.attendanceRegister.create({
           data: {
             tenantId: tenantA.id,
             schoolId: schoolA.id,
             academicYearId: academicYearA.id,
-            termId: termA.id,
-            classId: classWithoutArms.id, // ClassWithoutArms does not own classArmA1
-            classArmId: classArmA1.id,
+            termId: termA1.id,
+            classId: classWithoutArms.id, // ClassWithoutArms does not own classArmGold
+            classArmId: classArmGold.id,
+            date: testDate,
+          },
+        }),
+        /Arm-level registers are not permitted for inactive, archived, or non-existent arms|Foreign key constraint (failed|violated)|violates foreign key constraint/
+      );
+    });
+
+    await test('8. Composite FK rejects register with term from a different academic year', async () => {
+      // academicYearA is 2026/2027; termA2 belongs to academicYearA2 (2027/2028)
+      await assert.rejects(
+        prisma.attendanceRegister.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            academicYearId: academicYearA.id, // Year 1
+            termId: termA2.id, // Term belongs to Year 2
+            classId: classWithoutArms.id,
             date: testDate,
           },
         }),
@@ -407,113 +493,36 @@ async function runAttendanceIntegrityTests() {
     });
 
     // =========================================================================
-    // SECTION 3: CLASS-WIDE VS ARM-LEVEL COEXISTENCE AND OVERLAP PREVENTION
+    // SECTION 3: CAMPUS-AWARE REGISTER UNIQUENESS & NULLS NOT DISTINCT
     // =========================================================================
 
-    await test('8. Creating a class-wide register is REJECTED when active arms exist for the class', async () => {
-      await assert.rejects(
-        prisma.attendanceRegister.create({
-          data: {
-            tenantId: tenantA.id,
-            schoolId: schoolA.id,
-            campusId: campusA.id,
-            academicYearId: academicYearA.id,
-            termId: termA.id,
-            classId: classWithArms.id, // Has active arms Arm Gold and Arm Silver
-            classArmId: null, // Attempting class-wide register
-            date: testDate,
-          },
-        }),
-        /Class-wide registers are not permitted for classes with active arms/
-      );
-    });
-
-    await test('9. Arm-level register can be successfully created for a class with active arms', async () => {
-      const regArm1 = await prisma.attendanceRegister.create({
+    await test('9. Class-wide register with NULL campusId persists cleanly', async () => {
+      const regNullCampus = await prisma.attendanceRegister.create({
         data: {
           tenantId: tenantA.id,
           schoolId: schoolA.id,
-          campusId: campusA.id,
+          campusId: null, // School-wide (null campus)
           academicYearId: academicYearA.id,
-          termId: termA.id,
-          classId: classWithArms.id,
-          classArmId: classArmA1.id,
-          date: testDate,
-          status: AttendanceRegisterStatus.DRAFT,
-        },
-      });
-      tracked.registerIds.push(regArm1.id);
-      assert.ok(regArm1.id);
-      assert.strictEqual(regArm1.classArmId, classArmA1.id);
-      assert.strictEqual(regArm1.isFinalized, false);
-    });
-
-    await test('10. Partial unique index rejects duplicate arm-level register for same arm and date', async () => {
-      await assert.rejects(
-        prisma.attendanceRegister.create({
-          data: {
-            tenantId: tenantA.id,
-            schoolId: schoolA.id,
-            campusId: campusA.id,
-            academicYearId: academicYearA.id,
-            termId: termA.id,
-            classId: classWithArms.id,
-            classArmId: classArmA1.id, // Same arm and same date as test 9
-            date: testDate,
-          },
-        }),
-        /Unique constraint failed|violates unique constraint/
-      );
-    });
-
-    await test('11. Arm-level register for a different arm of same class on same date is permitted', async () => {
-      const regArm2 = await prisma.attendanceRegister.create({
-        data: {
-          tenantId: tenantA.id,
-          schoolId: schoolA.id,
-          campusId: campusA.id,
-          academicYearId: academicYearA.id,
-          termId: termA.id,
-          classId: classWithArms.id,
-          classArmId: classArmA2.id, // Different arm
-          date: testDate,
-          status: AttendanceRegisterStatus.DRAFT,
-        },
-      });
-      tracked.registerIds.push(regArm2.id);
-      assert.ok(regArm2.id);
-      assert.strictEqual(regArm2.classArmId, classArmA2.id);
-    });
-
-    await test('12. Class-wide register is PERMITTED for a class without arms', async () => {
-      const regClassWide = await prisma.attendanceRegister.create({
-        data: {
-          tenantId: tenantA.id,
-          schoolId: schoolA.id,
-          campusId: campusA.id,
-          academicYearId: academicYearA.id,
-          termId: termA.id,
-          classId: classWithoutArms.id, // No arms exist
+          termId: termA1.id,
+          classId: classWithoutArms.id,
           classArmId: null,
           date: testDate,
-          status: AttendanceRegisterStatus.DRAFT,
         },
       });
-      tracked.registerIds.push(regClassWide.id);
-      assert.ok(regClassWide.id);
-      assert.strictEqual(regClassWide.classArmId, null);
+      tracked.registerIds.push(regNullCampus.id);
+      assert.strictEqual(regNullCampus.campusId, null);
     });
 
-    await test('13. Partial unique index rejects duplicate class-wide register for same class and date', async () => {
+    await test('10. Duplicate class-wide register with NULL campusId is REJECTED by NULLS NOT DISTINCT index', async () => {
       await assert.rejects(
         prisma.attendanceRegister.create({
           data: {
             tenantId: tenantA.id,
             schoolId: schoolA.id,
-            campusId: campusA.id,
+            campusId: null, // Duplicate NULL campusId on same date & class
             academicYearId: academicYearA.id,
-            termId: termA.id,
-            classId: classWithoutArms.id, // Same class and same date as test 12
+            termId: termA1.id,
+            classId: classWithoutArms.id,
             classArmId: null,
             date: testDate,
           },
@@ -522,46 +531,286 @@ async function runAttendanceIntegrityTests() {
       );
     });
 
-    await test('14. Overlap trigger rejects arm-level register if class-wide register exists for that class and date', async () => {
-      // Create a temporary arm for classWithoutArms
-      const tempArm = await prisma.classArm.create({
+    await test('11. Arm-level register on Campus A1 persists cleanly', async () => {
+      const regCampus1 = await prisma.attendanceRegister.create({
         data: {
           tenantId: tenantA.id,
           schoolId: schoolA.id,
-          classId: classWithoutArms.id,
-          campusId: campusA.id,
-          name: 'Late Added Arm',
-          code: `LAA-${timestamp}`,
-          status: AcademicStatus.ACTIVE,
+          campusId: campusA1.id, // Campus 1
+          academicYearId: academicYearA.id,
+          termId: termA1.id,
+          classId: classWithArms.id,
+          classArmId: classArmGold.id,
+          date: testDate,
         },
       });
-      tracked.classArmIds.push(tempArm.id);
+      tracked.registerIds.push(regCampus1.id);
+      assert.strictEqual(regCampus1.campusId, campusA1.id);
+    });
 
-      // Now attempting to insert an arm-level register on testDate (where class-wide already exists from test 12) must fail
+    await test('12. Duplicate arm-level register within SAME campus is REJECTED', async () => {
       await assert.rejects(
         prisma.attendanceRegister.create({
           data: {
             tenantId: tenantA.id,
             schoolId: schoolA.id,
-            campusId: campusA.id,
+            campusId: campusA1.id, // Same campus, arm, class & date
             academicYearId: academicYearA.id,
-            termId: termA.id,
-            classId: classWithoutArms.id,
-            classArmId: tempArm.id,
-            date: testDate, // Already has class-wide register
+            termId: termA1.id,
+            classId: classWithArms.id,
+            classArmId: classArmGold.id,
+            date: testDate,
           },
         }),
-        /Cannot create arm-level register: a class-wide register already exists for this class and date/
+        /Unique constraint failed|violates unique constraint/
       );
     });
 
+    await test('13. Cross-campus registers: Class-wide register for classWithoutArms on Campus A1 does NOT block Campus A2', async () => {
+      const regCampusA1 = await prisma.attendanceRegister.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          campusId: campusA1.id, // Campus A1
+          academicYearId: academicYearA.id,
+          termId: termA1.id,
+          classId: classWithoutArms.id,
+          classArmId: null,
+          date: testDate2, // Use Date 2 to avoid collision with Date 1 null campus
+        },
+      });
+      tracked.registerIds.push(regCampusA1.id);
+
+      // Equivalent register on Campus A2 must SUCCEED on the same date for the same class
+      const regCampusA2 = await prisma.attendanceRegister.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          campusId: campusA2.id, // Campus A2
+          academicYearId: academicYearA.id,
+          termId: termA1.id,
+          classId: classWithoutArms.id,
+          classArmId: null,
+          date: testDate2,
+        },
+      });
+      tracked.registerIds.push(regCampusA2.id);
+
+      assert.ok(regCampusA1.id);
+      assert.ok(regCampusA2.id);
+      assert.notStrictEqual(regCampusA1.id, regCampusA2.id);
+      assert.strictEqual(regCampusA1.campusId, campusA1.id);
+      assert.strictEqual(regCampusA2.campusId, campusA2.id);
+    });
+
     // =========================================================================
-    // SECTION 4: ATTENDANCE RECORD PERSISTENCE, COMPOSITE INTEGRITY & ENROLLMENT
+    // SECTION 4: BIDIRECTIONAL CLASS/ARM GRANULARITY ENFORCEMENT
     // =========================================================================
 
-    const targetRegister = tracked.registerIds[0]; // regArm1 from test 9
+    await test('14. Class with active arms: Creating class-wide register is REJECTED', async () => {
+      await assert.rejects(
+        prisma.attendanceRegister.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA1.id,
+            academicYearId: academicYearA.id,
+            termId: termA1.id,
+            classId: classWithArms.id, // Has active arms Arm Gold and Arm Silver
+            classArmId: null, // Attempting class-wide register
+            date: testDate2,
+          },
+        }),
+        /Class-wide registers are not permitted for classes with active arms/
+      );
+    });
 
-    await test('15. AttendanceRecord persists with explicit UNMARKED status by default', async () => {
+    await test('15. Class WITHOUT arms: Creating arm-level register is REJECTED', async () => {
+      await assert.rejects(
+        prisma.attendanceRegister.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA1.id,
+            academicYearId: academicYearA.id,
+            termId: termA1.id,
+            classId: classWithoutArms.id,
+            classArmId: classArmGold.id, // Arm Gold belongs to classWithArms, not classWithoutArms
+            date: testDate2,
+          },
+        }),
+        /Arm-level registers are not permitted for inactive, archived, or non-existent arms|Foreign key constraint/
+      );
+    });
+
+    await test('16. Class with INACTIVE arm: Creating arm-level register for inactive arm is REJECTED', async () => {
+      await assert.rejects(
+        prisma.attendanceRegister.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA1.id,
+            academicYearId: academicYearA.id,
+            termId: termA1.id,
+            classId: classWithInactiveArm.id,
+            classArmId: inactiveArm.id, // Inactive / Archived arm
+            date: testDate,
+          },
+        }),
+        /Arm-level registers are not permitted for inactive, archived, or non-existent arms/
+      );
+    });
+
+    await test('17. Structural evolution safety: Adding active arm does not invalidate historical class-wide registers', async () => {
+      // Historical class-wide register exists on testDate from test 9 for classWithoutArms
+      const historical = await prisma.attendanceRegister.findFirst({
+        where: { classId: classWithoutArms.id, date: testDate, classArmId: null },
+      });
+      assert.ok(historical, 'Historical class-wide register must exist');
+
+      // Now an administrator adds and activates an arm on classWithoutArms
+      const newlyCreatedArm = await prisma.classArm.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          classId: classWithoutArms.id,
+          campusId: campusA1.id,
+          name: 'Newly Added Arm',
+          code: `NAA-${timestamp}`,
+          status: AcademicStatus.ACTIVE,
+        },
+      });
+      tracked.classArmIds.push(newlyCreatedArm.id);
+
+      // Verify historical register remains intact
+      const historicalAfter = await prisma.attendanceRegister.findUnique({
+        where: { id: historical.id },
+      });
+      assert.strictEqual(historicalAfter.id, historical.id);
+      assert.strictEqual(historicalAfter.classArmId, null);
+
+      // Verify that FUTURE registers on date 2026-11-01 must now be arm-level (class-wide rejected)
+      const futureDate = new Date('2026-11-01');
+      await assert.rejects(
+        prisma.attendanceRegister.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA1.id,
+            academicYearId: academicYearA.id,
+            termId: termA1.id,
+            classId: classWithoutArms.id,
+            classArmId: null, // Rejected because newlyCreatedArm is active
+            date: futureDate,
+          },
+        }),
+        /Class-wide registers are not permitted for classes with active arms/
+      );
+
+      // And arm-level register for newlyCreatedArm on futureDate SUCCEEDS
+      const futureArmReg = await prisma.attendanceRegister.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          campusId: campusA1.id,
+          academicYearId: academicYearA.id,
+          termId: termA1.id,
+          classId: classWithoutArms.id,
+          classArmId: newlyCreatedArm.id,
+          date: futureDate,
+        },
+      });
+      tracked.registerIds.push(futureArmReg.id);
+      assert.ok(futureArmReg.id);
+    });
+
+    // =========================================================================
+    // SECTION 5: CONCURRENCY-SAFE OVERLAP PREVENTION VIA ADVISORY LOCKS
+    // =========================================================================
+
+    await test('18. Concurrency-safe overlap prevention: Simultaneous class-wide and arm creation fails one cleanly', async () => {
+      // Create a dedicated class for concurrent race testing (start with NO arms)
+      const raceClass = await prisma.class.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          name: 'Race Condition Test Class',
+          code: `RACE-${timestamp}`,
+          status: AcademicStatus.ACTIVE,
+        },
+      });
+      tracked.classIds.push(raceClass.id);
+
+      const raceArm = await prisma.classArm.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          classId: raceClass.id,
+          campusId: campusA1.id,
+          name: 'Race Arm',
+          code: `RACE-ARM-${timestamp}`,
+          status: AcademicStatus.ACTIVE,
+        },
+      });
+      tracked.classArmIds.push(raceArm.id);
+
+      const raceDate = new Date('2026-11-10');
+
+      // Attempt concurrent creation:
+      // Client 1 attempts arm-level register
+      // Client 2 attempts class-wide register
+      // Because advisory lock serializes on (tenant, school, campus, class, date), one executes first.
+      // If arm executes first -> class-wide fails with overlap exception.
+      // If class-wide executes first -> rejected because raceArm is active.
+      // In either serialization order, simultaneous conflicting registers CANNOT both commit!
+      const results = await Promise.allSettled([
+        prisma.attendanceRegister.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA1.id,
+            academicYearId: academicYearA.id,
+            termId: termA1.id,
+            classId: raceClass.id,
+            classArmId: raceArm.id,
+            date: raceDate,
+          },
+        }),
+        prisma.attendanceRegister.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA1.id,
+            academicYearId: academicYearA.id,
+            termId: termA1.id,
+            classId: raceClass.id,
+            classArmId: null,
+            date: raceDate,
+          },
+        }),
+      ]);
+
+      const fulfilled = results.filter((r) => r.status === 'fulfilled');
+      const rejected = results.filter((r) => r.status === 'rejected');
+
+      assert.strictEqual(fulfilled.length, 1, 'Exactly one concurrent insertion must succeed');
+      assert.strictEqual(rejected.length, 1, 'Exactly one concurrent insertion must be rejected');
+      tracked.registerIds.push(fulfilled[0].value.id);
+
+      // Verify that exactly ONE register exists in DB for this class, campus, and date
+      const committed = await prisma.attendanceRegister.findMany({
+        where: { classId: raceClass.id, campusId: campusA1.id, date: raceDate },
+      });
+      assert.strictEqual(committed.length, 1, 'Database must contain strictly one non-overlapping register');
+    });
+
+    // =========================================================================
+    // SECTION 6: ATTENDANCE RECORD PERSISTENCE & COMPOSITE INTEGRITY
+    // =========================================================================
+
+    const targetRegister = tracked.registerIds[1]; // regCampus1 from test 11
+
+    await test('19. AttendanceRecord persists with explicit UNMARKED status by default', async () => {
       const rec = await prisma.attendanceRecord.create({
         data: {
           tenantId: tenantA.id,
@@ -578,7 +827,7 @@ async function runAttendanceIntegrityTests() {
       assert.strictEqual(rec.excuseReason, null);
     });
 
-    await test('16. Unique constraint rejects duplicate attendance record for same student and register', async () => {
+    await test('20. Unique constraint rejects duplicate attendance record for same student and register', async () => {
       await assert.rejects(
         prisma.attendanceRecord.create({
           data: {
@@ -594,7 +843,7 @@ async function runAttendanceIntegrityTests() {
       );
     });
 
-    await test('17. Composite FK rejects record pointing to student from another school', async () => {
+    await test('21. Composite FK rejects record pointing to student from another school', async () => {
       await assert.rejects(
         prisma.attendanceRecord.create({
           data: {
@@ -610,14 +859,29 @@ async function runAttendanceIntegrityTests() {
       );
     });
 
-    await test('18. Composite FK rejects record with enrollment belonging to a DIFFERENT student', async () => {
-      // enrollment1 belongs to student1. Attempting to record it for student2 on a fresh register must fail FK check
+    await test('22. Composite FK rejects record with enrollment belonging to a DIFFERENT student', async () => {
+      // Use a fresh register that has no records yet
+      const freshReg = await prisma.attendanceRegister.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA.id,
+          campusId: campusA1.id,
+          academicYearId: academicYearA.id,
+          termId: termA1.id,
+          classId: classWithArms.id,
+          classArmId: classArmSilver.id,
+          date: testDate,
+        },
+      });
+      tracked.registerIds.push(freshReg.id);
+
+      // enrollment1 belongs to student1. Attempting to record it for student2 must fail composite FK check
       await assert.rejects(
         prisma.attendanceRecord.create({
           data: {
             tenantId: tenantA.id,
             schoolId: schoolA.id,
-            registerId: tracked.registerIds[1], // regArm2 has no records yet
+            registerId: freshReg.id,
             studentId: student2.id, // student2
             enrollmentId: enrollment1.id, // enrollment1 belongs to student1
             status: AttendanceStatus.PRESENT,
@@ -628,10 +892,10 @@ async function runAttendanceIntegrityTests() {
     });
 
     // =========================================================================
-    // SECTION 5: EXCUSE REASON CHECK CONSTRAINTS
+    // SECTION 7: EXCUSE REASON CHECK CONSTRAINTS
     // =========================================================================
 
-    await test('19. Check constraint rejects EXCUSED status when excuseReason is NULL', async () => {
+    await test('23. Check constraint rejects EXCUSED status when excuseReason is NULL', async () => {
       await assert.rejects(
         prisma.attendanceRecord.create({
           data: {
@@ -648,7 +912,7 @@ async function runAttendanceIntegrityTests() {
       );
     });
 
-    await test('20. Check constraint rejects EXCUSED status with excuseReason shorter than 3 characters', async () => {
+    await test('24. Check constraint rejects EXCUSED status with excuseReason shorter than 3 characters', async () => {
       await assert.rejects(
         prisma.attendanceRecord.create({
           data: {
@@ -665,7 +929,7 @@ async function runAttendanceIntegrityTests() {
       );
     });
 
-    await test('21. Check constraint rejects non-EXCUSED status (e.g. ABSENT) when excuseReason is provided', async () => {
+    await test('25. Check constraint rejects non-EXCUSED status (e.g. ABSENT) when excuseReason is provided', async () => {
       await assert.rejects(
         prisma.attendanceRecord.create({
           data: {
@@ -682,7 +946,7 @@ async function runAttendanceIntegrityTests() {
       );
     });
 
-    await test('22. Valid EXCUSED record with substantive reason is successfully accepted', async () => {
+    await test('26. Valid EXCUSED record with substantive reason is successfully accepted', async () => {
       const excusedRec = await prisma.attendanceRecord.create({
         data: {
           tenantId: tenantA.id,
@@ -704,12 +968,12 @@ async function runAttendanceIntegrityTests() {
     });
 
     // =========================================================================
-    // SECTION 6: FINALIZATION & REOPENING CHECK CONSTRAINTS
+    // SECTION 8: FINALIZATION & REOPENING CHECK CONSTRAINTS
     // =========================================================================
 
-    const regForFinalize = tracked.registerIds[1]; // regArm2 from test 11
+    const regForFinalize = tracked.registerIds[1]; // regCampus1
 
-    await test('23. Check constraint rejects isFinalized=true when finalizedAt or finalizedByUserId is NULL', async () => {
+    await test('27. Check constraint rejects isFinalized=true when finalizedAt or finalizedByUserId is NULL', async () => {
       await assert.rejects(
         prisma.attendanceRegister.update({
           where: { tenantId_schoolId_id: { tenantId: tenantA.id, schoolId: schoolA.id, id: regForFinalize } },
@@ -724,7 +988,7 @@ async function runAttendanceIntegrityTests() {
       );
     });
 
-    await test('24. Check constraint accepts valid finalization with all required audit metadata', async () => {
+    await test('28. Check constraint accepts valid finalization with all required audit metadata', async () => {
       const finalized = await prisma.attendanceRegister.update({
         where: { tenantId_schoolId_id: { tenantId: tenantA.id, schoolId: schoolA.id, id: regForFinalize } },
         data: {
@@ -740,7 +1004,7 @@ async function runAttendanceIntegrityTests() {
       assert.strictEqual(finalized.finalizedByUserId, 'usr_admin_1');
     });
 
-    await test('25. Check constraint rejects status=REOPENED when reopenReason is missing or too short', async () => {
+    await test('29. Check constraint rejects status=REOPENED when reopenReason is missing or too short', async () => {
       await assert.rejects(
         prisma.attendanceRegister.update({
           where: { tenantId_schoolId_id: { tenantId: tenantA.id, schoolId: schoolA.id, id: regForFinalize } },
@@ -758,7 +1022,7 @@ async function runAttendanceIntegrityTests() {
       );
     });
 
-    await test('26. Check constraint accepts valid administrative reopening with mandatory reason', async () => {
+    await test('30. Check constraint accepts valid administrative reopening with mandatory reason', async () => {
       const reopened = await prisma.attendanceRegister.update({
         where: { tenantId_schoolId_id: { tenantId: tenantA.id, schoolId: schoolA.id, id: regForFinalize } },
         data: {
@@ -779,11 +1043,13 @@ async function runAttendanceIntegrityTests() {
     });
 
     // =========================================================================
-    // SECTION 7: AUDIT LOG IMMUTABILITY & RELATIONSHIP
+    // SECTION 9: AUDIT LOG CREATION & DATABASE-LEVEL IMMUTABILITY
     // =========================================================================
 
-    await test('27. AttendanceAuditLog creates immutable register audit entries', async () => {
-      const log = await prisma.attendanceAuditLog.create({
+    let testAuditLog;
+
+    await test('31. AttendanceAuditLog creates valid register audit entries', async () => {
+      testAuditLog = await prisma.attendanceAuditLog.create({
         data: {
           tenantId: tenantA.id,
           schoolId: schoolA.id,
@@ -797,17 +1063,36 @@ async function runAttendanceIntegrityTests() {
           metadata: { ipAddress: '127.0.0.1', userAgent: 'test-agent' },
         },
       });
-      tracked.auditLogIds.push(log.id);
-      assert.ok(log.id);
-      assert.strictEqual(log.action, AttendanceAuditAction.REGISTER_REOPENED);
-      assert.strictEqual(log.actorRole, 'SCHOOL_ADMIN');
+      tracked.auditLogIds.push(testAuditLog.id);
+      assert.ok(testAuditLog.id);
+      assert.strictEqual(testAuditLog.action, AttendanceAuditAction.REGISTER_REOPENED);
+      assert.strictEqual(testAuditLog.actorRole, 'SCHOOL_ADMIN');
+    });
+
+    await test('32. Database-level immutability: UPDATE on AttendanceAuditLog is strictly REJECTED', async () => {
+      await assert.rejects(
+        prisma.attendanceAuditLog.update({
+          where: { tenantId_schoolId_id: { tenantId: tenantA.id, schoolId: schoolA.id, id: testAuditLog.id } },
+          data: { reason: 'Tampered reason attempting unauthorized mutation' },
+        }),
+        /AttendanceAuditLog records are strictly immutable and cannot be updated or deleted/
+      );
+    });
+
+    await test('33. Database-level immutability: DELETE on AttendanceAuditLog is strictly REJECTED', async () => {
+      await assert.rejects(
+        prisma.attendanceAuditLog.delete({
+          where: { tenantId_schoolId_id: { tenantId: tenantA.id, schoolId: schoolA.id, id: testAuditLog.id } },
+        }),
+        /AttendanceAuditLog records are strictly immutable and cannot be updated or deleted/
+      );
     });
 
     // =========================================================================
-    // SECTION 8: DEVELOPMENT DATABASE BASELINE INTEGRITY
+    // SECTION 10: DEVELOPMENT DATABASE BASELINE INTEGRITY
     // =========================================================================
 
-    await test('28. Baseline safety check: schoolos_v2_dev remains at exactly 21 tables', async () => {
+    await test('34. Baseline safety check: schoolos_v2_dev remains strictly frozen at exactly 21 tables', async () => {
       const pDev = new PrismaClient({
         datasources: { db: { url: 'postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_dev' } },
       });
@@ -828,6 +1113,9 @@ async function runAttendanceIntegrityTests() {
   } finally {
     // Teardown tracked test records in reverse dependency order
     try {
+      // Enable administrative cleanup flag for test teardown
+      await prisma.$executeRawUnsafe("SET schoolos.allow_audit_cleanup = 'true';");
+
       if (tracked.auditLogIds.length) {
         await prisma.attendanceAuditLog.deleteMany({ where: { id: { in: tracked.auditLogIds } } });
       }

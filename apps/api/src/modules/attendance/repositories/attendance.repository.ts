@@ -16,12 +16,15 @@ export class AttendanceRepository {
    * Find a single register by ID within tenant and school boundary.
    */
   async findRegisterById(tenantId: string, schoolId: string, registerId: string) {
+    const whereClause: any = {
+      id: registerId,
+      schoolId,
+    };
+    if (tenantId) {
+      whereClause.tenantId = tenantId;
+    }
     return this.client.attendanceRegister.findFirst({
-      where: {
-        id: registerId,
-        tenantId,
-        schoolId,
-      },
+      where: whereClause,
       include: {
         academicYear: true,
         term: true,

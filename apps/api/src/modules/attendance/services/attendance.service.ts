@@ -167,7 +167,12 @@ export class AttendanceService {
           staffProfileId: staffProfile.id,
           classId: cohort.classId,
           ...(cohort.classArmId !== undefined && cohort.classArmId !== null
-            ? { classArmId: cohort.classArmId }
+            ? {
+                OR: [
+                  { classArmId: cohort.classArmId },
+                  { classArmId: null },
+                ],
+              }
             : {}),
           status: "ACTIVE",
           ...(cohort.academicYearId ? { academicYearId: cohort.academicYearId } : {}),
@@ -501,6 +506,18 @@ export class AttendanceService {
       }
     }
 
+    // Resolve campusId: if not explicitly supplied but classArmId is given, inherit from arm
+    let resolvedCampusId = dto.campusId ?? null;
+    if (!resolvedCampusId && dto.classArmId) {
+      const arm = await db.classArm.findUnique({
+        where: { id: dto.classArmId },
+        select: { campusId: true },
+      });
+      if (arm?.campusId) {
+        resolvedCampusId = arm.campusId;
+      }
+    }
+
     // Execute atomic register creation/save in transaction
     try {
       return await db.$transaction(async (tx) => {
@@ -511,7 +528,7 @@ export class AttendanceService {
             schoolId: auth.schoolId,
             classId: dto.classId,
             classArmId: dto.classArmId ?? null,
-            campusId: dto.campusId ?? null,
+            campusId: resolvedCampusId,
             date: targetDate,
           },
         });
@@ -538,7 +555,7 @@ export class AttendanceService {
             data: {
               tenantId: auth.tenantId,
               schoolId: auth.schoolId,
-              campusId: dto.campusId ?? null,
+              campusId: resolvedCampusId,
               academicYearId: dto.academicYearId,
               termId: dto.termId,
               classId: dto.classId,

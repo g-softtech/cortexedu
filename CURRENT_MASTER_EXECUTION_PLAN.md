@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Next Priority: Formal Owner Acceptance of Student Attendance Stage 5 (Subsequent roadmap phases strictly NOT AUTHORIZED)
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Next Major Phase: Finance (Parity Review and Architecture Planning awaiting separate authorization)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -3681,7 +3681,104 @@ Following the formal completion and seal of Step 5G, the subsequent execution se
 - **Git Checkpoint Status:**
   - Local repository only; no git remote configured (no push claimed).
   - Preserved untracked artifact: `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
-- **Current Roadmap Position:** Student Attendance Stage 5 is FULLY COMPLETED, VERIFIED, AND PREPARED FOR FINAL OWNER ACCEPTANCE. No subsequent module or roadmap phase initiated.
+- **Current Roadmap Position:** Student Attendance Stage 5 is FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026).
+
+---
+
+### Student Attendance Stage 5 — Formal Owner Acceptance and Module Closure (10 November 2026)
+
+- **Formal Owner Acceptance Status:** **COMPLETED / OWNER ACCEPTED (10 November 2026)**
+- **Final Owner Acceptance Scorecard:** **43 / 43 PASS (100%)**
+  - **Administrator Workflow:** **15 / 15 PASS**
+    - Daily roll-call matrix navigation and active cohort selection: PASS
+    - Draft register creation and auto-saving: PASS
+    - Excuse documentation modal with categories and notes: PASS
+    - Register finalization locking edits: PASS
+    - Administrative reopening requiring mandatory justification: PASS
+    - Immutable audit log timeline tracking all transitions: PASS
+    - Cohort analytics KPI cards and calculation basis banner: PASS
+    - School-wide attendance overview partition (admin-only): PASS
+    - Attendance policy modal with 3 mathematical models: PASS
+    - Historical register archive list and filtering: PASS
+  - **Teacher Scoped Workflow:** **5 / 5 PASS**
+    - Assigned class cohort roll-call access (including class-wide assignment inheritance across arms): PASS
+    - Taking and updating attendance for assigned students: PASS
+    - Access to unassigned classes blocked (`403 UNAUTHORIZED_COHORT_ACCESS`): PASS
+    - Policy modification and reopening controls suppressed for non-admins: PASS
+    - Scoped register listing reflecting teacher subject assignments: PASS
+  - **Guardian Relational Workflow:** **8 / 8 PASS**
+    - Workspace authentication and access: PASS
+    - Automatic landing on dedicated Ward Attendance view: PASS
+    - Roll-call matrix restriction shield concealing staff controls: PASS
+    - Viewing linked ward Ada Lovelace attendance metrics and session history: PASS
+    - Unlinked student Alan Turing blocked (`403 Forbidden`): PASS
+    - Register creation, modification, and finalization blocked (`403 Forbidden`): PASS
+    - Policy modification blocked: PASS
+    - Administrative class roll-call registers concealed to protect multi-tenant student privacy: PASS
+  - **Student Self-Service Workflow:** **5 / 5 PASS**
+    - Student authentication and workspace access: PASS
+    - Automatic landing on personal attendance dashboard: PASS
+    - Roll-call matrix restriction shield concealing administrative controls: PASS
+    - Viewing personal attendance metrics and session history: PASS
+    - Administrative controls, policy modifications, and full-class sheets concealed: PASS
+  - **Report-Card Publication-Time Snapshot Workflow:** **10 / 10 PASS**
+    - Dynamic calculation in unpublished preview mode: PASS
+    - Zero attendance recorded in uncommenced terms (accurate `N/A — Not Recorded`): PASS
+    - First term attendance display (`1 / 1 Net Days (100.0%)`): PASS
+    - Authoritative snapshot sealing inside publication database transaction: PASS
+    - Read-only inspection of published report cards with sealed snapshots: PASS
+    - Snapshot figures preserved against subsequent attendance changes: PASS
+    - Immutable snapshot freeze: PASS
+    - No modification of historical published records: PASS
+- **Explicit Confirmation of Resolved Items:**
+  1. **Attendance Analytics Verification:** Fully verified and working correctly across cohort staff view and ward/personal student view.
+  2. **Guardian Workspace Access:** Fully verified and working correctly with linked ward access and privacy safeguards.
+  3. **Zero Failures, Zero Blocked Checks, Zero Unrecorded Checks.**
+- **Preserved Automated Regression Baseline:**
+  - Automated Acceptance Suite: 40/40 PASS (distinct from Owner manual browser acceptance).
+  - Attendance Frontend Tests: 13/13 PASS.
+  - Attendance API E2E Tests: 42/42 PASS.
+  - Attendance Analytics Tests: 25/25 PASS.
+  - Priority 3B Report Cards E2E Tests: 15/15 PASS.
+  - Total Passing Automated Tests: 135/135 PASS.
+- **Database Safety Baseline:**
+  - `schoolos_v2_dev`: Strictly preserved and verified at 21 tables, 5 applied migrations (untouched).
+  - `schoolos_v2_test`: 53 tables, 23 applied migrations.
+  - Legacy SchoolOS on port 3000: Untouched and running throughout.
+- **Implementation Checkpoint:** `98cd08bb47e8759b75d107797210d694d883d50e`
+- **Documentation Checkpoint:** Stage 5 closure documentation commit on branch main
+- **Current Git Status:** Clean working tree, no remote configured (local repository).
+
+---
+
+### Reconciled Product Roadmap: Transition to Finance Phase
+
+Following the formal closure of Student Attendance Stage 5, the agreed next major implementation phase is **Finance**.
+
+#### 1. Next Major Phase: Finance
+- **Mandatory Pre-Implementation Requirement:** Conduct a dedicated legacy Finance parity review and v2 architecture/implementation planning exercise.
+- **Core Finance Scope:**
+  1. **Fee Structures & Assignment:** Tuition, levies, optional fees, cohort/arm fee assignments, recurring schedules.
+  2. **Student Billing & Invoices:** Invoice generation, line-item breakdowns, invoice lifecycle, tax/waiver handling.
+  3. **Payments, Allocation & Receipts:** Multi-channel payment recording, invoice allocation, receipt generation with verification codes.
+  4. **Balances & Arrears:** Outstanding balances, debtor tracking, aging reports, overdue notifications.
+  5. **Discounts, Scholarships & Adjustments:** Governance workflow for financial concessions, administrative approvals.
+  6. **Refunds & Reconciliation:** Reversals, refund tracking, end-of-period bank and ledger reconciliation.
+  7. **Financial Reports & Statements:** Income reports, fee collection summaries, departmental revenue allocation, cash flow statements.
+  8. **Guardian Access:** Guardian view of linked wards' financial statements, fee schedules, and invoices.
+  9. **Controlled Wallet Capability:** Digital wallet with immutable transaction ledgers, strict multi-tenant isolation, concurrency locks, idempotency keys, and automated reconciliation.
+- **Architectural Directive:** Legacy SchoolOS Finance serves as a **behavioural reference only**. Do not copy its legacy backend, schema, or migration history.
+
+#### 2. Downstream Roadmap Alignments (Preserved)
+- **Unified Guardian/Student Portal:** One unified responsive portal with distinct role-based views (avoiding duplicate accounts or split portals).
+- **Student Drop-Off / Pick-Up & Guardian Movement Notifications:** Separately scoped future workflow.
+- **Staff Management Parity (including QR-based Staff Attendance):** Separately scoped future phase.
+- **Secure QR Identity Infrastructure:** Card/token architecture to be planned appropriately without conflating student physical movement with classroom roll-call attendance.
+
+#### 3. Immediate Authorized Position
+- **Current Roadmap Status:** Student Attendance Stage 5 is CLOSED.
+- **Next Task:** Finance Parity Review & Architecture Planning (awaiting separate authorization).
+- **Scope Boundary:** No Finance implementation, schema, APIs, or UI development is authorized until the planning exercise is approved.
 
 
 

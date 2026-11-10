@@ -79,9 +79,107 @@ export function AttendanceAnalyticsView({
   const [detailLoading, setDetailLoading] = useState(false);
 
   const isAdmin = ['SUPER_ADMIN', 'TENANT_ADMIN', 'SCHOOL_ADMIN'].includes(userRole);
+  const isWardOrStudent = ['GUARDIAN', 'STUDENT'].includes(userRole);
 
-  // Fetch cohort summary
+  // Ward / Personal state for Guardian & Student
+  const [wardList, setWardList] = useState<any[]>([]);
+  const [selectedWardId, setSelectedWardId] = useState<string>('');
+  const [wardSummary, setWardSummary] = useState<any>(null);
+  const [wardSessions, setWardSessions] = useState<any[]>([]);
+  const [wardLoading, setWardLoading] = useState(false);
+
+  // Fetch linked students if Guardian or Student
   useEffect(() => {
+    if (!isWardOrStudent || !schoolId) return;
+
+    let isMounted = true;
+    setWardLoading(true);
+
+    apiFetch<any[]>(`/api/v1/academics/report-cards/my-students?schoolId=${schoolId}`)
+      .then((res) => {
+        if (!isMounted) return;
+        if (res.success && res.data && res.data.length > 0) {
+          setWardList(res.data);
+          setSelectedWardId(res.data[0].id);
+        } else {
+          setWardList([]);
+          setError('No linked student profiles found for this account.');
+          setWardLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (isMounted) {
+          setError(err.message || 'Failed to resolve linked student profile.');
+          setWardLoading(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isWardOrStudent, schoolId]);
+
+  // Fetch summary and records for selected ward
+  useEffect(() => {
+    if (!isWardOrStudent || !selectedWardId || !schoolId || !academicYearId || !termId) return;
+
+    let isMounted = true;
+    setWardLoading(true);
+    setError(null);
+
+    const summaryParams = new URLSearchParams({
+      schoolId,
+      academicYearId,
+      termId,
+    });
+
+    const historyParams = new URLSearchParams({
+      schoolId,
+      academicYearId,
+      termId,
+    });
+
+    Promise.all([
+      apiFetch<any>(`/api/v1/attendance/summary/student/${selectedWardId}?${summaryParams.toString()}`),
+      apiFetch<any>(`/api/v1/attendance/students/${selectedWardId}?${historyParams.toString()}`),
+    ])
+      .then(([summaryRes, historyRes]) => {
+        if (!isMounted) return;
+        if (summaryRes.success) {
+          setWardSummary(summaryRes.data);
+        }
+        if (historyRes.success) {
+          const records = historyRes.data?.records || [];
+          setWardSessions(
+            records.map((r: any) => ({
+              id: r.id,
+              date: r.date,
+              status: r.status,
+              excuseReason: r.excuseReason,
+              notes: r.notes,
+              sessionTime: r.sessionTime,
+              classArm: r.register?.classArm?.name,
+              className: r.register?.class?.name,
+            }))
+          );
+        }
+        setWardLoading(false);
+      })
+      .catch((err) => {
+        if (isMounted) {
+          setError(err.message || 'Failed to load ward attendance record.');
+          setWardLoading(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isWardOrStudent, selectedWardId, schoolId, academicYearId, termId]);
+
+  // Fetch cohort summary (Staff/Admin only)
+  useEffect(() => {
+    if (isWardOrStudent) return;
     if (!schoolId || !academicYearId || !termId || !classId) return;
 
     let isMounted = true;
@@ -294,54 +392,21 @@ export function AttendanceAnalyticsView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* View Switcher: Cohort vs School Summary */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          borderBottom: '1px solid #233554',
-          paddingBottom: '12px',
-        }}
-      >
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            onClick={() => setActiveTab('cohort')}
-            style={{
-              padding: '8px 16px',
-              fontSize: '13px',
-              fontWeight: 700,
-              borderRadius: '6px',
-              border: activeTab === 'cohort' ? '1px solid #3B82F6' : '1px solid #374151',
-              backgroundColor: activeTab === 'cohort' ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
-              color: activeTab === 'cohort' ? '#60A5FA' : '#9CA3AF',
-              cursor: 'pointer',
-            }}
-          >
-            Class / Cohort Analytics
-          </button>
-          {isAdmin && (
-            <button
-              onClick={() => setActiveTab('school')}
-              style={{
-                padding: '8px 16px',
-                fontSize: '13px',
-                fontWeight: 700,
-                borderRadius: '6px',
-                border: activeTab === 'school' ? '1px solid #3B82F6' : '1px solid #374151',
-                backgroundColor: activeTab === 'school' ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
-                color: activeTab === 'school' ? '#60A5FA' : '#9CA3AF',
-                cursor: 'pointer',
-              }}
-            >
-              School-Wide Overview
-            </button>
-          )}
-        </div>
-
-        {/* Policy Info Card / Action */}
-        {cohortData?.policy && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      {/* Top Header / View Switcher */}
+      {isWardOrStudent ? (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            borderBottom: '1px solid #233554',
+            paddingBottom: '12px',
+          }}
+        >
+          <div style={{ fontSize: '16px', fontWeight: 700, color: '#F8FAFC' }}>
+            {userRole === 'GUARDIAN' ? 'Ward Attendance Record' : 'My Attendance Record'}
+          </div>
+          {wardSummary?.policyApplied && (
             <div
               style={{
                 fontSize: '12px',
@@ -352,30 +417,93 @@ export function AttendanceAnalyticsView({
                 border: '1px solid #334155',
               }}
             >
-              Active Policy: <strong style={{ color: '#F1F5F9' }}>{cohortData.policy}</strong>
+              Active Policy: <strong style={{ color: '#F1F5F9' }}>{wardSummary.policyApplied}</strong>
             </div>
-            {isAdmin && onOpenPolicyModal && (
+          )}
+        </div>
+      ) : (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            borderBottom: '1px solid #233554',
+            paddingBottom: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              onClick={() => setActiveTab('cohort')}
+              style={{
+                padding: '8px 16px',
+                fontSize: '13px',
+                fontWeight: 700,
+                borderRadius: '6px',
+                border: activeTab === 'cohort' ? '1px solid #3B82F6' : '1px solid #374151',
+                backgroundColor: activeTab === 'cohort' ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
+                color: activeTab === 'cohort' ? '#60A5FA' : '#9CA3AF',
+                cursor: 'pointer',
+              }}
+            >
+              Class / Cohort Analytics
+            </button>
+            {isAdmin && (
               <button
-                onClick={onOpenPolicyModal}
+                onClick={() => setActiveTab('school')}
                 style={{
-                  padding: '6px 12px',
-                  fontSize: '12px',
-                  fontWeight: 600,
+                  padding: '8px 16px',
+                  fontSize: '13px',
+                  fontWeight: 700,
                   borderRadius: '6px',
-                  border: '1px solid #475569',
-                  backgroundColor: '#334155',
-                  color: '#F8FAFC',
+                  border: activeTab === 'school' ? '1px solid #3B82F6' : '1px solid #374151',
+                  backgroundColor: activeTab === 'school' ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
+                  color: activeTab === 'school' ? '#60A5FA' : '#9CA3AF',
                   cursor: 'pointer',
                 }}
               >
-                Change Policy
+                School-Wide Overview
               </button>
             )}
           </div>
-        )}
-      </div>
 
-      {loading && (
+          {/* Policy Info Card / Action */}
+          {cohortData?.policy && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div
+                style={{
+                  fontSize: '12px',
+                  color: '#94A3B8',
+                  backgroundColor: '#1E293B',
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  border: '1px solid #334155',
+                }}
+              >
+                Active Policy: <strong style={{ color: '#F1F5F9' }}>{cohortData.policy}</strong>
+              </div>
+              {isAdmin && onOpenPolicyModal && (
+                <button
+                  onClick={onOpenPolicyModal}
+                  style={{
+                    padding: '6px 12px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    borderRadius: '6px',
+                    border: '1px solid #475569',
+                    backgroundColor: '#334155',
+                    color: '#F8FAFC',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Change Policy
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isWardOrStudent && loading && (
         <div style={{ padding: '40px', textAlign: 'center', color: '#94A3B8' }}>
           Loading attendance metrics...
         </div>
@@ -395,8 +523,276 @@ export function AttendanceAnalyticsView({
         </div>
       )}
 
+      {/* WARD / PERSONAL VIEW FOR GUARDIAN & STUDENT */}
+      {isWardOrStudent && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* Ward selector if multiple wards */}
+          {wardList.length > 1 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <span style={{ fontSize: '13px', color: '#94A3B8' }}>Select Ward:</span>
+              <select
+                value={selectedWardId}
+                onChange={(e) => setSelectedWardId(e.target.value)}
+                style={{
+                  padding: '8px 12px',
+                  backgroundColor: '#0F172A',
+                  border: '1px solid #334155',
+                  borderRadius: '6px',
+                  color: '#F8FAFC',
+                  fontSize: '13px',
+                }}
+              >
+                {wardList.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.firstName} {w.lastName} ({w.studentNumber})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {wardLoading && (
+            <div style={{ padding: '40px', textAlign: 'center', color: '#94A3B8' }}>
+              Loading attendance record...
+            </div>
+          )}
+
+          {!wardLoading && wardSummary && (
+            <>
+              {/* Student Header Card */}
+              {(() => {
+                const currentWard = wardList.find((w) => w.id === selectedWardId) || wardList[0];
+                return currentWard ? (
+                  <div
+                    style={{
+                      padding: '16px 20px',
+                      backgroundColor: '#1E293B',
+                      borderRadius: '8px',
+                      border: '1px solid #334155',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#F8FAFC' }}>
+                        {currentWard.firstName} {currentWard.lastName}
+                      </h3>
+                      <div style={{ fontSize: '13px', color: '#94A3B8', marginTop: '4px' }}>
+                        Student ID: <strong>{currentWard.studentNumber}</strong> &bull; Class:{' '}
+                        <strong>
+                          {currentWard.className || 'Senior Secondary 1'}
+                          {currentWard.classArmName ? ` — ${currentWard.classArmName}` : ''}
+                        </strong>
+                      </div>
+                    </div>
+                    <div>
+                      {getRateBadge(wardSummary.attendancePercentage)}
+                    </div>
+                  </div>
+                ) : null;
+              })()}
+
+              {/* KPI Metric Cards */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: '16px',
+                }}
+              >
+                {/* Attendance Rate */}
+                <div
+                  style={{
+                    backgroundColor: '#1E293B',
+                    borderRadius: '8px',
+                    border: '1px solid #334155',
+                    padding: '16px',
+                  }}
+                >
+                  <div style={{ fontSize: '11px', color: '#94A3B8', textTransform: 'uppercase', fontWeight: 700 }}>
+                    Attendance Rate
+                  </div>
+                  <div style={{ fontSize: '28px', fontWeight: 800, marginTop: '8px', color: '#34D399' }}>
+                    {wardSummary.attendancePercentage !== null
+                      ? `${wardSummary.attendancePercentage.toFixed(1)}%`
+                      : 'N/A'}
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
+                    {wardSummary.display || `${wardSummary.daysPresent || 0} / ${wardSummary.totalEvaluatedSessions || 0} Sessions`}
+                  </div>
+                </div>
+
+                {/* Total Evaluated Sessions */}
+                <div
+                  style={{
+                    backgroundColor: '#1E293B',
+                    borderRadius: '8px',
+                    border: '1px solid #334155',
+                    padding: '16px',
+                  }}
+                >
+                  <div style={{ fontSize: '11px', color: '#94A3B8', textTransform: 'uppercase', fontWeight: 700 }}>
+                    Evaluated Sessions
+                  </div>
+                  <div style={{ fontSize: '28px', fontWeight: 800, marginTop: '8px', color: '#F8FAFC' }}>
+                    {wardSummary.totalEvaluatedSessions || 0}
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
+                    {wardSummary.totalRecordedDays || 0} total recorded days
+                  </div>
+                </div>
+
+                {/* Present & Late */}
+                <div
+                  style={{
+                    backgroundColor: '#1E293B',
+                    borderRadius: '8px',
+                    border: '1px solid #334155',
+                    padding: '16px',
+                  }}
+                >
+                  <div style={{ fontSize: '11px', color: '#94A3B8', textTransform: 'uppercase', fontWeight: 700 }}>
+                    Attended Sessions
+                  </div>
+                  <div style={{ fontSize: '28px', fontWeight: 800, marginTop: '8px', color: '#38BDF8' }}>
+                    {(wardSummary.daysPresent || 0) + (wardSummary.daysLate || 0)}
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
+                    {wardSummary.daysPresent || 0} Present &bull; {wardSummary.daysLate || 0} Late
+                  </div>
+                </div>
+
+                {/* Absences & Excuses */}
+                <div
+                  style={{
+                    backgroundColor: '#1E293B',
+                    borderRadius: '8px',
+                    border: '1px solid #334155',
+                    padding: '16px',
+                  }}
+                >
+                  <div style={{ fontSize: '11px', color: '#94A3B8', textTransform: 'uppercase', fontWeight: 700 }}>
+                    Absences & Excuses
+                  </div>
+                  <div style={{ fontSize: '28px', fontWeight: 800, marginTop: '8px', color: '#F87171' }}>
+                    {wardSummary.daysAbsent || 0}
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
+                    {wardSummary.daysAbsent || 0} Unexcused &bull; {wardSummary.daysExcused || 0} Excused
+                  </div>
+                </div>
+              </div>
+
+              {/* Policy Explanation Banner */}
+              <div
+                style={{
+                  padding: '12px 16px',
+                  backgroundColor: '#0F172A',
+                  border: '1px solid #1E293B',
+                  borderRadius: '6px',
+                  fontSize: '12px',
+                  color: '#94A3B8',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <span style={{ color: '#38BDF8', fontWeight: 700 }}>Calculation Basis:</span>
+                <span>{wardSummary.calculationBasis || policyDescription(wardSummary.policyApplied)}</span>
+              </div>
+
+              {/* Session History Table */}
+              <div
+                style={{
+                  border: '1px solid #233554',
+                  borderRadius: '8px',
+                  overflow: 'hidden',
+                  backgroundColor: '#0A192F',
+                }}
+              >
+                <div
+                  style={{
+                    padding: '12px 16px',
+                    borderBottom: '1px solid #1E293B',
+                    fontWeight: 700,
+                    fontSize: '14px',
+                    color: '#F8FAFC',
+                  }}
+                >
+                  Session Attendance History
+                </div>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #1E293B', color: '#94A3B8', fontSize: '11px', textTransform: 'uppercase' }}>
+                      <th style={{ padding: '12px 16px' }}>Date</th>
+                      <th style={{ padding: '12px 16px' }}>Class / Arm</th>
+                      <th style={{ padding: '12px 16px' }}>Status</th>
+                      <th style={{ padding: '12px 16px' }}>Excuse / Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {wardSessions.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} style={{ padding: '32px', textAlign: 'center', color: '#64748B' }}>
+                          No attendance sessions recorded yet for this term.
+                        </td>
+                      </tr>
+                    ) : (
+                      wardSessions.map((session) => {
+                        const statusColors: Record<string, { bg: string; text: string; border: string }> = {
+                          PRESENT: { bg: 'rgba(16, 185, 129, 0.15)', text: '#34D399', border: 'rgba(16, 185, 129, 0.4)' },
+                          LATE: { bg: 'rgba(245, 158, 11, 0.15)', text: '#FBBF24', border: 'rgba(245, 158, 11, 0.4)' },
+                          ABSENT: { bg: 'rgba(239, 68, 68, 0.15)', text: '#F87171', border: 'rgba(239, 68, 68, 0.4)' },
+                          EXCUSED: { bg: 'rgba(56, 189, 248, 0.15)', text: '#38BDF8', border: 'rgba(56, 189, 248, 0.4)' },
+                        };
+                        const c = statusColors[session.status] || { bg: '#334155', text: '#94A3B8', border: '#475569' };
+                        return (
+                          <tr key={session.id} style={{ borderBottom: '1px solid #1E293B', fontSize: '13px' }}>
+                            <td style={{ padding: '12px 16px', color: '#F8FAFC', fontWeight: 600 }}>
+                              {new Date(session.date).toLocaleDateString(undefined, {
+                                weekday: 'short',
+                                year: 'numeric',
+                                month: 'short',
+                                day: 'numeric',
+                              })}
+                            </td>
+                            <td style={{ padding: '12px 16px', color: '#94A3B8' }}>
+                              {session.className || 'Senior Secondary 1'}
+                              {session.classArm ? ` — ${session.classArm}` : ''}
+                            </td>
+                            <td style={{ padding: '12px 16px' }}>
+                              <span
+                                style={{
+                                  padding: '4px 8px',
+                                  borderRadius: '4px',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  backgroundColor: c.bg,
+                                  color: c.text,
+                                  border: `1px solid ${c.border}`,
+                                }}
+                              >
+                                {session.status}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 16px', color: '#94A3B8' }}>
+                              {session.excuseReason || session.notes || '—'}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {/* COHORT TAB CONTENT */}
-      {!loading && !error && activeTab === 'cohort' && cohortData && (
+      {!isWardOrStudent && !loading && !error && activeTab === 'cohort' && cohortData && (
         <>
           {/* Cohort Overview KPI Cards */}
           <div
@@ -663,7 +1059,7 @@ export function AttendanceAnalyticsView({
       )}
 
       {/* SCHOOL TAB CONTENT (Admin Only) */}
-      {!loading && !error && activeTab === 'school' && isAdmin && (
+      {!isWardOrStudent && !loading && !error && activeTab === 'school' && isAdmin && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {schoolLoading ? (
             <div style={{ padding: '40px', textAlign: 'center', color: '#94A3B8' }}>
@@ -1003,18 +1399,18 @@ export function AttendanceAnalyticsView({
                                         sess.status === 'PRESENT'
                                           ? 'rgba(16, 185, 129, 0.2)'
                                           : sess.status === 'LATE'
-                                          ? 'rgba(245, 158, 11, 0.2)'
-                                          : sess.status === 'ABSENT'
-                                          ? 'rgba(239, 68, 68, 0.2)'
-                                          : 'rgba(59, 130, 246, 0.2)',
+                                            ? 'rgba(245, 158, 11, 0.2)'
+                                            : sess.status === 'ABSENT'
+                                              ? 'rgba(239, 68, 68, 0.2)'
+                                              : 'rgba(59, 130, 246, 0.2)',
                                       color:
                                         sess.status === 'PRESENT'
                                           ? '#34D399'
                                           : sess.status === 'LATE'
-                                          ? '#FBBF24'
-                                          : sess.status === 'ABSENT'
-                                          ? '#F87171'
-                                          : '#60A5FA',
+                                            ? '#FBBF24'
+                                            : sess.status === 'ABSENT'
+                                              ? '#F87171'
+                                              : '#60A5FA',
                                     }}
                                   >
                                     {sess.status}

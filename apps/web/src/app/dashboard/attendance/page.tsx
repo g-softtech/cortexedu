@@ -131,6 +131,12 @@ function AttendanceWorkspaceContent() {
   // View state
   const [activeTab, setActiveTab] = useState<'matrix' | 'analytics' | 'history'>('matrix');
 
+  useEffect(() => {
+    if (isWardOrStudent && activeTab !== 'analytics') {
+      setActiveTab('analytics');
+    }
+  }, [isWardOrStudent]);
+
   // Academic Context Selectors
   const [years, setYears] = useState<YearOption[]>([]);
   const [classes, setClasses] = useState<ClassOption[]>([]);
@@ -272,6 +278,7 @@ function AttendanceWorkspaceContent() {
         date: selectedDate,
       });
       if (selectedArmId) eligibleParams.append('classArmId', selectedArmId);
+      if (selectedArm?.campusId) eligibleParams.append('campusId', selectedArm.campusId);
 
       const eligibleRes = await apiFetch<any[]>(
         `/api/v1/attendance/eligible-students?${eligibleParams.toString()}`
@@ -289,8 +296,8 @@ function AttendanceWorkspaceContent() {
         classId: selectedClassId,
         date: selectedDate,
       });
-      if (selectedTermId) regParams.append('termId', selectedTermId);
       if (selectedArmId) regParams.append('classArmId', selectedArmId);
+      if (selectedArm?.campusId) regParams.append('campusId', selectedArm.campusId);
 
       const regRes = await apiFetch<any[]>(`/api/v1/attendance/registers?${regParams.toString()}`);
 
@@ -303,6 +310,9 @@ function AttendanceWorkspaceContent() {
       if (foundRegister) {
         setRegisterId(foundRegister.id);
         setRegisterStatus(foundRegister.status);
+        if (foundRegister.termId && foundRegister.termId !== selectedTermId) {
+          setSelectedTermId(foundRegister.termId);
+        }
 
         // Fetch full register details with records & audit logs
         const detailRes = await apiFetch<any>(
@@ -326,7 +336,7 @@ function AttendanceWorkspaceContent() {
           return {
             studentId: st.studentId,
             enrollmentId: st.enrollmentId,
-            studentNumber: st.studentNumber,
+            studentNumber: st.studentNumber || st.admissionNumber || '—',
             firstName: st.firstName,
             lastName: st.lastName,
             gender: st.gender,
@@ -347,7 +357,7 @@ function AttendanceWorkspaceContent() {
         const studentRows: StudentRowItem[] = eligibleList.map((st: any) => ({
           studentId: st.studentId,
           enrollmentId: st.enrollmentId,
-          studentNumber: st.studentNumber,
+          studentNumber: st.studentNumber || st.admissionNumber || '—',
           firstName: st.firstName,
           lastName: st.lastName,
           gender: st.gender,
@@ -423,6 +433,7 @@ function AttendanceWorkspaceContent() {
         termId: selectedTermId,
         classId: selectedClassId,
         classArmId: selectedArmId || undefined,
+        campusId: selectedArm?.campusId || undefined,
         date: selectedDate,
         records: students.map((s) => ({
           studentId: s.studentId,
@@ -480,6 +491,7 @@ function AttendanceWorkspaceContent() {
             termId: selectedTermId,
             classId: selectedClassId,
             classArmId: selectedArmId || undefined,
+        campusId: selectedArm?.campusId || undefined,
             date: selectedDate,
             records: students.map((s) => ({
               studentId: s.studentId,
@@ -946,6 +958,7 @@ function AttendanceWorkspaceContent() {
           <span>Attendance Analytics</span>
         </button>
 
+        {!isWardOrStudent && (
         <button
           onClick={() => setActiveTab('history')}
           style={{
@@ -965,6 +978,7 @@ function AttendanceWorkspaceContent() {
           <History size={18} />
           <span>Register History</span>
         </button>
+        )}
       </div>
 
       {/* Main Tab Views */}
@@ -1054,7 +1068,7 @@ function AttendanceWorkspaceContent() {
         )}
 
         {/* TAB 3: REGISTER HISTORY */}
-        {activeTab === 'history' && (
+        {activeTab === 'history' && !isWardOrStudent && (
           <AttendanceHistoryView
             schoolId={selectedSchoolId}
             academicYearId={selectedYearId}

@@ -3763,8 +3763,8 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 4. **Student Cross-Student Access Test:** Add explicit test for `GET /summary/student/:otherId` returning 403 for Student JWT.
 5. **Campus-Arm Consistency Trigger Test:** Add test proving PostgreSQL trigger raises `ARM_CAMPUS_MISMATCH` on mismatched client campus.
 
-#### 2. Next Major Phase: Finance — Parity Review & Architecture Planning Completed
-- **Status:** **COMPLETED & APPROVED FOR PLANNING** (10 November 2026).
+#### 2. Next Major Phase: Finance — Parity Review & Architecture Planning Refined
+- **Status:** **REFINED ARCHITECTURE APPROVED FOR PLANNING** (11 November 2026 — Version 2.0.0).
 - **Canonical Architecture Blueprint:** [`docs/FINANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`](docs/FINANCE_PARITY_AND_ARCHITECTURE_DESIGN.md).
 - **Core Scope Addressed in Architecture:**
   1. **Fee Structures & Assignment:** Multi-campus, school-wide, and arm-specific structures, mandatory vs. optional items.
@@ -3775,17 +3775,19 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
   6. **Refunds & Reconciliation:** Reversal audit trails, ledger adjustments, and cashbook reconciliation.
   7. **Financial Reports & Statements:** Daily collections, fee collection performance, term revenue summaries.
   8. **Guardian Access:** Consolidated family statements, multi-ward billing views, self-service receipt downloads.
-  9. **Controlled Stored-Value Wallet:** Double-entry append-only ledger (`FinWalletTransaction`), concurrency locks (`SELECT ... FOR UPDATE`), idempotency keys, automatic overpayment routing, and multi-ward family wallet support.
+  9. **Double-Entry General Ledger:** Formal chart of accounts (1010 Bank, 1200 AR, 2010 Wallet Liability, 2020 Unapplied, 4010 Tuition, 5010 Discounts) with balanced debits/credits.
+  10. **Segregated Payer Wallets:** Separate wallets per guardian; authorization across linked active wards without cross-guardian commingling.
+  11. **Policy-Controlled Overpayments:** Explicit choices for unapplied credit (default), wallet deposit, payer refund, or sibling allocation.
 - **Architectural Directive:** Legacy SchoolOS Finance serves as a **behavioural reference only**. Zero legacy code or migrations copied.
 
-#### 3. Proposed 7-Stage Implementation Roadmap
-- **Stage 1:** Database Schema, Sequences, Ledger Triggers & Multi-Tenant Core.
-- **Stage 2:** Fee Structure Catalog & Invoicing Engine (Batch & Ad-hoc).
-- **Stage 3:** Payment Processing, Multi-Invoice Allocation & Official Receipts.
-- **Stage 4:** Stored-Value Wallet System & Concession Governance.
-- **Stage 5:** Financial Analytics, Debtor Aging & Comprehensive Reports Engine.
-- **Stage 6:** Responsive Frontend Workspaces (Bursar, Guardian, Student).
-- **Stage 7:** End-to-End Automated Testing, Security Audits & Owner Acceptance.
+#### 3. Proposed 7 Vertical-Slice Implementation Roadmap
+- **Vertical Stage 1:** Accounting Core, Sequences & Fee Catalog (Prisma Models, Ledger Triggers, Fee Structure API & Bursar Fee UI).
+- **Vertical Stage 2:** Billing & Cohort Invoicing Engine (Batch Generator API, Invoicing Hub UI, Student Fee Status).
+- **Vertical Stage 3:** Cashier Terminal, Payments & Official Receipts (Multi-Channel Payments API, Allocation Engine, Receipt Viewer).
+- **Vertical Stage 4:** Stored-Value Wallets & Family Financial Management (Double-Entry Wallets API, Overpayment Routing, Guardian Family UI).
+- **Vertical Stage 5:** Governance, Concessions & Refund Workflows (Scholarship Approvals API, Maker-Checker UI, Refund Disbursal).
+- **Vertical Stage 6:** Debtor Management, Analytics & Self-Service Portal (Aged Debt Reports API, Daily Cashbook, Guardian Self-Service Portal).
+- **Vertical Stage 7:** End-to-End System Verification & Owner Acceptance Walkthrough (100% Pass Regression Suite, Stress Testing, 4-Role Acceptance).
 
 #### 4. Downstream Roadmap Alignments (Preserved)
 - **Unified Guardian/Student Portal:** One unified responsive portal with distinct role-based views (avoiding duplicate accounts or split portals).
@@ -3794,6 +3796,6 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - **Secure QR Identity Infrastructure:** Card/token architecture to be planned appropriately without conflating student physical movement with classroom roll-call attendance.
 
 #### 5. Immediate Authorized Position
-- **Current Roadmap Status:** Finance Parity Review and Architecture Planning is COMPLETE.
-- **Next Task:** Finance Stage 1 Implementation (Database Schema, Sequences & Ledger Triggers) — **AWAITING SEPARATE AUTHORIZATION**.
+- **Current Roadmap Status:** Finance Parity Review and Architecture Planning Refinement is COMPLETE.
+- **Next Task:** Finance Vertical Stage 1 Implementation — **AWAITING SEPARATE AUTHORIZATION**.
 - **Scope Boundary:** No Finance implementation, schema, APIs, or UI development is authorized until explicit authorization is granted.

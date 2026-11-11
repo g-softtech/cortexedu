@@ -336,7 +336,8 @@ export class FinanceRepository {
       academicYearId?: string;
       termId?: string;
       classId?: string;
-      campusId?: string;
+      campusId?: string | null;
+      allowedCampusIds?: (string | null)[];
       status?: FinFeeStructureStatus;
     }
   ) {
@@ -347,7 +348,13 @@ export class FinanceRepository {
         ...(filters.academicYearId ? { academicYearId: filters.academicYearId } : {}),
         ...(filters.termId ? { termId: filters.termId } : {}),
         ...(filters.classId ? { classId: filters.classId } : {}),
-        ...(filters.campusId !== undefined
+        ...(filters.allowedCampusIds
+          ? {
+              OR: filters.allowedCampusIds.map((cid) =>
+                cid === null ? { campusId: null } : { campusId: cid }
+              ),
+            }
+          : filters.campusId !== undefined
           ? filters.campusId === null
             ? { campusId: null }
             : { campusId: filters.campusId }

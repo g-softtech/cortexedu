@@ -100,6 +100,16 @@ export class FinanceLedgerController {
     return { success: true, data };
   }
 
+  @Get("journals/:id")
+  async getJournalById(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Query("schoolId") schoolId: string
+  ) {
+    const data = await this.glService.getJournalEntryById(req.user.sub, schoolId, id);
+    return { success: true, data };
+  }
+
   @Post("journals")
   @HttpCode(HttpStatus.CREATED)
   async postJournal(@Req() req: any, @Body() dto: PostJournalEntryDto) {

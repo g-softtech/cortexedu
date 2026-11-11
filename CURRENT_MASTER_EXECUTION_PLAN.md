@@ -3837,10 +3837,11 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
   - Safeguard 2: Journal immutability trigger: PASS
   - Safeguard 3: Period status trigger: PASS
   - Fee structure catalog CRUD & multi-campus scoping: PASS
-- **Backend API E2E Integration Suite (`apps/api/test/finance-stage1.e2e.test.js`):** **25/25 PASS**
+- **Backend API E2E Integration Suite (`apps/api/test/finance-stage1.e2e.test.js`):** **33/33 PASS**
   - COA auto-seeding (13 standard accounts canonical v2.2.0 verification) & custom sub-account creation: PASS
   - Accounting period creation & status queries: PASS
-  - Monotonic sequence concurrent race-safety: PASS
+  - Monotonic sequence concurrent race-safety (3A: First-time concurrency with 10 concurrent requests creating single sequence record): PASS
+  - Monotonic sequence subsequent concurrency (3B: Concurrent increments on existing scope): PASS
   - Balanced journal posting & double-entry commit: PASS
   - Unbalanced journal rejection (400 Bad Request): PASS
   - Single-line journal rejection (400 Bad Request): PASS
@@ -3859,6 +3860,13 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
   - Tenant isolation 6F: School A tenant admin denied reading School B fee structure: PASS
   - Relational consistency 6G: Fee structure creation with mismatched arm class/campus rejected: PASS
   - Relational consistency 6H: Cloning to invalid/unauthorized target term rejected: PASS
+  - Campus isolation 6I: Campus-scoped Bursar denied reading another campus fee structure by ID (403 Forbidden): PASS
+  - Campus scoping 6J: Campus-scoped Bursar permitted reading school-wide fee structure by ID (200 OK): PASS
+  - Campus isolation 6K: Campus-scoped Bursar denied updating another campus fee structure (403 Forbidden): PASS
+  - Campus isolation 6L: Campus-scoped Bursar denied creating fee structure for another campus (403 Forbidden): PASS
+  - Campus isolation 6M: Campus-scoped Bursar denied cloning fee structures to another campus (403 Forbidden): PASS
+  - Campus isolation 6N: Campus-scoped Bursar denied posting journal entry for another campus (403 Forbidden): PASS
+  - Campus isolation 6O: Campus-scoped Bursar denied querying journal entries for another campus (403 Forbidden): PASS
 - **Frontend Unit & Logic Suite (`apps/web/test/finance-fee-structures.frontend.test.mjs`):** **7/7 PASS**
 - **Full Web Frontend Test Suite (`apps/web/test/*.frontend.test.mjs`):** **134/134 PASS**
 - **Full TypeScript Typecheck:** All packages compiled with zero errors.

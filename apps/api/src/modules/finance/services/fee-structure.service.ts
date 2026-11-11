@@ -32,11 +32,17 @@ export class FeeStructureService {
 
   async getFeeStructures(userId: string, query: QueryFeeStructuresDto) {
     const auth = await this.glService.authorizeFinanceAccess(userId, query.schoolId);
+    if (auth.isCampusRestricted && query.campusId && query.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized to view fee structures for another campus."
+      );
+    }
     return this.repo.findFeeStructures(auth.tenantId, auth.schoolId, {
       academicYearId: query.academicYearId,
       termId: query.termId,
       classId: query.classId,
       campusId: query.campusId,
+      allowedCampusIds: auth.isCampusRestricted ? [null, auth.authorizedCampusId] : undefined,
       status: query.status,
     });
   }
@@ -47,11 +53,22 @@ export class FeeStructureService {
     if (!structure) {
       throw new NotFoundException("Fee structure not found.");
     }
+    if (auth.isCampusRestricted && structure.campusId && structure.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized to view fee structures for another campus."
+      );
+    }
     return structure;
   }
 
   async createFeeStructure(userId: string, dto: CreateFeeStructureDto) {
     const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+
+    if (auth.isCampusRestricted && dto.campusId && dto.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized to create fee structures for another campus."
+      );
+    }
 
     // 1. Verify Scope Entities
     const academicYear = await db.academicYear.findFirst({
@@ -176,6 +193,12 @@ export class FeeStructureService {
       throw new NotFoundException("Fee structure not found.");
     }
 
+    if (auth.isCampusRestricted && existing.campusId && existing.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized to modify fee structures for another campus."
+      );
+    }
+
     let updatedTotals: { totalAmount?: number; mandatoryAmount?: number; optionalAmount?: number } = {};
 
     if (dto.items) {
@@ -232,6 +255,12 @@ export class FeeStructureService {
   async cloneFeeStructures(userId: string, dto: CloneFeeStructuresDto) {
     const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
 
+    if (auth.isCampusRestricted && dto.campusId && dto.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized to clone fee structures for another campus."
+      );
+    }
+
     if (dto.sourceTermId === dto.targetTermId) {
       throw new BadRequestException("Source and target terms cannot be the same.");
     }
@@ -247,9 +276,11 @@ export class FeeStructureService {
     });
     if (!targetTerm) throw new NotFoundException("Target term not found.");
 
-    // Fetch existing structures from source term
+    // Fetch existing structures from source term (filtered to school-wide and authorized campus if restricted)
     const sourceStructures = await this.repo.findFeeStructures(auth.tenantId, auth.schoolId, {
       termId: dto.sourceTermId,
+      campusId: dto.campusId,
+      allowedCampusIds: auth.isCampusRestricted ? [null, auth.authorizedCampusId] : undefined,
     });
 
     if (sourceStructures.length === 0) {

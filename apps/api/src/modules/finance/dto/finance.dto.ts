@@ -289,6 +289,10 @@ export class CloneFeeStructuresDto {
   @IsString()
   @IsNotEmpty()
   targetTermId!: string;
+
+  @IsOptional()
+  @IsString()
+  campusId?: string;
 }
 
 export class QueryFeeStructuresDto {

@@ -155,6 +155,10 @@ async function runTests() {
   let bursarToken;
   let teacherToken;
 
+  let campusBursarUser;
+  let campusBursarToken;
+  let feeStructureAnnexId;
+
   let otherTenant;
   let otherSchool;
   let otherBursarUser;
@@ -326,6 +330,34 @@ async function runTests() {
     bursarToken = createTestToken({ sub: bursarUser.id, email: bursarUser.email });
     teacherToken = createTestToken({ sub: teacherUser.id, email: teacherUser.email });
 
+    // Provision a Campus-scoped Bursar user allocated specifically to campusMain
+    campusBursarUser = await prisma.user.create({
+      data: {
+        email: `campus_bursar_${suffix}@finance-academy.test`,
+        passwordHash: 'dummy-hash',
+        firstName: 'Ngozi',
+        lastName: 'Kanu',
+        tenantMemberships: {
+          create: {
+            tenantId: testTenant.id,
+            roleAssignments: {
+              create: { roleId: bursarRole.id },
+            },
+          },
+        },
+        schoolAccess: {
+          create: {
+            tenantId: testTenant.id,
+            schoolId: testSchool.id,
+            campusId: campusMain.id,
+            status: 'ACTIVE',
+          },
+        },
+      },
+    });
+
+    campusBursarToken = createTestToken({ sub: campusBursarUser.id, email: campusBursarUser.email });
+
     // Provision an independent foreign Tenant and School for cross-tenant isolation testing
     otherTenant = await prisma.tenant.create({
       data: {
@@ -492,21 +524,58 @@ async function runTests() {
     // -------------------------------------------------------------
     // SECTION 3: MONOTONIC SEQUENCE ALLOCATION
     // -------------------------------------------------------------
-    await runTest('3A. Allocates transaction-safe monotonic sequence numbers concurrently', async () => {
+    await runTest('3A. First-time allocation concurrency: Brand new scope initializes atomically without duplicate numbers or redundant records', async () => {
       const { SequenceService } = require('../dist/modules/finance/services/sequence.service.js');
       const seqService = new SequenceService();
 
-      const promises = [1, 2, 3, 4, 5].map(() =>
-        seqService.nextSequenceNumber(testTenant.id, testSchool.id, 'JRN', 2026)
+      // Brand new scope: ("INV", 2027) does not exist in DB yet
+      const promises = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(() =>
+        seqService.nextSequenceNumber(testTenant.id, testSchool.id, 'INV', 2027)
       );
       const results = await Promise.all(promises);
 
-      // Verify all 5 numbers are unique and correctly formatted
+      // Verify all 10 numbers are unique and correctly formatted
       const uniqueResults = new Set(results);
-      assert.strictEqual(uniqueResults.size, 5);
+      assert.strictEqual(uniqueResults.size, 10);
       for (const num of results) {
-        assert.match(num, /^JRN-2026-\d{6}$/);
+        assert.match(num, /^INV-2027-\d{6}$/);
       }
+
+      // Sort and verify strict consecutive monotonicity from 000001 to 000010
+      const sorted = [...results].sort();
+      assert.strictEqual(sorted[0], 'INV-2027-000001');
+      assert.strictEqual(sorted[9], 'INV-2027-000010');
+
+      // Verify database contains exactly ONE sequence record for this scope with currentValue = 10
+      const seqRows = await prisma.schoolSequence.findMany({
+        where: { schoolId: testSchool.id, prefix: 'INV', year: 2027 },
+      });
+      assert.strictEqual(seqRows.length, 1);
+      assert.strictEqual(seqRows[0].currentValue, 10);
+    });
+
+    await runTest('3B. Subsequent-allocation concurrency: Existing sequence increments atomically under concurrent load', async () => {
+      const { SequenceService } = require('../dist/modules/finance/services/sequence.service.js');
+      const seqService = new SequenceService();
+
+      // Subsequent 10 allocations on already-initialized ("INV", 2027)
+      const promises = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(() =>
+        seqService.nextSequenceNumber(testTenant.id, testSchool.id, 'INV', 2027)
+      );
+      const results = await Promise.all(promises);
+
+      const uniqueResults = new Set(results);
+      assert.strictEqual(uniqueResults.size, 10);
+
+      const sorted = [...results].sort();
+      assert.strictEqual(sorted[0], 'INV-2027-000011');
+      assert.strictEqual(sorted[9], 'INV-2027-000020');
+
+      const seqRows = await prisma.schoolSequence.findMany({
+        where: { schoolId: testSchool.id, prefix: 'INV', year: 2027 },
+      });
+      assert.strictEqual(seqRows.length, 1);
+      assert.strictEqual(seqRows[0].currentValue, 20);
     });
 
     // -------------------------------------------------------------
@@ -788,6 +857,7 @@ async function runTests() {
       }
       assert.strictEqual(res.status, 201);
       assert.strictEqual(res.data.data.campusId, campusAnnex.id);
+      feeStructureAnnexId = res.data.data.id;
     });
 
     await runTest('5C. Rejects duplicate fee structure for exact same academic scope with 409 Conflict', async () => {
@@ -971,6 +1041,110 @@ async function runTests() {
         bursarToken
       );
       assert.strictEqual(res.status, 404);
+    });
+
+    await runTest('6I. Campus isolation: Campus-scoped Bursar cannot read another campus fee structure by ID (403 Forbidden)', async () => {
+      const res = await makeRequest(
+        'GET',
+        `/api/v1/finance/fee-structures/${feeStructureAnnexId}?schoolId=${testSchool.id}`,
+        null,
+        campusBursarToken
+      );
+      assert.strictEqual(res.status, 403);
+      assert.match(res.data.message, /not authorized to view fee structures for another campus/i);
+    });
+
+    await runTest('6J. Campus scoping: Campus-scoped Bursar CAN read school-wide fee structure by ID (200 OK)', async () => {
+      const res = await makeRequest(
+        'GET',
+        `/api/v1/finance/fee-structures/${feeStructureSS1Id}?schoolId=${testSchool.id}`,
+        null,
+        campusBursarToken
+      );
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.data.data.id, feeStructureSS1Id);
+      assert.strictEqual(res.data.data.campusId, null);
+    });
+
+    await runTest('6K. Campus isolation: Campus-scoped Bursar cannot update another campus fee structure (403 Forbidden)', async () => {
+      const res = await makeRequest(
+        'PUT',
+        `/api/v1/finance/fee-structures/${feeStructureAnnexId}?schoolId=${testSchool.id}`,
+        {
+          name: 'Unauthorized Cross-Campus Edit',
+        },
+        campusBursarToken
+      );
+      assert.strictEqual(res.status, 403);
+      assert.match(res.data.message, /not authorized to modify fee structures for another campus/i);
+    });
+
+    await runTest('6L. Campus isolation: Campus-scoped Bursar cannot create fee structure for another campus (403 Forbidden)', async () => {
+      const res = await makeRequest(
+        'POST',
+        '/api/v1/finance/fee-structures',
+        {
+          schoolId: testSchool.id,
+          academicYearId: academicYear.id,
+          termId: term1.id,
+          classId: classJSS1.id,
+          campusId: campusAnnex.id, // Foreign campus for this user
+          name: 'Unauthorized Foreign Campus Fee',
+          items: [{ name: 'Tuition', category: FinFeeCategory.TUITION, amount: 40000, isMandatory: true }],
+        },
+        campusBursarToken
+      );
+      assert.strictEqual(res.status, 403);
+      assert.match(res.data.message, /not authorized to create fee structures for another campus/i);
+    });
+
+    await runTest('6M. Campus isolation: Campus-scoped Bursar cannot clone fee structures to another campus (403 Forbidden)', async () => {
+      const res = await makeRequest(
+        'POST',
+        '/api/v1/finance/fee-structures/clone',
+        {
+          schoolId: testSchool.id,
+          academicYearId: academicYear.id,
+          sourceTermId: term1.id,
+          targetTermId: term2.id,
+          campusId: campusAnnex.id, // Foreign campus
+        },
+        campusBursarToken
+      );
+      assert.strictEqual(res.status, 403);
+      assert.match(res.data.message, /not authorized to clone fee structures for another campus/i);
+    });
+
+    await runTest('6N. Campus isolation: Campus-scoped Bursar cannot post journal entry for another campus (403 Forbidden)', async () => {
+      const res = await makeRequest(
+        'POST',
+        '/api/v1/finance/journals',
+        {
+          schoolId: testSchool.id,
+          periodId: period1.id,
+          campusId: campusAnnex.id, // Foreign campus
+          description: 'Unauthorized cross-campus journal',
+          sourceType: FinJournalSourceType.MANUAL,
+          lines: [
+            { accountId: accountAR.id, debit: 10000, credit: 0, description: 'Debit line' },
+            { accountId: accountTuition.id, debit: 0, credit: 10000, description: 'Credit line' },
+          ],
+        },
+        campusBursarToken
+      );
+      assert.strictEqual(res.status, 403);
+      assert.match(res.data.message, /not authorized to post journal entries for another campus/i);
+    });
+
+    await runTest('6O. Campus isolation: Campus-scoped Bursar cannot query journal entries for another campus (403 Forbidden)', async () => {
+      const res = await makeRequest(
+        'GET',
+        `/api/v1/finance/journals?schoolId=${testSchool.id}&campusId=${campusAnnex.id}`,
+        null,
+        campusBursarToken
+      );
+      assert.strictEqual(res.status, 403);
+      assert.match(res.data.message, /not authorized to query journal entries for another campus/i);
     });
 
     console.log(`\n========================================`);

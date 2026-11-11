@@ -29,6 +29,8 @@ export interface FinanceAuthContext {
   userId: string;
   role: string;
   isAdminOrBursar: boolean;
+  isCampusRestricted: boolean;
+  authorizedCampusId: string | null;
 }
 
 @Injectable()
@@ -73,6 +75,8 @@ export class GeneralLedgerService {
         userId,
         role: "SUPER_ADMIN",
         isAdminOrBursar: true,
+        isCampusRestricted: false,
+        authorizedCampusId: null,
       };
     }
 
@@ -95,13 +99,20 @@ export class GeneralLedgerService {
       );
     }
 
-    // Enforce school-level authorization for non-tenant administrators
+    let isCampusRestricted = false;
+    let authorizedCampusId: string | null = null;
+
+    // Enforce school-level & campus-level authorization for non-tenant administrators
     if (!roleCodes.includes("TENANT_ADMIN")) {
       const userSchoolAccessList = user.schoolAccess || [];
       if (userSchoolAccessList.length > 0) {
-        const hasSpecificSchoolAccess = userSchoolAccessList.some((sa) => sa.schoolId === schoolId);
-        if (!hasSpecificSchoolAccess) {
+        const specificAccess = userSchoolAccessList.find((sa) => sa.schoolId === schoolId);
+        if (!specificAccess) {
           throw new ForbiddenException("User lacks active authorization for this specific school.");
+        }
+        if (specificAccess.campusId) {
+          isCampusRestricted = true;
+          authorizedCampusId = specificAccess.campusId;
         }
       }
     }
@@ -112,6 +123,8 @@ export class GeneralLedgerService {
       userId,
       role: roleCodes[0] || "BURSAR",
       isAdminOrBursar: true,
+      isCampusRestricted,
+      authorizedCampusId,
     };
   }
 
@@ -214,6 +227,12 @@ export class GeneralLedgerService {
 
   async postJournalEntry(userId: string, dto: PostJournalEntryDto) {
     const auth = await this.authorizeFinanceAccess(userId, dto.schoolId);
+
+    if (auth.isCampusRestricted && dto.campusId && dto.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized to post journal entries for another campus."
+      );
+    }
 
     // 1. Idempotency Check
     if (dto.idempotencyKey) {
@@ -339,6 +358,11 @@ export class GeneralLedgerService {
     if (!original) {
       throw new NotFoundException("Journal entry not found.");
     }
+    if (auth.isCampusRestricted && original.campusId && original.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized to reverse journal entries for another campus."
+      );
+    }
     if (!original.isPosted) {
       throw new BadRequestException("Only posted journal entries can be reversed.");
     }
@@ -398,11 +422,30 @@ export class GeneralLedgerService {
     });
   }
 
+  async getJournalEntryById(userId: string, schoolId: string, id: string) {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    const entry = await this.repo.findJournalEntryById(auth.tenantId, auth.schoolId, id);
+    if (!entry) {
+      throw new NotFoundException("Journal entry not found.");
+    }
+    if (auth.isCampusRestricted && entry.campusId && entry.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized to view journal entries for another campus."
+      );
+    }
+    return entry;
+  }
+
   async getJournalEntries(userId: string, query: QueryJournalsDto) {
     const auth = await this.authorizeFinanceAccess(userId, query.schoolId);
+    if (auth.isCampusRestricted && query.campusId && query.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized to query journal entries for another campus."
+      );
+    }
     return this.repo.findJournalEntries(auth.tenantId, auth.schoolId, {
       periodId: query.periodId,
-      campusId: query.campusId,
+      campusId: auth.isCampusRestricted ? (query.campusId || auth.authorizedCampusId || undefined) : query.campusId,
       sourceType: query.sourceType,
     });
   }

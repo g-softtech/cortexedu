@@ -71,7 +71,7 @@ const CATEGORIES = [
 
 export default function FeeStructuresPage() {
   const router = useRouter();
-  const { user, activeWorkspace, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { user, activeWorkspace, workspaces, isLoading: authLoading, isAuthenticated } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -112,15 +112,25 @@ export default function FeeStructuresPage() {
   const [cloneTargetTermId, setCloneTargetTermId] = useState('');
   const [cloning, setCloning] = useState(false);
 
-  // Active School ID
-  const schoolId = activeWorkspace?.schoolId || '';
+  // Active School ID (falls back cleanly across workspaces)
+  const schoolId =
+    activeWorkspace?.schoolId ||
+    user?.schoolId ||
+    (workspaces?.find((w: any) => w.type === 'TENANT') as any)?.schools?.[0]?.schoolId ||
+    (workspaces?.[0] as any)?.schoolId ||
+    '';
 
   // Role verification
   const isAuthorized = useMemo(() => {
     if (!user) return false;
     if (user.platformRole === 'SUPER_ADMIN') return true;
-    const roles = (user.roles || []).map((r: any) => typeof r === 'string' ? r : r.code);
-    return roles.includes('TENANT_ADMIN') || roles.includes('SCHOOL_ADMIN') || roles.includes('BURSAR') || roles.includes('ACCOUNTANT');
+    const roles = (user.roles || []).map((r: any) => (typeof r === 'string' ? r : r.code));
+    return (
+      roles.includes('TENANT_ADMIN') ||
+      roles.includes('SCHOOL_ADMIN') ||
+      roles.includes('BURSAR') ||
+      roles.includes('ACCOUNTANT')
+    );
   }, [user]);
 
   // Load initial academic hierarchy & accounts
@@ -131,8 +141,8 @@ export default function FeeStructuresPage() {
       setLoading(true);
       setError(null);
       try {
-        // Fetch academic years & terms
-        const yearsRes = await apiFetch<any[]>(`api/v1/academics/academic-years?schoolId=${schoolId}`);
+        // Fetch academic years & terms from canonical endpoint
+        const yearsRes = await apiFetch<any[]>(`api/v1/academics/years?schoolId=${schoolId}`);
         const yearsList = yearsRes.data || [];
         setAcademicYears(yearsList);
 
@@ -463,16 +473,26 @@ export default function FeeStructuresPage() {
             <select
               value={selectedYearId}
               onChange={(e) => {
-                setSelectedYearId(e.target.value);
-                const yr = academicYears.find((y) => y.id === e.target.value);
-                setTerms(yr?.terms || []);
-                if (yr?.terms?.length > 0) setSelectedTermId(yr.terms[0].id);
+                const yearId = e.target.value;
+                setSelectedYearId(yearId);
+                const yr = academicYears.find((y) => y.id === yearId);
+                const termsList = yr?.terms || [];
+                setTerms(termsList);
+                const currentTerm = termsList.find((t: any) => t.isCurrent) || termsList[0];
+                setSelectedTermId(currentTerm?.id || '');
+                setCloneSourceTermId(currentTerm?.id || '');
               }}
               style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.8)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
             >
-              {academicYears.map((y) => (
-                <option key={y.id} value={y.id}>{y.name} {y.isCurrent ? '(Current)' : ''}</option>
-              ))}
+              {academicYears.length === 0 ? (
+                <option value="">{loading ? 'Loading sessions...' : 'No sessions available'}</option>
+              ) : (
+                academicYears.map((y) => (
+                  <option key={y.id} value={y.id}>
+                    {y.name} {y.isCurrent ? '(Current)' : ''}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -483,9 +503,15 @@ export default function FeeStructuresPage() {
               onChange={(e) => setSelectedTermId(e.target.value)}
               style={{ width: '100%', padding: '0.5rem 0.75rem', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.8)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontSize: '0.85rem' }}
             >
-              {terms.map((t) => (
-                <option key={t.id} value={t.id}>{t.name} {t.isCurrent ? '(Current)' : ''}</option>
-              ))}
+              {terms.length === 0 ? (
+                <option value="">{loading ? 'Loading terms...' : 'No terms available'}</option>
+              ) : (
+                terms.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} {t.isCurrent ? '(Current)' : ''}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 

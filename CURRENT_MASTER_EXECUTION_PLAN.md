@@ -5,12 +5,12 @@
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
 - **Database Baseline (Frozen):** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev` (strictly preserved at 21 tables, 5 applied migrations).
-- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (53 tables, 23 applied migrations).
+- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (59 tables, 26 applied migrations).
 - **Backend API:** Port `3005` (`http://localhost:3005`)
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Student Attendance Stage 3 Publication-Time Snapshot Sealing Checkpoint `e63ecaaf30f8d601d2aa8134e198a87dfa037b25` on branch `main`.
+- **Current Git Checkpoint:** Finance Vertical Stage 1 Formal Owner Acceptance & Closure Checkpoint `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e` on branch `main`.
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -36,8 +36,15 @@
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
   - Combined Examination Implementation Checkpoint: `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
   - Combined Examination Acceptance Documentation Checkpoint: `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main` (Formal Owner Acceptance: 8 November 2026)
-- **Current Git Checkpoint:** Student Attendance Stage 3 Publication-Time Snapshot Sealing Checkpoint `e63ecaaf30f8d601d2aa8134e198a87dfa037b25` on branch `main`.
-- **Git Remote Status:** No remote configured (`git remote -v` empty; no push claimed; all history tracked locally on `main`).
+- **Current Git Checkpoint:** Finance Vertical Stage 1 Formal Owner Acceptance & Closure Checkpoint `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e` on branch `main`.
+- **Git Remote Status:** No remote configured (`git remote -v` empty; no push claimed; all history tracked locally on `main`). Tracked working tree clean; unrelated untracked design document `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved intact.
+- **Key Finance Checkpoints:**
+  - Base Architecture Blueprint Checkpoint: `170aa363ab33229bae6d68c6a5bb17ae07d45914` on branch `main`
+  - Initial Stage 1 Implementation Checkpoint: `7b1652712417642e1bbfbf08c54d6a29c637e2d5` on branch `main`
+  - Canonical COA Reconciliation & Hardening Checkpoint: `fd881fd86b031233caaa93c9ea3ddd07ac195a29` on branch `main`
+  - Technical Sign-off & Concurrency Checkpoint: `69801e988d8b2200d4ae4c516117b491edbdc833` on branch `main`
+  - Dropdown Session & Term Population Intervening Checkpoint: `198a9df7f074417292018bf4a1ff974308c311f7` on branch `main`
+  - Formal Owner Acceptance & Stage 1 Closure Checkpoint: `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e` on branch `main`
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
@@ -3798,8 +3805,9 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 
 #### 5. Immediate Authorized Position
 - **Current Roadmap Status:** Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog) is **FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER** (11 November 2026).
-- **Next Task:** Finance Vertical Stage 2 Implementation (Billing & Cohort Invoicing Engine) — **AWAITING SEPARATE AUTHORIZATION**.
-- **Scope Boundary:** No Finance Stage 2 implementation, invoice generation, payments, receipts, wallets, or Guardian billing development is authorized until explicit authorization is granted.
+- **Current Milestone Completed:** Finance Vertical Stage 2 Planning Deliverables & Authoritative Design Contract (`docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md`) completed.
+- **Next Task:** Finance Vertical Stage 2 Implementation (Billing & Cohort Invoicing Engine) — **AWAITING SEPARATE FORMAL AUTHORIZATION**.
+- **Scope Boundary:** No Finance Stage 2 implementation, schema migrations, invoice generation, payments, receipts, wallets, or Guardian billing development is authorized until explicit authorization is granted.
 
 ---
 
@@ -3895,5 +3903,31 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
   - Initial Stage 1 Implementation Checkpoint: `7b1652712417642e1bbfbf08c54d6a29c637e2d5`
   - Canonical COA & Hardening Checkpoint: `fd881fd86b031233caaa93c9ea3ddd07ac195a29`
   - Technical Sign-off & Campus Isolation Checkpoint: `69801e988d8b2200d4ae4c516117b491edbdc833`
-  - Dropdown Session & Term Population Checkpoint: `198a9df7f074417292018bf4a1ff974308c311f7`
-- **Downstream Phase Status:** Finance Vertical Stage 2 (Billing & Cohort Invoicing Engine) has **NOT** been started and is awaiting separate formal authorization.
+  - Dropdown Session & Term Population Intervening Checkpoint: `198a9df7f074417292018bf4a1ff974308c311f7` (Corrected academic sessions and terms dropdown population in `FeeStructuresPage` by switching non-standard route `api/v1/academics/academic-years` to canonical route `api/v1/academics/years`; verified live via browser screenshot showing populated "2026/2027 Academic Session" and "First Term (Current)" dropdowns, enabling the owner's manual acceptance walkthrough)
+  - Formal Owner Browser Acceptance Documentation & Stage 1 Closure Checkpoint: `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e` (Owner accepted 7/7 criteria PASS; tracked working tree clean with untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact)
+- **Downstream Phase Status:** Finance Vertical Stage 2 (Billing & Cohort Invoicing Engine) Planning is complete; implementation has **NOT** been started and is awaiting separate formal authorization.
+
+---
+
+### Step 5I.2: Finance Vertical Stage 2 Planning Record (Billing & Cohort Invoicing Engine)
+
+- **Planning Date:** 11 November 2026
+- **Authoritative Design Contract:** `docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md` (Version 1.0.0)
+- **Status:** **PLANNING COMPLETE — AWAITING FORMAL IMPLEMENTATION AUTHORIZATION**
+- **Strict Scope Boundaries:** No code implementation, schema migrations, or database modifications executed.
+
+#### 1. Key Architectural Guarantees Designed
+1. **Gapless Monotonic Invoice Numbering:** Enforced via `SequenceService.nextSequenceNumber(tenantId, schoolId, 'INV', year)` yielding format `INV-YYYY-XXXXXX` using atomic row-level locking.
+2. **Chunked Cohort Engine (`FinBillingRun`):** Partitions student populations into transactional chunks of 50 students, tracking real-time status (`PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `PARTIAL_SUCCESS`), eligible count, generated count, and skipped count.
+3. **Mid-Term Student Lifecycle Invariants (Zero-Double-Charge Guarantee):**
+   - *Late Mid-Term Joins:* Incremental batch runs evaluate all active enrollments; previously invoiced students are safely bypassed via PostgreSQL compound partial unique index `fin_invoices_active_student_fee_structure_unique` (`WHERE status != 'VOIDED'`), billing only newly enrolled students without double-billing existing cohorts.
+   - *Mid-Term Class/Arm Transfers:* Transfers within identical fee structures maintain invoice continuity; transfers across distinct fee structures trigger a Credit Note (`CRN-YYYY-XXXXXX`) reversing the unearned balance of the old class, and issue a differential pro-rata invoice for the new class.
+   - *Mid-Term Withdrawals:* Unpaid invoices transition to `VOIDED` with automatic General Ledger reversal; paid balances generate credit notes preventing orphan debt.
+4. **General Ledger Accrual Integration:** Issuance automatically posts balanced double-entry journals: Debit `1200` (Accounts Receivable) and Credit `4010` (Tuition Revenue) / `4020` (Levies/Facilities Revenue). Voiding posts balancing reversals.
+5. **Multi-Campus Isolation:** Campus Bursars are strictly restricted to students and fee structures within their assigned campus station via database constraints, partial indexes, and RBAC guards.
+
+#### 2. Implementation Readiness
+- **Database Model Specs:** `FinBillingRun`, `FinInvoice`, `FinInvoiceItem`, `FinInvoiceAuditLog`.
+- **API Endpoints Designed:** 8 endpoints covering cohort generation, ad-hoc billing, status transitions, and audit-gated voiding.
+- **Frontend Workspace Designed:** Bursar Invoicing Hub (`/dashboard/finance/invoices`), 3-step Billing Wizard modal, Ad-Hoc modal, and `@media print` invoice drawer.
+- **Acceptance Matrix:** 10-point Owner Manual Browser Acceptance Checklist documented.

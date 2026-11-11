@@ -3797,6 +3797,64 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - **Secure QR Identity Infrastructure:** Card/token architecture to be planned appropriately without conflating student physical movement with classroom roll-call attendance.
 
 #### 5. Immediate Authorized Position
-- **Current Roadmap Status:** Finance Parity Review and Architecture Planning Refinement (v2.2.0) is COMPLETE.
-- **Next Task:** Finance Vertical Stage 1 Implementation — **AWAITING SEPARATE AUTHORIZATION**.
-- **Scope Boundary:** No Finance implementation, schema, APIs, or UI development is authorized until explicit authorization is granted.
+- **Current Roadmap Status:** Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog) is COMPLETE.
+- **Next Task:** Finance Vertical Stage 2 Implementation (Billing & Cohort Invoicing Engine) — **AWAITING SEPARATE AUTHORIZATION**.
+- **Scope Boundary:** No Finance Stage 2 implementation, invoice generation, payments, receipts, wallets, or Guardian billing development is authorized until explicit authorization is granted.
+
+---
+
+### Step 5I.1: Finance Vertical Stage 1 Execution Record (Accounting Core, Sequences & Fee Catalog)
+
+- **Execution Date:** 11 November 2026
+- **Architecture Baseline:** `docs/FINANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` (Version 2.2.0)
+- **Status:** **COMPLETED & VERIFIED**
+
+#### 1. Implementation Details & Deliverables
+1. **Schema & Database Foundations (`packages/database`):**
+   - Migration `20261111080000_add_finance_stage1_accounting_fee_catalog` applied to `schoolos_v2_test`.
+   - Table count in `schoolos_v2_test`: 59 tables (added `fin_accounts`, `fin_accounting_periods`, `fin_journal_entries`, `fin_journal_lines`, `fin_fee_structures`, `fin_fee_structure_items`).
+   - `schoolos_v2_dev` status: Frozen and untouched at 21 tables / 5 migrations.
+   - Enums: `FinAccountCategory`, `FinNormalBalance`, `FinAccountingPeriodStatus`, `FinJournalSourceType`, `FinFeeStructureStatus`, `FinFeeCategory`.
+   - Partial unique indexes on `fin_fee_structures` ensuring collision-free scoping for school-wide, campus-specific, and arm-specific fee catalogs.
+2. **PostgreSQL Safeguard Triggers:**
+   - `trg_fin_journal_entry_balanced` & `trg_fin_journal_line_balanced`: Deferrable constraint triggers enforcing double-entry equilibrium ($\sum \text{Debits} \equiv \sum \text{Credits}$) and $\ge 2$ lines at transaction commit.
+   - `trg_fin_journal_entry_immutability` & `trg_fin_journal_line_immutability`: Row triggers strictly blocking raw update or deletion of posted journal entries and their line items.
+   - `trg_fin_journal_period_status`: Row trigger blocking any posting to `CLOSED` or `LOCKED` accounting periods.
+3. **Backend API (`apps/api/src/modules/finance`):**
+   - `SequenceService`: Atomic row-locked monotonic sequence generator (`SchoolSequence`) with zero race-condition gaps.
+   - `FinanceRepository` & `GeneralLedgerService`: Chart of Accounts seeding (standard 13 accounts: 1010, 1020, 1200, 2010, 2020, 2030, 2040, 3010, 4010, 4020, 4090, 5010, 5020), accounting period governance, balanced journal posting, compensating reversal engine, and trial balance verification.
+   - `FeeStructureService`: Academic year, term, class, campus-aware fee catalog CRUD, auto-calculated mandatory vs optional amounts, partial-unique duplicate conflict protection, and cross-term cloning.
+   - Controllers: `FinanceLedgerController` (`/api/v1/finance`) and `FinanceFeeStructureController` (`/api/v1/finance/fee-structures`).
+4. **Bursar Frontend Workspace (`apps/web`):**
+   - Page `/dashboard/finance/fee-structures`: Interactive fee structure catalog with KPI cards, multi-level academic filters, itemized fee breakdown, dynamic fee item builder modal, and term cloning modal.
+   - Main Dashboard integration: Finance & Bursary workspace banner linking directly to the fee structures catalog.
+
+#### 2. Verification & Automated Test Scorecard
+- **Database Integrity Test Suite (`packages/database/test/finance-stage1.integrity.test.js`):** **6/6 PASS**
+  - Chart of accounts uniqueness: PASS
+  - Accounting periods naming and status constraints: PASS
+  - Safeguard 1: Balanced journal constraint trigger: PASS
+  - Safeguard 2: Journal immutability trigger: PASS
+  - Safeguard 3: Period status trigger: PASS
+  - Fee structure catalog CRUD & multi-campus scoping: PASS
+- **Backend API E2E Integration Suite (`apps/api/test/finance-stage1.e2e.test.js`):** **20/20 PASS**
+  - COA auto-seeding (13 standard accounts) & custom sub-account creation: PASS
+  - Accounting period creation & status queries: PASS
+  - Monotonic sequence concurrent race-safety: PASS
+  - Balanced journal posting & double-entry commit: PASS
+  - Unbalanced journal rejection (400 Bad Request): PASS
+  - Single-line journal rejection (400 Bad Request): PASS
+  - Idempotent replay protection: PASS
+  - Closed period posting guard (400 Bad Request): PASS
+  - Compensating journal reversal without mutating original: PASS
+  - Trial balance net debit/credit equilibrium: PASS
+  - Fee structure creation with mandatory vs optional totals: PASS
+  - Campus-specific override fee structures: PASS
+  - Duplicate scope conflict rejection (409 Conflict): PASS
+  - Status updates (Draft to Published) & recalculation: PASS
+  - Cross-term cloning with duplicate protection: PASS
+  - Security & RBAC: Teacher role strictly forbidden from fees, journals, and COA (403): PASS
+- **Frontend Unit & Logic Suite (`apps/web/test/finance-fee-structures.frontend.test.mjs`):** **7/7 PASS**
+- **Full Web Frontend Test Suite (`apps/web/test/*.frontend.test.mjs`):** **134/134 PASS**
+- **Full TypeScript Typecheck:** All packages compiled with zero errors.
+- **Production Build (`@schoolos/web build`):** Clean build output, exit code 0.

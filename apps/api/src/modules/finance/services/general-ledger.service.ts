@@ -1,0 +1,402 @@
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  ForbiddenException,
+  ConflictException,
+} from "@nestjs/common";
+import {
+  db,
+  PlatformRole,
+  FinAccountingPeriodStatus,
+  FinJournalSourceType,
+} from "@schoolos/database";
+import { FinanceRepository } from "../repositories/finance.repository.js";
+import { SequenceService } from "./sequence.service.js";
+import {
+  CreateAccountDto,
+  QueryAccountsDto,
+  CreateAccountingPeriodDto,
+  QueryPeriodsDto,
+  PostJournalEntryDto,
+  ReverseJournalEntryDto,
+  QueryJournalsDto,
+} from "../dto/finance.dto.js";
+
+export interface FinanceAuthContext {
+  tenantId: string;
+  schoolId: string;
+  userId: string;
+  role: string;
+  isAdminOrBursar: boolean;
+}
+
+@Injectable()
+export class GeneralLedgerService {
+  constructor(
+    private readonly repo: FinanceRepository,
+    private readonly sequenceService: SequenceService
+  ) {}
+
+  /**
+   * Authorize caller for financial administrative / bursary operations.
+   */
+  async authorizeFinanceAccess(userId: string, schoolId: string): Promise<FinanceAuthContext> {
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      include: {
+        tenantMemberships: {
+          include: {
+            roleAssignments: {
+              include: { role: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user || user.isSuspended || !user.isActive) {
+      throw new ForbiddenException("Identity not authorized or suspended.");
+    }
+
+    const school = await db.school.findUnique({ where: { id: schoolId } });
+    if (!school) {
+      throw new NotFoundException("School not found.");
+    }
+
+    // 1. Platform Super Admin
+    if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      return {
+        tenantId: school.tenantId,
+        schoolId,
+        userId,
+        role: "SUPER_ADMIN",
+        isAdminOrBursar: true,
+      };
+    }
+
+    // 2. Tenant / School Membership
+    const membership = user.tenantMemberships.find((m) => m.tenantId === school.tenantId);
+    if (!membership) {
+      throw new ForbiddenException("User does not belong to this organization.");
+    }
+
+    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    const hasFinancePrivilege =
+      roleCodes.includes("TENANT_ADMIN") ||
+      roleCodes.includes("SCHOOL_ADMIN") ||
+      roleCodes.includes("BURSAR") ||
+      roleCodes.includes("ACCOUNTANT");
+
+    if (!hasFinancePrivilege) {
+      throw new ForbiddenException(
+        "Access denied. Financial operations require Administrator, Bursar, or Accountant role."
+      );
+    }
+
+    return {
+      tenantId: school.tenantId,
+      schoolId,
+      userId,
+      role: roleCodes[0] || "BURSAR",
+      isAdminOrBursar: true,
+    };
+  }
+
+  // -----------------------------------------------------------
+  // CHART OF ACCOUNTS
+  // -----------------------------------------------------------
+
+  async getAccounts(userId: string, query: QueryAccountsDto) {
+    const auth = await this.authorizeFinanceAccess(userId, query.schoolId);
+    let accounts = await this.repo.findAccounts(auth.tenantId, auth.schoolId, query.category);
+
+    // Auto-seed standard accounts if none exist
+    if (accounts.length === 0) {
+      await this.repo.seedStandardAccounts(auth.tenantId, auth.schoolId);
+      accounts = await this.repo.findAccounts(auth.tenantId, auth.schoolId, query.category);
+    }
+
+    return accounts;
+  }
+
+  async seedStandardAccounts(userId: string, schoolId: string) {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    const count = await this.repo.seedStandardAccounts(auth.tenantId, auth.schoolId);
+    return { seededCount: count, message: `Successfully seeded standard chart of accounts.` };
+  }
+
+  async createAccount(userId: string, dto: CreateAccountDto) {
+    const auth = await this.authorizeFinanceAccess(userId, dto.schoolId);
+    const existing = await this.repo.findAccountByCode(auth.tenantId, auth.schoolId, dto.code);
+    if (existing) {
+      throw new ConflictException(`Account with code '${dto.code}' already exists.`);
+    }
+
+    return this.repo.createAccount({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      code: dto.code,
+      name: dto.name,
+      category: dto.category,
+      normalBalance: dto.normalBalance,
+      description: dto.description,
+      parentAccountId: dto.parentAccountId,
+    });
+  }
+
+  // -----------------------------------------------------------
+  // ACCOUNTING PERIODS
+  // -----------------------------------------------------------
+
+  async getPeriods(userId: string, query: QueryPeriodsDto) {
+    const auth = await this.authorizeFinanceAccess(userId, query.schoolId);
+    return this.repo.findPeriods(auth.tenantId, auth.schoolId, query.academicYearId);
+  }
+
+  async createPeriod(userId: string, dto: CreateAccountingPeriodDto) {
+    const auth = await this.authorizeFinanceAccess(userId, dto.schoolId);
+    return this.repo.createPeriod({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      academicYearId: dto.academicYearId,
+      name: dto.name,
+      startDate: new Date(dto.startDate),
+      endDate: new Date(dto.endDate),
+    });
+  }
+
+  async closePeriod(userId: string, schoolId: string, periodId: string) {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    const period = await this.repo.findPeriodById(auth.tenantId, auth.schoolId, periodId);
+    if (!period) throw new NotFoundException("Accounting period not found.");
+    if (period.status === FinAccountingPeriodStatus.CLOSED) {
+      throw new BadRequestException("Period is already closed.");
+    }
+
+    return this.repo.updatePeriodStatus(
+      auth.tenantId,
+      auth.schoolId,
+      periodId,
+      FinAccountingPeriodStatus.CLOSED,
+      auth.userId
+    );
+  }
+
+  async reopenPeriod(userId: string, schoolId: string, periodId: string) {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    const period = await this.repo.findPeriodById(auth.tenantId, auth.schoolId, periodId);
+    if (!period) throw new NotFoundException("Accounting period not found.");
+
+    return this.repo.updatePeriodStatus(
+      auth.tenantId,
+      auth.schoolId,
+      periodId,
+      FinAccountingPeriodStatus.OPEN
+    );
+  }
+
+  // -----------------------------------------------------------
+  // JOURNALS & GENERAL LEDGER POSTING
+  // -----------------------------------------------------------
+
+  async postJournalEntry(userId: string, dto: PostJournalEntryDto) {
+    const auth = await this.authorizeFinanceAccess(userId, dto.schoolId);
+
+    // 1. Idempotency Check
+    if (dto.idempotencyKey) {
+      const existing = await this.repo.findJournalEntryByIdempotencyKey(
+        auth.tenantId,
+        auth.schoolId,
+        dto.idempotencyKey
+      );
+      if (existing) {
+        return {
+          ...existing,
+          isIdempotentReplay: true,
+        };
+      }
+    }
+
+    // 2. Validate Accounting Period
+    const period = await this.repo.findPeriodById(auth.tenantId, auth.schoolId, dto.periodId);
+    if (!period) {
+      throw new NotFoundException("Accounting period not found.");
+    }
+    if (period.status !== FinAccountingPeriodStatus.OPEN) {
+      throw new BadRequestException(
+        `Cannot post journal entries to a ${period.status} accounting period.`
+      );
+    }
+
+    // 3. Validate Double-Entry Invariants
+    if (!dto.lines || dto.lines.length < 2) {
+      throw new BadRequestException(
+        "A journal entry must contain at least two valid journal lines."
+      );
+    }
+
+    let totalDebit = 0;
+    let totalCredit = 0;
+    for (const line of dto.lines) {
+      const d = Number(line.debit) || 0;
+      const c = Number(line.credit) || 0;
+      if (d < 0 || c < 0) {
+        throw new BadRequestException("Debit and Credit amounts must be non-negative.");
+      }
+      if (d > 0 && c > 0) {
+        throw new BadRequestException(
+          "A single journal line cannot have both debit and credit amounts."
+        );
+      }
+      if (d === 0 && c === 0) {
+        throw new BadRequestException("A journal line must specify either debit or credit amount.");
+      }
+      totalDebit += d;
+      totalCredit += c;
+    }
+
+    // Rounding safety
+    const roundedDebit = Math.round(totalDebit * 100) / 100;
+    const roundedCredit = Math.round(totalCredit * 100) / 100;
+    if (Math.abs(roundedDebit - roundedCredit) >= 0.005) {
+      throw new BadRequestException(
+        `Journal entry is unbalanced. Total Debits (${roundedDebit.toFixed(
+          2
+        )}) must equal Total Credits (${roundedCredit.toFixed(2)}).`
+      );
+    }
+
+    // 4. Validate Account IDs
+    for (const line of dto.lines) {
+      const acc = await this.repo.findAccountById(auth.tenantId, auth.schoolId, line.accountId);
+      if (!acc) {
+        throw new NotFoundException(`Account ${line.accountId} not found in this school.`);
+      }
+    }
+
+    // 5. Atomic Sequence Allocation & Journal Posting
+    return db.$transaction(async (tx) => {
+      const year = new Date(dto.entryDate || Date.now()).getFullYear();
+      const entryNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "JRN",
+        year,
+        tx
+      );
+
+      return this.repo.createJournalEntryWithLines(
+        {
+          tenant: { connect: { id: auth.tenantId } },
+          school: { connect: { tenantId_id: { tenantId: auth.tenantId, id: auth.schoolId } } },
+          period: { connect: { id: period.id } },
+          ...(dto.campusId ? { campus: { connect: { id: dto.campusId } } } : {}),
+          entryNumber,
+          description: dto.description,
+          entryDate: dto.entryDate ? new Date(dto.entryDate) : new Date(),
+          postedAt: new Date(),
+          postedByUserId: auth.userId,
+          sourceType: dto.sourceType || FinJournalSourceType.MANUAL,
+          sourceId: dto.sourceId || null,
+          idempotencyKey: dto.idempotencyKey || null,
+          isPosted: true,
+        },
+        dto.lines.map((line) => ({
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          accountId: line.accountId,
+          debit: line.debit,
+          credit: line.credit,
+          description: line.description || dto.description,
+        })),
+        tx
+      );
+    });
+  }
+
+  async reverseJournalEntry(
+    userId: string,
+    schoolId: string,
+    journalEntryId: string,
+    dto: ReverseJournalEntryDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+
+    const original = await this.repo.findJournalEntryById(auth.tenantId, auth.schoolId, journalEntryId);
+    if (!original) {
+      throw new NotFoundException("Journal entry not found.");
+    }
+    if (!original.isPosted) {
+      throw new BadRequestException("Only posted journal entries can be reversed.");
+    }
+    if (original.isReversed) {
+      throw new BadRequestException("This journal entry has already been reversed.");
+    }
+
+    // Verify current period is open
+    const period = await this.repo.findPeriodById(auth.tenantId, auth.schoolId, original.periodId);
+    if (!period || period.status !== FinAccountingPeriodStatus.OPEN) {
+      throw new BadRequestException("Cannot post reversal to a closed accounting period.");
+    }
+
+    return db.$transaction(async (tx) => {
+      const year = new Date().getFullYear();
+      const reversalNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "JRN",
+        year,
+        tx
+      );
+
+      // Invert debits and credits
+      const reversedLines = original.lines.map((l) => ({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        accountId: l.accountId,
+        debit: Number(l.credit),
+        credit: Number(l.debit),
+        description: `Reversal of ${original.entryNumber}: ${dto.reason}`,
+      }));
+
+      const reversalEntry = await this.repo.createJournalEntryWithLines(
+        {
+          tenant: { connect: { id: auth.tenantId } },
+          school: { connect: { tenantId_id: { tenantId: auth.tenantId, id: auth.schoolId } } },
+          period: { connect: { id: period.id } },
+          ...(original.campusId ? { campus: { connect: { id: original.campusId } } } : {}),
+          entryNumber: reversalNumber,
+          description: `Compensating reversal for ${original.entryNumber}: ${dto.reason}`,
+          entryDate: new Date(),
+          postedAt: new Date(),
+          postedByUserId: auth.userId,
+          sourceType: FinJournalSourceType.MANUAL,
+          sourceId: original.id,
+          isPosted: true,
+        },
+        reversedLines,
+        tx
+      );
+
+      // Mark original entry as reversed
+      await this.repo.markJournalReversed(original.id, tx);
+
+      return reversalEntry;
+    });
+  }
+
+  async getJournalEntries(userId: string, query: QueryJournalsDto) {
+    const auth = await this.authorizeFinanceAccess(userId, query.schoolId);
+    return this.repo.findJournalEntries(auth.tenantId, auth.schoolId, {
+      periodId: query.periodId,
+      campusId: query.campusId,
+      sourceType: query.sourceType,
+    });
+  }
+
+  async getTrialBalance(userId: string, schoolId: string, periodId?: string) {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    return this.repo.getTrialBalance(auth.tenantId, auth.schoolId, periodId);
+  }
+}

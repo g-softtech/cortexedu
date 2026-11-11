@@ -27,6 +27,7 @@ import {
   Settings,
   Award,
   Calendar,
+  CreditCard,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -1271,6 +1272,56 @@ export default function DashboardPage() {
         >
           <Calendar size={16} />
           <span>Open Attendance Workspace</span>
+          <ArrowRight size={16} />
+        </button>
+      </section>
+
+      {/* Finance & Bursary Workspace Banner (Finance Stage 1) */}
+      <section className="glass-panel" style={{
+        padding: '1.25rem 1.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.15) 0%, rgba(3, 151, 113, 0.15) 100%)',
+        border: '1px solid rgba(217, 119, 6, 0.4)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '10px',
+            background: 'rgba(217, 119, 6, 0.2)',
+            border: '1px solid var(--gold-primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#FDE68A'
+          }}>
+            <CreditCard size={22} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              Finance & Bursary Workspace
+              <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(217, 119, 6, 0.2)', color: '#D2AD36', border: '1px solid rgba(217, 119, 6, 0.4)' }}>
+                Stage 1 Core
+              </span>
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Fee structure catalogs, mandatory tuition, optional levies, campus scoping, and term cloning
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="nav-bursar-finance-btn"
+          onClick={() => router.push('/dashboard/finance/fee-structures')}
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', background: 'linear-gradient(135deg, #D97706 0%, #B45309 100%)' }}
+        >
+          <CreditCard size={16} />
+          <span>Open Fee Catalog</span>
           <ArrowRight size={16} />
         </button>
       </section>

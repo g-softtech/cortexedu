@@ -207,6 +207,54 @@ enum AttendanceExcusedPolicy {
   COUNT_AS_ABSENT
 }
 
+enum FinAccountCategory {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+  CONTRA_REVENUE
+}
+
+enum FinNormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum FinAccountingPeriodStatus {
+  OPEN
+  CLOSED
+  LOCKED
+}
+
+enum FinJournalSourceType {
+  MANUAL
+  OPENING_BALANCE
+  INVOICE
+  PAYMENT
+  REFUND
+  WALLET_TRANSACTION
+  CREDIT_NOTE
+  CONCESSION
+}
+
+enum FinFeeStructureStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum FinFeeCategory {
+  TUITION
+  FACILITY_LEVY
+  DEVELOPMENT_LEVY
+  EXAMINATION
+  ELECTIVE_ACTIVITY
+  MATERIAL
+  BOARDING
+  OTHER
+}
+
 // -------------------------------------------------------------
 // IDENTITY & ACCOUNTS
 // -------------------------------------------------------------
@@ -296,6 +344,12 @@ model Tenant {
   attendanceAuditLogs       AttendanceAuditLog[]
   attendanceSchoolPolicies  AttendanceSchoolPolicy[]
   attendanceReportCardSnapshots AttendanceReportCardSnapshot[]
+  finAccounts               FinAccount[]
+  finAccountingPeriods      FinAccountingPeriod[]
+  finJournalEntries         FinJournalEntry[]
+  finJournalLines           FinJournalLine[]
+  finFeeStructures          FinFeeStructure[]
+  finFeeStructureItems      FinFeeStructureItem[]
 
   @@index([slug])
   @@index([status])
@@ -350,6 +404,12 @@ model School {
   attendanceAuditLogs       AttendanceAuditLog[]
   attendancePolicy          AttendanceSchoolPolicy?
   attendanceReportCardSnapshots AttendanceReportCardSnapshot[]
+  finAccounts               FinAccount[]
+  finAccountingPeriods      FinAccountingPeriod[]
+  finJournalEntries         FinJournalEntry[]
+  finJournalLines           FinJournalLine[]
+  finFeeStructures          FinFeeStructure[]
+  finFeeStructureItems      FinFeeStructureItem[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -377,6 +437,8 @@ model Campus {
   staffCampusAllocations StaffCampusAllocation[]
   departments            Department[]
   attendanceRegisters    AttendanceRegister[]
+  finJournalEntries      FinJournalEntry[]
+  finFeeStructures       FinFeeStructure[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -579,6 +641,8 @@ model AcademicYear {
   reportCardComments        StudentReportCardComment[]
   attendanceRegisters       AttendanceRegister[]
   attendanceReportCardSnapshots AttendanceReportCardSnapshot[]
+  finAccountingPeriods      FinAccountingPeriod[]
+  finFeeStructures          FinFeeStructure[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -613,6 +677,7 @@ model AcademicTerm {
   reportCardComments   StudentReportCardComment[]
   attendanceRegisters  AttendanceRegister[]
   attendanceReportCardSnapshots AttendanceReportCardSnapshot[]
+  finFeeStructures     FinFeeStructure[]
 
   @@unique([academicYearId, code])
   @@unique([tenantId, schoolId, id])
@@ -646,6 +711,7 @@ model Class {
   cbtExams                  CBTExam[]
   reportCardComments        StudentReportCardComment[]
   attendanceRegisters       AttendanceRegister[]
+  finFeeStructures          FinFeeStructure[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -679,6 +745,7 @@ model ClassArm {
   cbtExams                  CBTExam[]
   reportCardComments        StudentReportCardComment[]
   attendanceRegisters       AttendanceRegister[]
+  finFeeStructures          FinFeeStructure[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([classId, code])
@@ -1924,4 +1991,196 @@ model AttendanceReportCardSnapshot {
   @@index([studentId])
   @@index([enrollmentId])
   @@map("att_report_card_snapshots")
+}
+
+// -------------------------------------------------------------
+// PHASE 7A: FINANCE STAGE 1 — ACCOUNTING CORE & FEE CATALOG
+// -------------------------------------------------------------
+
+model FinAccount {
+  id            String             @id @default(uuid())
+  tenantId      String
+  schoolId      String
+  code          String             // e.g., "1010", "1200", "2010", "4010"
+  name          String
+  category      FinAccountCategory
+  normalBalance FinNormalBalance
+  description   String?
+  isActive      Boolean            @default(true)
+  isSystem      Boolean            @default(true)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  tenant         Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School                @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  journalLines   FinJournalLine[]
+  targetFeeItems FinFeeStructureItem[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, code])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([category])
+  @@map("fin_accounts")
+}
+
+model FinAccountingPeriod {
+  id             String                    @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  academicYearId String
+  name           String                    // e.g. "2026/2027 First Term"
+  startDate      DateTime
+  endDate        DateTime
+  status         FinAccountingPeriodStatus @default(OPEN)
+  closedAt       DateTime?
+  closedByUserId String?
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+
+  tenant         Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School                    @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear   AcademicYear              @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  journalEntries FinJournalEntry[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, academicYearId, name])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([academicYearId])
+  @@index([status])
+  @@map("fin_accounting_periods")
+}
+
+model FinJournalEntry {
+  id                String               @id @default(uuid())
+  tenantId          String
+  schoolId          String
+  campusId          String?
+  periodId          String
+  entryNumber       String               // e.g. "JRN/2026/00001"
+  entryDate         DateTime             @default(now())
+  sourceType        FinJournalSourceType @default(MANUAL)
+  sourceId          String?
+  description       String
+  postedByUserId    String
+  isPosted          Boolean              @default(true)
+  postedAt          DateTime             @default(now())
+  isReversed        Boolean              @default(false)
+  reversalOfEntryId String?
+  idempotencyKey    String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  tenant            Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school            School               @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus            Campus?              @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  period            FinAccountingPeriod  @relation(fields: [tenantId, schoolId, periodId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  lines             FinJournalLine[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, entryNumber])
+  @@unique([schoolId, idempotencyKey])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([campusId])
+  @@index([periodId])
+  @@index([sourceType, sourceId])
+  @@index([entryDate])
+  @@map("fin_journal_entries")
+}
+
+model FinJournalLine {
+  id             String          @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  journalEntryId String
+  accountId      String
+  description    String?
+  debit          Decimal         @default(0) @db.Decimal(14, 2)
+  credit         Decimal         @default(0) @db.Decimal(14, 2)
+  createdAt      DateTime        @default(now())
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School          @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  journalEntry   FinJournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account        FinAccount      @relation(fields: [tenantId, schoolId, accountId], references: [tenantId, schoolId, id], onDelete: Restrict)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([journalEntryId])
+  @@index([accountId])
+  @@map("fin_journal_lines")
+}
+
+model FinFeeStructure {
+  id              String                @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  campusId        String?
+  academicYearId  String
+  termId          String
+  classId         String
+  classArmId      String?
+  name            String
+  description     String?
+  status          FinFeeStructureStatus @default(DRAFT)
+  totalAmount     Decimal               @default(0) @db.Decimal(14, 2)
+  mandatoryAmount Decimal               @default(0) @db.Decimal(14, 2)
+  optionalAmount  Decimal               @default(0) @db.Decimal(14, 2)
+  clonedFromId    String?
+  createdByUserId String
+  publishedAt     DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  tenant          Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school          School                @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus          Campus?               @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  academicYear    AcademicYear          @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term            AcademicTerm          @relation(fields: [tenantId, schoolId, termId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  class           Class                 @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  classArm        ClassArm?             @relation(fields: [tenantId, schoolId, classArmId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  items           FinFeeStructureItem[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([campusId])
+  @@index([academicYearId])
+  @@index([termId])
+  @@index([classId])
+  @@index([classArmId])
+  @@index([status])
+  @@map("fin_fee_structures")
+}
+
+model FinFeeStructureItem {
+  id              String          @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  feeStructureId  String
+  name            String
+  description     String?
+  category        FinFeeCategory  @default(TUITION)
+  amount          Decimal         @db.Decimal(14, 2)
+  isMandatory     Boolean         @default(true)
+  targetAccountId String?
+  orderIndex      Int             @default(0)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school          School          @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  feeStructure    FinFeeStructure @relation(fields: [feeStructureId], references: [id], onDelete: Cascade)
+  targetAccount   FinAccount?     @relation(fields: [tenantId, schoolId, targetAccountId], references: [tenantId, schoolId, id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([feeStructureId])
+  @@index([category])
+  @@index([targetAccountId])
+  @@map("fin_fee_structure_items")
 }

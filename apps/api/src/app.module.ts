@@ -12,6 +12,7 @@ import { TeacherGradebookModule } from "./modules/teacher-gradebook/teacher-grad
 import { GradebookWorkflowModule } from "./modules/gradebook-workflow/gradebook-workflow.module.js";
 import { CBTModule } from "./modules/cbt/cbt.module.js";
 import { AttendanceModule } from "./modules/attendance/attendance.module.js";
+import { FinanceModule } from "./modules/finance/finance.module.js";
 import { HealthController } from "./health.controller.js";
 
 @Module({
@@ -29,8 +30,8 @@ import { HealthController } from "./health.controller.js";
     GradebookWorkflowModule,
     CBTModule,
     AttendanceModule,
+    FinanceModule,
   ],
   controllers: [HealthController],
 })
 export class AppModule {}
-

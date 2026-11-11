@@ -46,6 +46,7 @@
   - Dropdown Session & Term Population Intervening Checkpoint: `198a9df7f074417292018bf4a1ff974308c311f7` on branch `main`
   - Formal Owner Acceptance & Stage 1 Closure Checkpoint: `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e` on branch `main`
   - Stage 2 Initial Planning & Architecture Contract Checkpoint: `9d9454e0696a321d2ae2b710c3bc61a7cc0dc45d` on branch `main`
+  - Stage 2 Architectural Reconciliation Checkpoint: `b7162d94a87f353010cb8d584a35e66ac10c069a` on branch `main`
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
@@ -3913,48 +3914,34 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 ### Step 5I.2: Finance Vertical Stage 2 Planning Record (Billing & Cohort Invoicing Engine)
 
 - **Planning Date:** 11 November 2026
-- **Authoritative Design Contract:** `docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md` (Version 2.0.0 — Final Architectural Reconciliation)
-- **Status:** **FINAL RECONCILED PLANNING COMPLETE — STRICTLY PAUSED AWAITING FORMAL IMPLEMENTATION AUTHORIZATION**
+- **Authoritative Design Contract:** `docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md` (Version 2.1.0 — Final Design Sign-off Baseline)
+- **Status:** **FINAL DESIGN SIGN-OFF COMPLETE — APPROVED IMPLEMENTATION BASELINE (AWAITING FORMAL IMPLEMENTATION AUTHORIZATION)**
 - **Strict Scope Boundaries:** No application code, schema migrations, or database modifications executed. Phase 2A unstarted.
 
-#### 1. Reconciled Architectural Decisions & Guarantees
-1. **Accrual Revenue Recognition Reconciled to COA v2.2.0:**
-   - Invoicing recognizes Accounts Receivable (`Debit 1200`) upon issuance, but distinguishes earned revenue from deferred obligations.
-   - Core instructional/future-term tuition credits Deferred Revenue (`Credit 2030`). Immediately earned administrative/material charges credit Revenue (`Credit 4020` Levies or `Credit 4090` Direct Sales).
-   - Voiding an unpaid invoice executes an **exact inverse reversal** of the specific original journal lines via `GeneralLedgerService.reverseJournalEntry()`.
-2. **Payment-Related Scope Containment:**
-   - `paidAmount` initialized to `0.00` and `balanceRemaining` initialized to `totalAmount` as a minimal data foundation for future Stage 3 integration.
-   - Stage 2 application code strictly disallows payment recording, payment allocation, and transitions to `PARTIALLY_PAID` or `PAID`.
-3. **Credit Notes & Adjustments Scope Removal:**
-   - Credit notes (`CRN-`), refund settlement, and paid-invoice adjustments are strictly removed from Stage 2 and documented as future dependencies (Stages 4 & 5).
-   - Stage 2 supports authorized voiding of UNPAID invoices only (`paidAmount === 0`), requiring mandatory audit justification and exact GL reversal. Issued invoices are never deleted or silently rewritten.
-4. **Authoritative Student Lifecycle & Eligibility Governance:**
-   - Eligibility is determined using authoritative enrollment history and effective cut-off dates (`enrollmentDate <= effectiveDate`, `status === ACTIVE`, `exitDate IS NULL || exitDate > effectiveDate`).
-   - Active student status alone does not qualify a student for arbitrary terms.
-   - For class and arm transfers: Historical invoices for Class A are strictly preserved. Zero automated deletion or invoice recreation. Differential billing is deferred to Stage 5.
-   - Automated fee proration is formally deferred to Stage 5; catalog rates apply in full for eligible enrolled students.
-5. **Database-Backed Idempotency & Controlled Void Replacement:**
-   - Catalog-based invoices protected by raw SQL partial unique index: `("schoolId", "studentId", "termId", "feeStructureId") WHERE "status" != 'VOIDED' AND "feeStructureId" IS NOT NULL`.
-   - To prevent uncontrolled re-billing, cohort engine checks all history including voided invoices; voided records are skipped (`SKIPPED (PREVIOUSLY_VOIDED)`) unless an explicit replacement request links `replacedInvoiceId`.
-   - Ad-hoc invoices require client `idempotencyKey` enforced by `("schoolId", "idempotencyKey") WHERE "idempotencyKey" IS NOT NULL`.
-   - Active billing runs locked via partial index on `status IN ('PENDING', 'PROCESSING')`.
-6. **In-Process Batch Processing & Durable Leases:**
-   - Natively designed for v2's NestJS/PostgreSQL architecture without external queue workers.
-   - Atomic per-invoice transaction units (`db.$transaction`) committing invoice, items, GL entries, and audit log together.
-   - Durable lease tracking (`leaseOwner`, `leaseExpiresAt`) for crash recovery.
-   - Granular failure classification: permanent errors vs retryable errors (`40001`, `55P03`) logged in `failureLog`.
-7. **Simplified Invoice State Machine:**
-   - Explicit 3-state lifecycle for Stage 2: `DRAFT` $\rightarrow$ `ISSUED` $\rightarrow$ `VOIDED`.
-   - `CANCELLED` eliminated to remove semantic confusion.
-   - Draft invoices have zero General Ledger impact. Issued invoices are permanently immutable.
-8. **Guardian & Student Authorization:**
-   - Student is strictly the legal debtor.
-   - Guardian access is ward-scoped view access authorized server-side via active `StudentGuardian` links.
-   - Zero cross-ward leakage between students.
-9. **Ad-Hoc Invoicing Governance:**
-   - Restricted to Bursars and School Administrators.
-   - Line-item revenue accounts restricted to approved `REVENUE` category accounts or Deferred Revenue (`2030`); Asset/Expense accounts strictly rejected.
-   - Deep immutable snapshots in `FinInvoiceItem`.
+#### 1. Final Design Sign-off Architectural Invariants
+1. **Billing-Run Concurrency & PostgreSQL NULL Resolution:**
+   - Sentinel non-nullable `targetScopeId String` ("SCHOOL_WIDE", campusId, classId, classArmId) resolves PostgreSQL NULL uniqueness limitations.
+   - Dual partial unique index on `("schoolId", "termId", "feeStructureId", "targetType", "targetScopeId") WHERE "status" IN ('PENDING', 'PROCESSING')` guarantees only one active billing run can exist for an identical scope, including school-wide runs.
+2. **Cryptographic Worker Token, Heartbeat & Fencing:**
+   - Replaces process ID with unique UUID `workerToken`.
+   - Each chunk commit executes a heartbeat lease renewal (`leaseExpiresAt = NOW() + 2 minutes`) gated by `WHERE workerToken = :myToken`.
+   - If 0 rows are updated, the stale worker is fenced out and immediately aborts execution.
+   - Expired leases (`leaseExpiresAt < NOW()`) are acquired atomically by recovery workers.
+3. **Historical Enrollment Eligibility & Boundary Intervals:**
+   - Evaluated against authoritative enrollment date intervals (`enrollmentDate <= effectiveDate AND (exitDate IS NULL OR exitDate >= term.startDate)`) rather than current status alone.
+   - Historical Class A invoices for transferred students are preserved intact; Class B is not auto-billed retroactively.
+   - Mid-term withdrawals remain historically liable for terms attended; unpaid invoices voided via authorized Bursar action. Suspensions do not extinguish tuition obligations.
+4. **Ad-Hoc vs. Catalog Invoicing Governance:**
+   - Ad-hoc invoices represent strictly supplementary charges (repairs, excursions, remedial fees, lost items).
+   - Core catalog `TUITION` cannot be billed via ad-hoc while an active catalog invoice exists, preventing duplicate charging across both paths.
+   - Ad-hoc invoicing is strictly prohibited from serving as an undocumented substitute for automated proration.
+5. **Chart of Accounts Integrity & School Account Ownership:**
+   - `FinInvoiceItem` stores both foreign key `revenueAccountId` referencing `FinAccount.id` within `[tenantId, schoolId, id]` and immutable snapshot `revenueAccountCode`.
+   - Account ownership, active status (`isActive === true`), and permitted classification (`REVENUE` or `LIABILITY` code `2030`) strictly validated during invoice creation; Asset and Expense accounts rejected.
+6. **Guardian Boundary & Access Containment:**
+   - Debtor remains strictly the `Student`.
+   - No Guardian-facing invoice routes, controllers, or self-service portals implemented in Stage 2.
+   - Verified ward-scoped authorization model preserved as a formal requirement for Stage 6.
 
 #### 2. Planning Lineage & Implementation Readiness
 - **Complete Checkpoint Lineage:**
@@ -3965,6 +3952,7 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
   - Dropdown Session & Term Population Intervening Checkpoint: `198a9df7f074417292018bf4a1ff974308c311f7`
   - Formal Owner Acceptance & Stage 1 Closure Checkpoint: `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e`
   - Stage 2 Initial Planning Checkpoint: `9d9454e0696a321d2ae2b710c3bc61a7cc0dc45d`
-  - Stage 2 Final Architectural Reconciliation: Current documentation checkpoint
+  - Stage 2 Architectural Reconciliation Checkpoint: `b7162d94a87f353010cb8d584a35e66ac10c069a`
+  - Stage 2 Final Design Sign-off Baseline: Current documentation checkpoint
 - **Deferred Dependencies:** Stage 3 (Payments & Receipts), Stage 4 (Wallets), Stage 5 (Concessions, Refunds & Credit Notes), Stage 6 (Debtor Aging & Self-Service Portal).
-- **Execution Gate:** Implementation strictly paused awaiting formal owner authorization.
+- **Execution Gate:** Implementation strictly paused awaiting formal owner authorization to begin Phase 2A.

@@ -81,6 +81,12 @@ export class FeeStructureService {
         where: { tenantId: auth.tenantId, schoolId: auth.schoolId, id: dto.classArmId },
       });
       if (!arm) throw new NotFoundException("Class arm not found.");
+      if (arm.classId !== dto.classId) {
+        throw new BadRequestException("Class arm does not belong to the specified class.");
+      }
+      if (dto.campusId && arm.campusId && arm.campusId !== dto.campusId) {
+        throw new BadRequestException("Class arm does not belong to the specified campus.");
+      }
     }
 
     // 2. Duplicate Scope Check (Guaranteed by Partial Unique Indexes)
@@ -313,3 +319,4 @@ export class FeeStructureService {
     };
   }
 }
+

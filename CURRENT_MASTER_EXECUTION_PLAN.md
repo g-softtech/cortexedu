@@ -3837,8 +3837,8 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
   - Safeguard 2: Journal immutability trigger: PASS
   - Safeguard 3: Period status trigger: PASS
   - Fee structure catalog CRUD & multi-campus scoping: PASS
-- **Backend API E2E Integration Suite (`apps/api/test/finance-stage1.e2e.test.js`):** **20/20 PASS**
-  - COA auto-seeding (13 standard accounts) & custom sub-account creation: PASS
+- **Backend API E2E Integration Suite (`apps/api/test/finance-stage1.e2e.test.js`):** **25/25 PASS**
+  - COA auto-seeding (13 standard accounts canonical v2.2.0 verification) & custom sub-account creation: PASS
   - Accounting period creation & status queries: PASS
   - Monotonic sequence concurrent race-safety: PASS
   - Balanced journal posting & double-entry commit: PASS
@@ -3854,6 +3854,11 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
   - Status updates (Draft to Published) & recalculation: PASS
   - Cross-term cloning with duplicate protection: PASS
   - Security & RBAC: Teacher role strictly forbidden from fees, journals, and COA (403): PASS
+  - Tenant isolation 6D: School A tenant admin denied reading School B general ledger: PASS
+  - Tenant isolation 6E: School A tenant admin denied posting journal to School B account: PASS
+  - Tenant isolation 6F: School A tenant admin denied reading School B fee structure: PASS
+  - Relational consistency 6G: Fee structure creation with mismatched arm class/campus rejected: PASS
+  - Relational consistency 6H: Cloning to invalid/unauthorized target term rejected: PASS
 - **Frontend Unit & Logic Suite (`apps/web/test/finance-fee-structures.frontend.test.mjs`):** **7/7 PASS**
 - **Full Web Frontend Test Suite (`apps/web/test/*.frontend.test.mjs`):** **134/134 PASS**
 - **Full TypeScript Typecheck:** All packages compiled with zero errors.

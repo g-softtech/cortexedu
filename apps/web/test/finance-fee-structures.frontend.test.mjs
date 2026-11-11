@@ -144,3 +144,4 @@ test('7. Enforces authorization matrix for Bursar workspace', () => {
   assert.strictEqual(checkFinanceAuthorized({ roles: ['STUDENT'] }), false);
   assert.strictEqual(checkFinanceAuthorized(null), false);
 });
+

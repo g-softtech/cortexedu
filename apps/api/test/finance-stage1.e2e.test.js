@@ -155,6 +155,11 @@ async function runTests() {
   let bursarToken;
   let teacherToken;
 
+  let otherTenant;
+  let otherSchool;
+  let otherBursarUser;
+  let otherBursarToken;
+
   const suffix = Date.now().toString().slice(-6);
 
   try {
@@ -321,6 +326,41 @@ async function runTests() {
     bursarToken = createTestToken({ sub: bursarUser.id, email: bursarUser.email });
     teacherToken = createTestToken({ sub: teacherUser.id, email: teacherUser.email });
 
+    // Provision an independent foreign Tenant and School for cross-tenant isolation testing
+    otherTenant = await prisma.tenant.create({
+      data: {
+        name: `Foreign School Group ${suffix}`,
+        slug: `foreign-group-${suffix}`,
+      },
+    });
+
+    otherSchool = await prisma.school.create({
+      data: {
+        tenantId: otherTenant.id,
+        name: `Foreign Academy ${suffix}`,
+        code: `FOR_${suffix}`,
+      },
+    });
+
+    otherBursarUser = await prisma.user.create({
+      data: {
+        email: `foreign_bursar_${suffix}@foreign-academy.test`,
+        passwordHash: 'dummy-hash',
+        firstName: 'Chinedu',
+        lastName: 'Eze',
+        tenantMemberships: {
+          create: {
+            tenantId: otherTenant.id,
+            roleAssignments: {
+              create: { roleId: bursarRole.id },
+            },
+          },
+        },
+      },
+    });
+
+    otherBursarToken = createTestToken({ sub: otherBursarUser.id, email: otherBursarUser.email });
+
     console.log('[FIXTURES] Test fixtures ready.\n');
 
     let passedTests = 0;
@@ -346,23 +386,39 @@ async function runTests() {
     let accountAR;
     let accountBank;
 
-    await runTest('1A. Auto-seeds standard Chart of Accounts (COA) on first query', async () => {
+    await runTest('1A. Auto-seeds standard Chart of Accounts (COA) matching approved v2.2.0 definitions', async () => {
       const res = await makeRequest('GET', `/api/v1/finance/accounts?schoolId=${testSchool.id}`, null, bursarToken);
       assert.strictEqual(res.status, 200);
       assert.strictEqual(res.data.success, true);
       assert.ok(Array.isArray(res.data.data));
-      assert.ok(res.data.data.length >= 13); // Standard 13 accounts
+      assert.strictEqual(res.data.data.length, 13); // Exactly 13 approved standard accounts
 
-      const codes = res.data.data.map((a) => a.code);
-      assert.ok(codes.includes('1010')); // Cash
-      assert.ok(codes.includes('1020')); // Bank
-      assert.ok(codes.includes('1200')); // AR
-      assert.ok(codes.includes('2030')); // Student Wallet Balances
-      assert.ok(codes.includes('3010')); // Opening Balance Equity
-      assert.ok(codes.includes('4010')); // Tuition Revenue
+      const canonicalMap = {
+        '1010': { name: 'School Operating Bank Account', category: 'ASSET', normalBalance: 'DEBIT' },
+        '1020': { name: 'Cash-in-Hand / Cashier Till', category: 'ASSET', normalBalance: 'DEBIT' },
+        '1200': { name: 'Accounts Receivable (Student Debtors)', category: 'ASSET', normalBalance: 'DEBIT' },
+        '2010': { name: 'Stored-Value Wallet Liability', category: 'LIABILITY', normalBalance: 'CREDIT' },
+        '2020': { name: 'Unapplied Payments Clearing', category: 'LIABILITY', normalBalance: 'CREDIT' },
+        '2030': { name: 'Deferred Revenue (Unearned Term Fees)', category: 'LIABILITY', normalBalance: 'CREDIT' },
+        '2040': { name: 'Refund Payable / Pending Disbursal', category: 'LIABILITY', normalBalance: 'CREDIT' },
+        '3010': { name: 'Opening Balance Equity', category: 'EQUITY', normalBalance: 'CREDIT' },
+        '4010': { name: 'Earned Tuition Fee Revenue', category: 'REVENUE', normalBalance: 'CREDIT' },
+        '4020': { name: 'Earned Levies & Facility Revenue', category: 'REVENUE', normalBalance: 'CREDIT' },
+        '4090': { name: 'Earned Point-of-Sale / Direct Revenue', category: 'REVENUE', normalBalance: 'CREDIT' },
+        '5010': { name: 'Approved Scholarships & Concessions', category: 'EXPENSE', normalBalance: 'DEBIT' },
+        '5020': { name: 'Bad Debt & Write-Off Expense', category: 'EXPENSE', normalBalance: 'DEBIT' },
+      };
 
+      for (const [code, expected] of Object.entries(canonicalMap)) {
+        const found = res.data.data.find((a) => a.code === code);
+        assert.ok(found, `Expected standard account ${code} was not found in seeded COA`);
+        assert.strictEqual(found.name, expected.name, `Account ${code} name mismatch`);
+        assert.strictEqual(found.category, expected.category, `Account ${code} category mismatch`);
+        assert.strictEqual(found.normalBalance, expected.normalBalance, `Account ${code} normal balance mismatch`);
+      }
+
+      accountBank = res.data.data.find((a) => a.code === '1010');
       accountAR = res.data.data.find((a) => a.code === '1200');
-      accountBank = res.data.data.find((a) => a.code === '1020');
       accountTuition = res.data.data.find((a) => a.code === '4010');
       assert.ok(accountAR && accountBank && accountTuition);
     });
@@ -838,6 +894,85 @@ async function runTests() {
       assert.strictEqual(res.status, 403);
     });
 
+    await runTest('6D. Cross-tenant isolation: Foreign tenant Bursar cannot view School A accounts (403 Forbidden)', async () => {
+      const res = await makeRequest('GET', `/api/v1/finance/accounts?schoolId=${testSchool.id}`, null, otherBursarToken);
+      assert.strictEqual(res.status, 403);
+      assert.match(res.data.message, /User does not belong to this organization/);
+    });
+
+    await runTest('6E. Cross-tenant isolation: Foreign tenant Bursar cannot post journals to School A (403 Forbidden)', async () => {
+      const res = await makeRequest(
+        'POST',
+        '/api/v1/finance/journals',
+        {
+          schoolId: testSchool.id,
+          periodId: period1.id,
+          description: 'Malicious cross-tenant posting attempt',
+          lines: [
+            { accountId: accountAR.id, debit: 1000, credit: 0 },
+            { accountId: accountTuition.id, debit: 0, credit: 1000 },
+          ],
+        },
+        otherBursarToken
+      );
+      assert.strictEqual(res.status, 403);
+      assert.match(res.data.message, /User does not belong to this organization/);
+    });
+
+    await runTest('6F. Cross-tenant isolation: Foreign tenant Bursar cannot create fee structures for School A (403 Forbidden)', async () => {
+      const res = await makeRequest(
+        'POST',
+        '/api/v1/finance/fee-structures',
+        {
+          schoolId: testSchool.id,
+          academicYearId: academicYear.id,
+          termId: term1.id,
+          classId: classSS1.id,
+          name: 'Illegal Cross-Tenant Fee Template',
+          items: [{ name: 'Tuition', category: FinFeeCategory.TUITION, amount: 20000, isMandatory: true }],
+        },
+        otherBursarToken
+      );
+      assert.strictEqual(res.status, 403);
+      assert.match(res.data.message, /User does not belong to this organization/);
+    });
+
+    await runTest('6G. Campus integrity: Blocks fee structure creation when class arm campus mismatches structure campus (400 Bad Request)', async () => {
+      // armGold belongs to campusMain; attempting to scope with campusAnnex must be rejected
+      const res = await makeRequest(
+        'POST',
+        '/api/v1/finance/fee-structures',
+        {
+          schoolId: testSchool.id,
+          academicYearId: academicYear.id,
+          termId: term1.id,
+          classId: classSS1.id,
+          classArmId: armGold.id,
+          campusId: campusAnnex.id, // Mismatch: armGold is on campusMain!
+          name: 'Arm Campus Mismatch Structure',
+          items: [{ name: 'Tuition', category: FinFeeCategory.TUITION, amount: 50000, isMandatory: true }],
+        },
+        bursarToken
+      );
+      assert.strictEqual(res.status, 400);
+      assert.match(res.data.message, /Class arm does not belong to the specified campus/);
+    });
+
+    await runTest('6H. Scope boundary: Term cloning with foreign or invalid source term is rejected (404 Not Found)', async () => {
+      const res = await makeRequest(
+        'POST',
+        '/api/v1/finance/fee-structures/clone',
+        {
+          schoolId: testSchool.id,
+          academicYearId: academicYear.id,
+          sourceTermId: 'non-existent-or-foreign-term-id',
+          targetTermId: term2.id,
+        },
+        bursarToken
+      );
+      assert.strictEqual(res.status, 404);
+    });
+
     console.log(`\n========================================`);
     console.log(`FINANCE STAGE 1 E2E TEST SUMMARY`);
     console.log(`TOTAL TESTS: ${passedTests + failedTests}`);
@@ -862,13 +997,16 @@ async function runTests() {
         await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" DISABLE TRIGGER trg_fin_journal_line_immutability;`);
         await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" DISABLE TRIGGER trg_fin_journal_line_balanced;`);
         await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" DISABLE TRIGGER trg_fin_journal_entry_balanced;`);
-        await prisma.$executeRawUnsafe(`DELETE FROM "fin_journal_lines" WHERE "tenantId" = '${testTenant.id}';`);
-        await prisma.$executeRawUnsafe(`DELETE FROM "fin_journal_entries" WHERE "tenantId" = '${testTenant.id}';`);
+        await prisma.$executeRawUnsafe(`DELETE FROM "fin_journal_lines" WHERE "tenantId" IN ('${testTenant.id}', '${otherTenant?.id || ''}');`);
+        await prisma.$executeRawUnsafe(`DELETE FROM "fin_journal_entries" WHERE "tenantId" IN ('${testTenant.id}', '${otherTenant?.id || ''}');`);
         await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" ENABLE TRIGGER trg_fin_journal_entry_immutability;`);
         await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" ENABLE TRIGGER trg_fin_journal_line_immutability;`);
         await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" ENABLE TRIGGER trg_fin_journal_line_balanced;`);
         await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" ENABLE TRIGGER trg_fin_journal_entry_balanced;`);
         await prisma.tenant.delete({ where: { id: testTenant.id } });
+        if (otherTenant) {
+          await prisma.tenant.delete({ where: { id: otherTenant.id } });
+        }
       } catch (err) {
         console.warn('Could not clean up test tenant:', err.message);
       }

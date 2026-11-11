@@ -52,6 +52,7 @@ export class GeneralLedgerService {
             },
           },
         },
+        schoolAccess: true,
       },
     });
 
@@ -92,6 +93,17 @@ export class GeneralLedgerService {
       throw new ForbiddenException(
         "Access denied. Financial operations require Administrator, Bursar, or Accountant role."
       );
+    }
+
+    // Enforce school-level authorization for non-tenant administrators
+    if (!roleCodes.includes("TENANT_ADMIN")) {
+      const userSchoolAccessList = user.schoolAccess || [];
+      if (userSchoolAccessList.length > 0) {
+        const hasSpecificSchoolAccess = userSchoolAccessList.some((sa) => sa.schoolId === schoolId);
+        if (!hasSpecificSchoolAccess) {
+          throw new ForbiddenException("User lacks active authorization for this specific school.");
+        }
+      }
     }
 
     return {

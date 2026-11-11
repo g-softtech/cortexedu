@@ -43,3 +43,4 @@ export class SequenceService {
     return `${prefix.toUpperCase()}-${year}-${padded}`;
   }
 }
+

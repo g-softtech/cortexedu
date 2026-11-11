@@ -19,19 +19,19 @@ export interface StandardAccountDef {
 }
 
 export const STANDARD_CHART_OF_ACCOUNTS: StandardAccountDef[] = [
-  { code: "1010", name: "Cash on Hand", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Petty cash and till balances" },
-  { code: "1020", name: "Operating Bank Account", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Primary operational bank account" },
-  { code: "1200", name: "Accounts Receivable — Students", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Outstanding student fee balances" },
-  { code: "2010", name: "Accounts Payable", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Vendor and supplier liabilities" },
-  { code: "2020", name: "Unearned Revenue / Prepaid Fees", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Fees paid prior to term commencement" },
-  { code: "2030", name: "Student Wallet Balances", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Individual student parent wallet credits" },
-  { code: "2040", name: "Caution Deposits", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Refundable caution deposits" },
-  { code: "3010", name: "Opening Balance Equity", category: FinAccountCategory.EQUITY, normalBalance: FinNormalBalance.CREDIT, description: "Historical migration and opening balance offset" },
-  { code: "4010", name: "Tuition Revenue", category: FinAccountCategory.REVENUE, normalBalance: FinNormalBalance.CREDIT, description: "Academic tuition fee revenue" },
-  { code: "4020", name: "Development Levy Revenue", category: FinAccountCategory.REVENUE, normalBalance: FinNormalBalance.CREDIT, description: "Capital development and facilities levy" },
-  { code: "4090", name: "Other Academic & Sundry Revenue", category: FinAccountCategory.REVENUE, normalBalance: FinNormalBalance.CREDIT, description: "Exam fees, uniforms, clubs, and sundry" },
-  { code: "5010", name: "Bad Debt Expense", category: FinAccountCategory.EXPENSE, normalBalance: FinNormalBalance.DEBIT, description: "Authorized uncollectible fee write-offs" },
-  { code: "5020", name: "Fee Discounts & Concessions", category: FinAccountCategory.EXPENSE, normalBalance: FinNormalBalance.DEBIT, description: "Staff discounts and merit scholarships" },
+  { code: "1010", name: "School Operating Bank Account", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Liquid funds deposited in verified school bank accounts." },
+  { code: "1020", name: "Cash-in-Hand / Cashier Till", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Physical cash collected at the bursary cashier desk." },
+  { code: "1200", name: "Accounts Receivable (Student Debtors)", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Outstanding fees legally owed by enrolled students/guardians." },
+  { code: "2010", name: "Stored-Value Wallet Liability", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Customer funds held in trust by the school awaiting allocation or refund." },
+  { code: "2020", name: "Unapplied Payments Clearing", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Overpayments or unallocated receipts held temporarily before disposition." },
+  { code: "2030", name: "Deferred Revenue (Unearned Term Fees)", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Fees billed in advance before the educational service period is delivered." },
+  { code: "2040", name: "Refund Payable / Pending Disbursal", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Approved refunds queued for bank transfer or cash disbursement." },
+  { code: "3010", name: "Opening Balance Equity", category: FinAccountCategory.EQUITY, normalBalance: FinNormalBalance.CREDIT, description: "Clearing account for controlled opening balance entry during migration." },
+  { code: "4010", name: "Earned Tuition Fee Revenue", category: FinAccountCategory.REVENUE, normalBalance: FinNormalBalance.CREDIT, description: "Recognized educational revenue earned across the academic term." },
+  { code: "4020", name: "Earned Levies & Facility Revenue", category: FinAccountCategory.REVENUE, normalBalance: FinNormalBalance.CREDIT, description: "Recognized revenue for development levies, sports, and laboratories." },
+  { code: "4090", name: "Earned Point-of-Sale / Direct Revenue", category: FinAccountCategory.REVENUE, normalBalance: FinNormalBalance.CREDIT, description: "Immediate sales revenue (uniforms, textbooks delivered at purchase)." },
+  { code: "5010", name: "Approved Scholarships & Concessions", category: FinAccountCategory.EXPENSE, normalBalance: FinNormalBalance.DEBIT, description: "Authorized fee reductions, staff rebates, and merit scholarships." },
+  { code: "5020", name: "Bad Debt & Write-Off Expense", category: FinAccountCategory.EXPENSE, normalBalance: FinNormalBalance.DEBIT, description: "Uncollectable student arrears formally written off by administration." },
 ];
 
 @Injectable()
@@ -60,6 +60,17 @@ export class FinanceRepository {
           },
         });
         createdCount++;
+      } else if (existing.isSystem) {
+        // Safe reconciliation: update metadata if canonical name/category changed
+        await db.finAccount.update({
+          where: { id: existing.id },
+          data: {
+            name: acc.name,
+            category: acc.category,
+            normalBalance: acc.normalBalance,
+            description: acc.description,
+          },
+        });
       }
     }
     return createdCount;
@@ -473,3 +484,4 @@ export class FinanceRepository {
     });
   }
 }
+

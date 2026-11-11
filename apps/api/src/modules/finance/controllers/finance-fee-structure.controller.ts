@@ -67,3 +67,4 @@ export class FinanceFeeStructureController {
     return { success: true, data };
   }
 }
+

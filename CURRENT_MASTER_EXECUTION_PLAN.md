@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2A Closure Checkpoint on branch `main` (Implementation `3fb1a01d9124c72b98c1894f1bb035fec65eee96`, Lease TIMESTAMPTZ Correction `57561baa2f1408d3c38e7c518d7ac43d5cebf9e2`).
+- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2B Implementation Checkpoint on branch `main` (15/15 E2E PASS, 70/70 total Finance PASS).
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -36,7 +36,7 @@
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
   - Combined Examination Implementation Checkpoint: `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
   - Combined Examination Acceptance Documentation Checkpoint: `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main` (Formal Owner Acceptance: 8 November 2026)
-- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2A Closure Checkpoint on branch `main` (Implementation `3fb1a01d9124c72b98c1894f1bb035fec65eee96`, Lease TIMESTAMPTZ Correction `57561baa2f1408d3c38e7c518d7ac43d5cebf9e2`).
+- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2B Implementation Checkpoint on branch `main` (15/15 E2E PASS, 70/70 total Finance PASS).
 - **Git Remote Status:** No remote configured (`git remote -v` empty; no push claimed; all history tracked locally on `main`). Tracked working tree clean; unrelated untracked design document `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved intact.
 - **Key Finance Checkpoints:**
   - Base Architecture Blueprint Checkpoint: `170aa363ab33229bae6d68c6a5bb17ae07d45914` on branch `main`
@@ -52,6 +52,8 @@
   - Stage 2 Final Integrity Reconciliation Checkpoint: `45043a22b14b9aedcb34131d2344cdfc88e71b2b` on branch `main`
   - Stage 2 Phase 2A Schema Foundation Checkpoint: `3fb1a01d9124c72b98c1894f1bb035fec65eee96` on branch `main`
   - Stage 2 Phase 2A Lease TIMESTAMPTZ Correction Checkpoint: `57561baa2f1408d3c38e7c518d7ac43d5cebf9e2` on branch `main`
+  - Stage 2 Phase 2A Closure Documentation Checkpoint: `e3a717a66b83b45d8a2f7a62a9d8899da1f3e3da` on branch `main`
+  - Stage 2 Phase 2B Implementation Checkpoint: on branch `main` (15/15 E2E PASS, 70/70 total Finance PASS)
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
@@ -4015,3 +4017,91 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - **Working Tree State:** Clean tracked working tree; untracked file docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md strictly preserved intact.
 - **Git Remote:** Zero remote configured (git remote -v empty; no push claimed; all history tracked locally on main).
 - **Phase 2A Closure Decision:** **PHASE 2A FORMALLY CLOSED AND SEALED.**
+
+---
+
+### Step 5I.4: Finance Vertical Stage 2 Phase 2B Implementation Record (Billing Engine & Invoicing Services)
+
+- **Implementation Date:** 11 November 2026
+- **Authoritative Design Contract:** `docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md` (Version 2.3.0)
+- **Status:** **PHASE 2B IMPLEMENTED & FULLY VERIFIED (15/15 E2E TESTS PASS, 70/70 TOTAL FINANCE TESTS PASS)**
+- **Target Database:** `schoolos_v2_test` (`postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test?schema=public`)
+
+#### 1. Scope Implemented & Verified
+1. **Billing-Run Orchestration Engine (`BillingEngineService` & `BillingRunsRepository`):**
+   - Implemented `createAndExecuteBillingRun`, `getBillingRuns`, `getBillingRunById`, and `retryBillingRun`.
+   - Cohort scoping: `SCHOOL_WIDE`, `CAMPUS`, `CLASS`, and `CLASS_ARM` targets using non-null sentinel `targetScopeId`.
+   - Active scope concurrency protection: Enforces single active run per scope via `fin_billing_runs_active_scope_unique` and service pre-checks.
+   - Sequential monotonic run numbers allocated via `SequenceService` (`RUN-YYYY-XXXXXX`).
+   - Detailed execution tracking: `totalEligible`, `totalGenerated`, `totalSkipped`, `totalFailed`, `totalAmount`, and structured `failureLog`.
+2. **Worker Lease Ownership & In-Transaction Fencing:**
+   - Cryptographic UUID worker lease tokens (`workerToken`).
+   - Atomic in-transaction fencing assertions executed inside student invoice transactions:
+     ```sql
+     UPDATE "fin_billing_runs"
+     SET "heartbeatAt" = NOW(),
+         "leaseExpiresAt" = NOW() + INTERVAL '2 minutes',
+         "totalGenerated" = "totalGenerated" + 1,
+         "updatedAt" = NOW()
+     WHERE "id" = $1
+       AND "workerToken" = $2
+       AND "status" = 'PROCESSING'::"FinBillingRunStatus"
+       AND "leaseExpiresAt" > NOW();
+     ```
+   - Immediate rollback and fencing of stale or revoked workers (`affectedRows === 0` throws `WORKER_FENCED_OUT`), preventing orphan invoices or journals.
+3. **Historical Enrollment Eligibility Decoupled from Current Status:**
+   - Authoritative effective-date interval evaluation:
+     `enrollmentDate <= effectiveDate AND (exitDate IS NULL OR exitDate > effectiveDate)`
+   - Students transferred or withdrawn after `effectiveDate` remain historically eligible and receive invoices for instructional periods delivered.
+   - Preserves historical placement integrity across mid-term admissions, class transfers, and campus allocations without automated deletion or recreation.
+4. **Draft & Issued Invoice Lifecycle with Item Snapshotting (`InvoiceService` & `InvoicesRepository`):**
+   - Respects database immutability trigger `trg_fin_invoice_item_immutability` by populating line items while invoice is in `DRAFT` status before transitioning to `ISSUED`.
+   - Sequential monotonic numbering (`INV-YYYY-XXXXXX`) allocated via `SequenceService`.
+   - Compound referential integrity: Every line item references `[tenantId, schoolId, revenueAccountId] REFERENCES fin_accounts(tenantId, schoolId, id)`.
+   - Snapshot preservation: Stores `revenueAccountCode`, `name`, `category`, `unitAmount`, and `subtotalAmount`.
+5. **Revenue Recognition & Balanced Double-Entry Postings:**
+   - Distinguishes Accounts Receivable accrual (`1200`) from revenue recognition.
+   - Unearned tuition billed in advance credited to Deferred Revenue (`2030`).
+   - Immediate levies credited to Earned Levies (`4020`).
+   - Generates balanced `FinJournalEntry` with $\ge 2$ lines ($\sum \text{Debits} \equiv \sum \text{Credits}$) linked directly to invoice.
+6. **Controlled Voiding & Concurrency-Safe Replacement:**
+   - Unpaid invoices (`paidAmount === 0`) voided with mandatory justification reason ($\ge 10$ characters).
+   - Generates exact compensating GL journal reversal mirroring original lines and marks original journal `isReversed = true`.
+   - Paid invoices (`paidAmount > 0`) strictly locked against voiding (rejected with HTTP 400 `CANNOT_VOID_PAID_INVOICE_REQUIRES_CREDIT_NOTE`).
+   - Concurrency-safe tuition replacement serialized via `SELECT ... FOR UPDATE` and protected by partial unique index `fin_invoices_active_replacement_unique` (resolves simultaneous requests to exactly one 201 and one 409).
+   - Re-running cohort runs safely skips voided students (`PREVIOUSLY_VOIDED`), preventing accidental duplicate billing.
+7. **Ad-Hoc Invoicing Governance:**
+   - Ad-hoc invoices strictly blocked from billing unvetted custom `TUITION` without an authorized voided replacement reference (HTTP 400).
+   - Revenue account classification guard rejects Asset (`1010`), Expense (`5010`), or Equity (`3010`) accounts as invoice line accounts (HTTP 400).
+8. **RBAC & Multi-Campus Security:**
+   - Teacher role strictly locked out from billing runs and invoices (HTTP 403 Forbidden).
+   - Campus-restricted Bursars denied access to foreign campus operations (HTTP 403 Forbidden).
+
+#### 2. Automated Test Verification Scorecard
+- **Backend API Integration Test Suite (`apps/api/test/finance-stage2.e2e.test.js`): 15/15 PASS (100%)**
+  1. Sequential Numbering (`INV-YYYY-XXXXXX`): **PASS**
+  2. Revenue Recognition Policy (Debit 1200, Credit 2030 Deferred Tuition & 4020 Levy): **PASS**
+  3. Duplicate Run Protection (Re-running cohort skips all billed students): **PASS**
+  4. Controlled Void Replacement (Cohort run will not silently re-bill voided student): **PASS**
+  5. Mid-Term Admission (Incremental billing invoices only newly admitted student): **PASS**
+  6. Class Transfer Continuity (Transfer preserves historical Class A invoices without alteration): **PASS**
+  7. Historical Eligibility Decoupled (Withdrawn student billed based on valid historical date interval): **PASS**
+  8. In-Transaction Worker Fencing (Stale/expired worker lease update returns 0 rows): **PASS**
+  9. Concurrency-Safe Tuition Replacement (Simultaneous replacement attempts resolve to exactly one 201 and one 409): **PASS**
+  10. Ad-Hoc Unvetted Tuition Rejection (Unlinked ad-hoc TUITION rejected with 400): **PASS**
+  11. Ad-Hoc Revenue Account Guard (Using Asset or Expense account rejected with 400): **PASS**
+  12. Exact Voiding Reversal (Unpaid invoice voiding executes exact GL line-for-line reversal): **PASS**
+  13. Paid Invoice Void Lock (Voiding paid invoice rejected with 400): **PASS**
+  14. Multi-Campus Boundary (Campus A bursar cannot bill Campus B): **PASS**
+  15. Teacher RBAC Lockout (Teacher role strictly forbidden from financial operations): **PASS**
+- **Full Finance Regression Test Suite: 70/70 TESTS PASS (ZERO REGRESSIONS)**
+  - Dedicated Stage 2 API E2E Suite (`apps/api/test/finance-stage2.e2e.test.js`): **15/15 PASS**
+  - Worker Lease Timezone Invariance Suite (`packages/database/test/finance-stage2.lease.test.js`): **6/6 PASS**
+  - Phase 2A Database Integrity Suite (`packages/database/test/finance-stage2.integrity.test.js`): **10/10 PASS**
+  - Stage 1 DB Safeguards Suite (`packages/database/test/finance-stage1.integrity.test.js`): **6/6 PASS**
+  - Stage 1 API E2E Suite (`apps/api/test/finance-stage1.e2e.test.js`): **33/33 PASS**
+- **Frontend Regression Suite:**
+  - Fee Structures Workspace Suite (`apps/web/test/finance-fee-structures.frontend.test.mjs`): **7/7 PASS**
+  - Full Web Test Suite (`apps/web/test/*.frontend.test.mjs`): **134/134 PASS**
+- **Production Compilation:**
+  - `@schoolos/api` (`tsc`): Clean build, exit code 0.

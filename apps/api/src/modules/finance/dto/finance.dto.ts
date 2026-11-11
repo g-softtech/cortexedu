@@ -320,3 +320,7 @@ export class QueryFeeStructuresDto {
   @IsEnum(FinFeeStructureStatus)
   status?: FinFeeStructureStatus;
 }
+
+export * from "./billing-run.dto.js";
+export * from "./invoice.dto.js";
+

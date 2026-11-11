@@ -2255,11 +2255,11 @@ model FinBillingRun {
   failureLog     Json?                // Array of { studentId, studentNumber, errorCode, errorMessage, isRetryable }
   idempotencyKey String?
   workerToken    String?              // Cryptographic UUID worker lease token
-  leaseExpiresAt DateTime?            // Lease expiration timestamp
-  heartbeatAt    DateTime?            // Worker heartbeat timestamp
+  leaseExpiresAt DateTime?            @db.Timestamptz(3) // Lease expiration timestamp (TIMESTAMPTZ)
+  heartbeatAt    DateTime?            @db.Timestamptz(3) // Worker heartbeat timestamp (TIMESTAMPTZ)
   executedById   String
-  startedAt      DateTime?
-  completedAt    DateTime?
+  startedAt      DateTime?            @db.Timestamptz(3)
+  completedAt    DateTime?            @db.Timestamptz(3)
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 

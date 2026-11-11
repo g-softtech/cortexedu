@@ -871,7 +871,7 @@ describe('Finance Stage 2 Phase 2A — Schema & Database Integrity Test Suite', 
       WHERE "id" = ${run.id}
         AND "workerToken" = ${workerTokenA}
         AND "status" = 'PROCESSING'::"FinBillingRunStatus"
-        AND "leaseExpiresAt" > (NOW() AT TIME ZONE 'UTC');
+        AND "leaseExpiresAt" > NOW();
     `;
     assert.equal(rowsUpdated, 1, 'Active worker lease successfully confirmed and extended');
 
@@ -883,7 +883,7 @@ describe('Finance Stage 2 Phase 2A — Schema & Database Integrity Test Suite', 
       WHERE "id" = ${run.id}
         AND "workerToken" = ${workerTokenB}
         AND "status" = 'PROCESSING'::"FinBillingRunStatus"
-        AND "leaseExpiresAt" > (NOW() AT TIME ZONE 'UTC');
+        AND "leaseExpiresAt" > NOW();
     `;
     assert.equal(staleRowsUpdated, 0, 'Stale worker with wrong token fails fencing check (0 rows affected)');
   });

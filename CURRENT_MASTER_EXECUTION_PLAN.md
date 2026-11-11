@@ -3923,14 +3923,14 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 ### Step 5I.3: Finance Vertical Stage 2 Phase 2A Implementation Record (Schema & Database Integrity)
 
 - **Implementation Date:** 11 November 2026
-- **Authorization Status:** **FORMALLY AUTHORIZED & COMPLETED**
+- **Authorization Status:** **FORMALLY AUTHORIZED, IMPLEMENTED & CORRECTED**
 - **Execution Target:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
 - **Database Connection Target:** `schoolos_v2_test` (`postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test?schema=public`)
-- **Status:** **PHASE 2A COMPLETE & FULLY VERIFIED (10/10 INTEGRITY TESTS PASS, 33/33 STAGE 1 E2E TESTS PASS)**
+- **Status:** **PHASE 2A COMPLETE & FULLY VERIFIED (6/6 LEASE TESTS PASS, 10/10 INTEGRITY TESTS PASS, 39/39 STAGE 1 REGRESSION TESTS PASS)**
 
 #### 1. Scope Implemented
 1. **Schema & Models:**
-   - `FinBillingRun`: Cohort billing run orchestration model with cryptographic `workerToken`, unexpired `leaseExpiresAt`, `heartbeatAt`, non-null `targetScopeId` sentinel ("SCHOOL_WIDE", campusId, classId, classArmId), status enum (`PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `PARTIALLY_FAILED`), progress counters, and JSON failure log.
+   - `FinBillingRun`: Cohort billing run orchestration model with cryptographic `workerToken`, timezone-invariant `leaseExpiresAt` (`TIMESTAMPTZ(3)`), `heartbeatAt` (`TIMESTAMPTZ(3)`), non-null `targetScopeId` sentinel ("SCHOOL_WIDE", campusId, classId, classArmId), status enum (`PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `PARTIALLY_FAILED`), progress counters, and JSON failure log.
    - `FinInvoice`: Sequential invoice foundation with explicit 3-state lifecycle for Stage 2 (`DRAFT`, `ISSUED`, `VOIDED`), monotonic numbering linkage, debtor relation strictly to `Student`, balanced GL journal linkage (`journalEntryId`), and immutable replacement lineage (`replacedInvoiceId`).
    - `FinInvoiceItem`: Immutable line-item snapshots referencing authoritative `revenueAccountId` via database-enforced compound foreign key `[tenantId, schoolId, revenueAccountId] REFERENCES fin_accounts(tenantId, schoolId, id)`, plus snapshot `revenueAccountCode` and rate arithmetic fields.
    - `FinInvoiceAuditLog`: Immutable audit ledger recording invoice status transitions, actors, and reasons.
@@ -3952,31 +3952,47 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
    - Confirmed existing v2 implementation strictly preserves the old enrollment row (`status = TRANSFERRED`, `exitDate` recorded), creating a separate new placement for the destination class/arm/campus.
    - Verified that historical date interval math (`enrollmentDate <= effectiveDate AND (exitDate IS NULL OR exitDate > effectiveDate)`) authoritatively identifies student eligibility on the billing cut-off date.
 
-#### 2. Migration Execution & Safety
-- **Migration Directory:** `packages/database/prisma/migrations/20261111180000_add_finance_stage2_billing_invoicing_engine/migration.sql`
-- **Database Target:** `schoolos_v2_test`
-- **Migration Result:** 25 migrations executed cleanly. Public schema expanded from 59 to 63 tables. Zero data dropped or modified.
-- **Production Isolation:** `schoolos_v2_dev` unmodified and preserved at 21 tables / 5 migrations. Legacy database untouched.
+#### 2. Worker Lease Timestamp Timezone Invariance Resolution (Option A)
+- **Problem Statement:** Storing lease and heartbeat fields as `TIMESTAMP WITHOUT TIME ZONE` while comparing against PostgreSQL `NOW()` (which returns `TIMESTAMPTZ`) caused PostgreSQL to convert `NOW()` using the session timezone (e.g. CET / Africa/Lagos UTC+1). This shifted timestamps and risked false-positive lease expirations.
+- **Implemented Architectural Invariant (Option A):**
+  - Updated Prisma schema: `leaseExpiresAt`, `heartbeatAt`, `startedAt`, `completedAt` explicitly defined with `@db.Timestamptz(3)`.
+  - Forward Migration: `20261111190000_finance_stage2_lease_timestamptz` converts columns to `TIMESTAMPTZ(3) USING "col" AT TIME ZONE 'UTC'` without modifying earlier migrations.
+  - Unified Representation: Both sides of the operator are natively `TIMESTAMPTZ`. In-transaction worker fencing query uses clean timezone-aware SQL:
+    ```sql
+    UPDATE "fin_billing_runs"
+    SET "heartbeatAt" = NOW(),
+        "leaseExpiresAt" = NOW() + INTERVAL '30 seconds'
+    WHERE "id" = :runId
+      AND "workerToken" = :workerToken
+      AND "status" = 'PROCESSING'::"FinBillingRunStatus"
+      AND "leaseExpiresAt" > NOW();
+    ```
+  - Regardless of whether the database session timezone is `UTC`, `CET`, `Africa/Lagos`, `America/New_York`, or any other offset, `TIMESTAMPTZ` compares absolute UTC timeline instants, guaranteeing 100% timezone invariance.
 
-#### 3. Automated Test Verification
+#### 3. Migration Execution & Safety
+- **Initial Phase 2A Migration:** `packages/database/prisma/migrations/20261111180000_add_finance_stage2_billing_invoicing_engine/migration.sql`
+- **Corrective Forward Migration:** `packages/database/prisma/migrations/20261111190000_finance_stage2_lease_timestamptz/migration.sql`
+- **Database Target:** `schoolos_v2_test`
+- **Migration Result:** 26 migrations applied cleanly. Zero destructive drops. Existing Phase 2A migration preserved without modification.
+- **Production Isolation:** `schoolos_v2_dev` unmodified and frozen at 21 tables / 5 migrations. Legacy database untouched.
+
+#### 4. Automated Test Verification
+- **Worker Lease Timezone Invariance Suite (`packages/database/test/finance-stage2.lease.test.js`):**
+  1. Newly acquired lease is valid under UTC, CET, and Africa/Lagos session timezones: **PASS**
+  2. Renewed lease remains valid and extends expiry into future: **PASS**
+  3. Lease expires at the correct actual instant after TTL elapses: **PASS**
+  4. Expired lease cannot pass the in-transaction fencing assertion: **PASS**
+  5. Changing session timezone preserves the exact actual lease-expiry instant: **PASS**
+  6. Stale worker is fenced out (transaction rolls back completely with zero invoices committed): **PASS**
+  - **Result: 6/6 PASS (1522ms).**
 - **Phase 2A Database Integrity Test Suite (`packages/database/test/finance-stage2.integrity.test.js`):**
-  1. Multi-Tenant Isolation: Rejects cross-tenant and cross-school references: **PASS**
-  2. Account FK Integrity: Compound (tenantId, schoolId, revenueAccountId) strictly enforced: **PASS**
-  3. Billing Run Concurrency: Partial unique index blocks duplicate active runs for identical scope: **PASS**
-  4. Catalog Invoicing: Prevents duplicate active invoices for same student, term, and feeStructure: **PASS**
-  5. Ad-Hoc Invoicing: Idempotency key uniqueness enforced per school: **PASS**
-  6. Replacement Uniqueness: Exactly one active replacement permitted for voided invoice: **PASS**
-  7. Database Constraints: Check constraints enforce subtotal, balance, and positive values: **PASS**
-  8. Database Triggers: Enforce item immutability on ISSUED invoices and void rules: **PASS**
-  9. Worker Fencing: In-transaction fencing query validates workerToken and unexpired lease: **PASS**
-  10. Enrollment History: Student transfers preserve historical Class A placement and exitDate: **PASS**
-  - **Result: 10/10 PASS (496ms).**
+  - All 10 integrity tests rerun and verified: **10/10 PASS (471ms)**.
 - **Stage 1 Regression Test Suite:**
   - Database Integrity (`packages/database/test/finance-stage1.integrity.test.js`): **6/6 PASS**.
   - E2E API Suite (`apps/api/test/finance-stage1.e2e.test.js`): **33/33 PASS**.
-  - **Stage 1 Regression Result: ZERO REGRESSIONS (39/39 TOTAL PASS).**
+  - **Total Verification Count: 55/55 TESTS PASS (ZERO REGRESSIONS).**
 
-#### 4. Active Infrastructure & Execution Boundary
+#### 5. Active Infrastructure & Execution Boundary
 - Legacy Application on port 3000: Preserved.
 - Web Application on port 3002: Healthy and running.
 - API Server on port 3005: Healthy and running.

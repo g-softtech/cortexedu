@@ -3917,51 +3917,67 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 
 - **Planning Date:** 11 November 2026
 - **Authoritative Design Contract:** `docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md` (Version 2.3.0 — Final Architecture Sign-Off Baseline)
-- **Status:** **FINAL INTEGRITY RECONCILIATION COMPLETE — APPROVED IMPLEMENTATION BASELINE (AWAITING FORMAL IMPLEMENTATION AUTHORIZATION)**
-- **Strict Scope Boundaries:** No application code, schema migrations, or database modifications executed. Phase 2A unstarted.
+- **Status:** **FINAL INTEGRITY RECONCILIATION COMPLETE & OWNER APPROVED**
+- **Approved Planning Baseline:** Checkpoint `45043a22b14b9aedcb34131d2344cdfc88e71b2b` on branch `main`.
 
-#### 1. Reconciled Architectural Invariants
-1. **Historically Correct Enrollment Eligibility Decoupled from Current Status:**
-   - Evaluated against authoritative historical date boundaries on `StudentEnrollment` (`enrollmentDate <= effectiveDate AND (exitDate IS NULL OR exitDate > effectiveDate)`).
-   - A student enrolled on the billing cut-off date remains 100% historically eligible even if a subsequent withdrawal or transfer occurred before the billing worker processed that student row. Current status cannot override valid historical eligibility.
-   - In-transaction check (`SELECT ... FOR SHARE`) safely serializes concurrent updates; students are skipped only if effective dates demonstrate non-enrollment on cut-off date (`SKIPPED (NOT_ELIGIBLE_ON_EFFECTIVE_DATE)`).
-   - Transfers preserve Class A historical debt without auto-deletion; suspensions do not extinguish term tuition obligations.
-2. **Concurrency-Safe Tuition Replacement:**
-   - Hard database-enforced partial unique index `fin_invoices_active_replacement_unique` on `("schoolId", "replacedInvoiceId") WHERE "status" != 'VOIDED' AND "replacedInvoiceId" IS NOT NULL` guarantees at most one active replacement.
-   - Transactional `SELECT ... FOR UPDATE` row lock on the original voided invoice serializes concurrent replacement requests.
-   - Strict 4-point validation ensures original is `VOIDED`, belongs to the same school, student, and academic term.
-   - Original voided invoice and reversing journals permanently preserved with mandatory audit justification (>= 15 characters).
-3. **Transaction-Safe Worker Fencing & In-Transaction Assertions:**
-   - Worker ownership verified directly within the atomic database transaction (`tx.$transaction`) committing each invoice unit.
-   - Fencing query updates `heartbeatAt` and renews `leaseExpiresAt` gated by `WHERE id = :runId AND workerToken = :myToken AND status = 'PROCESSING' AND leaseExpiresAt > NOW()`.
-   - If `rowCount === 0` (worker lease expired or acquired by another worker), transaction immediately throws `WORKER_FENCED_OUT` and rolls back all pending changes; zero orphan records or stale commits can ever occur.
-4. **Ad-Hoc vs. Catalog Invoicing Governance & Tuition Anti-Duplication:**
-   - Ad-hoc invoices are strictly for supplementary non-catalog charges (damages, excursions, remedial activities, books, uniforms).
-   - Core catalog `TUITION` cannot be billed via ad-hoc unless replacing a previously voided catalog invoice with explicit `replacedInvoiceId`, mandatory administrative justification (>= 15 characters), and audit logging.
-   - Ad-hoc invoicing is strictly prohibited from serving as an undocumented substitute for automated proration.
-5. **School-Scoped Account Referential Integrity:**
-   - `FinInvoiceItem` establishes a database-enforced compound foreign key referencing `FinAccount([tenantId, schoolId, id])` matching `FinAccount.@@unique([tenantId, schoolId, id])`, plus immutable `revenueAccountCode` snapshot.
-   - Account ownership, active status (`isActive === true`), and permitted classification (`REVENUE` or `LIABILITY` code `2030`) strictly validated during invoice creation; Asset and Expense accounts rejected.
-6. **Billing-Run Concurrency & PostgreSQL NULL Resolution:**
-   - Sentinel non-nullable `targetScopeId String` ("SCHOOL_WIDE", campusId, classId, classArmId) resolves PostgreSQL NULL uniqueness limitations.
-   - Partial unique index on `("schoolId", "termId", "feeStructureId", "targetType", "targetScopeId") WHERE "status" IN ('PENDING', 'PROCESSING')` guarantees only one active billing run can exist for an identical scope, including school-wide runs.
-7. **Guardian Boundary & Access Containment:**
-   - Debtor remains strictly the `Student`.
-   - No Guardian-facing invoice routes, controllers, or self-service portals implemented in Stage 2.
-   - Verified ward-scoped authorization model preserved as a formal requirement for Stage 6.
+### Step 5I.3: Finance Vertical Stage 2 Phase 2A Implementation Record (Schema & Database Integrity)
 
-#### 2. Planning Lineage & Implementation Readiness
-- **Complete Checkpoint Lineage:**
-  - Base Architecture Blueprint Checkpoint: `170aa363ab33229bae6d68c6a5bb17ae07d45914`
-  - Initial Stage 1 Implementation Checkpoint: `7b1652712417642e1bbfbf08c54d6a29c637e2d5`
-  - Canonical COA & Hardening Checkpoint: `fd881fd86b031233caaa93c9ea3ddd07ac195a29`
-  - Technical Sign-off & Campus Isolation Checkpoint: `69801e988d8b2200d4ae4c516117b491edbdc833`
-  - Dropdown Session & Term Population Intervening Checkpoint: `198a9df7f074417292018bf4a1ff974308c311f7`
-  - Formal Owner Acceptance & Stage 1 Closure Checkpoint: `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e`
-  - Stage 2 Initial Planning Checkpoint: `9d9454e0696a321d2ae2b710c3bc61a7cc0dc45d`
-  - Stage 2 Architectural Reconciliation Checkpoint: `b7162d94a87f353010cb8d584a35e66ac10c069a`
-  - Stage 2 Final Design Sign-Off Checkpoint: `6e4a7c6845868bdcf03beb30b67b3b571cd934cf`
-  - Stage 2 Final Design Amendment Checkpoint: `fcd221311f18b089dcf52eefd42010ebebbac129`
-  - Stage 2 Final Integrity Reconciliation Baseline: Current documentation checkpoint
-- **Deferred Dependencies:** Stage 3 (Payments & Receipts), Stage 4 (Wallets), Stage 5 (Concessions, Refunds & Credit Notes), Stage 6 (Debtor Aging & Self-Service Portal).
-- **Execution Gate:** Implementation strictly paused awaiting formal owner authorization to begin Phase 2A.
+- **Implementation Date:** 11 November 2026
+- **Authorization Status:** **FORMALLY AUTHORIZED & COMPLETED**
+- **Execution Target:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
+- **Database Connection Target:** `schoolos_v2_test` (`postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test?schema=public`)
+- **Status:** **PHASE 2A COMPLETE & FULLY VERIFIED (10/10 INTEGRITY TESTS PASS, 33/33 STAGE 1 E2E TESTS PASS)**
+
+#### 1. Scope Implemented
+1. **Schema & Models:**
+   - `FinBillingRun`: Cohort billing run orchestration model with cryptographic `workerToken`, unexpired `leaseExpiresAt`, `heartbeatAt`, non-null `targetScopeId` sentinel ("SCHOOL_WIDE", campusId, classId, classArmId), status enum (`PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `PARTIALLY_FAILED`), progress counters, and JSON failure log.
+   - `FinInvoice`: Sequential invoice foundation with explicit 3-state lifecycle for Stage 2 (`DRAFT`, `ISSUED`, `VOIDED`), monotonic numbering linkage, debtor relation strictly to `Student`, balanced GL journal linkage (`journalEntryId`), and immutable replacement lineage (`replacedInvoiceId`).
+   - `FinInvoiceItem`: Immutable line-item snapshots referencing authoritative `revenueAccountId` via database-enforced compound foreign key `[tenantId, schoolId, revenueAccountId] REFERENCES fin_accounts(tenantId, schoolId, id)`, plus snapshot `revenueAccountCode` and rate arithmetic fields.
+   - `FinInvoiceAuditLog`: Immutable audit ledger recording invoice status transitions, actors, and reasons.
+2. **PostgreSQL Partial Unique Indexes:**
+   - `fin_invoices_active_catalog_unique`: Single active catalog invoice per student, term, and fee structure (`WHERE status != 'VOIDED' AND feeStructureId IS NOT NULL`).
+   - `fin_invoices_school_idempotency_unique`: Client idempotency key uniqueness per school (`WHERE idempotencyKey IS NOT NULL`).
+   - `fin_invoices_active_replacement_unique`: At most one active replacement invoice per voided invoice (`WHERE status != 'VOIDED' AND replacedInvoiceId IS NOT NULL`).
+   - `fin_billing_runs_active_scope_unique`: Concurrency lock on active runs for identical scope (`WHERE status IN ('PENDING', 'PROCESSING')`).
+3. **Database Check Constraints:**
+   - `chk_fin_invoice_balance`: `balanceRemaining = totalAmount - paidAmount`.
+   - `chk_fin_invoice_amounts_non_negative`: `totalAmount >= 0 AND paidAmount >= 0 AND balanceRemaining >= 0 AND paidAmount <= totalAmount`.
+   - `chk_fin_invoice_item_subtotal`: `subtotalAmount = unitAmount * quantity`.
+   - `chk_fin_invoice_item_positive`: `quantity > 0 AND unitAmount >= 0`.
+4. **Database-Level Integrity Triggers:**
+   - `trg_fin_invoice_item_immutability`: Blocks any INSERT, UPDATE, or DELETE on line items of an invoice in `ISSUED` or `VOIDED` status.
+   - `trg_fin_invoice_void_guard`: Enforces that only unpaid invoices (`paidAmount === 0`) can be voided, mandates an authoritative `voidReason` of at least 10 characters, and automatically timestamps `voidedAt`.
+5. **Critical Enrollment-History Gate Verified:**
+   - Inspected `StudentsRepository.transferEnrollment` and `withdrawEnrollment`.
+   - Confirmed existing v2 implementation strictly preserves the old enrollment row (`status = TRANSFERRED`, `exitDate` recorded), creating a separate new placement for the destination class/arm/campus.
+   - Verified that historical date interval math (`enrollmentDate <= effectiveDate AND (exitDate IS NULL OR exitDate > effectiveDate)`) authoritatively identifies student eligibility on the billing cut-off date.
+
+#### 2. Migration Execution & Safety
+- **Migration Directory:** `packages/database/prisma/migrations/20261111180000_add_finance_stage2_billing_invoicing_engine/migration.sql`
+- **Database Target:** `schoolos_v2_test`
+- **Migration Result:** 25 migrations executed cleanly. Public schema expanded from 59 to 63 tables. Zero data dropped or modified.
+- **Production Isolation:** `schoolos_v2_dev` unmodified and preserved at 21 tables / 5 migrations. Legacy database untouched.
+
+#### 3. Automated Test Verification
+- **Phase 2A Database Integrity Test Suite (`packages/database/test/finance-stage2.integrity.test.js`):**
+  1. Multi-Tenant Isolation: Rejects cross-tenant and cross-school references: **PASS**
+  2. Account FK Integrity: Compound (tenantId, schoolId, revenueAccountId) strictly enforced: **PASS**
+  3. Billing Run Concurrency: Partial unique index blocks duplicate active runs for identical scope: **PASS**
+  4. Catalog Invoicing: Prevents duplicate active invoices for same student, term, and feeStructure: **PASS**
+  5. Ad-Hoc Invoicing: Idempotency key uniqueness enforced per school: **PASS**
+  6. Replacement Uniqueness: Exactly one active replacement permitted for voided invoice: **PASS**
+  7. Database Constraints: Check constraints enforce subtotal, balance, and positive values: **PASS**
+  8. Database Triggers: Enforce item immutability on ISSUED invoices and void rules: **PASS**
+  9. Worker Fencing: In-transaction fencing query validates workerToken and unexpired lease: **PASS**
+  10. Enrollment History: Student transfers preserve historical Class A placement and exitDate: **PASS**
+  - **Result: 10/10 PASS (496ms).**
+- **Stage 1 Regression Test Suite:**
+  - Database Integrity (`packages/database/test/finance-stage1.integrity.test.js`): **6/6 PASS**.
+  - E2E API Suite (`apps/api/test/finance-stage1.e2e.test.js`): **33/33 PASS**.
+  - **Stage 1 Regression Result: ZERO REGRESSIONS (39/39 TOTAL PASS).**
+
+#### 4. Active Infrastructure & Execution Boundary
+- Legacy Application on port 3000: Preserved.
+- Web Application on port 3002: Healthy and running.
+- API Server on port 3005: Healthy and running.
+- Strict Scope Enforcement: Billing generation services, controllers, and issuance workflows remain strictly unstarted pending Phase 2B authorization.

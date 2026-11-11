@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Finance Vertical Stage 1 Formal Owner Acceptance & Closure Checkpoint `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e` on branch `main`.
+- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2A Closure Checkpoint on branch `main` (Implementation `3fb1a01d9124c72b98c1894f1bb035fec65eee96`, Lease TIMESTAMPTZ Correction `57561baa2f1408d3c38e7c518d7ac43d5cebf9e2`).
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -36,7 +36,7 @@
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
   - Combined Examination Implementation Checkpoint: `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
   - Combined Examination Acceptance Documentation Checkpoint: `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main` (Formal Owner Acceptance: 8 November 2026)
-- **Current Git Checkpoint:** Finance Vertical Stage 1 Formal Owner Acceptance & Closure Checkpoint `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e` on branch `main`.
+- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2A Closure Checkpoint on branch `main` (Implementation `3fb1a01d9124c72b98c1894f1bb035fec65eee96`, Lease TIMESTAMPTZ Correction `57561baa2f1408d3c38e7c518d7ac43d5cebf9e2`).
 - **Git Remote Status:** No remote configured (`git remote -v` empty; no push claimed; all history tracked locally on `main`). Tracked working tree clean; unrelated untracked design document `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved intact.
 - **Key Finance Checkpoints:**
   - Base Architecture Blueprint Checkpoint: `170aa363ab33229bae6d68c6a5bb17ae07d45914` on branch `main`
@@ -49,6 +49,9 @@
   - Stage 2 Architectural Reconciliation Checkpoint: `b7162d94a87f353010cb8d584a35e66ac10c069a` on branch `main`
   - Stage 2 Final Design Sign-Off Checkpoint: `6e4a7c6845868bdcf03beb30b67b3b571cd934cf` on branch `main`
   - Stage 2 Final Design Amendment Checkpoint: `fcd221311f18b089dcf52eefd42010ebebbac129` on branch `main`
+  - Stage 2 Final Integrity Reconciliation Checkpoint: `45043a22b14b9aedcb34131d2344cdfc88e71b2b` on branch `main`
+  - Stage 2 Phase 2A Schema Foundation Checkpoint: `3fb1a01d9124c72b98c1894f1bb035fec65eee96` on branch `main`
+  - Stage 2 Phase 2A Lease TIMESTAMPTZ Correction Checkpoint: `57561baa2f1408d3c38e7c518d7ac43d5cebf9e2` on branch `main`
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
@@ -3810,7 +3813,8 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 #### 5. Immediate Authorized Position
 - **Current Roadmap Status:** Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog) is **FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER** (11 November 2026).
 - **Current Milestone Completed:** Finance Vertical Stage 2 Planning Deliverables & Authoritative Design Contract (`docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md`) completed.
-- **Next Task:** Finance Vertical Stage 2 Implementation (Billing & Cohort Invoicing Engine) — **AWAITING SEPARATE FORMAL AUTHORIZATION**.
+- **Next Task:** Finance Vertical Stage 2 Phase 2B Implementation (Billing Engine & Invoicing Services) — **FORMALLY AUTHORIZED BY OWNER**.
+- **Phase 2A Status:** **COMPLETED, TIMEZONE-HARDENED & VERIFIED** (11 November 2026 — 55/55 PASS, clean working tree, zero remote).
 - **Scope Boundary:** No Finance Stage 2 implementation, schema migrations, invoice generation, payments, receipts, wallets, or Guardian billing development is authorized until explicit authorization is granted.
 
 ---
@@ -3996,4 +4000,18 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - Legacy Application on port 3000: Preserved.
 - Web Application on port 3002: Healthy and running.
 - API Server on port 3005: Healthy and running.
-- Strict Scope Enforcement: Billing generation services, controllers, and issuance workflows remain strictly unstarted pending Phase 2B authorization.
+- Strict Scope Enforcement: Billing generation services, controllers, and issuance workflows authorized under Phase 2B.
+
+#### 6. Phase 2A Formal Closure & Checkpoint Chain Ledger
+- **Formal Closure Date:** 11 November 2026
+- **Verification Test Scorecard: 55/55 TESTS PASS (100%)**
+  - Dedicated Worker Lease Timezone Invariance Suite (packages/database/test/finance-stage2.lease.test.js): **6/6 PASS**
+  - Phase 2A Database Integrity Suite (packages/database/test/finance-stage2.integrity.test.js): **10/10 PASS**
+  - Stage 1 DB Safeguards Suite (packages/database/test/finance-stage1.integrity.test.js): **6/6 PASS**
+  - Stage 1 API E2E Suite (pps/api/test/finance-stage1.e2e.test.js): **33/33 PASS**
+- **Git Checkpoint Chain:**
+  - Phase 2A Implementation Checkpoint: 3fb1a01d9124c72b98c1894f1bb035fec65eee96
+  - Phase 2A Lease TIMESTAMPTZ Correction Checkpoint: 57561baa2f1408d3c38e7c518d7ac43d5cebf9e2
+- **Working Tree State:** Clean tracked working tree; untracked file docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md strictly preserved intact.
+- **Git Remote:** Zero remote configured (git remote -v empty; no push claimed; all history tracked locally on main).
+- **Phase 2A Closure Decision:** **PHASE 2A FORMALLY CLOSED AND SEALED.**

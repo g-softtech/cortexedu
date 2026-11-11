@@ -4077,31 +4077,53 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
    - Teacher role strictly locked out from billing runs and invoices (HTTP 403 Forbidden).
    - Campus-restricted Bursars denied access to foreign campus operations (HTTP 403 Forbidden).
 
-#### 2. Automated Test Verification Scorecard
-- **Backend API Integration Test Suite (`apps/api/test/finance-stage2.e2e.test.js`): 15/15 PASS (100%)**
-  1. Sequential Numbering (`INV-YYYY-XXXXXX`): **PASS**
-  2. Revenue Recognition Policy (Debit 1200, Credit 2030 Deferred Tuition & 4020 Levy): **PASS**
-  3. Duplicate Run Protection (Re-running cohort skips all billed students): **PASS**
-  4. Controlled Void Replacement (Cohort run will not silently re-bill voided student): **PASS**
-  5. Mid-Term Admission (Incremental billing invoices only newly admitted student): **PASS**
-  6. Class Transfer Continuity (Transfer preserves historical Class A invoices without alteration): **PASS**
-  7. Historical Eligibility Decoupled (Withdrawn student billed based on valid historical date interval): **PASS**
-  8. In-Transaction Worker Fencing (Stale/expired worker lease update returns 0 rows): **PASS**
-  9. Concurrency-Safe Tuition Replacement (Simultaneous replacement attempts resolve to exactly one 201 and one 409): **PASS**
-  10. Ad-Hoc Unvetted Tuition Rejection (Unlinked ad-hoc TUITION rejected with 400): **PASS**
-  11. Ad-Hoc Revenue Account Guard (Using Asset or Expense account rejected with 400): **PASS**
-  12. Exact Voiding Reversal (Unpaid invoice voiding executes exact GL line-for-line reversal): **PASS**
-  13. Paid Invoice Void Lock (Voiding paid invoice rejected with 400): **PASS**
-  14. Multi-Campus Boundary (Campus A bursar cannot bill Campus B): **PASS**
-  15. Teacher RBAC Lockout (Teacher role strictly forbidden from financial operations): **PASS**
-- **Full Finance Regression Test Suite: 70/70 TESTS PASS (ZERO REGRESSIONS)**
-  - Dedicated Stage 2 API E2E Suite (`apps/api/test/finance-stage2.e2e.test.js`): **15/15 PASS**
-  - Worker Lease Timezone Invariance Suite (`packages/database/test/finance-stage2.lease.test.js`): **6/6 PASS**
-  - Phase 2A Database Integrity Suite (`packages/database/test/finance-stage2.integrity.test.js`): **10/10 PASS**
+#### 2. Reconciled Automated Test Verification Scorecard & Deduplication
+- **Backend & Database Test Suite (Finance Domain): 70/70 TESTS PASS (100% PASS, ZERO REGRESSIONS)**
+  - Stage 2 Phase 2B API E2E Suite (`apps/api/test/finance-stage2.e2e.test.js`): **15/15 PASS**
+    1. Sequential Numbering (`INV-YYYY-XXXXXX`): **PASS**
+    2. Revenue Recognition Policy (Debit 1200, Credit 2030 Deferred Tuition & 4020 Levy): **PASS**
+    3. Duplicate Run Protection (Re-running cohort skips all billed students): **PASS**
+    4. Controlled Void Replacement (Cohort run will not silently re-bill voided student): **PASS**
+    5. Mid-Term Admission (Incremental billing invoices only newly admitted student): **PASS**
+    6. Class Transfer Continuity (Transfer preserves historical Class A invoices without alteration): **PASS**
+    7. Historical Eligibility Decoupled (Withdrawn student billed based on valid historical date interval): **PASS**
+    8. In-Transaction Worker Fencing (Stale/expired worker lease update returns 0 rows): **PASS**
+    9. Concurrency-Safe Tuition Replacement (Simultaneous replacement attempts resolve to exactly one 201 and one 409): **PASS**
+    10. Ad-Hoc Unvetted Tuition Rejection (Unlinked ad-hoc TUITION rejected with 400): **PASS**
+    11. Ad-Hoc Revenue Account Guard (Using Asset or Expense account rejected with 400): **PASS**
+    12. Exact Voiding Reversal (Unpaid invoice voiding executes exact GL line-for-line reversal): **PASS**
+    13. Paid Invoice Void Lock (Voiding paid invoice rejected with 400): **PASS**
+    14. Multi-Campus Boundary (Campus A bursar cannot bill Campus B): **PASS**
+    15. Teacher RBAC Lockout (Teacher role strictly forbidden from financial operations): **PASS**
+  - Stage 2 Worker Lease Timezone Invariance Suite (`packages/database/test/finance-stage2.lease.test.js`): **6/6 PASS**
+  - Stage 2 Phase 2A Database Integrity Suite (`packages/database/test/finance-stage2.integrity.test.js`): **10/10 PASS**
   - Stage 1 DB Safeguards Suite (`packages/database/test/finance-stage1.integrity.test.js`): **6/6 PASS**
   - Stage 1 API E2E Suite (`apps/api/test/finance-stage1.e2e.test.js`): **33/33 PASS**
-- **Frontend Regression Suite:**
-  - Fee Structures Workspace Suite (`apps/web/test/finance-fee-structures.frontend.test.mjs`): **7/7 PASS**
-  - Full Web Test Suite (`apps/web/test/*.frontend.test.mjs`): **134/134 PASS**
+- **Frontend Web Test Suite (Deduplicated): 134/134 PASS (100% PASS)**
+  - Note on Subsets/Overlaps: `apps/web/test/finance-fee-structures.frontend.test.mjs` contains **7 tests** and is a direct subset of the 16 frontend test files comprising the 134 total frontend assertions. Running both yields 141 executions, but deduplicates to **134 unique frontend tests**.
+- **Grand Repository Total Deduplicated Tests:** **204/204 UNIQUE TESTS PASS (70 Finance backend/DB + 134 Web frontend)**.
 - **Production Compilation:**
   - `@schoolos/api` (`tsc`): Clean build, exit code 0.
+
+#### 3. Migration History & Database Schema Audit
+- **On-Disk Migrations:** Exactly 26 migration directories present in `packages/database/prisma/migrations/`.
+- **Database `_prisma_migrations` Table:** 28 total records recorded in `schoolos_v2_test`:
+  - Exactly 26 migrations have `finished_at IS NOT NULL` (100% applied, matching on-disk migrations 1-to-1).
+  - Exactly 2 rows have `finished_at IS NULL` and `rolled_back_at IS NOT NULL`: these were historical failed attempts from 25 October 2026 during initial repository setup (`20261025134900_step5e_attendance_domain_tables` and `20261025175000_step5e_security_guardrails`). No database rows or migrations were lost.
+  - Active Finance Migrations:
+    - #24: `20261111080000_add_finance_stage1_accounting_fee_catalog`
+    - #25: `20261111180000_add_finance_stage2_billing_invoicing_engine`
+    - #26: `20261111190000_finance_stage2_lease_timestamptz`
+- **Total Database Tables:** Exactly 63 public tables in `schoolos_v2_test`.
+- **Untouched Baseline Database:** `schoolos_v2_dev` remains frozen at 21 tables and 5 migrations (completely untouched).
+
+#### 4. Audit & Checkpoint Chain Ledger
+- **Authoritative Baseline Version:** Finance Stage 2 Design Contract v2.3.0 (`docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md`)
+- **Stage 1 Acceptance Checkpoint:** `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e` (Owner Accepted 11 Nov 2026, 7/7 PASS)
+- **Phase 2A Implementation Checkpoint:** `3fb1a01d9124c72b98c1894f1bb035fec65eee96`
+- **Phase 2A Lease TIMESTAMPTZ Hardening Checkpoint:** `57561baa2f1408d3c38e7c518d7ac43d5cebf9e2`
+- **Phase 2A Formal Closure Checkpoint:** `e3a717a66b83b45d8a2f7a62a9d8899da1f3e3da`
+- **Phase 2B Implementation Checkpoint:** `654f2327df3ea594f4a00063c2f1c042bbeef275`
+- **Phase 2B Audit & Master Plan Checkpoint:** `89e327a3c3067643f80c656fe698dca5f9172e27`
+- **Git Remote Status:** Zero remote configured (`git remote -v` empty; no push claimed; all history local on `main`).
+- **Working Tree State:** Tracked working tree clean; untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved.

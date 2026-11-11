@@ -3763,30 +3763,30 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 4. **Student Cross-Student Access Test:** Add explicit test for `GET /summary/student/:otherId` returning 403 for Student JWT.
 5. **Campus-Arm Consistency Trigger Test:** Add test proving PostgreSQL trigger raises `ARM_CAMPUS_MISMATCH` on mismatched client campus.
 
-#### 2. Next Major Phase: Finance — Parity Review & Architecture Planning Refined
-- **Status:** **REFINED ARCHITECTURE APPROVED FOR PLANNING** (11 November 2026 — Version 2.1.0).
+#### 2. Next Major Phase: Finance — Parity Review & Architecture Planning Finalized (v2.2.0)
+- **Status:** **FINAL REFINED ARCHITECTURE APPROVED FOR PLANNING** (11 November 2026 — Version 2.2.0).
 - **Canonical Architecture Blueprint:** [`docs/FINANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`](docs/FINANCE_PARITY_AND_ARCHITECTURE_DESIGN.md).
 - **Core Scope Addressed in Architecture:**
   1. **Fee Structures & Assignment:** Multi-campus, school-wide, and arm-specific structures, mandatory vs. optional items.
-  2. **Billing & Invoices:** Monotonic sequence numbering (`INV/YYYY/NNNNN`), cohort batch generation, ad-hoc billing. Permanent auditability of committed sequences (uncommitted pre-commit gaps acceptable; committed voids permanently retained).
-  3. **Payments, Allocation & Receipts:** Gated payment confirmation lifecycle (`INITIATED -> PENDING_CLEARANCE -> CONFIRMED -> RECONCILED`). Unconfirmed payments cannot reduce balances or issue receipts.
+  2. **Billing & Invoices:** Monotonic sequence numbering (`INV/YYYY/NNNNN`), cohort batch generation, ad-hoc billing. Permanent auditability of committed sequences (uncommitted pre-commit gaps acceptable; committed voids permanently retained with credit notes).
+  3. **Decoupled Settlement & Reconciliation:** Separate payment settlement lifecycle (`INITIATED -> PENDING_CLEARANCE -> CONFIRMED`) and reconciliation status (`UNRECONCILED -> RECONCILED`). Reconciliation does not block subsequent legitimate refunds.
   4. **Balances & Arrears:** Dynamic debtor aging analysis (0-30, 31-60, 61-90, 90+ days), live balance ledgers.
   5. **Discounts, Scholarships & Adjustments:** Maker-checker governance workflow with administrative approvals.
-  6. **Comprehensive 3-Way Refund Engine:** Segregated workflows for wallet-balance refunds, unapplied overpayment refunds, and settled invoice credit-note refunds.
+  6. **Comprehensive 3-Way Refund Engine:** Segregated workflows for wallet-balance refunds, unapplied overpayment refunds, and settled invoice credit-note refunds. Multiple partial refunds supported without mutating original payment records.
   7. **Financial Reports & Statements:** Daily cashier cashbook reconciliation, fee collection performance, term revenue summaries.
-  8. **Guardian Access:** Consolidated family statements, multi-ward billing views, self-service receipt downloads.
-  9. **Double-Entry General Ledger:** Full Chart of Accounts (1010 Bank, 1020 Cash, 1200 AR, 2010 Wallet Liability, 2020 Unapplied, 2030 Deferred Revenue, 2040 Refund Payable, 4010 Earned Tuition, 5010 Discounts) with balanced debits/credits.
+  8. **Guardian Access:** Consolidated family statements, multi-ward billing views, self-service receipt downloads within unified portal.
+  9. **Double-Entry General Ledger:** Full Chart of Accounts (1010 Bank, 1020 Cash, 1200 AR, 2010 Wallet Liability, 2020 Unapplied, 2030 Deferred Revenue, 2040 Refund Payable, 3010 Opening Equity, 4010 Earned Tuition, 5010 Discounts) with balanced debits/credits.
   10. **Billing vs. Revenue Recognition:** Advance term invoicing credits Deferred Revenue (`2030`); earned revenue (`4010`) recognized upon service delivery/term opening.
-  11. **Granular Multi-Guardian Financial Authority:** Explicit `isFinancialPayer`, `canViewFinancialStatement`, and `canAllocateWallet` flags in `student_guardians`. Revocation immediately blocks access while preserving historical payment immutability.
+  11. **Granular Multi-Guardian Financial Authority:** Explicit `canViewInvoices`, `canViewStatements`, `canViewReceipts`, `canMakePayments`, `canAllocateWallet`, and `canRequestRefunds` flags in `student_guardians`. Revocation immediately blocks access while preserving historical payment immutability.
   12. **Policy-Controlled Overpayments:** Explicit choices for unapplied credit (default), wallet deposit, payer refund, or sibling allocation.
 - **Architectural Directive:** Legacy SchoolOS Finance serves as a **behavioural reference only**. Zero legacy code or migrations copied.
 
-#### 3. Proposed 7 Vertical-Slice Implementation Roadmap
-- **Vertical Stage 1:** Accounting Core, Sequences & Fee Catalog (Prisma Models, Ledger Triggers, Fee Structure API & Bursar Fee UI).
+#### 3. Proposed 7 Vertical-Slice Implementation Roadmap (Stage 1 Boundaries Tightened)
+- **Vertical Stage 1:** Accounting Core, Sequences & Fee Catalog (Prisma Models for COA & Journals, Immutability Triggers, `SchoolSequence` Allocation, Fee Structure API & Bursar Fee UI). **Excludes premature invoice/payment/wallet event generation.**
 - **Vertical Stage 2:** Billing & Cohort Invoicing Engine (Batch Generator API, Invoicing Hub UI, Student Fee Status).
-- **Vertical Stage 3:** Cashier Terminal, Payments & Official Receipts (Multi-Channel Payments API, Allocation Engine, Receipt Viewer).
+- **Vertical Stage 3:** Cashier Terminal, Payments & Official Receipts (Multi-Channel Payments API, Gated Confirmation Lifecycle, Allocation Engine, Receipt Viewer).
 - **Vertical Stage 4:** Stored-Value Wallets & Family Financial Management (Double-Entry Wallets API, Overpayment Routing, Guardian Family UI).
-- **Vertical Stage 5:** Governance, Concessions & Refund Workflows (Scholarship Approvals API, Maker-Checker UI, Refund Disbursal).
+- **Vertical Stage 5:** Governance, Concessions & Refund Workflows (Scholarship Approvals API, Maker-Checker UI, 3-Way Refund Engine).
 - **Vertical Stage 6:** Debtor Management, Analytics & Self-Service Portal (Aged Debt Reports API, Daily Cashbook, Guardian Self-Service Portal).
 - **Vertical Stage 7:** End-to-End System Verification & Owner Acceptance Walkthrough (100% Pass Regression Suite, Stress Testing, 4-Role Acceptance).
 
@@ -3797,6 +3797,6 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - **Secure QR Identity Infrastructure:** Card/token architecture to be planned appropriately without conflating student physical movement with classroom roll-call attendance.
 
 #### 5. Immediate Authorized Position
-- **Current Roadmap Status:** Finance Parity Review and Architecture Planning Refinement (v2.1.0) is COMPLETE.
+- **Current Roadmap Status:** Finance Parity Review and Architecture Planning Refinement (v2.2.0) is COMPLETE.
 - **Next Task:** Finance Vertical Stage 1 Implementation — **AWAITING SEPARATE AUTHORIZATION**.
 - **Scope Boundary:** No Finance implementation, schema, APIs, or UI development is authorized until explicit authorization is granted.

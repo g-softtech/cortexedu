@@ -1,6 +1,6 @@
 # SchoolOS v2 — Finance Architecture Blueprint & Parity Specification
 
-**Document Version:** 2.1.0 (Targeted Architecture Refinement & Audit Reconciliation)  
+**Document Version:** 2.2.0 (Final Architecture Consistency & Control Refinement)  
 **Status:** REFINED ARCHITECTURE APPROVED FOR PLANNING (Implementation Pending Separate Authorization)  
 **Date:** 11 November 2026  
 **Scope:** Complete Financial Domain, Accrual & Deferred Accounting, Payment Lifecycles, Refund Models, Multi-Guardian Governance & Unified Portals  
@@ -10,19 +10,19 @@
 
 ## 1. Complete Legacy Finance Evidence Index & Inspection Analysis
 
-To establish a definitive behavioural baseline, a systematic, read-only audit of the legacy SchoolOS repository (`..\schoolOS`) was conducted. The table below indexes the inspected files, database models, controller endpoints, and frontend components, distinguishing **fully functional** workflows from **incomplete, placeholder, or orphaned** code.
+To establish an authoritative behavioural reference without copying legacy flaws, a read-only audit of the legacy SchoolOS repository (`..\schoolOS`) was conducted. The table below indexes the inspected files, database models, controller endpoints, and frontend components, distinguishing **fully functional** workflows from **incomplete, placeholder, or orphaned** code.
 
 ### 1.1 Inspected Legacy Codebase Index
 
 | Component Type | Legacy File Path | Inspected Symbols / Methods | Verified Operational Status | Evidence & Defect Summary |
 | :--- | :--- | :--- | :---: | :--- |
-| **Prisma Migration** | `packages/core-platform/prisma/migrations/20260923200000_phase4_finance_core/migration.sql` | `fin_fee_structures`, `fin_fee_items`, `fin_invoices`, `fin_invoice_line_items`, `fin_payments`, `fin_payment_allocations`, `fin_payment_receipts` | **GENUINE (SCHEMA ONLY)** | Core tables defined with tenant and school foreign keys. **Defects:** Lacks `campusId` multi-campus hierarchy; lacks general ledger accounts; lacks journal entry tables; uses raw `DECIMAL(10,2)` without Banker's rounding triggers. |
+| **Prisma Migration** | `packages/core-platform/prisma/migrations/20260923200000_phase4_finance_core/migration.sql` (185 lines) | `fin_fee_structures`, `fin_fee_items`, `fin_invoices`, `fin_invoice_line_items`, `fin_payments`, `fin_payment_allocations`, `fin_payment_receipts` | **GENUINE (SCHEMA ONLY)** | Core tables defined with tenant and school foreign keys. **Defects:** Lacks `campusId` multi-campus hierarchy; lacks general ledger accounts; lacks journal entry tables; uses raw `DECIMAL(10,2)` without Banker's rounding triggers. |
 | **Hardening Migrations** | `20260923210000_phase4_finance_hardening` & `20261006_finance_phase4_1` | N/A (0-byte files) | **EMPTY PLACEHOLDERS** | Empty migration files containing zero SQL statements. |
 | **API Controller** | `apps/api-gateway/src/modules/finance/controllers/finance.controller.ts` (98 lines) | `createFeeStructure`, `listFeeStructures`, `generateInvoice`, `listInvoices`, `getInvoice`, `recordPayment`, `listPayments`, `getReceipt` | **PARTIAL** | Exposes 8 basic endpoints. **Gaps:** Does NOT expose adjustments, discounts, wallet allocations, refunds, or reports. |
 | **API Service** | `apps/api-gateway/src/modules/finance/services/finance.service.ts` (475 lines) | `createFeeStructure`, `listFeeStructures`, `generateInvoice`, `applyAdjustment`, `allocateWallet`, `recordPayment`, `refundPayment`, `listInvoices`, `getInvoice`, `getReceipt`, `listPayments` | **PARTIALLY ORPHANED** | Core methods implemented. **Defects:** `applyAdjustment`, `allocateWallet`, and `refundPayment` are orphaned (no HTTP route in controller); generates random invoice/receipt strings (`Math.random()`); hardcodes overpayment auto-deposit to wallet without payer consent. |
 | **Dashboard Page** | `apps/web-app/src/app/dashboard/finance/page.tsx` (44 lines) | `FinanceDashboard` | **EMPTY PLACEHOLDER** | Contains zero financial metrics, charts, or summaries. Hardcodes: `// In a real app we'd fetch dashboard statistics here`. Renders 3 static navigation links. |
-| **Fee Structures UI** | `apps/web-app/src/app/dashboard/finance/fee-structures/page.tsx` & `new/page.tsx` | `FeeStructuresPage`, `NewFeeStructurePage` | **GENUINE** | Functional UI for creating and listing fee templates per Class and Arm. Lacks campus scoping and term cloning. |
-| **Invoices UI** | `apps/web-app/src/app/dashboard/finance/invoices/page.tsx` & `new/page.tsx` | `InvoicesPage`, `NewFeeInvoicePage` | **GENUINE (LIMITED)** | Allows generating invoices for single students selected via combobox. **Defects: No batch cohort billing UI exists anywhere in legacy.** |
+| **Fee Structures UI** | `apps/web-app/src/app/dashboard/finance/fee-structures/page.tsx` & `new/page.tsx` (215 lines) | `FeeStructuresPage`, `NewFeeStructurePage` | **GENUINE** | Functional UI for creating and listing fee templates per Class and Arm. Lacks campus scoping and term cloning. |
+| **Invoices UI** | `apps/web-app/src/app/dashboard/finance/invoices/page.tsx` & `new/page.tsx` (320 lines) | `InvoicesPage`, `NewFeeInvoicePage` | **GENUINE (LIMITED)** | Allows generating invoices for single students selected via combobox. **Defects: No batch cohort billing UI exists anywhere in legacy.** |
 | **Payment Entry UI** | `apps/web-app/src/app/dashboard/finance/payments/new/page.tsx` (172 lines) | `RecordPaymentPage` | **GENUINE (DEFECTIVE)** | Requires typing raw `studentId` string in a text box. Fetches open invoices and posts payment. No unapplied credit option; no idempotency key. |
 | **Receipt Page** | `apps/web-app/src/app/dashboard/finance/receipts/[id]/page.tsx` (112 lines) | `ReceiptPage` | **GENUINE** | Renders HTML receipt and triggers `window.print()`. Shows basic allocation breakdown. Lacks digital verification token or security hash. |
 | **Selector Hooks** | `apps/web-app/src/hooks/useFinanceSelectors.ts` (285 lines) | `useAcademicYears`, `useTerms`, `useClasses`, `useArms`, `useFeeStructures`, `useStudentSearch` | **GENUINE** | Utility hooks feeding academic context dropdowns into finance forms. |
@@ -38,10 +38,10 @@ To establish a definitive behavioural baseline, a systematic, read-only audit of
 
 | Capability | Legacy SchoolOS (Baseline) | SchoolOS v2 Target Architecture | Parity Status & v2 Advancement |
 | :--- | :--- | :--- | :--- |
-| **Accounting Model** | Unbalanced single-entry counter (`cachedBalance` increment/decrement). | **Formal Double-Entry General Ledger:** Balance sheet assets, liabilities, unearned deferred revenue, and earned revenue accounts. | **MAJOR ADVANCEMENT:** Compliance with statutory accounting standards, zero balance drift, full auditability. |
+| **Accounting Model** | Unbalanced single-entry counter (`cachedBalance` increment/decrement). | **Formal Double-Entry General Ledger:** Balance sheet assets, liabilities, unearned deferred revenue, and earned revenue accounts. | **MAJOR ADVANCEMENT:** Statutory accounting compliance, zero balance drift, full auditability. |
 | **Invoicing Scalability** | Single-student creation only (manual form). | **Cohort-Wide Batch Billing Engine** with background queue support, credit note reversals, and ad-hoc billing. | **MAJOR ADVANCEMENT:** High-throughput cohort billing; bills 1,000+ students in seconds with atomic rollback. |
-| **Numbering Integrity** | Pseudo-random strings via `Math.random()`. | **Monotonic Transactional Sequences** with permanent auditability of all committed numbers (`INV/YYYY/NNNNN`, `RCT/YYYY/NNNNN`). | **MAJOR ADVANCEMENT:** Zero collisions, monotonic numbering, complete traceability. |
-| **Payment Lifecycle** | Binary unverified insertion (`status = 'SUCCESS'`). | **Gated Multi-State Lifecycle:** `INITIATED -> PENDING_CLEARANCE -> CONFIRMED -> RECONCILED`. Invoice balances reduced strictly upon confirmation. | **MAJOR ADVANCEMENT:** Protects against unverified bank transfer alerts or unconfirmed POS slips settling debt. |
+| **Numbering Integrity** | Pseudo-random strings via `Math.random()`. | **Monotonic Transactional Sequences** with permanent auditability of all committed numbers (`INV/YYYY/NNNNN`, `RCT/YYYY/NNNNN`). | **MAJOR ADVANCEMENT:** Zero collisions, monotonic numbering, complete audit trail. |
+| **Payment Lifecycle** | Binary unverified insertion (`status = 'SUCCESS'`). | **Gated Multi-State Lifecycle:** Decoupled settlement (`INITIATED -> CONFIRMED`) and reconciliation (`UNRECONCILED -> RECONCILED`). Invoices reduced strictly upon confirmation. | **MAJOR ADVANCEMENT:** Reconciled payments remain refundable; unconfirmed bank transfers or POS slips cannot settle debt. |
 | **Overpayment Handling** | Hardcoded forced auto-deposit to student wallet. | **Policy-Controlled Disposition:** Unapplied payment credit (default), verified payer wallet deposit, payer refund, or sibling allocation. | **MAJOR ADVANCEMENT:** Respects parent intent, preserves payer traceability, prevents commingling of funds. |
 | **Wallet Ownership** | Rigid student-only counter; no family concept. | **Segregated Individual Wallets:** Distinct guardian-owned wallets and student pocket-money wallets with explicit ward authorization flags. | **MAJOR ADVANCEMENT:** Solves multi-guardian and blended family edge cases; prevents unauthorized cross-student transfers. |
 | **Refund Architecture** | Orphaned backend method; no UI. | **Comprehensive 3-Way Refund Engine:** Wallet-balance refund, unapplied payment refund, and paid invoice credit-note refund with maker-checker approval. | **MAJOR ADVANCEMENT:** Complete financial paper trail; preserves historical records permanently. |
@@ -53,7 +53,7 @@ To establish a definitive behavioural baseline, a systematic, read-only audit of
 
 ## 3. Transactional Numbering & Sequence Auditability
 
-### 3.1 Clarification on PostgreSQL Sequences & Aborted Transactions
+### 3.1 PostgreSQL Sequences & Aborted Transactions
 PostgreSQL sequences and row-locked sequence tables guarantee **uniqueness and monotonic allocation** under high concurrency. However, when an uncommitted transaction aborts (due to database constraint violations, network dropouts, or application crashes), the allocated sequence number is rolled back.
 
 **Why pre-commit sequence gaps are acceptable in financial law:**  
@@ -75,10 +75,9 @@ To provide complete financial transparency and eliminate untracked gaps:
 
 ---
 
-## 4. Complete Accounting Treatment & Double-Entry General Ledger
+## 4. Accounting Control Framework & General Ledger
 
 ### 4.1 General Ledger Chart of Accounts (COA)
-SchoolOS v2 models every financial balance as an account in the school's general ledger:
 
 | Account Code | Account Name | Category | Normal Balance | Purpose & Accounting Role |
 | :--- | :--- | :--- | :---: | :--- |
@@ -89,44 +88,38 @@ SchoolOS v2 models every financial balance as an account in the school's general
 | **`2020`** | Unapplied Payments Clearing | Liability | Credit | Overpayments or unallocated receipts held temporarily before disposition. |
 | **`2030`** | Deferred Revenue (Unearned Term Fees) | Liability | Credit | Fees billed in advance before the educational service period is delivered. |
 | **`2040`** | Refund Payable / Pending Disbursal | Liability | Credit | Approved refunds queued for bank transfer or cash disbursement. |
+| **`3010`** | Opening Balance Equity | Equity | Credit | Clearing account for controlled opening balance entry during migration. |
 | **`4010`** | Earned Tuition Fee Revenue | Revenue | Credit | Recognized educational revenue earned across the academic term. |
 | **`4020`** | Earned Levies & Facility Revenue | Revenue | Credit | Recognized revenue for development levies, sports, and laboratories. |
 | **`4090`** | Earned Point-of-Sale / Direct Revenue| Revenue | Credit | Immediate sales revenue (uniforms, textbooks delivered at purchase). |
 | **`5010`** | Approved Scholarships & Concessions | Contra-Revenue| Debit | Authorized fee reductions, staff rebates, and merit scholarships. |
 | **`5020`** | Bad Debt & Write-Off Expense | Expense | Debit | Uncollectable student arrears formally written off by administration. |
 
----
+### 4.2 Accounting Controls, Immutability & Posting Restrictions
+1. **Accounting Period Lifecycle:** Managed via `FinAccountingPeriod` (`OPEN`, `CLOSED`, `LOCKED`).
+   - New journal entries can be posted only to an `OPEN` period.
+   - When a period is `CLOSED`, the database and API strictly reject any new journal entries with a posting date in that period.
+   - A `LOCKED` period represents a finalized statutory period (after year-end external audit); no reopening is permitted.
+   - Adjustments to historical closed periods must be posted to the current active period with an explicit compensating journal entry referencing the historical transaction.
+2. **Opening Balances & Controlled Migration:**
+   - Opening accounts receivable (existing student debtors) and opening wallet liabilities are ingested strictly through formal `OPENING_BALANCE` journal entries against `Account 3010 (Opening Balance Equity)`.
+   - Synthetic or backdated invoices are prohibited.
+3. **Database-Enforced Immutability & Balance Triggers:**
+   - **Zero Raw Mutation Trigger:** A PostgreSQL trigger (`trg_fin_journal_entries_immutable`) rejects any `UPDATE` or `DELETE` on posted journal entries and journal lines. Corrections require compensating reversal entries.
+   - **Balanced Journal Trigger:** A database constraint/trigger enforces $\sum \text{Debits} \equiv \sum \text{Credits}$ within every journal entry before commit. Unbalanced transactions are rejected atomically.
+4. **Source References & Audit Trail:**
+   - Every journal entry mandatorily records `sourceType` (`INVOICE`, `PAYMENT`, `REFUND`, `WALLET_TRANSACTION`, `CREDIT_NOTE`, `OPENING_BALANCE`), `sourceId` (UUID foreign reference), `postedByUserId`, and `postedAt`.
+5. **Idempotency Strategy:**
+   - All financial mutation endpoints and external payment webhook handlers require an `idempotencyKey` (UUID) enforced by a database uniqueness constraint per `[tenantId, schoolId, idempotencyKey]`, preventing duplicate billing or double-charging.
+6. **Multi-Tenant & Multi-Campus Isolation:**
+   - All financial tables enforce composite foreign keys `[tenantId, schoolId]` and optional `campusId`. Direct cross-tenant or cross-school queries are structurally prohibited at the database schema level.
 
-### 4.2 Distinguishing Billing from Revenue Recognition
-A fundamental requirement of school accounting is distinguishing **billing (invoicing)** from **revenue recognition**:
-- When a termly invoice is issued prior to or at the start of an academic term, the educational service has not yet been delivered. Recognizing 100% of tuition as earned revenue immediately on billing distorts financial statements.
-- **Accrual / Deferred Accounting Standard:**
-  1. **Upon Advance Invoice Issuance:** The system debits Accounts Receivable and credits **Deferred Revenue (`Account 2030`)**.
-  2. **Upon Service Delivery (Revenue Recognition Event):** At term opening or ratably across the term according to school accounting policy, the system posts a recognition entry debiting **Deferred Revenue (`Account 2030`)** and crediting **Earned Tuition Revenue (`Account 4010`)**.
-  3. **Immediate Direct Charges:** Invoices for physical goods delivered immediately (e.g. uniform kits, stationery) credit **Earned Sales Revenue (`Account 4090`)** directly.
+### 4.3 Billing vs. Service-Period Revenue Recognition
+- **Advance Term Billing (Invoicing):** Billed prior to or at the start of a term before educational service delivery. Debits Accounts Receivable (`1200`) and credits **Deferred Revenue (`2030`)**.
+- **Service Delivery (Earned Revenue Recognition):** At term opening or ratably across the term, the system debits **Deferred Revenue (`2030`)** and credits **Earned Tuition Revenue (`4010`)**.
+- **Direct Point-of-Sale (Uniforms / Textbooks):** Debits `1200` and credits **Earned Direct Revenue (`4090`)** immediately upon physical delivery.
 
----
-
-### 4.3 Comprehensive Accounting Events & Balanced Journal Entries
-
-```mermaid
-classDiagram
-    class FinJournalEntry {
-        +UUID id
-        +String entryNumber
-        +DateTime postingDate
-        +String eventType
-        +Boolean isBalanced
-    }
-    class FinJournalLine {
-        +UUID id
-        +UUID accountId
-        +Decimal debitAmount
-        +Decimal creditAmount
-        +String memo
-    }
-    FinJournalEntry "1" *-- "2..*" FinJournalLine : contains
-```
+### 4.4 Comprehensive Accounting Events & Balanced Journal Entries
 
 | # | Financial Event | Trigger / Action | Debit Entry (DR) | Credit Entry (CR) |
 | :-: | :--- | :--- | :--- | :--- |
@@ -144,43 +137,50 @@ classDiagram
 | **12**| **Wallet Stored-Value Refund**| Payer requests withdrawal of unspent wallet funds| `2010 - Wallet Liability (Payer)` | `2040 - Refund Payable` |
 | **13**| **Direct Overpayment Refund**| Unapplied payment credit refunded to payer | `2020 - Unapplied Clearing` | `2040 - Refund Payable` |
 | **14**| **Bank Refund Disbursal** | Bursar executes bank transfer to original payer | `2040 - Refund Payable` | `1010 - School Bank Account` |
+| **15**| **Payment Reversal / Chargeback** | Bank/gateway chargeback or bounced cheque post-confirmation | `1200 - Accounts Receivable` (or `2020`) | `1010 - School Bank Account` |
+| **16**| **Settled Fee Credit Note** | Student withdraws after invoice is settled | `4010 - Earned Tuition` (or `2030`) | `1200 - Accounts Receivable` |
+| **17**| **Credit Balance to Refund** | Convert resulting credit on student debtor account to refund liability | `1200 - Accounts Receivable` | `2040 - Refund Payable` |
+| **18**| **Failed Refund Recovery** | Outbound refund transfer bounces / fails | `1010 - School Bank Account`<br/>`2040 - Refund Payable` | `2040 - Refund Payable`<br/>`2010 - Wallet Liability` (or `2020`) |
+| **19**| **Debtor Opening Balance** | Migration of existing historical student arrears | `1200 - Accounts Receivable` | `3010 - Opening Balance Equity` |
+| **20**| **Wallet Opening Balance** | Migration of existing customer wallet balances | `3010 - Opening Balance Equity` | `2010 - Wallet Liability (Payer)` |
 
 ---
 
-## 5. Payment Lifecycle & Channel Confirmation Characteristics
+## 5. Payment Lifecycle & Confirmation Gates
 
-To ensure that unverified payments never prematurely settle student invoices or issue official receipts, SchoolOS v2 establishes a gated payment lifecycle:
+To ensure that unverified payments never prematurely settle student invoices or issue official receipts, SchoolOS v2 establishes separate settlement, reconciliation, and refund lifecycles:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> INITIATED : Payment Ingested / Created
+    [*] --> INITIATED : Payment Created
     INITIATED --> PENDING_CLEARANCE : Awaiting Verification
-    PENDING_CLEARANCE --> CONFIRMED : Channel Verification Successful
-    PENDING_CLEARANCE --> FAILED : Payment Rejected / Bounced
-    CONFIRMED --> RECONCILED : Matched in Bank Reconciliation
-    CONFIRMED --> REVERSED : Chargeback / Dishonoured Draft
-    CONFIRMED --> REFUNDED : Approved Refund Executed
+    PENDING_CLEARANCE --> CONFIRMED : Verification Successful
+    PENDING_CLEARANCE --> FAILED : Payment Bounced / Rejected
+    CONFIRMED --> CONFIRMED : Reconciled (Flag: RECONCILED)
+    CONFIRMED --> CONFIRMED : Partial Refund (Leaves History Intact)
+    CONFIRMED --> REVERSED : Chargeback / Bounced Draft
     FAILED --> [*]
     REVERSED --> [*]
-    REFUNDED --> [*]
 ```
 
-### 5.1 Channel-Specific Confirmation Rules
+### 5.1 Decoupling Settlement, Reconciliation & Refunds
+1. **Settlement Status (`FinPayment.settlementStatus`):**
+   - `INITIATED -> PENDING_CLEARANCE -> CONFIRMED | FAILED`.
+   - **Strict Gating:** Invoices are **NOT reduced**, and receipts are **NOT issued** while a payment is `INITIATED` or `PENDING_CLEARANCE`.
+2. **Reconciliation Status (`FinPayment.reconciliationStatus`):**
+   - Tracked as an independent attribute: `UNRECONCILED -> RECONCILED -> DISCREPANCY_FLAGGED`.
+   - **Crucial Rule:** Bank reconciliation **does not lock out legitimate future refunds**. A reconciled payment can later be refunded (partially or fully).
+3. **Refund Lifecycle (`FinRefund`):**
+   - Tracked in a distinct, dedicated entity: `REQUESTED -> APPROVED -> DISBURSED | FAILED`.
+   - **Partial Refunds Supported:** A confirmed payment of ₦100,000 can support multiple partial refunds (e.g. ₦20,000, then ₦30,000) as long as:
+     $$\sum \text{Disbursed Refunds} \le \text{Payment Amount}$$
+   - The original payment record remains permanently `CONFIRMED` and immutable; refund entries link back to it.
 
-1. **Cash Payments (`CASH`):**
-   - *Confirmation:* Confirmed immediately upon physical cash handover and cashier electronic submission (`CASHIER_VERIFIED`).
-   - *Invoice Settlement:* Invoice balance reduced immediately; official receipt generated immediately.
-2. **Manual Bank Transfers (`BANK_TRANSFER`):**
-   - *Initial State:* Placed in `PENDING_CLEARANCE`.
-   - *Confirmation Gate:* Requires bursar verification against the school's bank statement or live banking portal (`BURSAR_CLEARED`).
-   - *Strict Rule:* **Invoices remain unpaid and receipts are NOT generated while in `PENDING_CLEARANCE`.**
-3. **Point of Sale (`POS`):**
-   - *Initial State:* `POS_PENDING` with terminal reference and merchant ID.
-   - *Confirmation:* Confirmed upon cashier matching the terminal authorization code against the transaction record (`POS_SETTLED`).
-4. **Online Payment Gateway (`ONLINE_GATEWAY` - Paystack / Flutterwave / Monnify):**
-   - *Initial State:* `GATEWAY_PENDING` upon checkout initiation.
-   - *Confirmation:* Confirmed strictly upon receipt of a cryptographically verified webhook containing `status: 'success'` and matching transaction reference (`GATEWAY_SETTLED`).
-   - *Idempotency:* Webhooks enforce `idempotencyKey = gateway_reference` to prevent double-crediting on gateway retries.
+### 5.2 Channel-Specific Confirmation Rules
+- **Cash:** Confirmed immediately upon physical cash handover at cashier desk (`CASHIER_VERIFIED`).
+- **Bank Transfer (Manual):** Held in `PENDING_CLEARANCE` until bursar confirms credit on school bank statement (`BURSAR_CLEARED`).
+- **POS Terminal:** Held in `POS_PENDING` until cashier reconciles terminal authorization batch slip (`POS_SETTLED`).
+- **Online Gateway:** Placed in `GATEWAY_PENDING` until cryptographic webhook verification matches transaction reference (`GATEWAY_SETTLED`). Webhook handlers enforce `idempotencyKey = gateway_reference`.
 
 ---
 
@@ -204,9 +204,9 @@ flowchart TD
 ```
 
 ### 6.1 Three Distinct Refund Categories
-1. **Wallet Stored-Value Refund:** Unspent funds returned to the owning guardian. Debits `Account 2010` and credits `Account 2040 (Refund Payable)`. Payer traceability points directly to the wallet owner.
+1. **Wallet Stored-Value Refund:** Unspent customer funds returned to owning guardian. Debits `Account 2010` and credits `Account 2040 (Refund Payable)`. Payer traceability points directly to the wallet owner.
 2. **Unapplied Overpayment Refund:** Excess payment held in `Account 2020` refunded before invoice allocation. Payer traceability points directly to the bank transaction reference.
-3. **Settled Invoice Fee Refund (Withdrawal / Subject Drop):** Student withdraws after invoice was already settled. Requires an approved **Credit Note (`CRN`)** reversing revenue/deferred revenue to AR, converting the cleared invoice payment into an overpayment credit, and disbursing the refund from `Account 2040`.
+3. **Settled Invoice Fee Refund (Withdrawal / Subject Drop):** Student withdraws after invoice was already settled. Requires an approved **Credit Note (`CRN`)** reversing revenue/deferred revenue to AR, converting the cleared invoice payment into an overpayment credit, and disbursing through `Account 2040`.
 
 ### 6.2 Governance & Disbursal Controls
 - **Maker-Checker Workflow:** Bursar initiates refund ticket; School Principal or Tenant Administrator reviews and authorizes; Cashier/Finance Officer logs bank transfer proof.
@@ -215,9 +215,7 @@ flowchart TD
 
 ---
 
-## 7. Multi-Guardian Authorization & Family Custody Governance
-
-To prevent unauthorized financial operations or fund commingling in blended families:
+## 7. Multi-Guardian Financial Authority & Custody Safeguards
 
 ```mermaid
 erDiagram
@@ -230,36 +228,43 @@ erDiagram
     FinInvoice ||--o{ FinWalletAllocation : "settled by"
 ```
 
-### 7.1 Granular Authority Flags in `student_guardians`
-Ordinary ward linkage does **not** automatically grant complete financial authority. The `student_guardians` junction table contains explicit financial permission flags:
-- `isFinancialPayer` (Boolean): Authorized to view invoices and make direct payments for this ward.
-- `canViewFinancialStatement` (Boolean): Authorized to inspect billing history and download receipts.
-- `canAllocateWallet` (Boolean): Authorized to use their own personal wallet funds to settle this ward's debt.
+### 7.1 Granular Financial Authority in `student_guardians`
+Ordinary guardian/ward linkage does **not** grant blanket financial authority. Access is governed by distinct boolean flags enforced server-side:
+- `canViewInvoices` (`FIN_VIEW_INVOICES`): Authorized to view issued fee invoices and itemized breakdowns for this ward.
+- `canViewStatements` (`FIN_VIEW_STATEMENTS`): Authorized to inspect billing statements, ledger history, and outstanding balance aging for this ward.
+- `canViewReceipts` (`FIN_VIEW_RECEIPTS`): Authorized to view and download official digital receipts for payments credited toward this ward.
+- `canMakePayments` (`FIN_MAKE_PAYMENT`): Authorized to initiate direct payments for this ward's open invoices via cashier or online gateway.
+- `canAllocateWallet` (`FIN_ALLOCATE_WALLET`): Authorized to allocate personal stored-value wallet funds to settle this ward's invoices.
+- `canRequestRefunds` (`FIN_REQUEST_REFUND`): Authorized to request refunds for payments or wallet deposits originally contributed by this guardian.
+
+All financial API endpoints enforce these granular permissions at the service layer by inspecting `student_guardians` for the authenticated `userId` and requested `studentId`.
 
 ### 7.2 Strict Segregation & Revocation Safeguards
 1. **Zero Commingling:** Guardian A and Guardian B have separate wallets. Guardian B can **never** view, debit, or withdraw funds from Guardian A's wallet.
-2. **Revocation Workflow:** If a school administrator or court order revokes a guardian's financial authority or ward linkage:
-   - System immediately sets `isFinancialPayer = false` and `canAllocateWallet = false`.
-   - The revoked guardian is immediately blocked from viewing that ward's invoices, balances, or statements.
-   - **Historical Invariance:** Past payments, receipts, and allocations made by the guardian remain permanently intact with original attribution for legal records.
-   - **Wallet Retention:** Any unspent balance in the guardian's wallet remains strictly in their wallet (it is their personal property and is not transferred to the student or other parent).
+2. **Revocation Workflow:** When financial authority is revoked (e.g. legal custody or payer re-designation):
+   - Portal access to invoices, statements, and receipts is severed immediately.
+   - Historical records (past payments, receipts, allocations, journals) remain permanently immutable with original payer attribution.
+   - Unspent wallet funds remain in the guardian's personal wallet (personal property held in trust; never transferred to another guardian without legal instrument).
 
 ---
 
 ## 8. Unified Portal Architecture (Guardian & Student Integration)
 
-In accordance with core SchoolOS v2 architecture, Finance integrates directly into the **single, unified responsive portal** (`/dashboard/finance`):
+In accordance with core SchoolOS v2 architecture, Finance is an **internal, role-protected workspace within the single, unified responsive portal** (`/dashboard/finance`). It is **NOT** an independent portal, detached microfrontend, standalone application, or separate authentication system. All users authenticate through the unified login session (`/login`) and access `/dashboard/finance`, where the workspace dynamically adapts to the user's active role:
 
 ```mermaid
 flowchart TD
-    USER["Authenticated Session (/dashboard/finance)"] --> ROLE{"Evaluate Role:"}
+    USER["Unified Authenticated Session (/dashboard/finance)"] --> ROLE{"Evaluate Role via useAuth():"}
     
     ROLE -->|SCHOOL_ADMIN / BURSAR| BURSAR_VIEW["Bursar & Administrator Hub:<br/>- Fee Catalog & Structure Editor<br/>- Cohort Batch Invoicing Engine<br/>- Cashier Payment & Allocation Terminal<br/>- Wallet Admin & Concessions Desk<br/>- Debtor Aging (0-90+ Days) & Cashbook"]
     
-    ROLE -->|GUARDIAN| GUARDIAN_VIEW["Guardian Self-Service Portal:<br/>- Consolidated Multi-Ward Family Statement<br/>- Ward Selector (Tuition, Levies, Electives)<br/>- Personal Family Wallet (Top-Up, One-Click Pay)<br/>- Official PDF Receipt Archive"]
+    ROLE -->|GUARDIAN| GUARDIAN_VIEW["Guardian Family Financial Workspace:<br/>- Consolidated Multi-Ward Family Statement<br/>- Ward Selector (Tuition, Levies, Electives)<br/>- Personal Family Wallet (Top-Up, One-Click Pay)<br/>- Official PDF Receipt Archive"]
     
-    ROLE -->|STUDENT| STUDENT_VIEW["Student Examination Clearance Card:<br/>- Read-Only 'Cleared for Exams' Pass<br/>- Raw Debt & Invoices Strictly Concealed<br/>- Configurable by School Administration"]
+    ROLE -->|STUDENT| STUDENT_VIEW["Student Examination Clearance Card:<br/>- Read-Only 'Cleared for Exams' Pass<br/>- Raw Debt Figures & Fee Structures Strictly Concealed<br/>- Controlled by School Clearance Policy"]
 ```
+
+### 8.1 Student View Safeguards
+To protect minors from psychological distress or classroom stigmatization over unpaid tuition, student users (`role: 'STUDENT'`) visiting `/dashboard/finance` are presented **exclusively** with a read-only **Examination Clearance Pass** (e.g. `CLEARED` or `FINANCIAL_HOLD_CONTACT_BURSAR`). Raw invoice amounts, itemized tuition fees, debtor aging tables, and family arrears are strictly hidden from the student interface.
 
 ---
 
@@ -311,9 +316,9 @@ REPORTS & PORTALS:
 
 ---
 
-## 10. Revised 7-Stage Vertical Implementation Roadmap
+## 10. Tightened Vertical Stage 1 Boundaries & Implementation Roadmap
 
-To avoid postponing all UI integration until the end, Finance implementation is partitioned into **seven vertical functional slices**. Each stage delivers a complete capability (**Database Schema + API Services + UI Workspace + Automated Tests**) before dependent stages proceed:
+To maintain verifiable quality, Stage 1 boundaries are strictly defined to avoid premature event generation:
 
 ```mermaid
 flowchart TD
@@ -328,8 +333,21 @@ flowchart TD
     V1 --> V2 --> V3 --> V4 --> V5 --> V6 --> V7
 ```
 
-### Stage Summary
-- **Stage 1 (Core & Catalog):** Chart of accounts, general ledger, fee structure catalog API and UI (`/dashboard/finance/fee-structures`).
+### 10.1 Vertical Stage 1: Explicit Boundaries & Deliverables
+- **What Stage 1 DELIVERS:**
+  1. Foundational Chart of Accounts (`FinAccount`) and double-entry General Ledger models (`FinJournalEntry`, `FinJournalLine`).
+  2. Immutability triggers preventing raw UPDATE/DELETE on posted journal entries.
+  3. Balanced journal entry validation trigger ($\sum \text{Debits} \equiv \sum \text{Credits}$).
+  4. Monotonic sequence allocation engine (`SchoolSequence`).
+  5. Fee Structure Catalog schema (`FinFeeStructure`, `FinFeeStructureItem`), CRUD services, controllers, multi-campus scoping, and term cloning wizard.
+  6. Bursar Fee Catalog UI (`/dashboard/finance/fee-structures` and `new`).
+  7. Automated integration tests verifying fee template creation, campus scoping, item calculations, and journal ledger integrity.
+- **What Stage 1 EXCLUDES (Prohibited in Stage 1):**
+  1. No fabrication of invoice, payment, wallet, or revenue-recognition events before their respective workflows exist.
+  2. Fee structure creation is **never** treated as earned revenue (fee structures are purely price catalogs).
+  3. No payment processing, invoice generation, wallet operations, refunds, or guardian financial self-service.
+
+### 10.2 Downstream Vertical Stages Summary
 - **Stage 2 (Invoicing):** Cohort batch invoice generator, ad-hoc billing, Bursar Invoicing Hub UI (`/dashboard/finance/invoices`), student clearance pass.
 - **Stage 3 (Cashier & Receipts):** Multi-channel payment recording, confirmation lifecycle, allocation engine, Cashier Terminal UI (`/dashboard/finance/payments/new`), printable receipt viewer.
 - **Stage 4 (Wallets & Family Billing):** Double-entry wallet ledger, overpayment policy options, Guardian Family Wallet UI, one-click settlement.
@@ -351,15 +369,21 @@ flowchart TD
 
 ## 12. Outstanding Decisions, Risks & Assumptions
 
-1. **Decision — Double-Entry General Ledger:** Implemented via balance-sheet liability accounts for wallets and revenue/receivable accounts for tuition. Guarantees mathematical equality between bank deposits and student debt reductions.
-2. **Decision — Segregated Payer Wallets:** Funds are owned by individual guardians and not pooled across multiple guardians. A guardian may allocate funds to any of their verified active wards.
-3. **Decision — Overpayment Default:** Excess payment defaults to `UNAPPLIED_CREDIT` unless explicitly authorized for wallet deposit or refund by the payer.
-4. **Decision — Monotonic Sequence Numbering:** Monotonic numbers generated with row-level locks and gap audit tracking, providing verifiable numbering without risking blocked database threads.
+### 12.1 Decisions Requiring Owner / Accountant Confirmation Prior to Later Stages
+1. **Fiscal Year & Period Boundaries:** Confirmation of whether the school's financial reporting calendar strictly aligns with the academic session (September to August) or the calendar year (January to December).
+2. **Tax & Withholding Obligations:** Confirmation of whether tuition or optional school levies are subject to state/federal withholding tax (WHT) or value-added tax (VAT), or if all primary/secondary educational charges are legally exempt.
+3. **Bad Debt Write-Off Signing Thresholds:** Specific monetary thresholds determining whether a write-off requires Bursar approval, Principal approval, or Board of Governors authorization.
+
+### 12.2 Architectural Assumptions Preserved
+1. **Double-Entry General Ledger:** Implemented via balance-sheet liability accounts for wallets and revenue/receivable accounts for tuition.
+2. **Segregated Payer Wallets:** Funds are owned by individual guardians and not pooled across multiple guardians.
+3. **Overpayment Default:** Excess payment defaults to `UNAPPLIED_CREDIT` unless explicitly authorized for wallet deposit or refund by the payer.
+4. **Monotonic Sequences:** Monotonic numbers generated with row-level locks on committed transactions, with permanent preservation of voided records.
 
 ---
 
 ## 13. Summary & Stop Condition
 
-This refined blueprint provides a complete, double-entry accounting architecture, strict multi-ward wallet governance, policy-controlled overpayments, vertical implementation slices, and complete evidence from legacy SchoolOS.
+This refined blueprint (v2.2.0) provides a complete, double-entry accounting architecture, strict multi-ward wallet governance, policy-controlled overpayments, vertical implementation slices, and complete evidence from legacy SchoolOS.
 
 **Status:** Awaiting Project Owner review and explicit authorization before commencing **Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog)**.

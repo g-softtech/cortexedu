@@ -1,14 +1,15 @@
 # SCHOOL OS V2 — FINANCE VERTICAL STAGE 2 DESIGN CONTRACT
-## Billing & Cohort Invoicing Engine Architecture Baseline (Final Amendment)
+## Billing & Cohort Invoicing Engine Architecture Baseline (Final Sign-off)
 
-**Document Version:** 2.2.0 (Final Design Amendment Baseline)  
+**Document Version:** 2.3.0 (Final Architecture Sign-Off Baseline)  
 **Status:** APPROVED ARCHITECTURE BASELINE (AWAITING FORMAL IMPLEMENTATION AUTHORIZATION)  
 **Author:** AI Architecture Team & SchoolOS Core Platform  
 **Parent Blueprint:** `docs/FINANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` (v2.2.0)  
 **Foundation Checkpoint (Stage 1 Closed):** `8ecf5d042186dfbb8585d7fa512c74c0d65d7f0e`  
 **Initial Planning Checkpoint:** `9d9454e0696a321d2ae2b710c3bc61a7cc0dc45d`  
 **Reconciliation Checkpoint:** `b7162d94a87f353010cb8d584a35e66ac10c069a`  
-**Final Sign-Off Checkpoint:** `6e4a7c6845868bdcf03beb30b67b3b571cd934cf`  
+**Design Sign-Off Checkpoint:** `6e4a7c6845868bdcf03beb30b67b3b571cd934cf`  
+**Final Amendment Checkpoint:** `fcd221311f18b089dcf52eefd42010ebebbac129`  
 **Execution Target:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`  
 
 ---
@@ -17,14 +18,14 @@
 
 Finance Vertical Stage 1 established the core general ledger, canonical Chart of Accounts v2.2.0, atomic monotonic sequences, and the multi-campus Fee Structure catalog. Stage 2 builds directly upon this foundation to introduce the **Billing & Cohort Invoicing Engine**.
 
-The purpose of Stage 2 is to transform active Fee Structures and authoritative historical student enrollments into sequentially numbered, immutable, legally binding, itemized **Invoices** (`FinInvoice` and `FinInvoiceItem`), backed by balanced double-entry General Ledger postings and transaction-safe idempotency, while governing dynamic student movements (mid-term joins, transfers, withdrawals) without duplicate billing.
+The purpose of Stage 2 is to transform active Fee Structures and authoritative historical student enrollments into sequentially numbered, immutable, legally binding, itemized **Invoices** (`FinInvoice` and `FinInvoiceItem`), backed by balanced double-entry General Ledger postings and transaction-safe worker fencing, while governing dynamic student movements (mid-term joins, transfers, withdrawals) without duplicate billing.
 
 ### 1.1 Explicit In-Scope vs. Out-of-Scope Matrix
 
 | Domain Dimension | Strictly In Scope for Stage 2 | Strictly Deferred (Stages 3–7 Dependencies) |
 | :--- | :--- | :--- |
-| **Cohort Billing** | Cohort batch runs (`FinBillingRun`) targeted by School, Campus, Class, or Arm with durable in-process chunking and transaction-level worker fencing. | Distributed external worker queues (BullMQ/Redis) — does not exist in v2 infrastructure. |
-| **Ad-Hoc Invoicing** | Supplementary / non-catalog charges only. Catalog tuition replacement permitted ONLY against a previously voided invoice with audit evidence. | Point-of-sale retail cashier terminal (Stage 3). |
+| **Cohort Billing** | Cohort batch runs (`FinBillingRun`) targeted by School, Campus, Class, or Arm with durable in-process chunking and in-transaction worker fencing assertions. | Distributed external worker queues (BullMQ/Redis) — does not exist in v2 infrastructure. |
+| **Ad-Hoc Invoicing** | Supplementary / non-catalog charges only. Catalog tuition replacement permitted ONLY against a previously voided invoice with row-locked serialization and audit evidence. | Point-of-sale retail cashier terminal (Stage 3). |
 | **Fee Application** | Resolving `PUBLISHED` fee structures, snapshotting item rates immutably into `FinInvoiceItem` rows. | Retroactive catalog re-billing or dynamic price mutation. |
 | **Revenue Recognition** | Distinguishing Accounts Receivable recognition from Revenue vs. Deferred Revenue (`2030` vs `4010`/`4020`/`4090`) based on term timing. | Automated term-end deferred revenue recognition sweeps (Stage 6 / GL closing). |
 | **Invoice States** | Explicit 3-state lifecycle for Stage 2: `DRAFT`, `ISSUED`, `VOIDED`. `CANCELLED` is removed. | Payment-derived states `PARTIALLY_PAID` and `PAID` (Stage 3). |
@@ -43,8 +44,8 @@ The purpose of Stage 2 is to transform active Fee Structures and authoritative h
 | **Invoice Numbering** | Non-sequential `Math.random().toString(36)` (`INV-YYYYMM-XXXXX`). | Monotonic sequence allocation via `SequenceService` utilizing row locks (`SELECT ... FOR UPDATE` via atomic upsert). Format: `INV-YYYY-XXXXXX`. |
 | **Cohort Engine** | No cohort engine; manual single-student clicks. | Chunked `FinBillingRun` batch processor executed in-process with durable database leases, worker fencing tokens, and in-transaction fence validation. |
 | **Duplicate Prevention** | Zero constraints; running billing twice billed students multiple times. | Raw SQL partial unique index: `@@unique([schoolId, studentId, termId, feeStructureId]) WHERE status != 'VOIDED' AND feeStructureId IS NOT NULL`. |
-| **Controlled Replacement** | Deleting or voiding an invoice allowed silent uncontrolled re-billing. | Re-billing a previously voided catalog invoice is strictly blocked unless an explicit `replacedInvoiceId` is recorded in audit lineage. |
-| **Enrollment Validation** | Billed any student record based on current status alone, including withdrawn or suspended students. | Evaluates historical enrollment status intervals: `enrollmentDate <= effectiveDate AND (exitDate IS NULL OR exitDate > effectiveDate)`. |
+| **Controlled Replacement** | Deleting or voiding an invoice allowed silent uncontrolled re-billing. | Re-billing a previously voided catalog invoice requires row-locked serialization and database-enforced partial unique index on `replacedInvoiceId`. |
+| **Enrollment Validation** | Billed any student record based on current status alone, including withdrawn or suspended students. | Evaluates authoritative historical enrollment date intervals: `enrollmentDate <= effectiveDate AND (exitDate IS NULL OR exitDate > effectiveDate)`. |
 | **Line Item Snapshotting** | Dynamic catalog lookups; price edits mutated historical invoices. | Deep immutable snapshots in `FinInvoiceItem`: captures `name`, `category`, `unitAmount`, `quantity`, `subtotal`, and GL `revenueAccountId` & `revenueAccountCode`. |
 | **Multi-Campus Boundary** | Legacy `Invoice` lacked `campusId`; bursars crossed campus lines. | Strict multi-campus compound keys: `[tenantId, schoolId, campusId]`, campus RBAC guards, and foreign campus lockout. |
 | **General Ledger Integration** | Invoices had zero GL entries; trial balance was impossible. | Balanced double-entry posting generated at issuance: Debit `1200` (AR), Credit `2030` (Deferred Revenue) or `4010`/`4020`/`4090` (Earned Revenue). |
@@ -149,17 +150,28 @@ stateDiagram-v2
 A student's current status at the moment of billing is insufficient to determine billing eligibility. Eligibility must be evaluated against **authoritative historical enrollment date intervals** recorded on `StudentEnrollment`.
 
 ### 5.1 Authoritative Source & Date-Interval Eligibility Model
-In SchoolOS v2, `StudentEnrollment` (`acd_student_enrollments`) serves as the authoritative, effective-dated record of student academic placement:
+In SchoolOS v2, `StudentEnrollment` (`acd_student_enrollments`) provides the definitive, effective-dated record of student academic placement:
 - `enrollmentDate DateTime`: The exact effective start timestamp of the placement.
 - `exitDate DateTime?`: The effective termination timestamp (populated when transitioning to `TRANSFERRED`, `WITHDRAWN`, `COMPLETED`, or `PROMOTED`).
 - `status EnrollmentStatus`: Current lifecycle placement flag.
+- `academicYearId String`, `classId String`, `classArmId String?`, `campusId String`.
+
+Inspection of the actual schema confirms that `StudentEnrollment` retains exact effective date boundaries (`enrollmentDate` and `exitDate`).
 
 To establish whether a student was actively placed in a target cohort (`academicYearId`, `classId`, optional `classArmId`, `campusId`) as of the billing cut-off date (`effectiveDate`):
 $$\text{enrollment}.\text{academicYearId} = \text{targetAcademicYearId} \land \text{enrollment}.\text{classId} = \text{targetClassId}$$
 $$\land \; \text{enrollment}.\text{enrollmentDate} \le \text{effectiveDate}$$
 $$\land \; (\text{enrollment}.\text{exitDate} \text{ IS NULL} \lor \text{enrollment}.\text{exitDate} > \text{effectiveDate})$$
 
-### 5.2 Explicit Boundary Behaviors
+### 5.2 Decoupling Current Status from Historical Eligibility
+
+A change to a student's current enrollment status (such as a subsequent transfer or withdrawal) **must not automatically disqualify the student from a billing run whose effective date precedes the transfer or withdrawal date**:
+- **Scenario:** A billing run is initiated for First Term with `effectiveDate = 2026-10-01`. Student S was enrolled on `2026-09-01`. Student S subsequently withdraws or transfers on `2026-10-15` (`exitDate = 2026-10-15`, `status = WITHDRAWN`).
+- **Rule:** When the billing worker evaluates Student S, it queries the enrollment row under a row lock (`FOR SHARE`). It evaluates:
+  `enrollmentDate (2026-09-01) <= effectiveDate (2026-10-01)` AND `exitDate (2026-10-15) > effectiveDate (2026-10-01)`.
+  **Condition is SATISFIED.** Student S was actively enrolled and receiving instructional services on `effectiveDate`. Student S is issued the invoice. The fact that their *current* status at processing time is `WITHDRAWN` does not override their valid historical eligibility on the billing effective date.
+
+### 5.3 Explicit Boundary Behaviors
 
 | Lifecycle Event | Authoritative Interval Evaluation | Invoicing Engine Action in Stage 2 | Accounting & Audit Invariant |
 | :--- | :--- | :--- | :--- |
@@ -167,12 +179,12 @@ $$\land \; (\text{enrollment}.\text{exitDate} \text{ IS NULL} \lor \text{enrollm
 | **Join After Billing Cut-Off** | Evaluated with `effectiveDate < enrollmentDate`. Condition fails. | Safely skipped during current run. Invoiced in subsequent incremental run when `effectiveDate` advances. | No invoice generated; zero ledger impact. |
 | **Class / Arm Transfer Mid-Term** | Transferred from Class A to Class B on Week 6: Class A has `exitDate = W6, status = TRANSFERRED`. Class B has `enrollmentDate = W6, status = ACTIVE`. | **Historical Class A invoice is strictly preserved.** Class B is not automatically invoiced. Zero automated deletion or invoice recreation. Differential billing is deferred to Stage 5. | Historical Class A debt remains valid on ledger. Student is not double-billed for Class B. |
 | **Campus Transfer Mid-Term** | Campus A has `exitDate`. Campus B has `enrollmentDate`. | Existing invoice on Campus A is preserved. Campus B bursar cannot generate a duplicate catalog invoice for the same term. | Cross-campus isolation strictly maintained. |
-| **Mid-Term Withdrawal** | Student withdrew on Week 5: `exitDate = W5, status = WITHDRAWN`. | If student attended prior to exit, they were historically liable. If invoice remains unpaid, Bursar performs authorized manual voiding. | If unpaid, voiding executes exact GL reversal (Debit `2030`, Credit `1200`). If paid, refund is deferred to Stage 5. |
+| **Mid-Term Withdrawal** | Student withdrew on Week 5: `exitDate = W5, status = WITHDRAWN`. | If student attended on or before `effectiveDate` (i.e. `effectiveDate < W5`), they remain eligible and are billed. If invoice remains unpaid, Bursar performs authorized manual voiding. | If unpaid, voiding executes exact GL reversal (Debit `2030`, Credit `1200`). If paid, refund is deferred to Stage 5. |
 | **Student Suspension** | Recorded on `Student.status === 'SUSPENDED'`. `StudentEnrollment.exitDate` is NULL. | Suspension does not extinguish term fee liability. Student remains eligible and billed unless formal withdrawal occurred before the term. | Contractual tuition debt remains intact on ledger. |
 | **Re-Enrollment** | Re-admitted student receives a distinct `StudentEnrollment` row with new `enrollmentDate`. | Evaluated strictly against the active enrollment row corresponding to the target session and class. | Standard invoice issuance under new enrollment ID. |
-| **Status Change In-Flight** | Inside the per-student transaction, the enrollment row is re-verified (`FOR SHARE`). | If status changed to `TRANSFERRED` or `WITHDRAWN` prior to `effectiveDate`, student is skipped and logged as `SKIPPED (STATUS_CHANGED_IN_FLIGHT)`. | Zero orphan invoices; batch progress records skip accurately. |
+| **In-Flight Concurrent Mutation** | Enrollment row is queried with `FOR SHARE`. | Serializes after any concurrent admin update. Evaluates effective dates. If `exitDate <= effectiveDate` (exited on/before cut-off) or `enrollmentDate > effectiveDate` (joined after cut-off), student is skipped (`SKIPPED (NOT_ELIGIBLE_ON_EFFECTIVE_DATE)`). | Current status does not override valid historical eligibility; serialization guarantees consistent evaluation. |
 
-### 5.3 Formal Deferral of Automated Fee Proration
+### 5.4 Formal Deferral of Automated Fee Proration
 Automated fee proration (e.g. discounting tuition based on weeks attended) requires complex school-level policy engines, attendance thresholds, non-proratable capital levy exclusions, and maker-checker board governance.
 - **Decision:** **Automated fee proration is strictly deferred to Stage 5.**
 - **Stage 2 Rule:** All catalog-based cohort invoices apply published fee structure items in full. Ad-hoc invoicing must **never** be used as an undocumented substitute for automated proration.
@@ -187,15 +199,67 @@ Automated fee proration (e.g. discounting tuition based on weeks attended) requi
    - An ad-hoc invoice is **STRICTLY FORBIDDEN from including any line item with `category === 'TUITION'`** on a clean slate. Supplying an arbitrary reason code does **not** bypass this restriction.
    - An ad-hoc invoice cannot be used to bill custom or discounted tuition for newly admitted or transferring students.
 3. **The Sole Exception: Formal Replacement of a Voided Catalog Tuition Invoice:**
-   An ad-hoc invoice may include a `TUITION` line item IF AND ONLY IF:
-   - The student was previously issued a catalog invoice for the same `(academicYearId, termId)` that was formally `VOIDED`.
-   - The payload explicitly provides `replacedInvoiceId` referencing that specific voided invoice (`voidedInvoice.status === 'VOIDED'`).
-   - The voided invoice has not already been replaced by another active invoice (`NOT EXISTS (SELECT 1 FROM fin_invoices WHERE replacedInvoiceId = :voidedId AND status != 'VOIDED')`).
-   - The payload provides a mandatory administrative justification string ($\ge 15$ characters) explaining the board/management authorization for the replacement.
-   - The creation records an immutable `FinInvoiceAuditLog` documenting the replacement lineage.
-   - **Validation Invariant:** Under zero circumstances can a student have more than one active tuition charge for the same academic term.
+   An ad-hoc invoice may include a `TUITION` line item IF AND ONLY IF it represents a concurrency-safe replacement of a previously voided catalog invoice.
 
-### 6.2 School-Scoped Account Referential Integrity
+### 6.2 Concurrency-Safe Tuition Replacement Architecture
+To prevent two simultaneous requests from replacing the same voided catalog tuition invoice:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client1 as Request 1
+    participant Client2 as Request 2
+    participant DB as PostgreSQL (db.$transaction)
+    participant Orig as Original Voided Invoice Row
+
+    Note over Client1,Client2: Simultaneous Requests to Replace Voided Invoice V1
+    Client1->>DB: BEGIN TRANSACTION
+    Client1->>Orig: 1. SELECT ... FOR UPDATE (Lock V1)
+    Note over Orig: Row Lock Acquired by Request 1
+    Client2->>DB: BEGIN TRANSACTION
+    Client2->>Orig: 2. SELECT ... FOR UPDATE (Lock V1)
+    Note over Client2,Orig: Request 2 BLOCKS waiting for Row Lock
+
+    Client1->>DB: 3. Verify V1 is VOIDED & same student/term
+    Client1->>DB: 4. INSERT FinInvoice (replacedInvoiceId = V1.id)
+    Note over DB: Index fin_invoices_active_replacement_unique verified
+    Client1->>DB: COMMIT TRANSACTION
+    Note over Orig: Lock Released
+
+    Note over Client2,Orig: Request 2 Unblocks & Reads V1
+    Client2->>DB: 5. INSERT FinInvoice (replacedInvoiceId = V1.id)
+    DB-->>Client2: 6. ERROR: unique_violation (23505)<br/>Active replacement already exists!
+    Client2->>DB: ROLLBACK TRANSACTION
+```
+
+1. **Layer 1: Database-Enforced Partial Unique Index (Hard PostgreSQL Invariant):**
+   ```sql
+   CREATE UNIQUE INDEX "fin_invoices_active_replacement_unique" 
+   ON "fin_invoices" ("schoolId", "replacedInvoiceId") 
+   WHERE "status" != 'VOIDED' AND "replacedInvoiceId" IS NOT NULL;
+   ```
+   This database constraint physically guarantees that at most ONE active invoice can ever reference a given `replacedInvoiceId` within a school. Simultaneous attempts to insert active replacements fail with `23505 unique_violation`.
+2. **Layer 2: Row-Level Locking (`FOR UPDATE`) on Original Voided Invoice:**
+   Inside `db.$transaction`:
+   ```sql
+   SELECT id, schoolId, studentId, academicYearId, termId, status, invoiceNumber 
+   FROM "fin_invoices" 
+   WHERE id = $replacedInvoiceId AND schoolId = $schoolId 
+   FOR UPDATE;
+   ```
+   Serializes concurrent operations. The second transaction blocks until the first completes.
+3. **Layer 3: Four-Point Contextual Validation:**
+   While holding the `FOR UPDATE` lock, the transaction verifies:
+   - `original.status === 'VOIDED'`: Must be a formally voided invoice.
+   - `original.schoolId === auth.schoolId`: Cross-school replacement blocked.
+   - `original.studentId === payload.studentId`: Must replace the same student debtor's invoice.
+   - `original.academicYearId === payload.academicYearId` AND `original.termId === payload.termId`: Must replace within the exact same academic session and term.
+4. **Layer 4: Audit Lineage & History Preservation:**
+   - The original voided invoice is NEVER mutated, updated, or deleted; historical sequence numbers and reversing journal entries remain intact.
+   - The new replacement invoice sets `replacedInvoiceId = original.id`.
+   - Mandatory administrative justification ($\ge 15$ characters) is recorded in `FinInvoiceAuditLog` for both invoices.
+
+### 6.3 School-Scoped Account Referential Integrity
 In SchoolOS v2, master accounts are strictly scoped to the school via `FinAccount` (`fin_accounts`).
 Inspection of `packages/database/prisma/schema.prisma` confirms:
 ```prisma
@@ -219,7 +283,7 @@ model FinAccount {
    ```prisma
    revenueAccount FinAccount @relation(fields: [tenantId, schoolId, revenueAccountId], references: [tenantId, schoolId, id], onDelete: Restrict)
    ```
-   This guarantees at the PostgreSQL database level that an invoice line item can NEVER reference an account belonging to a different school or tenant.
+   PostgreSQL enforces at the foreign-key level that an invoice line item can NEVER reference an account belonging to a different school or tenant.
 2. **Immutable Snapshot:**
    In addition to the foreign key, `FinInvoiceItem` stores `revenueAccountCode String` as an immutable snapshot (e.g. `"2030"`, `"4010"`, `"4020"`, `"4090"`).
 3. **Three-Point Service-Level Validation at Creation:**
@@ -257,7 +321,7 @@ sequenceDiagram
 
     Note over Worker,Run: Executing Atomic Unit for Student X
     Worker->>DB: BEGIN TRANSACTION
-    Worker->>Run: 1. Fencing Query:<br/>UPDATE fin_billing_runs SET heartbeatAt = NOW(),<br/>leaseExpiresAt = NOW() + 2m, totalGenerated = totalGenerated + 1<br/>WHERE id = :runId AND workerToken = 'T1'<br/>AND status = 'PROCESSING' AND leaseExpiresAt > NOW()
+    Worker->>Run: 1. In-Transaction Fencing Query:<br/>UPDATE fin_billing_runs SET heartbeatAt = NOW(),<br/>leaseExpiresAt = NOW() + 2m, totalGenerated = totalGenerated + 1<br/>WHERE id = :runId AND workerToken = 'T1'<br/>AND status = 'PROCESSING' AND leaseExpiresAt > NOW()
     alt Worker is Valid (rowCount == 1)
         Run-->>DB: Success (Lease renewed, lock verified)
         Worker->>DB: 2. Insert FinInvoice & FinInvoiceItems
@@ -318,6 +382,11 @@ WHERE "status" != 'VOIDED' AND "feeStructureId" IS NOT NULL;
 CREATE UNIQUE INDEX "fin_invoices_school_idempotency_unique" 
 ON "fin_invoices" ("schoolId", "idempotencyKey") 
 WHERE "idempotencyKey" IS NOT NULL;
+
+-- 3. Concurrency-safe replacement uniqueness
+CREATE UNIQUE INDEX "fin_invoices_active_replacement_unique" 
+ON "fin_invoices" ("schoolId", "replacedInvoiceId") 
+WHERE "status" != 'VOIDED' AND "replacedInvoiceId" IS NOT NULL;
 ```
 
 ### 7.4 Controlled Void Replacement Invariant
@@ -537,6 +606,11 @@ model FinInvoiceAuditLog {
    ON "fin_invoices" ("schoolId", "idempotencyKey") 
    WHERE "idempotencyKey" IS NOT NULL;
 
+   -- Concurrency-safe replacement uniqueness: at most one active replacement per voided invoice
+   CREATE UNIQUE INDEX "fin_invoices_active_replacement_unique" 
+   ON "fin_invoices" ("schoolId", "replacedInvoiceId") 
+   WHERE "status" != 'VOIDED' AND "replacedInvoiceId" IS NOT NULL;
+
    -- Scope concurrency lock for active billing runs (non-null targetScopeId)
    CREATE UNIQUE INDEX "fin_billing_runs_active_scope_unique" 
    ON "fin_billing_runs" ("schoolId", "termId", "feeStructureId", "targetType", "targetScopeId") 
@@ -672,7 +746,8 @@ export class CreateAdHocInvoiceDto {
 
   @IsOptional()
   @IsString()
-  justification?: string; // Mandatory (min 15 chars) if replacedInvoiceId is supplied
+  @MinLength(15, { message: "Administrative justification must be at least 15 characters long if replacing a voided invoice" })
+  justification?: string;
 
   @IsOptional()
   @IsString()
@@ -723,8 +798,9 @@ export class VoidInvoiceDto {
 3. **Subtotal Constraint:** Direct insert violating `subtotalAmount = unitAmount * quantity` is rejected by PostgreSQL.
 4. **Catalog Unique Index:** Direct duplicate insert for same `(schoolId, studentId, termId, feeStructureId)` where `status != 'VOIDED'` is rejected by PostgreSQL.
 5. **Idempotency Unique Index:** Direct duplicate insert for same `(schoolId, idempotencyKey)` is rejected by PostgreSQL.
-6. **Billing Run Concurrency Lock:** Direct concurrent insert for same `(schoolId, termId, feeStructureId, targetType, targetScopeId)` with `status = 'PROCESSING'` is rejected by PostgreSQL.
-7. **School-Account Foreign Key Integrity:** Direct insert into `fin_invoice_items` referencing a `revenueAccountId` belonging to a different school is rejected by PostgreSQL composite foreign key.
+6. **Active Replacement Unique Index:** Direct duplicate insert of two active invoices referencing the same `replacedInvoiceId` is rejected by PostgreSQL.
+7. **Billing Run Concurrency Lock:** Direct concurrent insert for same `(schoolId, termId, feeStructureId, targetType, targetScopeId)` with `status = 'PROCESSING'` is rejected by PostgreSQL.
+8. **School-Account Foreign Key Integrity:** Direct insert into `fin_invoice_items` referencing a `revenueAccountId` belonging to a different school is rejected by PostgreSQL composite foreign key.
 
 ### 12.2 Backend API Integration Tests (`apps/api/test/finance-stage2.e2e.test.js`)
 1. **Sequential Numbering:** Cohort billing run across active class students produces sequential, gapless `INV-YYYY-XXXXXX` numbers.
@@ -733,13 +809,15 @@ export class VoidInvoiceDto {
 4. **Controlled Void Replacement:** Re-running a cohort run skips previously voided students (`SKIPPED (PREVIOUSLY_VOIDED)`), preventing accidental duplicate billing.
 5. **Mid-Term Admission:** Enrolling a new student and re-running invoices only the new student.
 6. **Class Transfer Continuity:** Transferring a student preserves historical Class A invoices without automated deletion or recreation.
-7. **Ad-Hoc Revenue Account Guard:** Attempting to use an Asset account (`1010` Bank) or Expense account (`5010`) as a line item revenue account is rejected with HTTP 400.
-8. **Ad-Hoc Unvetted Tuition Rejection:** Creating an ad-hoc invoice containing `category === 'TUITION'` without a valid `replacedInvoiceId` is rejected with HTTP 400 (`TUITION_REQUIRES_VOIDED_REPLACEMENT`).
-9. **In-Transaction Worker Fencing:** Stale worker with mismatched or expired `workerToken` is fenced out during in-transaction fencing update; entire student invoice and journal entry roll back cleanly with zero committed rows.
-10. **Exact Voiding Reversal:** Voiding an unpaid invoice executes an exact compensating journal reversal mirroring original accounts and amounts line-for-line.
-11. **Paid Invoice Void Lock:** Attempting to void an invoice where `paidAmount > 0` is rejected with HTTP 400 (`CANNOT_VOID_PAID_INVOICE_REQUIRES_CREDIT_NOTE`).
-12. **Multi-Campus Boundary:** Campus A bursar cannot generate invoices for Campus B students (HTTP 403 Forbidden).
-13. **Teacher RBAC Lockout:** Teacher role attempting to access billing runs or invoices is rejected with HTTP 403 Forbidden.
+7. **Historical Eligibility Decoupled from Current Status:** A student who withdrew after the billing cut-off date (`exitDate > effectiveDate`) is successfully billed by a run targeting `effectiveDate`.
+8. **In-Transaction Worker Fencing:** Stale worker with mismatched or expired `workerToken` is fenced out during in-transaction fencing update; entire student invoice and journal entry roll back cleanly with zero committed rows.
+9. **Concurrency-Safe Tuition Replacement:** Two simultaneous requests attempting to replace the same voided invoice are serialized via `FOR UPDATE`; exactly one succeeds, the second is rejected with HTTP 409 Conflict.
+10. **Ad-Hoc Unvetted Tuition Rejection:** Creating an ad-hoc invoice containing `category === 'TUITION'` without a valid `replacedInvoiceId` is rejected with HTTP 400 (`TUITION_REQUIRES_VOIDED_REPLACEMENT`).
+11. **Ad-Hoc Revenue Account Guard:** Attempting to use an Asset account (`1010` Bank) or Expense account (`5010`) as a line item revenue account is rejected with HTTP 400.
+12. **Exact Voiding Reversal:** Voiding an unpaid invoice executes an exact compensating journal reversal mirroring original accounts and amounts line-for-line.
+13. **Paid Invoice Void Lock:** Attempting to void an invoice where `paidAmount > 0` is rejected with HTTP 400 (`CANNOT_VOID_PAID_INVOICE_REQUIRES_CREDIT_NOTE`).
+14. **Multi-Campus Boundary:** Campus A bursar cannot generate invoices for Campus B students (HTTP 403 Forbidden).
+15. **Teacher RBAC Lockout:** Teacher role attempting to access billing runs or invoices is rejected with HTTP 403 Forbidden.
 
 ### 12.3 Owner Manual Browser Acceptance Checklist (10 Scenarios)
 

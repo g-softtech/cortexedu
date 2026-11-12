@@ -4036,18 +4036,19 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
    - Detailed execution tracking: `totalEligible`, `totalGenerated`, `totalSkipped`, `totalFailed`, `totalAmount`, and structured `failureLog`.
 2. **Worker Lease Ownership & In-Transaction Fencing:**
    - Cryptographic UUID worker lease tokens (`workerToken`).
-   - Atomic in-transaction fencing assertions executed inside student invoice transactions:
+   - Atomic in-transaction wall-clock fencing assertions executed inside student invoice transactions:
      ```sql
      UPDATE "fin_billing_runs"
-     SET "heartbeatAt" = NOW(),
-         "leaseExpiresAt" = NOW() + INTERVAL '2 minutes',
+     SET "heartbeatAt" = clock_timestamp(),
+         "leaseExpiresAt" = clock_timestamp() + INTERVAL '2 minutes',
          "totalGenerated" = "totalGenerated" + 1,
-         "updatedAt" = NOW()
+         "updatedAt" = clock_timestamp()
      WHERE "id" = $1
        AND "workerToken" = $2
        AND "status" = 'PROCESSING'::"FinBillingRunStatus"
-       AND "leaseExpiresAt" > NOW();
+       AND "leaseExpiresAt" > clock_timestamp();
      ```
+   - **Timestamp Precision Architecture:** Distinguishes the microsecond precision ($10^{-6}$s) returned by PostgreSQL `clock_timestamp()` from the millisecond precision ($10^{-3}$s) stored in database columns defined with `TIMESTAMPTZ(3)`. Comparisons evaluate stored millisecond timestamps against real-time microsecond wall-clock time, while renewals write back to millisecond precision.
    - Immediate rollback and fencing of stale or revoked workers (`affectedRows === 0` throws `WORKER_FENCED_OUT`), preventing orphan invoices or journals.
 3. **Historical Enrollment Eligibility Decoupled from Current Status:**
    - Authoritative effective-date interval evaluation:

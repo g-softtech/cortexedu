@@ -1,4 +1,4 @@
-﻿# SCHOOL OS V2 — MASTER EXECUTION PLAN
+# SCHOOL OS V2 — MASTER EXECUTION PLAN
 
 ## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Next Major Phase: Finance Vertical Stage 2 (Billing & Cohort Invoicing Engine — awaiting separate authorization)
 
@@ -4222,4 +4222,97 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
   - Preserved untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
   - Zero Git remote configured; all commits strictly local on `main`.
 - **Next Roadmap Stage:** Finance Vertical Stage 2 Phase 2D (Payments, Receipts & Debtor Ledger Management) — **AWAITING OWNER AUTHORIZATION**.
+
+---
+
+### Step 5I.5: Finance Vertical Stage 2 Phase 2C Browser Acceptance Verification Record
+
+- **Verification Date:** 12 November 2026
+- **Architecture Baseline:** `docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md` (Version 2.3.0)
+- **Status:** **BROWSER VERIFICATION COMPLETED & AUDITED — AWAITING OWNER REVIEW**
+- **Browser Automation Infrastructure:** Headless Chrome on CDP port 9334 driven by `scripts/cdp-client.js` and orchestrated by `scripts/execute-finance-stage2c-browser-acceptance.js`.
+
+#### 1. Real-Browser Acceptance Scenario Ledger (27 / 27 PASS — 100% Success Rate)
+
+1. **Category A: Access Control, Permissions & Navigation**
+   - `TC-FIN-A1`: Quick-access button `nav-bursar-invoicing-btn` visible and interactive on main dashboard (`/dashboard`) for Bursar role. **PASS**
+   - `TC-FIN-A2`: Direct navigation to `/dashboard/finance/invoices` mounts workspace with status banner, operational tabs, and action buttons. **PASS**
+   - `TC-FIN-A3`: Reciprocal navigation button `btn-goto-invoicing-workspace` on Fee Catalog page cleanly routes to `/dashboard/finance/invoices`. **PASS**
+   - `TC-FIN-A4`: Teacher role navigating to `/dashboard/finance/invoices` receives 403 Forbidden Access Restricted screen with zero financial data leakage. **PASS**
+
+2. **Category B: Billing Wizard & Cohort Billing Execution**
+   - `TC-FIN-B1`: "Run Cohort Billing" opens `BillingWizardModal` with session, term, campus scoping, target scope, and fee structure selectors. **PASS**
+   - `TC-FIN-B2`: Selecting fee structure dynamically previews itemized breakdown (Tuition ₦45,000, ICT ₦10,000, Sports ₦5,000 = Total ₦60,000). **PASS**
+   - `TC-FIN-B3`: Submitting wizard dispatches `POST /api/v1/finance/billing-runs`, transitions run status to `PROCESSING` -> `COMPLETED`, generating 4 invoices for SS2 A. **PASS**
+
+3. **Category C: Billing Run Monitoring & Telemetry**
+   - `TC-FIN-C1`: Clicking "View Details" opens `BillingRunDetailsModal` displaying metrics (Total: 4, Generated: 4, Skipped: 0, Failed: 0), worker token, and empty failure log. **PASS**
+   - `TC-FIN-C2`: Duplicate cohort run execution with identical target scope executes idempotently (Total: 4, Generated: 0, Skipped: 4, Failed: 0) with zero duplicate invoices or journal entries. **PASS**
+
+4. **Category D: Invoices Ledger & Details Drawer**
+   - `TC-FIN-D1`: Invoices ledger displays all generated invoices with student name, class, invoice number, issue date, due date, amount (₦60,000), balance, and `ISSUED` status badge. **PASS**
+   - `TC-FIN-D2`: Real-time search filter by student name dynamically narrows table to matching record without full-page reload. **PASS**
+   - `TC-FIN-D3`: Clicking invoice row opens `InvoiceDetailsDrawer` displaying student details, itemized fee breakdown, and balanced GL journal entry (`Debit 1200 Accounts Receivable = ₦60,000`, `Credit 4000 Tuition Revenue = ₦45,000`, `Credit 4010 ICT Revenue = ₦10,000`, `Credit 4020 Sports Revenue = ₦5,000`). **PASS**
+
+5. **Category E: Ad-Hoc Invoice Creation**
+   - `TC-FIN-E1`: "Create Ad-Hoc Invoice" modal enables searching students, adding multiple line items (Tuition ₦25,000 + Uniform ₦10,000 = ₦35,000), selecting revenue accounts, and submitting invoice. **PASS**
+   - `TC-FIN-E2`: Ad-hoc invoice appears in ledger with `ISSUED` status, ad-hoc metadata, and balanced journal entry. **PASS**
+
+6. **Category F: Branded Invoice Print View**
+   - `TC-FIN-F1`: "Print Invoice" opens branded institutional print layout with school logo/header, tax/registration details, student billing profile, itemized line items, remittance instructions, and bursar signature placeholder. **PASS**
+   - `TC-FIN-F2`: `@media print` CSS rules isolate print layout, hiding dashboard navigation, sidebar, drawers, buttons, and backgrounds. **PASS**
+
+7. **Category G: Invoice Voiding & Audit Controls**
+   - `TC-FIN-G1`: "Void Invoice" button in details drawer opens `VoidInvoiceModal` with mandatory audit reason textarea and confirmation warning. **PASS**
+   - `TC-FIN-G2`: Confirm button remains strictly disabled when audit reason is under 10 characters; enabled when valid reason provided. **PASS**
+   - `TC-FIN-G3`: Submitting void transition updates invoice status to `VOIDED`, renders void watermark/banner, and displays audit reason. **PASS**
+   - `TC-FIN-G4`: Backend posts balanced GL compensating reversal entry (`Debit Revenue / Credit Accounts Receivable`), nullifying outstanding balance. **PASS**
+
+8. **Category H: Responsive Design & Theme Integrity**
+   - `TC-FIN-H1`: Tablet viewport (768x1024) renders clean layout with responsive grid, horizontally scrollable data tables, and modal adaptation. **PASS**
+   - `TC-FIN-H2`: Mobile viewport (375x812) renders single-column layout, compact cards/tables, touch-friendly buttons, and responsive drawer navigation. **PASS**
+   - `TC-FIN-H3`: Light theme renders high-contrast, accessible styling with clear typography, compliant border/shadow hierarchy, and consistent badge colors. **PASS**
+
+9. **Category SEC: Security, Tenant Scoping & Integrity Assertions**
+   - `TC-SEC-01`: Cross-tenant billing run request is rejected with `403 Forbidden`. **PASS**
+   - `TC-SEC-02`: Unauthorized Teacher role invoice creation/void request is rejected with `403 Forbidden`. **PASS**
+   - `TC-SEC-03`: Ad-hoc line item with non-revenue account (e.g., Asset 1200) is rejected with `400 Bad Request`. **PASS**
+   - `TC-SEC-04`: Direct ID tampering / nonexistent invoice void request is rejected with `404 Not Found`. **PASS**
+
+#### 2. Visual Browser Screenshot Evidence Ledger (14 Visual Artifacts)
+
+All 14 visual screenshot files captured and persisted directly in artifact directory:
+`C:\Users\gbemi\.gemini\antigravity\brain\5b67e175-36f1-413f-a3db-a8b62c7f0a04\`:
+1. `TC_FIN_STAGE2C_01_bursar_invoicing_workspace_desktop.png` (Desktop 1440x900 Invoicing Workspace view)
+2. `TC_FIN_STAGE2C_02_billing_wizard_modal_preview.png` (Billing wizard modal with fee preview breakdown)
+3. `TC_FIN_STAGE2C_03_billing_run_processing_and_completion.png` (Live cohort billing run execution & completion)
+4. `TC_FIN_STAGE2C_04_billing_run_details_telemetry.png` (Billing run telemetry modal with counts & worker token)
+5. `TC_FIN_STAGE2C_05_invoices_ledger_after_cohort_run.png` (Invoices table populated with cohort invoices)
+6. `TC_FIN_STAGE2C_06_invoice_details_drawer_with_journal.png` (Details drawer displaying balanced GL journal entry)
+7. `TC_FIN_STAGE2C_07_adhoc_invoice_builder_modal.png` (Ad-hoc invoice builder modal with dynamic line items)
+8. `TC_FIN_STAGE2C_08_invoice_branded_print_preview.png` (Branded official invoice print preview)
+9. `TC_FIN_STAGE2C_09_invoice_void_modal_validation.png` (Void modal validation enforcing >= 10-char reason)
+10. `TC_FIN_STAGE2C_10_voided_invoice_reversed_drawer.png` (Voided invoice drawer with VOIDED banner & audit trail)
+11. `TC_FIN_STAGE2C_11_role_lockout_teacher_restricted.png` (Teacher role 403 Forbidden access restricted screen)
+12. `TC_FIN_STAGE2C_12_tablet_responsive_view.png` (Tablet 768x1024 viewport responsive layout)
+13. `TC_FIN_STAGE2C_13_mobile_responsive_view.png` (Mobile 375x812 viewport responsive single-column layout)
+14. `TC_FIN_STAGE2C_14_light_theme_view.png` (Light theme high-contrast UI view)
+
+#### 3. In-Scope Defect Fixes Applied
+
+1. **Student Directory Response Schema Alignment:**
+   - `apps/web/src/app/dashboard/finance/invoices/page.tsx`: Updated student directory response parser to check `studentsRes.data?.items || studentsRes.data?.students` (matching the API endpoint `GET /api/v1/students` schema `{ total: number, items: Student[] }`), resolving empty student dropdown in `AdHocInvoiceModal`.
+2. **Ad-Hoc Modal Initial Student Prop Synchronization:**
+   - `apps/web/src/components/finance/AdHocInvoiceModal.tsx`: Added `initialStudents` to `useEffect` dependency array and synced `setStudentList(initialStudents || [])` upon opening modal.
+
+#### 4. Regression Test & Production Build Audit
+
+- **Automated Finance Backend & Database Integrity Suites:** **77 / 77 PASS (100%)**
+- **Automated Frontend Web Suites:** **147 / 147 PASS (100%)**
+- **Grand Unique Automated Tests:** **224 / 224 PASS (100%), 0 FAIL**
+- **Browser Acceptance Test Scenarios:** **27 / 27 PASS (100%), 0 FAIL**
+- **Production Build `@schoolos/web` (`next build`):** **Exit Code 0**
+- **Production Build `@schoolos/api` (`tsc`):** **Exit Code 0**
+- **Environment Integrity:** `schoolos_v2_dev` frozen at 21 tables / 5 migrations; legacy application preserved on port 3000 (PID 16868); untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved; zero remote repository configured.
+- **Authorization Status:** Browser acceptance verification complete; awaiting formal Owner Acceptance decision. Strictly zero Phase 2D implementation undertaken.
 

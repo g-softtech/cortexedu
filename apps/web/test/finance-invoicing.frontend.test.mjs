@@ -230,3 +230,4 @@ test('13. Enforces authorization gate (SUPER_ADMIN, TENANT_ADMIN, SCHOOL_ADMIN, 
   assert.strictEqual(isUserAuthorized({ roles: ['STUDENT'] }), false);
   assert.strictEqual(isUserAuthorized({ roles: ['GUARDIAN'] }), false);
 });
+

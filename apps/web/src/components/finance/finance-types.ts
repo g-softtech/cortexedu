@@ -181,3 +181,4 @@ export function formatDate(dateString?: string | null): string {
     return String(dateString);
   }
 }
+

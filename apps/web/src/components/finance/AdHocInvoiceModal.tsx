@@ -136,6 +136,8 @@ export function AdHocInvoiceModal({
       setJustification('');
       setNotes('');
       setStudentSearch('');
+      setStudentList(initialStudents || []);
+      setStudentId('');
 
       if (academicYears.length > 0 && !academicYearId) {
         const curYear = academicYears.find((y) => y.isCurrent) || academicYears[0];
@@ -156,7 +158,7 @@ export function AdHocInvoiceModal({
         },
       ]);
     }
-  }, [isOpen, academicYears, defaultAccountId]);
+  }, [isOpen, academicYears, defaultAccountId, initialStudents]);
 
   // Sync available terms
   const availableTerms = useMemo(() => {
@@ -795,3 +797,4 @@ export function AdHocInvoiceModal({
     </div>
   );
 }
+

@@ -135,7 +135,9 @@ export default function FinanceInvoicesPage() {
         setAccounts(accRes.data || []);
         setFeeStructures(feesRes.data || []);
 
-        const stList = Array.isArray(studentsRes.data) ? studentsRes.data : studentsRes.data?.students || [];
+        const stList = Array.isArray(studentsRes.data)
+          ? studentsRes.data
+          : studentsRes.data?.items || studentsRes.data?.students || [];
         setInitialStudents(stList);
       } catch (err: any) {
         setError(err.message || 'Failed to initialize finance catalog metadata.');
@@ -203,7 +205,7 @@ export default function FinanceInvoicesPage() {
     if (!schoolId) return [];
     try {
       const res = await apiFetch<any>(`api/v1/students?schoolId=${schoolId}&search=${encodeURIComponent(query)}&limit=20`);
-      return Array.isArray(res.data) ? res.data : res.data?.students || [];
+      return Array.isArray(res.data) ? res.data : res.data?.items || res.data?.students || [];
     } catch {
       return [];
     }

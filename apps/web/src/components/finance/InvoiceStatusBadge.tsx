@@ -139,3 +139,4 @@ export function InvoiceStatusBadge({ status }: Props) {
       );
   }
 }
+

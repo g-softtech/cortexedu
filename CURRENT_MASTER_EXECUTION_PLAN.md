@@ -58,7 +58,7 @@
   - Stage 2 Phase 2B Final Two-Point Integrity Correction Checkpoint: `570fedb6df0a3e3579493a38bc164fc3a0105307` on branch `main` (77/77 Finance PASS, 211/211 Grand Unique PASS)
   - Stage 2 Phase 2B Precision Wording Clarification Checkpoint: `ad4b9ac93e1a89cba35ea39601d51a66e6dc8155` on branch `main`
   - Stage 2 Phase 2B Documentation Reference Checkpoint: `939f7d6a5416dfb75567a57c2cbe09c3d4f40f31` on branch `main`
-  - Stage 2 Phase 2B Formal Owner Acceptance & Closure Checkpoint: `15c22154483a91aaee82a0b41aa0812b9d0383a1` on branch `main` (Formal Owner Acceptance: 12 November 2026)
+  - Stage 2 Phase 2B Formal Owner Acceptance & Closure Checkpoint: `15c22156855691b73067f40823eeea2bac866cd9` on branch `main` (Formal Owner Acceptance: 12 November 2026)
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
@@ -4145,7 +4145,7 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - **Phase 2B Final Two-Point Integrity Correction Checkpoint:** `570fedb6df0a3e3579493a38bc164fc3a0105307`
 - **Phase 2B Precision Wording Clarification Checkpoint:** `ad4b9ac93e1a89cba35ea39601d51a66e6dc8155`
 - **Phase 2B Documentation Reference Checkpoint:** `939f7d6a5416dfb75567a57c2cbe09c3d4f40f31`
-- **Phase 2B Formal Acceptance & Closure Checkpoint:** `15c22154483a91aaee82a0b41aa0812b9d0383a1` on branch `main` (Owner Accepted: 12 November 2026)
+- **Phase 2B Formal Acceptance & Closure Checkpoint:** `15c22156855691b73067f40823eeea2bac866cd9` on branch `main` (Owner Accepted: 12 November 2026)
 - **Git Remote Status:** Zero remote configured (`git remote -v` empty; no push claimed; all history local on `main`).
 - **Working Tree State:** Tracked working tree clean; untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved.
 
@@ -4315,4 +4315,87 @@ All 14 visual screenshot files captured and persisted directly in artifact direc
 - **Production Build `@schoolos/api` (`tsc`):** **Exit Code 0**
 - **Environment Integrity:** `schoolos_v2_dev` frozen at 21 tables / 5 migrations; legacy application preserved on port 3000 (PID 16868); untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved; zero remote repository configured.
 - **Authorization Status:** Browser acceptance verification complete; awaiting formal Owner Acceptance decision. Strictly zero Phase 2D implementation undertaken.
+
+#### 5. Phase 2C Final Acceptance Gap Closure Verification Ledger (Targeted Directive Audit)
+
+- **Audit Date:** 12 November 2026
+- **Directive:** Targeted verification and closure of the 6 remaining owner acceptance evidence gaps.
+- **Test Script:** `scripts/execute-finance-stage2c-gap-closure.js`
+- **Result:** **31 / 31 Targeted Acceptance Tests PASSED (100%), ZERO FAILURES**
+- **Visual Evidence:** **15 High-Resolution Browser Screenshots Captured (`GAP_01` to `GAP_15`)**
+
+##### A. Detailed Gap Verification Scorecard (31/31 PASS)
+
+1. **Gap 1: Dark Mode Full Workspace Verification (8/8 PASS)**
+   - `GAP-1.1`: Dark mode workspace ledger view renders high-contrast theme, stat cards, tab toggles, and filters (`GAP_01_dark_mode_workspace_ledger.png`). **PASS**
+   - `GAP-1.2`: Dark mode billing wizard modal renders multi-step form controls, class/term selectors, and item preview (`GAP_02_dark_mode_billing_wizard_modal.png`). **PASS**
+   - `GAP-1.3`: Dark mode billing run details modal renders stat cards, telemetry progress bar, worker lease token, and logs (`GAP_03_dark_mode_billing_run_details_modal.png`). **PASS**
+   - `GAP-1.4`: Dark mode invoice details drawer renders slide-over, student badge, itemized breakdown table, and balanced GL journal entry (`GAP_04_dark_mode_invoice_details_drawer.png`). **PASS**
+   - `GAP-1.5`: Dark mode ad-hoc invoice modal renders student selector, dynamic multi-line item builder, revenue account dropdown, and grand total badge (`GAP_05_dark_mode_adhoc_invoice_modal.png`). **PASS**
+   - `GAP-1.6`: Dark mode void invoice modal renders danger header alert, 10-char validation counter, and audit reason textarea (`GAP_06_dark_mode_void_invoice_modal.png`). **PASS**
+   - `GAP-1.7`: Dark mode print preview modal renders high-contrast institutional paper sheet container and typography (`GAP_07_dark_mode_print_preview_modal.png`). **PASS**
+   - `GAP-1.8`: Dark mode status badge contrast verified across all lifecycle badges (`ISSUED`, `PAID`, `VOIDED`, `PARTIALLY_PAID`) (`GAP_08_dark_mode_status_badges_contrast.png`). **PASS**
+
+2. **Gap 2: Multi-Campus Isolation & API Tampering Protection (6/6 PASS)**
+   - `GAP-2.1`: Cross-campus invoice read by direct ID attempt by Annex Bursar targeting Main Campus invoice is rejected with `403 Forbidden` (`Access denied: You are not authorized to view invoices for another campus`). **PASS**
+   - `GAP-2.2`: Cross-campus billing run read by direct ID attempt by Annex Bursar targeting Main Campus billing run is rejected with `403 Forbidden` (`Access denied: You are not authorized to view runs for another campus`). **PASS**
+   - `GAP-2.3`: Cross-campus ad-hoc invoice creation attempt by Annex Bursar targeting Main Campus student is rejected with `403 Forbidden` (`Access denied: You are not authorized to bill students of another campus`). **PASS**
+   - `GAP-2.4`: Cross-campus invoice void attempt by Annex Bursar targeting Main Campus invoice is rejected with `403 Forbidden` (`Access denied: You cannot void an invoice for another campus`). **PASS**
+   - `GAP-2.5`: Cross-campus billing run creation attempt by Annex Bursar targeting Main Campus scope is rejected with `403 Forbidden` (`Access denied: You are not authorized to execute billing runs for another campus`). **PASS**
+   - `GAP-2.6`: Server-side campus-scoped ledger filtering returns 0 foreign campus records (0/1 foreign invoices leaked). **PASS**
+
+3. **Gap 3: Invoice Filtering & Pagination Dynamic Slicing (3/3 PASS)**
+   - `GAP-3.1`: Status filter `VOIDED` dynamically queries backend and renders exclusively voided invoice records with `Voided` badges (`GAP_09_invoice_filtering_status_voided.png`). **PASS**
+   - `GAP-3.2`: Campus filter `Annex Campus` isolates ledger view strictly to Annex Campus students (`Zainab Bello`, `INV-ANNX`), excluding Main Campus student records (`GAP_10_invoice_filtering_campus_isolation.png`). **PASS**
+   - `GAP-3.3`: Pagination navigation controls dynamically slice and paginate records with active page count indicators (`GAP_11_invoice_pagination_navigation.png`). **PASS**
+
+4. **Gap 4: Billing-Run Lifecycle, Failure Telemetry & Retry (2/2 PASS)**
+   - `GAP-4.1`: Partially failed billing run table row displays `Partially Failed` badge and `3 / 5` progress count; details modal displays student failure entries with error codes and retryable badges (`GAP_12_billing_run_partially_failed_telemetry.png`). **PASS**
+   - `GAP-4.2`: Retry execution on partially failed run acquires new worker lease via updated `acquireLease()` SQL query and returns `200 OK`. **PASS**
+
+5. **Gap 5: Void Protection for Paid and Partially Paid Invoices (5/5 PASS)**
+   - `GAP-5.1`: Fully paid invoice cleanly omits the "Void" action button in the ledger table rows. **PASS**
+   - `GAP-5.2`: Partially paid invoice void modal renders an explicit payment warning banner and keeps the "Confirm Void" button strictly disabled even when a valid > 10-character reason is supplied (`GAP_13_void_protection_paid_invoice_lockout.png`). **PASS**
+   - `GAP-5.3`: Direct API `POST /api/v1/finance/invoices/:id/void` on fully paid invoice is rejected with `400 Bad Request` (`CANNOT_VOID_PAID_INVOICE_REQUIRES_CREDIT_NOTE`). **PASS**
+   - `GAP-5.4`: Direct API `POST /api/v1/finance/invoices/:id/void` on partially paid invoice is rejected with `400 Bad Request` (`CANNOT_VOID_PAID_INVOICE_REQUIRES_CREDIT_NOTE`). **PASS**
+   - `GAP-5.5`: Database state invariance verified: PostgreSQL status remains strictly `PAID` and `PARTIALLY_PAID` respectively; zero ledger mutations. **PASS**
+
+6. **Gap 6: Role Permissions & Access Restrictions (7/7 PASS)**
+   - `GAP-6.1`: Student role browser session accessing `/dashboard/finance/invoices` renders the institutional "Finance Workspace Restricted" screen with zero financial data leakage (`GAP_14_role_permission_student_lockout.png`). **PASS**
+   - `GAP-6.2`: Guardian role browser session accessing `/dashboard/finance/invoices` renders the institutional "Finance Workspace Restricted" screen with zero financial data leakage (`GAP_15_role_permission_guardian_lockout.png`). **PASS**
+   - `GAP-6.3`: Student role direct API query to `/api/v1/finance/invoices` is rejected with `403 Forbidden`. **PASS**
+   - `GAP-6.4`: Guardian role direct API query to `/api/v1/finance/invoices` is rejected with `403 Forbidden`. **PASS**
+   - `GAP-6.5`: Teacher role direct API query to `/api/v1/finance/invoices` is rejected with `403 Forbidden`. **PASS**
+   - `GAP-6.6`: School Admin role direct API query to `/api/v1/finance/invoices` succeeds with `200 OK`. **PASS**
+   - `GAP-6.7`: Tenant Admin role direct API query to `/api/v1/finance/invoices` succeeds with `200 OK`. **PASS**
+
+##### B. In-Scope Defect Fix Applied During Gap Closure
+- **Worker Lease Re-Acquisition on Run Retry:**
+  - `apps/api/src/modules/finance/repositories/billing-runs.repository.ts`: Updated `acquireLease()` SQL `WHERE` clause to permit lease acquisition on `PARTIALLY_FAILED` and `FAILED` runs in addition to `PENDING` and stale `PROCESSING` runs:
+    ```sql
+    WHERE "id" = $3 AND (
+      "status" = 'PENDING'::"FinBillingRunStatus"
+      OR "status" = 'PARTIALLY_FAILED'::"FinBillingRunStatus"
+      OR "status" = 'FAILED'::"FinBillingRunStatus"
+      OR (
+        "status" = 'PROCESSING'::"FinBillingRunStatus"
+        AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" < clock_timestamp())
+      )
+    )
+    ```
+    This resolved the `409 ConflictException` on retry attempts for failed/partially failed runs while maintaining strict wall-clock lease fencing.
+
+##### C. Reconciled Grand Scorecard
+- **Automated Backend & Database Suites:** **77 / 77 PASS (100%)**
+- **Automated Frontend Web Suites:** **147 / 147 PASS (100%)**
+- **Grand Total Unique Automated Tests:** **224 / 224 PASS (100%), ZERO FAILURES**
+- **Acceptance Gap Verification Tests:** **31 / 31 PASS (100%), ZERO FAILURES**
+- **Full Acceptance Suite Browser Scenarios:** **27 / 27 PASS (100%), ZERO FAILURES**
+- **Visual Evidence Artifacts:** **29 Total Screenshots (14 Phase 2C + 15 Gap Closure)**
+- **Production Builds:** `@schoolos/web` Exit 0, `@schoolos/api` Exit 0
+- **Database Target:** `schoolos_v2_test` (63 tables, 26 migrations)
+- **Dev Database:** `schoolos_v2_dev` frozen at 21 tables / 5 migrations
+- **Legacy Port 3000:** Intact and running throughout
+- **Untracked File:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact
+- **Git Remote:** None configured; no push attempted
 

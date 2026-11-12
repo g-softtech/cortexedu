@@ -182,6 +182,8 @@ export class BillingRunsRepository {
       WHERE "id" = $3
         AND (
           "status" = 'PENDING'::"FinBillingRunStatus"
+          OR "status" = 'PARTIALLY_FAILED'::"FinBillingRunStatus"
+          OR "status" = 'FAILED'::"FinBillingRunStatus"
           OR (
             "status" = 'PROCESSING'::"FinBillingRunStatus"
             AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" < clock_timestamp())

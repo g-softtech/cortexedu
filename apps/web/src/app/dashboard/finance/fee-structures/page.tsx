@@ -24,6 +24,7 @@ import {
   Send,
   X,
   FileSpreadsheet,
+  FileText,
 } from 'lucide-react';
 
 interface FeeItem {
@@ -393,6 +394,15 @@ export default function FeeStructuresPage() {
 
         {/* Header Action Buttons */}
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button
+            id="btn-goto-invoicing-workspace"
+            onClick={() => router.push('/dashboard/finance/invoices')}
+            className="btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.15rem', border: '1px solid rgba(56, 189, 248, 0.4)', color: '#38BDF8' }}
+          >
+            <FileText size={16} />
+            <span>Invoicing & Billing</span>
+          </button>
           <button
             id="btn-clone-fee-structures"
             onClick={() => setShowCloneModal(true)}

@@ -28,6 +28,7 @@ import {
   Award,
   Calendar,
   CreditCard,
+  FileText,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -1314,16 +1315,27 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <button
-          id="nav-bursar-finance-btn"
-          onClick={() => router.push('/dashboard/finance/fee-structures')}
-          className="btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', background: 'linear-gradient(135deg, #D97706 0%, #B45309 100%)' }}
-        >
-          <CreditCard size={16} />
-          <span>Open Fee Catalog</span>
-          <ArrowRight size={16} />
-        </button>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button
+            id="nav-bursar-finance-btn"
+            onClick={() => router.push('/dashboard/finance/fee-structures')}
+            className="btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.15rem', borderColor: 'rgba(217, 119, 6, 0.4)', color: '#D2AD36' }}
+          >
+            <CreditCard size={16} />
+            <span>Fee Catalog</span>
+          </button>
+          <button
+            id="nav-bursar-invoicing-btn"
+            onClick={() => router.push('/dashboard/finance/invoices')}
+            className="btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', background: 'linear-gradient(135deg, #D97706 0%, #B45309 100%)' }}
+          >
+            <FileText size={16} />
+            <span>Invoicing & Billing</span>
+            <ArrowRight size={16} />
+          </button>
+        </div>
       </section>
       </>
       )}

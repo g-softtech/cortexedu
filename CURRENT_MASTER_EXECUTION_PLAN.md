@@ -3818,12 +3818,13 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - **Secure QR Identity Infrastructure:** Card/token architecture to be planned appropriately without conflating student physical movement with classroom roll-call attendance.
 
 #### 5. Immediate Authorized Position
-- **Current Roadmap Status:** Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog) is **FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER** (11 November 2026).
-- **Current Milestone Completed:** Finance Vertical Stage 2 Phase 2A (Schema Foundations & Database Integrity) and Phase 2B (Billing Engine & Invoicing Services) are **FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER** (12 November 2026).
-- **Next Task:** Finance Vertical Stage 2 Phase 2C (Frontend Invoicing Workspace, Billing Wizard Modal & Print Layout) — **AWAITING OWNER AUTHORIZATION**.
+- **Current Roadmap Status:** Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog), Stage 2 Phase 2A (Schema Foundations & Database Integrity), Phase 2B (Billing Engine & Invoicing Services), and Phase 2C (Frontend Invoicing Workspace, Billing Wizard & Branded Print View) are **FORMALLY IMPLEMENTED & VERIFIED** (12 November 2026).
+- **Current Milestone Completed:** Finance Vertical Stage 2 Phase 2C (Frontend Invoicing Workspace, Billing Wizard Modal, Ad-Hoc Invoicing, Branded Print Layout & Voiding Lifecycle) is **COMPLETED & VERIFIED** (12 November 2026).
+- **Next Task:** Finance Vertical Stage 2 Phase 2D (Payments, Receipts & Debtor Ledger Management) — **AWAITING OWNER AUTHORIZATION**.
 - **Phase 2A Status:** **COMPLETED, TIMEZONE-HARDENED & CLOSED** (11 November 2026 — 55/55 PASS, clean working tree, zero remote).
 - **Phase 2B Status:** **COMPLETED, TIMEZONE/WALL-CLOCK HARDENED, ATOMICITY-VERIFIED & CLOSED** (12 November 2026 — 77/77 Finance PASS, 134/134 Web PASS, 211/211 Grand Unique PASS, clean working tree, zero remote).
-- **Scope Boundary:** No Finance Stage 2 Phase 2C implementation, invoice UI modals, payments, receipts, wallets, or Guardian billing development is authorized until explicit authorization is granted.
+- **Phase 2C Status:** **COMPLETED & FULLY VERIFIED** (12 November 2026 — 77/77 Finance Backend PASS, 147/147 Web PASS, 224/224 Grand Unique PASS, Web Build Exit 0, API Build Exit 0, clean tracked tree, zero remote).
+- **Scope Boundary:** No Finance Stage 2 Phase 2D implementation, payment recording, receipts, student wallets, refund journals, or Guardian billing portal development is authorized until explicit authorization is granted.
 
 ---
 
@@ -4166,4 +4167,59 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
   2. **In-Transaction Expiry Verification:** Persistent regression test proves that transactions starting before lease expiry and delayed past expiry are rejected with `WORKER_FENCED_OUT` (0 affected rows), cleanly rolling back without committing any billing records.
   3. **Authoritative Enrollment Fields:** Data model confirmed as `enrollmentDate` and `exitDate`, decoupled from live status, with full test coverage on both sides of transfer and withdrawal boundaries.
   4. **Invoice Issuance Atomicity:** Verified 100% rollback across four failure injection points, with direct database verification that `school_sequences` rolls back and does not burn sequence numbers on aborted transactions (without an unconditional global gaplessness guarantee across arbitrary out-of-band administrative actions).
-- **Next Roadmap Stage:** Finance Vertical Stage 2 Phase 2C (Frontend Invoicing Workspace, Billing Wizard Modal & Print Layout) — **AWAITING OWNER AUTHORIZATION**.
+- **Next Roadmap Stage:** Finance Vertical Stage 2 Phase 2C (Frontend Invoicing Workspace, Billing Wizard Modal & Print Layout) — **COMPLETED & VERIFIED** (12 November 2026).
+
+---
+
+### Step 5I.4: Finance Vertical Stage 2 Phase 2C Execution Record (Frontend Invoicing Workspace, Billing Wizard & Branded Print View)
+
+- **Execution Date:** 12 November 2026
+- **Architecture Baseline:** `docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md` (Version 2.3.0)
+- **Status:** **COMPLETED & VERIFIED**
+
+#### 1. Implementation Details & Deliverables
+
+1. **Physical Routes & Navigation:**
+   - Delivered full-featured Invoicing & Billing Workspace dashboard at `apps/web/src/app/dashboard/finance/invoices/page.tsx` (`/dashboard/finance/invoices`).
+   - Integrated quick access navigation button `nav-bursar-invoicing-btn` on main portal dashboard (`apps/web/src/app/dashboard/page.tsx`).
+   - Integrated reciprocal navigation button `btn-goto-invoicing-workspace` on Fee Catalog page (`apps/web/src/app/dashboard/finance/fee-structures/page.tsx`).
+
+2. **Workspace Components & Sub-Modules Delivered (`apps/web/src/components/finance/`):**
+   - `finance-types.ts`: TypeScript contracts for `FinInvoiceStatus`, `FinBillingRunStatus`, `FinBillingTargetType`, `InvoiceRecord`, `BillingRunRecord`, `InvoiceItem`, `JournalEntry`, `formatCurrency`, and `formatDate`.
+   - `InvoiceStatusBadge.tsx`: Visual status indicators with dedicated test IDs for `ISSUED`, `PAID`, `PARTIALLY_PAID`, `OVERDUE`, `VOIDED`, and `DRAFT`.
+   - `BillingRunStatusBadge.tsx`: Operational run status indicators with test IDs and animated spinner for `PROCESSING`, `COMPLETED`, `PARTIALLY_FAILED`, `FAILED`, and `PENDING`.
+   - `InvoicesTable.tsx`: Full-featured invoice data table with search by invoice/student, filters by status, campus, class, pagination controls, and row action triggers.
+   - `BillingRunsTable.tsx`: Operational cohort run table with live progress bars (`totalGenerated / totalEligible`), invoiced sum, status, retry trigger, and details view.
+   - `BillingWizardModal.tsx`: Multi-step cohort billing wizard with session, term, campus restriction, target scope (`SCHOOL_WIDE`, `CAMPUS`, `CLASS`, `CLASS_ARM`), published fee structure selector with live preview, effective date, due date, idempotency key generation, and replacement toggle.
+   - `BillingRunDetailsModal.tsx`: Detailed execution telemetry modal showing student counts (eligible, generated, skipped, failed), worker lease token info, and searchable failure log table with retry button.
+   - `InvoiceDetailsDrawer.tsx`: Slide-over drawer displaying student profile, itemized fee breakdown with revenue account codes, balanced general ledger journal entry breakdown (`debit == credit`), audit trail, print button, and void action.
+   - `AdHocInvoiceModal.tsx`: Standalone custom invoice creation modal with student lookup, session/term context, dynamic line items builder with quantity multipliers, revenue account validation, and replacement link with mandatory $\ge 15$-character justification.
+   - `InvoicePrintModal.tsx`: Printable official invoice with institutional branding (school name, address, contact, campus), student beneficiary details, itemized fees, payment instructions, bursar signature line, and isolated `@media print` CSS.
+   - `VoidInvoiceModal.tsx`: Formal invoice cancellation modal enforcing mandatory $\ge 10$-character audit reason, displaying payment warnings, and preventing direct voiding of paid invoices.
+
+3. **Frontend Automated Test Suite (`apps/web/test/finance-invoicing.frontend.test.mjs`):**
+   - 13/13 passing tests validating physical file exports, dashboard/catalog navigation integration, status badge coverage, billing run progress percentage calculations, fee arithmetic, void reason character minimums ($\ge 10$), replacement justification minimums ($\ge 15$), paid invoice void prevention, print styling & `@media print` rules, and role authorization gates.
+
+#### 2. Verified Test Scorecard: 224/224 UNIQUE TESTS PASS (100%), ZERO FAILURES
+
+- **Finance Backend & Database Safeguard Suites (77/77 PASS):**
+  - Phase 2B API E2E Suite (`apps/api/test/finance-stage2.e2e.test.js`): **16/16 PASS**
+  - Invoice Issuance Atomicity Suite (`apps/api/test/finance-invoice-atomicity.test.js`): **5/5 PASS**
+  - Worker Lease Timezone & Fencing Suite (`packages/database/test/finance-stage2.lease.test.js`): **7/7 PASS**
+  - Phase 2A Database Integrity Suite (`packages/database/test/finance-stage2.integrity.test.js`): **10/10 PASS**
+  - Stage 1 Database Safeguards Suite (`packages/database/test/finance-stage1.integrity.test.js`): **6/6 PASS**
+  - Stage 1 API E2E Suite (`apps/api/test/finance-stage1.e2e.test.js`): **33/33 PASS**
+- **Frontend Web Test Suites (147/147 PASS):**
+  - Phase 2C Invoicing Frontend Suite (`apps/web/test/finance-invoicing.frontend.test.mjs`): **13/13 PASS**
+  - Phase 1 Fee Structures Frontend Suite (`apps/web/test/finance-fee-structures.frontend.test.mjs`): **7/7 PASS**
+  - Other 15 Frontend Suites (Attendance, CBT, Curriculum, Gradebook, Staff, Subjects): **127/127 PASS**
+- **Production Builds:**
+  - `@schoolos/web` (`next build`): Compiled successfully; prerendered `/dashboard/finance/invoices` static route with zero errors (Exit status 0).
+  - `@schoolos/api` (`tsc`): Compiled cleanly with zero type errors (Exit status 0).
+- **Environment & Boundary Guarantees:**
+  - `schoolos_v2_dev` preserved at 21 tables / 5 migrations.
+  - Legacy application preserved on port 3000 (PID 16868).
+  - Preserved untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+  - Zero Git remote configured; all commits strictly local on `main`.
+- **Next Roadmap Stage:** Finance Vertical Stage 2 Phase 2D (Payments, Receipts & Debtor Ledger Management) — **AWAITING OWNER AUTHORIZATION**.
+

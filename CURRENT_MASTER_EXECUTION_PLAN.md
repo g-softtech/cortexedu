@@ -1,4 +1,4 @@
-# SCHOOL OS V2 — MASTER EXECUTION PLAN
+﻿# SCHOOL OS V2 — MASTER EXECUTION PLAN
 
 ## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Next Major Phase: Finance Vertical Stage 2 (Billing & Cohort Invoicing Engine — awaiting separate authorization)
 
@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2B Implementation Checkpoint on branch `main` (15/15 E2E PASS, 70/70 total Finance PASS).
+- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2B Formal Acceptance & Closure Checkpoint on branch `main` (77/77 Finance PASS, 134/134 Web PASS, 211/211 Grand Unique PASS).
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -36,7 +36,7 @@
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
   - Combined Examination Implementation Checkpoint: `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
   - Combined Examination Acceptance Documentation Checkpoint: `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main` (Formal Owner Acceptance: 8 November 2026)
-- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2B Implementation Checkpoint on branch `main` (15/15 E2E PASS, 70/70 total Finance PASS).
+- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2B Formal Acceptance & Closure Checkpoint on branch `main` (77/77 Finance PASS, 134/134 Web PASS, 211/211 Grand Unique PASS).
 - **Git Remote Status:** No remote configured (`git remote -v` empty; no push claimed; all history tracked locally on `main`). Tracked working tree clean; unrelated untracked design document `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved intact.
 - **Key Finance Checkpoints:**
   - Base Architecture Blueprint Checkpoint: `170aa363ab33229bae6d68c6a5bb17ae07d45914` on branch `main`
@@ -54,6 +54,11 @@
   - Stage 2 Phase 2A Lease TIMESTAMPTZ Correction Checkpoint: `57561baa2f1408d3c38e7c518d7ac43d5cebf9e2` on branch `main`
   - Stage 2 Phase 2A Closure Documentation Checkpoint: `e3a717a66b83b45d8a2f7a62a9d8899da1f3e3da` on branch `main`
   - Stage 2 Phase 2B Implementation Checkpoint: `654f2327df3ea594f4a00063c2f1c042bbeef275` on branch `main` (15/15 E2E PASS, 70/70 total Finance PASS)
+  - Stage 2 Phase 2B Audit Reconciliation Checkpoint: `944407d57a922633036a14207908b98e1694f30d` on branch `main`
+  - Stage 2 Phase 2B Final Two-Point Integrity Correction Checkpoint: `570fedb6df0a3e3579493a38bc164fc3a0105307` on branch `main` (77/77 Finance PASS, 211/211 Grand Unique PASS)
+  - Stage 2 Phase 2B Precision Wording Clarification Checkpoint: `ad4b9ac93e1a89cba35ea39601d51a66e6dc8155` on branch `main`
+  - Stage 2 Phase 2B Documentation Reference Checkpoint: `939f7d6a5416dfb75567a57c2cbe09c3d4f40f31` on branch `main`
+  - Stage 2 Phase 2B Formal Owner Acceptance & Closure Checkpoint: `[PENDING_COMMIT_HASH]` on branch `main` (Formal Owner Acceptance: 12 November 2026)
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
@@ -3814,10 +3819,11 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 
 #### 5. Immediate Authorized Position
 - **Current Roadmap Status:** Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog) is **FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER** (11 November 2026).
-- **Current Milestone Completed:** Finance Vertical Stage 2 Planning Deliverables & Authoritative Design Contract (`docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md`) completed.
-- **Next Task:** Finance Vertical Stage 2 Phase 2B Implementation (Billing Engine & Invoicing Services) — **FORMALLY AUTHORIZED BY OWNER**.
-- **Phase 2A Status:** **COMPLETED, TIMEZONE-HARDENED & VERIFIED** (11 November 2026 — 55/55 PASS, clean working tree, zero remote).
-- **Scope Boundary:** No Finance Stage 2 implementation, schema migrations, invoice generation, payments, receipts, wallets, or Guardian billing development is authorized until explicit authorization is granted.
+- **Current Milestone Completed:** Finance Vertical Stage 2 Phase 2A (Schema Foundations & Database Integrity) and Phase 2B (Billing Engine & Invoicing Services) are **FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER** (12 November 2026).
+- **Next Task:** Finance Vertical Stage 2 Phase 2C (Frontend Invoicing Workspace, Billing Wizard Modal & Print Layout) — **AWAITING OWNER AUTHORIZATION**.
+- **Phase 2A Status:** **COMPLETED, TIMEZONE-HARDENED & CLOSED** (11 November 2026 — 55/55 PASS, clean working tree, zero remote).
+- **Phase 2B Status:** **COMPLETED, TIMEZONE/WALL-CLOCK HARDENED, ATOMICITY-VERIFIED & CLOSED** (12 November 2026 — 77/77 Finance PASS, 134/134 Web PASS, 211/211 Grand Unique PASS, clean working tree, zero remote).
+- **Scope Boundary:** No Finance Stage 2 Phase 2C implementation, invoice UI modals, payments, receipts, wallets, or Guardian billing development is authorized until explicit authorization is granted.
 
 ---
 
@@ -4023,8 +4029,9 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 ### Step 5I.4: Finance Vertical Stage 2 Phase 2B Implementation Record (Billing Engine & Invoicing Services)
 
 - **Implementation Date:** 11 November 2026
+- **Formal Acceptance Date:** 12 November 2026
 - **Authoritative Design Contract:** `docs/FINANCE_STAGE2_BILLING_DESIGN_CONTRACT.md` (Version 2.3.0)
-- **Status:** **PHASE 2B IMPLEMENTED & FULLY VERIFIED (15/15 E2E TESTS PASS, 70/70 TOTAL FINANCE TESTS PASS)**
+- **Status:** **PHASE 2B FORMALLY ACCEPTED AND CLOSED BY OWNER (12 November 2026) — 77/77 Finance Tests PASS, 134/134 Web Tests PASS, 211/211 Grand Unique Tests PASS, Production API Build Clean**
 - **Target Database:** `schoolos_v2_test` (`postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test?schema=public`)
 
 #### 1. Scope Implemented & Verified
@@ -4057,7 +4064,7 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
    - Preserves historical placement integrity across mid-term admissions, class transfers, and campus allocations without automated deletion or recreation.
 4. **Draft & Issued Invoice Lifecycle with Item Snapshotting (`InvoiceService` & `InvoicesRepository`):**
    - Respects database immutability trigger `trg_fin_invoice_item_immutability` by populating line items while invoice is in `DRAFT` status before transitioning to `ISSUED`.
-   - Sequential monotonic numbering (`INV-YYYY-XXXXXX`) allocated via `SequenceService`.
+   - Sequential monotonic numbering (`INV-YYYY-XXXXXX`) allocated via `SequenceService` on transactional table `school_sequences` with row-level locking (`ON CONFLICT DO UPDATE`). Failed transactions roll back their sequence allocation, preventing sequence number burning from aborted attempts (without an unconditional global gaplessness guarantee across arbitrary out-of-band administrative actions).
    - Compound referential integrity: Every line item references `[tenantId, schoolId, revenueAccountId] REFERENCES fin_accounts(tenantId, schoolId, id)`.
    - Snapshot preservation: Stores `revenueAccountCode`, `name`, `category`, `unitAmount`, and `subtotalAmount`.
 5. **Revenue Recognition & Balanced Double-Entry Postings:**
@@ -4136,5 +4143,27 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - **Phase 2B Audit Reconciliation Checkpoint:** `944407d57a922633036a14207908b98e1694f30d`
 - **Phase 2B Final Two-Point Integrity Correction Checkpoint:** `570fedb6df0a3e3579493a38bc164fc3a0105307`
 - **Phase 2B Precision Wording Clarification Checkpoint:** `ad4b9ac93e1a89cba35ea39601d51a66e6dc8155`
+- **Phase 2B Documentation Reference Checkpoint:** `939f7d6a5416dfb75567a57c2cbe09c3d4f40f31`
+- **Phase 2B Formal Acceptance & Closure Checkpoint:** `[PENDING_CLOSURE_COMMIT]` on branch `main` (Owner Accepted: 12 November 2026)
 - **Git Remote Status:** Zero remote configured (`git remote -v` empty; no push claimed; all history local on `main`).
 - **Working Tree State:** Tracked working tree clean; untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved.
+
+#### 5. Phase 2B Formal Closure & Acceptance Ledger
+- **Formal Acceptance Date:** 12 November 2026
+- **Acceptance Decision:** **PHASE 2B FORMALLY ACCEPTED AND CLOSED BY OWNER.**
+- **Verified Test Scorecard: 211/211 UNIQUE TESTS PASS (100%), ZERO FAILURES**
+  - Finance Domain Backend & DB Test Suite: **77/77 PASS**
+    - Phase 2B API E2E Suite (`apps/api/test/finance-stage2.e2e.test.js`): **16/16 PASS**
+    - Invoice Issuance Transaction Atomicity Suite (`apps/api/test/finance-invoice-atomicity.test.js`): **5/5 PASS**
+    - Worker Lease Timezone & In-Transaction Suite (`packages/database/test/finance-stage2.lease.test.js`): **7/7 PASS**
+    - Phase 2A Database Integrity Suite (`packages/database/test/finance-stage2.integrity.test.js`): **10/10 PASS**
+    - Stage 1 Database Safeguards Suite (`packages/database/test/finance-stage1.integrity.test.js`): **6/6 PASS**
+    - Stage 1 API E2E Suite (`apps/api/test/finance-stage1.e2e.test.js`): **33/33 PASS**
+  - Frontend Web Test Suite (Deduplicated): **134/134 PASS**
+- **Production Build:** `@schoolos/api` (`tsc`) compiled cleanly with exit code 0.
+- **Key Integrity Corrections Recorded:**
+  1. **Worker Lease Fencing Hardening:** PostgreSQL `clock_timestamp()` utilized across all lease lifecycle queries (`assertAndRenewLeaseInTransaction`, `acquireLease`), guaranteeing authentic wall-clock evaluation independent of transaction start times.
+  2. **In-Transaction Expiry Verification:** Persistent regression test proves that transactions starting before lease expiry and delayed past expiry are rejected with `WORKER_FENCED_OUT` (0 affected rows), cleanly rolling back without committing any billing records.
+  3. **Authoritative Enrollment Fields:** Data model confirmed as `enrollmentDate` and `exitDate`, decoupled from live status, with full test coverage on both sides of transfer and withdrawal boundaries.
+  4. **Invoice Issuance Atomicity:** Verified 100% rollback across four failure injection points, with direct database verification that `school_sequences` rolls back and does not burn sequence numbers on aborted transactions (without an unconditional global gaplessness guarantee across arbitrary out-of-band administrative actions).
+- **Next Roadmap Stage:** Finance Vertical Stage 2 Phase 2C (Frontend Invoicing Workspace, Billing Wizard Modal & Print Layout) — **AWAITING OWNER AUTHORIZATION**.

@@ -4135,5 +4135,6 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - **Phase 2B Implementation Checkpoint:** `654f2327df3ea594f4a00063c2f1c042bbeef275`
 - **Phase 2B Audit Reconciliation Checkpoint:** `944407d57a922633036a14207908b98e1694f30d`
 - **Phase 2B Final Two-Point Integrity Correction Checkpoint:** `570fedb6df0a3e3579493a38bc164fc3a0105307`
+- **Phase 2B Precision Wording Clarification Checkpoint:** `ad4b9ac93e1a89cba35ea39601d51a66e6dc8155`
 - **Git Remote Status:** Zero remote configured (`git remote -v` empty; no push claimed; all history local on `main`).
 - **Working Tree State:** Tracked working tree clean; untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved.

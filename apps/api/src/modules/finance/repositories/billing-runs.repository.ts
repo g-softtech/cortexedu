@@ -147,14 +147,14 @@ export class BillingRunsRepository {
     const affected = await tx.$executeRawUnsafe(
       `
       UPDATE "fin_billing_runs"
-      SET "heartbeatAt" = NOW(),
-          "leaseExpiresAt" = NOW() + INTERVAL '2 minutes',
+      SET "heartbeatAt" = clock_timestamp(),
+          "leaseExpiresAt" = clock_timestamp() + INTERVAL '2 minutes',
           "totalGenerated" = "totalGenerated" + 1,
-          "updatedAt" = NOW()
+          "updatedAt" = clock_timestamp()
       WHERE "id" = $1
         AND "workerToken" = $2
         AND "status" = 'PROCESSING'::"FinBillingRunStatus"
-        AND "leaseExpiresAt" > NOW();
+        AND "leaseExpiresAt" > clock_timestamp();
       `,
       runId,
       workerToken
@@ -174,17 +174,17 @@ export class BillingRunsRepository {
       `
       UPDATE "fin_billing_runs"
       SET "workerToken" = $1,
-          "leaseExpiresAt" = NOW() + ($2 || ' minutes')::INTERVAL,
-          "heartbeatAt" = NOW(),
+          "leaseExpiresAt" = clock_timestamp() + ($2 || ' minutes')::INTERVAL,
+          "heartbeatAt" = clock_timestamp(),
           "status" = 'PROCESSING'::"FinBillingRunStatus",
-          "startedAt" = COALESCE("startedAt", NOW()),
-          "updatedAt" = NOW()
+          "startedAt" = COALESCE("startedAt", clock_timestamp()),
+          "updatedAt" = clock_timestamp()
       WHERE "id" = $3
         AND (
           "status" = 'PENDING'::"FinBillingRunStatus"
           OR (
             "status" = 'PROCESSING'::"FinBillingRunStatus"
-            AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" < NOW())
+            AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" < clock_timestamp())
           )
         );
       `,

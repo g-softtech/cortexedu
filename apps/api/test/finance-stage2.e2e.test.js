@@ -853,13 +853,13 @@ async function runTests() {
       const staleAffected = await tx.$executeRawUnsafe(
         `
         UPDATE "fin_billing_runs"
-        SET "heartbeatAt" = NOW(),
-            "leaseExpiresAt" = NOW() + INTERVAL '2 minutes',
+        SET "heartbeatAt" = clock_timestamp(),
+            "leaseExpiresAt" = clock_timestamp() + INTERVAL '2 minutes',
             "totalGenerated" = "totalGenerated" + 1
         WHERE "id" = $1
           AND "workerToken" = $2
           AND "status" = 'PROCESSING'::"FinBillingRunStatus"
-          AND "leaseExpiresAt" > NOW();
+          AND "leaseExpiresAt" > clock_timestamp();
         `,
         testRun.id,
         'STALE-WORKER-TOKEN-REVOKED'
@@ -876,13 +876,13 @@ async function runTests() {
       const expiredAffected = await tx.$executeRawUnsafe(
         `
         UPDATE "fin_billing_runs"
-        SET "heartbeatAt" = NOW(),
-            "leaseExpiresAt" = NOW() + INTERVAL '2 minutes',
+        SET "heartbeatAt" = clock_timestamp(),
+            "leaseExpiresAt" = clock_timestamp() + INTERVAL '2 minutes',
             "totalGenerated" = "totalGenerated" + 1
         WHERE "id" = $1
           AND "workerToken" = $2
           AND "status" = 'PROCESSING'::"FinBillingRunStatus"
-          AND "leaseExpiresAt" > NOW();
+          AND "leaseExpiresAt" > clock_timestamp();
         `,
         testRun.id,
         'AUTHORITATIVE-WORKER-TOKEN-1'
@@ -1154,6 +1154,194 @@ async function runTests() {
   }
 
   // =========================================================================
+  // SCENARIO 16: Enrollment Effective-Date Boundary Precision
+  // (Transfer & Withdrawal on both sides of effectiveDate boundary)
+  // =========================================================================
+  try {
+    const boundaryEffectiveDate = new Date('2026-10-01T00:00:00.000Z');
+
+    // 1. Student Withdrawn BEFORE boundary (exitDate 2026-09-25 <= 2026-10-01)
+    const stuWthBefore = await prisma.student.create({
+      data: {
+        tenantId,
+        schoolId,
+        studentNumber: `STU-WB-${Date.now()}`,
+        firstName: 'BoundaryWth',
+        lastName: 'Before',
+        currentCampusId: campusAId,
+        status: 'WITHDRAWN',
+      },
+    });
+    await prisma.studentEnrollment.create({
+      data: {
+        tenantId,
+        schoolId,
+        studentId: stuWthBefore.id,
+        academicYearId,
+        classId: classAId,
+        campusId: campusAId,
+        enrollmentDate: new Date('2026-09-01'),
+        exitDate: new Date('2026-09-25'),
+        exitReason: 'Early relocation',
+        status: 'WITHDRAWN',
+      },
+    });
+
+    // 2. Student Withdrawn AFTER boundary (exitDate 2026-10-10 > 2026-10-01)
+    const stuWthAfter = await prisma.student.create({
+      data: {
+        tenantId,
+        schoolId,
+        studentNumber: `STU-WA-${Date.now()}`,
+        firstName: 'BoundaryWth',
+        lastName: 'After',
+        currentCampusId: campusAId,
+        status: 'WITHDRAWN',
+      },
+    });
+    await prisma.studentEnrollment.create({
+      data: {
+        tenantId,
+        schoolId,
+        studentId: stuWthAfter.id,
+        academicYearId,
+        classId: classAId,
+        campusId: campusAId,
+        enrollmentDate: new Date('2026-09-01'),
+        exitDate: new Date('2026-10-10'),
+        exitReason: 'October relocation',
+        status: 'WITHDRAWN',
+      },
+    });
+
+    // 3. Student Transferred BEFORE boundary: Class A to Class B on 2026-09-20
+    const stuTrnBefore = await prisma.student.create({
+      data: {
+        tenantId,
+        schoolId,
+        studentNumber: `STU-TB-${Date.now()}`,
+        firstName: 'BoundaryTrn',
+        lastName: 'Before',
+        currentCampusId: campusAId,
+        status: 'ACTIVE',
+      },
+    });
+    await prisma.studentEnrollment.create({
+      data: {
+        tenantId,
+        schoolId,
+        studentId: stuTrnBefore.id,
+        academicYearId,
+        classId: classAId,
+        campusId: campusAId,
+        enrollmentDate: new Date('2026-09-01'),
+        exitDate: new Date('2026-09-20'),
+        exitReason: 'Transferred to Class B early',
+        status: 'TRANSFERRED',
+      },
+    });
+    await prisma.studentEnrollment.create({
+      data: {
+        tenantId,
+        schoolId,
+        studentId: stuTrnBefore.id,
+        academicYearId,
+        classId: classBId,
+        campusId: campusAId,
+        enrollmentDate: new Date('2026-09-20'),
+        status: 'ACTIVE',
+      },
+    });
+
+    // 4. Student Transferred AFTER boundary: Class A to Class B on 2026-10-15
+    const stuTrnAfter = await prisma.student.create({
+      data: {
+        tenantId,
+        schoolId,
+        studentNumber: `STU-TA-${Date.now()}`,
+        firstName: 'BoundaryTrn',
+        lastName: 'After',
+        currentCampusId: campusAId,
+        status: 'ACTIVE',
+      },
+    });
+    await prisma.studentEnrollment.create({
+      data: {
+        tenantId,
+        schoolId,
+        studentId: stuTrnAfter.id,
+        academicYearId,
+        classId: classAId,
+        campusId: campusAId,
+        enrollmentDate: new Date('2026-09-01'),
+        exitDate: new Date('2026-10-15'),
+        exitReason: 'Transferred to Class B mid-term',
+        status: 'TRANSFERRED',
+      },
+    });
+    await prisma.studentEnrollment.create({
+      data: {
+        tenantId,
+        schoolId,
+        studentId: stuTrnAfter.id,
+        academicYearId,
+        classId: classBId,
+        campusId: campusAId,
+        enrollmentDate: new Date('2026-10-15'),
+        status: 'ACTIVE',
+      },
+    });
+
+    // Query Class A cohort on boundaryEffectiveDate (2026-10-01)
+    const classAEnrollments = await prisma.studentEnrollment.findMany({
+      where: {
+        tenantId,
+        schoolId,
+        academicYearId,
+        classId: classAId,
+        enrollmentDate: { lte: boundaryEffectiveDate },
+        OR: [
+          { exitDate: null },
+          { exitDate: { gt: boundaryEffectiveDate } },
+        ],
+      },
+      select: { studentId: true },
+    });
+    const classAStudentIds = new Set(classAEnrollments.map((e) => e.studentId));
+
+    // Assert Class A boundary evaluations
+    assert.strictEqual(classAStudentIds.has(stuWthBefore.id), false, 'Withdrawn before boundary must NOT be eligible in Class A');
+    assert.strictEqual(classAStudentIds.has(stuWthAfter.id), true, 'Withdrawn after boundary MUST be eligible in Class A');
+    assert.strictEqual(classAStudentIds.has(stuTrnBefore.id), false, 'Transferred before boundary must NOT be eligible in Class A');
+    assert.strictEqual(classAStudentIds.has(stuTrnAfter.id), true, 'Transferred after boundary MUST be eligible in Class A');
+
+    // Query Class B cohort on boundaryEffectiveDate (2026-10-01)
+    const classBEnrollments = await prisma.studentEnrollment.findMany({
+      where: {
+        tenantId,
+        schoolId,
+        academicYearId,
+        classId: classBId,
+        enrollmentDate: { lte: boundaryEffectiveDate },
+        OR: [
+          { exitDate: null },
+          { exitDate: { gt: boundaryEffectiveDate } },
+        ],
+      },
+      select: { studentId: true },
+    });
+    const classBStudentIds = new Set(classBEnrollments.map((e) => e.studentId));
+
+    // Assert Class B boundary evaluations
+    assert.strictEqual(classBStudentIds.has(stuTrnBefore.id), true, 'Transferred to Class B before boundary MUST be eligible in Class B');
+    assert.strictEqual(classBStudentIds.has(stuTrnAfter.id), false, 'Transferred to Class B after boundary must NOT be eligible in Class B');
+
+    recordPass('Scenario 16: Enrollment Effective-Date Boundary Precision (Transfer & withdrawal verified on both sides of effectiveDate)');
+  } catch (err) {
+    recordFail('Scenario 16: Enrollment Effective-Date Boundary Precision', err);
+  }
+
+  // =========================================================================
   // TEARDOWN
   // =========================================================================
   console.log('\n[TEARDOWN] Cleaning up test fixtures...');
@@ -1173,8 +1361,8 @@ async function runTests() {
 
   console.log('====================================================');
   console.log(`FINANCE STAGE 2 PHASE 2B TEST RESULTS:`);
-  console.log(`  PASSED: ${passedTests} / 15`);
-  console.log(`  FAILED: ${failedTests} / 15`);
+  console.log(`  PASSED: ${passedTests} / 16`);
+  console.log(`  FAILED: ${failedTests} / 16`);
   console.log('====================================================\n');
 
   if (failedTests > 0) {

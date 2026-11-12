@@ -180,15 +180,15 @@ describe('Finance Stage 2 — Worker Lease TIMESTAMPTZ & Timezone Invariance Tes
       },
     });
 
-    // Execute atomic heartbeat & lease renewal using pure TIMESTAMPTZ expressions
+    // Execute atomic heartbeat & lease renewal using pure TIMESTAMPTZ expressions and clock_timestamp()
     const rowsUpdated = await prisma.$executeRaw`
       UPDATE "fin_billing_runs"
-      SET "heartbeatAt" = NOW(),
-          "leaseExpiresAt" = NOW() + INTERVAL '45 seconds'
+      SET "heartbeatAt" = clock_timestamp(),
+          "leaseExpiresAt" = clock_timestamp() + INTERVAL '45 seconds'
       WHERE "id" = ${run.id}
         AND "workerToken" = ${workerToken}
         AND "status" = 'PROCESSING'::"FinBillingRunStatus"
-        AND "leaseExpiresAt" > NOW();
+        AND "leaseExpiresAt" > clock_timestamp();
     `;
     assert.equal(rowsUpdated, 1, 'Heartbeat renewal must succeed on unexpired lease');
 
@@ -266,15 +266,15 @@ describe('Finance Stage 2 — Worker Lease TIMESTAMPTZ & Timezone Invariance Tes
       },
     });
 
-    // Worker attempts in-transaction renewal/fencing check
+    // Worker attempts in-transaction renewal/fencing check with clock_timestamp()
     const rowsUpdated = await prisma.$executeRaw`
       UPDATE "fin_billing_runs"
-      SET "heartbeatAt" = NOW(),
-          "leaseExpiresAt" = NOW() + INTERVAL '30 seconds'
+      SET "heartbeatAt" = clock_timestamp(),
+          "leaseExpiresAt" = clock_timestamp() + INTERVAL '30 seconds'
       WHERE "id" = ${run.id}
         AND "workerToken" = ${workerToken}
         AND "status" = 'PROCESSING'::"FinBillingRunStatus"
-        AND "leaseExpiresAt" > NOW();
+        AND "leaseExpiresAt" > clock_timestamp();
     `;
 
     assert.equal(rowsUpdated, 0, 'Fencing assertion on expired lease must affect 0 rows');
@@ -382,12 +382,12 @@ describe('Finance Stage 2 — Worker Lease TIMESTAMPTZ & Timezone Invariance Tes
         // Step 1: Worker A attempts in-transaction lease affirmation
         const fencedRows = await tx.$executeRaw`
           UPDATE "fin_billing_runs"
-          SET "heartbeatAt" = NOW(),
-              "leaseExpiresAt" = NOW() + INTERVAL '30 seconds'
+          SET "heartbeatAt" = clock_timestamp(),
+              "leaseExpiresAt" = clock_timestamp() + INTERVAL '30 seconds'
           WHERE "id" = ${run.id}
             AND "workerToken" = ${workerTokenA}
             AND "status" = 'PROCESSING'::"FinBillingRunStatus"
-            AND "leaseExpiresAt" > NOW();
+            AND "leaseExpiresAt" > clock_timestamp();
         `;
 
         if (fencedRows === 0) {
@@ -426,5 +426,101 @@ describe('Finance Stage 2 — Worker Lease TIMESTAMPTZ & Timezone Invariance Tes
       where: { invoiceNumber: invNumber },
     });
     assert.equal(committedInvoice, null, 'Zero orphan invoices committed by stale worker');
+  });
+
+  // -------------------------------------------------------------
+  // TEST 7: Lease expires during open transaction - clock_timestamp() rejects assertion and rolls back all writes
+  // -------------------------------------------------------------
+  test('7. Lease expires during open transaction: clock_timestamp() rejects assertion and rolls back all writes', async () => {
+    await prisma.$executeRawUnsafe(`SET TIME ZONE 'CET'`);
+    const workerToken = crypto.randomUUID();
+
+    // 1. Create run with a short 800ms lease
+    const run = await prisma.finBillingRun.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school.id,
+        academicYearId: academicYear.id,
+        termId: academicTerm.id,
+        feeStructureId: feeStructure.id,
+        targetType: FinBillingTargetType.CLASS,
+        targetScopeId: 'SCOPE-OPEN-TX-EXPIRE',
+        runNumber: `RUN-OTX-${Date.now()}`,
+        status: FinBillingRunStatus.PROCESSING,
+        workerToken,
+        leaseExpiresAt: new Date(Date.now() + 800), // Valid for 800ms
+        executedById: 'worker',
+      },
+    });
+
+    let transactionAborted = false;
+    const invNumber = `INV-OTX-EXPIRE-${Date.now()}`;
+
+    // 2. Open transaction while lease is STILL VALID
+    try {
+      await prisma.$transaction(async (tx) => {
+        // Step A: Transaction is now open. Confirm that at transaction start, lease is valid.
+        const startCheck = await tx.$queryRaw`
+          SELECT 
+            ("leaseExpiresAt" > NOW()) as now_valid,
+            ("leaseExpiresAt" > clock_timestamp()) as clock_valid
+          FROM "fin_billing_runs" WHERE "id" = ${run.id};
+        `;
+        assert.equal(startCheck[0].now_valid, true, 'Lease was valid at transaction start via NOW()');
+        assert.equal(startCheck[0].clock_valid, true, 'Lease was valid at transaction start via clock_timestamp()');
+
+        // Step B: Wait for 1100ms inside the open transaction so lease expires in wall-clock time
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+
+        // Step C: Execute fencing assertion using clock_timestamp()
+        // If it used NOW(), it would falsely pass because NOW() is transaction start time!
+        const fencedRows = await tx.$executeRaw`
+          UPDATE "fin_billing_runs"
+          SET "heartbeatAt" = clock_timestamp(),
+              "leaseExpiresAt" = clock_timestamp() + INTERVAL '30 seconds',
+              "totalGenerated" = "totalGenerated" + 1,
+              "updatedAt" = clock_timestamp()
+          WHERE "id" = ${run.id}
+            AND "workerToken" = ${workerToken}
+            AND "status" = 'PROCESSING'::"FinBillingRunStatus"
+            AND "leaseExpiresAt" > clock_timestamp();
+        `;
+
+        if (fencedRows === 0) {
+          throw new Error('WORKER_FENCED_OUT: Lease expired during long transaction');
+        }
+
+        // Step D: Write an invoice (should NEVER be reached)
+        await tx.finInvoice.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            studentId: student.id,
+            academicYearId: academicYear.id,
+            termId: academicTerm.id,
+            invoiceNumber: invNumber,
+            dueDate: new Date('2026-11-30'),
+            subtotalAmount: 15000,
+            totalAmount: 15000,
+            balanceRemaining: 15000,
+            createdById: 'worker',
+          },
+        });
+      }, { timeout: 10000 });
+    } catch (err) {
+      if (err.message.includes('WORKER_FENCED_OUT')) {
+        transactionAborted = true;
+      } else {
+        throw err;
+      }
+    }
+
+    assert.equal(transactionAborted, true, 'Transaction must be aborted due to WORKER_FENCED_OUT');
+
+    // 3. Verify zero invoices, line items, or journal entries committed
+    const committedInvoice = await prisma.finInvoice.findFirst({
+      where: { invoiceNumber: invNumber },
+    });
+    assert.equal(committedInvoice, null, 'Zero orphan invoices committed after wall-clock expiry during transaction');
   });
 });

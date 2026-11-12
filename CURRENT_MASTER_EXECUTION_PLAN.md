@@ -4078,8 +4078,8 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
    - Campus-restricted Bursars denied access to foreign campus operations (HTTP 403 Forbidden).
 
 #### 2. Reconciled Automated Test Verification Scorecard & Deduplication
-- **Backend & Database Test Suite (Finance Domain): 70/70 TESTS PASS (100% PASS, ZERO REGRESSIONS)**
-  - Stage 2 Phase 2B API E2E Suite (`apps/api/test/finance-stage2.e2e.test.js`): **15/15 PASS**
+- **Backend & Database Test Suite (Finance Domain): 77/77 TESTS PASS (100% PASS, ZERO REGRESSIONS)**
+  - Stage 2 Phase 2B API E2E Suite (`apps/api/test/finance-stage2.e2e.test.js`): **16/16 PASS**
     1. Sequential Numbering (`INV-YYYY-XXXXXX`): **PASS**
     2. Revenue Recognition Policy (Debit 1200, Credit 2030 Deferred Tuition & 4020 Levy): **PASS**
     3. Duplicate Run Protection (Re-running cohort skips all billed students): **PASS**
@@ -4087,7 +4087,7 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
     5. Mid-Term Admission (Incremental billing invoices only newly admitted student): **PASS**
     6. Class Transfer Continuity (Transfer preserves historical Class A invoices without alteration): **PASS**
     7. Historical Eligibility Decoupled (Withdrawn student billed based on valid historical date interval): **PASS**
-    8. In-Transaction Worker Fencing (Stale/expired worker lease update returns 0 rows): **PASS**
+    8. In-Transaction Worker Fencing (Stale/expired worker lease update returns 0 rows via `clock_timestamp()`): **PASS**
     9. Concurrency-Safe Tuition Replacement (Simultaneous replacement attempts resolve to exactly one 201 and one 409): **PASS**
     10. Ad-Hoc Unvetted Tuition Rejection (Unlinked ad-hoc TUITION rejected with 400): **PASS**
     11. Ad-Hoc Revenue Account Guard (Using Asset or Expense account rejected with 400): **PASS**
@@ -4095,13 +4095,21 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
     13. Paid Invoice Void Lock (Voiding paid invoice rejected with 400): **PASS**
     14. Multi-Campus Boundary (Campus A bursar cannot bill Campus B): **PASS**
     15. Teacher RBAC Lockout (Teacher role strictly forbidden from financial operations): **PASS**
-  - Stage 2 Worker Lease Timezone Invariance Suite (`packages/database/test/finance-stage2.lease.test.js`): **6/6 PASS**
+    16. Enrollment Effective-Date Boundary Precision (Transfer & withdrawal verified on both sides of effectiveDate): **PASS**
+  - Stage 2 Invoice Issuance Transaction Atomicity Suite (`apps/api/test/finance-invoice-atomicity.test.js`): **5/5 PASS**
+    1. Fault injected AFTER_INVOICE_CREATE: rolls back invoice record and sequence counter: **PASS**
+    2. Fault injected AFTER_ITEMS_CREATE: rolls back items, invoice, and sequence counter: **PASS**
+    3. Fault injected AFTER_JOURNAL_CREATE: rolls back journal, journal lines, items, and invoice: **PASS**
+    4. Fault injected BEFORE_COMMIT: full rollback leaves zero partial or orphan records: **PASS**
+    5. Clean execution succeeds atomically: commits invoice, items, journal, and advances sequence by 1: **PASS**
+  - Stage 2 Worker Lease Timezone & In-Transaction Invariance Suite (`packages/database/test/finance-stage2.lease.test.js`): **7/7 PASS**
+    - Includes persistent Test 7: Lease expires during open transaction, `clock_timestamp()` rejects assertion, rolls back all writes with 0 orphan records.
   - Stage 2 Phase 2A Database Integrity Suite (`packages/database/test/finance-stage2.integrity.test.js`): **10/10 PASS**
   - Stage 1 DB Safeguards Suite (`packages/database/test/finance-stage1.integrity.test.js`): **6/6 PASS**
   - Stage 1 API E2E Suite (`apps/api/test/finance-stage1.e2e.test.js`): **33/33 PASS**
 - **Frontend Web Test Suite (Deduplicated): 134/134 PASS (100% PASS)**
   - Note on Subsets/Overlaps: `apps/web/test/finance-fee-structures.frontend.test.mjs` contains **7 tests** and is a direct subset of the 16 frontend test files comprising the 134 total frontend assertions. Running both yields 141 executions, but deduplicates to **134 unique frontend tests**.
-- **Grand Repository Total Deduplicated Tests:** **204/204 UNIQUE TESTS PASS (70 Finance backend/DB + 134 Web frontend)**.
+- **Grand Repository Total Deduplicated Tests:** **211/211 UNIQUE TESTS PASS (77 Finance backend/DB + 134 Web frontend)**.
 - **Production Compilation:**
   - `@schoolos/api` (`tsc`): Clean build, exit code 0.
 
@@ -4124,6 +4132,7 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - **Phase 2A Lease TIMESTAMPTZ Hardening Checkpoint:** `57561baa2f1408d3c38e7c518d7ac43d5cebf9e2`
 - **Phase 2A Formal Closure Checkpoint:** `e3a717a66b83b45d8a2f7a62a9d8899da1f3e3da`
 - **Phase 2B Implementation Checkpoint:** `654f2327df3ea594f4a00063c2f1c042bbeef275`
-- **Phase 2B Audit & Master Plan Checkpoint:** `89e327a3c3067643f80c656fe698dca5f9172e27`
+- **Phase 2B Audit Reconciliation Checkpoint:** `944407d57a922633036a14207908b98e1694f30d`
+- **Phase 2B Final Two-Point Integrity Correction Checkpoint:** (Tracked on `main`)
 - **Git Remote Status:** Zero remote configured (`git remote -v` empty; no push claimed; all history local on `main`).
 - **Working Tree State:** Tracked working tree clean; untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved.

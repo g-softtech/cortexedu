@@ -279,6 +279,49 @@ enum FinInvoiceStatus {
   VOIDED
 }
 
+enum FinPaymentChannel {
+  CASH
+  BANK_TRANSFER
+  POS
+  ONLINE_GATEWAY
+}
+
+enum FinPaymentSettlementStatus {
+  INITIATED
+  PENDING_CLEARANCE
+  CONFIRMED
+  FAILED
+  CANCELLED
+}
+
+enum FinPaymentVerificationMethod {
+  CASHIER_VERIFIED
+  BURSAR_CLEARED
+  POS_SETTLED
+  GATEWAY_SETTLED
+}
+
+enum FinPaymentReconciliationStatus {
+  UNRECONCILED
+  RECONCILED
+  DISCREPANCY_FLAGGED
+}
+
+enum FinRefundStatus {
+  REQUESTED
+  APPROVED
+  DISBURSED
+  FAILED
+  REJECTED
+}
+
+enum FinCreditNoteStatus {
+  DRAFT
+  ISSUED
+  APPLIED
+  VOIDED
+}
+
 // -------------------------------------------------------------
 // IDENTITY & ACCOUNTS
 // -------------------------------------------------------------
@@ -378,6 +421,11 @@ model Tenant {
   finInvoices               FinInvoice[]
   finInvoiceItems           FinInvoiceItem[]
   finInvoiceAuditLogs       FinInvoiceAuditLog[]
+  finPayments               FinPayment[]
+  finPaymentAllocations     FinPaymentAllocation[]
+  finPaymentReceipts        FinPaymentReceipt[]
+  finRefunds                FinRefund[]
+  finCreditNotes            FinCreditNote[]
 
   @@index([slug])
   @@index([status])
@@ -442,6 +490,11 @@ model School {
   finInvoices               FinInvoice[]
   finInvoiceItems           FinInvoiceItem[]
   finInvoiceAuditLogs       FinInvoiceAuditLog[]
+  finPayments               FinPayment[]
+  finPaymentAllocations     FinPaymentAllocation[]
+  finPaymentReceipts        FinPaymentReceipt[]
+  finRefunds                FinRefund[]
+  finCreditNotes            FinCreditNote[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -473,6 +526,10 @@ model Campus {
   finFeeStructures       FinFeeStructure[]
   finBillingRuns         FinBillingRun[]
   finInvoices            FinInvoice[]
+  finPayments            FinPayment[]
+  finPaymentReceipts     FinPaymentReceipt[]
+  finRefunds             FinRefund[]
+  finCreditNotes         FinCreditNote[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -828,6 +885,8 @@ model Student {
   attendanceRecords  AttendanceRecord[]
   attendanceReportCardSnapshots AttendanceReportCardSnapshot[]
   invoices           FinInvoice[]
+  finPayments        FinPayment[]
+  finCreditNotes     FinCreditNote[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -2053,8 +2112,9 @@ model FinAccount {
   tenant         Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school         School                @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   journalLines   FinJournalLine[]
-  targetFeeItems FinFeeStructureItem[]
-  invoiceItems   FinInvoiceItem[]
+  targetFeeItems    FinFeeStructureItem[]
+  invoiceItems      FinInvoiceItem[]
+  depositedPayments FinPayment[]          @relation("DepositedPayments")
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -2118,6 +2178,9 @@ model FinJournalEntry {
   period            FinAccountingPeriod  @relation(fields: [tenantId, schoolId, periodId], references: [tenantId, schoolId, id], onDelete: Restrict)
   lines             FinJournalLine[]
   invoices          FinInvoice[]
+  finPayments       FinPayment[]         @relation("PaymentJournalEntry")
+  finRefunds        FinRefund[]          @relation("RefundJournalEntry")
+  finCreditNotes    FinCreditNote[]      @relation("CreditNoteJournalEntry")
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, entryNumber])
@@ -2323,6 +2386,9 @@ model FinInvoice {
   replacementOf     FinInvoice[]         @relation("InvoiceReplacements")
   items             FinInvoiceItem[]
   auditLogs         FinInvoiceAuditLog[]
+  allocations       FinPaymentAllocation[]
+  refunds           FinRefund[]
+  creditNotes       FinCreditNote[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, invoiceNumber])
@@ -2382,4 +2448,194 @@ model FinInvoiceAuditLog {
   @@index([tenantId, schoolId])
   @@index([invoiceId])
   @@map("fin_invoice_audit_logs")
+}
+
+// -------------------------------------------------------------
+// FINANCE: PAYMENTS, RECEIPTS & SETTLEMENTS (Phase 2D.1)
+// -------------------------------------------------------------
+
+model FinPayment {
+  id                   String                          @id @default(uuid())
+  tenantId             String
+  schoolId             String
+  campusId             String?
+  studentId            String
+  paymentNumber        String                          // e.g. "PMT-2026-000001"
+  channel              FinPaymentChannel
+  settlementStatus     FinPaymentSettlementStatus      @default(INITIATED)
+  verificationMethod   FinPaymentVerificationMethod?
+  reconciliationStatus FinPaymentReconciliationStatus  @default(UNRECONCILED)
+  amount               Decimal                         @db.Decimal(12, 2)
+  allocatedAmount      Decimal                         @default(0) @db.Decimal(12, 2)
+  unallocatedAmount    Decimal                         @default(0) @db.Decimal(12, 2)
+  refundedAmount       Decimal                         @default(0) @db.Decimal(12, 2)
+  currency             String                          @default("NGN")
+  depositedAccountId   String
+  journalEntryId       String?
+  transactionReference String?
+  idempotencyKey       String?
+  payerName            String
+  payerPhone           String?
+  payerEmail           String?
+  payerRelationship    String?
+  paymentDate          DateTime                        @default(now())
+  confirmedAt          DateTime?
+  confirmedById        String?
+  reconciledAt         DateTime?
+  reconciledById       String?
+  reconciliationNotes  String?
+  notes                String?
+  receivedById         String
+  createdAt            DateTime                        @default(now())
+  updatedAt            DateTime                        @updatedAt
+
+  tenant           Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school           School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus           Campus?                @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  student          Student                @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  depositedAccount FinAccount             @relation("DepositedPayments", fields: [tenantId, schoolId, depositedAccountId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  journalEntry     FinJournalEntry?       @relation("PaymentJournalEntry", fields: [tenantId, schoolId, journalEntryId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  allocations      FinPaymentAllocation[]
+  receipts         FinPaymentReceipt[]
+  refunds          FinRefund[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, paymentNumber])
+  @@unique([schoolId, idempotencyKey])
+  @@index([tenantId, schoolId])
+  @@index([studentId])
+  @@index([channel])
+  @@index([settlementStatus])
+  @@index([reconciliationStatus])
+  @@index([paymentDate])
+  @@map("fin_payments")
+}
+
+model FinPaymentAllocation {
+  id              String   @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  paymentId       String
+  invoiceId       String
+  allocatedAmount Decimal  @db.Decimal(12, 2)
+  allocatedAt     DateTime @default(now())
+  allocatedById   String
+  notes           String?
+  createdAt       DateTime @default(now())
+
+  tenant  Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school  School     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  payment FinPayment @relation(fields: [tenantId, schoolId, paymentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  invoice FinInvoice @relation(fields: [tenantId, schoolId, invoiceId], references: [tenantId, schoolId, id], onDelete: Restrict)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId, schoolId])
+  @@index([paymentId])
+  @@index([invoiceId])
+  @@map("fin_payment_allocations")
+}
+
+model FinPaymentReceipt {
+  id            String   @id @default(uuid())
+  tenantId      String
+  schoolId      String
+  campusId      String?
+  paymentId     String
+  receiptNumber String   // e.g. "REC-2026-000001"
+  receiptDate   DateTime @default(now())
+  totalAmount   Decimal  @db.Decimal(12, 2)
+  currency      String   @default("NGN")
+  payerName     String
+  issuedById    String
+  pdfUrl        String?
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  tenant  Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school  School     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus  Campus?    @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  payment FinPayment @relation(fields: [tenantId, schoolId, paymentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, receiptNumber])
+  @@index([tenantId, schoolId])
+  @@index([paymentId])
+  @@index([receiptDate])
+  @@map("fin_payment_receipts")
+}
+
+model FinRefund {
+  id                    String          @id @default(uuid())
+  tenantId              String
+  schoolId              String
+  campusId              String?
+  refundNumber          String          // e.g. "RFD-2026-000001"
+  paymentId             String
+  invoiceId             String?
+  amount                Decimal         @db.Decimal(12, 2)
+  currency              String          @default("NGN")
+  reason                String
+  status                FinRefundStatus @default(REQUESTED)
+  requestedById         String
+  requestedAt           DateTime        @default(now())
+  approvedById          String?
+  approvedAt            DateTime?
+  disbursedById         String?
+  disbursedAt           DateTime?
+  disbursementReference String?
+  journalEntryId        String?
+  notes                 String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School           @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus       Campus?          @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  payment      FinPayment       @relation(fields: [tenantId, schoolId, paymentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  invoice      FinInvoice?      @relation(fields: [tenantId, schoolId, invoiceId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  journalEntry FinJournalEntry? @relation("RefundJournalEntry", fields: [tenantId, schoolId, journalEntryId], references: [tenantId, schoolId, id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, refundNumber])
+  @@index([tenantId, schoolId])
+  @@index([paymentId])
+  @@index([invoiceId])
+  @@index([status])
+  @@map("fin_refunds")
+}
+
+model FinCreditNote {
+  id               String              @id @default(uuid())
+  tenantId         String
+  schoolId         String
+  campusId         String?
+  creditNoteNumber String              // e.g. "CRN-2026-000001"
+  invoiceId        String
+  studentId        String
+  amount           Decimal             @db.Decimal(12, 2)
+  currency         String              @default("NGN")
+  reason           String
+  status           FinCreditNoteStatus @default(DRAFT)
+  journalEntryId   String?
+  issuedById       String
+  issuedAt         DateTime?
+  appliedAt        DateTime?
+  notes            String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School           @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus       Campus?          @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  invoice      FinInvoice       @relation(fields: [tenantId, schoolId, invoiceId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  student      Student          @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  journalEntry FinJournalEntry? @relation("CreditNoteJournalEntry", fields: [tenantId, schoolId, journalEntryId], references: [tenantId, schoolId, id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, creditNoteNumber])
+  @@index([tenantId, schoolId])
+  @@index([invoiceId])
+  @@index([studentId])
+  @@index([status])
+  @@map("fin_credit_notes")
 }

@@ -3825,10 +3825,12 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 #### 5. Immediate Authorized Position
 - **Current Roadmap Status:** Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog), Stage 2 Phase 2A (Schema Foundations & Database Integrity), Phase 2B (Billing Engine & Invoicing Services), and Phase 2C (Frontend Invoicing Workspace, Billing Wizard & Branded Print View) are **FORMALLY OWNER ACCEPTED & CLOSED** (13 November 2026).
 - **Current Milestone Completed:** Finance Vertical Stage 2 Phase 2C (Frontend Invoicing Workspace, Billing Wizard Modal, Ad-Hoc Invoicing, Branded Print Layout & Voiding Lifecycle) is **FORMALLY ACCEPTED AND CLOSED BY OWNER** (13 November 2026).
-- **Current Authorized Phase:** Finance Vertical Stage 2 Phase 2D (Payments, Receipts, Allocations & Refunds) — **FORMALLY AUTHORIZED BY OWNER (13 November 2026)**.
+- **Current Authorized Phase:** Finance Vertical Stage 2 Phase 2D (Payments, Receipts, Allocations & Refunds) — **PHASE 2D.1 IMPLEMENTED & VERIFIED (13 November 2026)**.
 - **Phase 2A Status:** **COMPLETED, TIMEZONE-HARDENED & CLOSED** (11 November 2026 — 55/55 PASS, clean working tree, zero remote).
 - **Phase 2B Status:** **COMPLETED, TIMEZONE/WALL-CLOCK HARDENED, ATOMICITY-VERIFIED & CLOSED** (12 November 2026 — 77/77 Finance PASS, 134/134 Web PASS, 211/211 Grand Unique PASS, clean working tree, zero remote).
 - **Phase 2C Status:** **COMPLETED, FULLY VERIFIED, OWNER ACCEPTED & CLOSED** (13 November 2026 — 77/77 Finance Backend PASS, 147/147 Web PASS, 224/224 Grand Unique PASS, 33/33 Gap Tests PASS, 27/27 Browser Acceptance Scenarios PASS, 30 Visual Screenshots, Web Build Exit 0, API Build Exit 0, clean tracked tree, zero remote).
+- **Phase 2D.1 Status:** **COMPLETED, ENGINE-HARDENED & VERIFIED** (13 November 2026 — 14/14 Integrity PASS, 91/91 Finance Backend/DB PASS, 147/147 Web PASS, 238 Grand Unique PASS, Web Build Exit 0, API Build Exit 0, DB Build Exit 0, clean tracked tree, zero remote).
+- **Next Recommended Stage:** Finance Vertical Stage 2 Phase 2D.2 (Cashier Payment Engine & Allocation Services).
 - **Scope Boundary:** Phase 2D covers Payment Collections, Payment Receipts, Debit/Credit Allocations, and Refunds/Credit Notes. Stored-value guardian family wallets remain strictly deferred to subsequent vertical stages per canonical architecture design.
 
 ---
@@ -4505,4 +4507,106 @@ All 14 visual screenshot files captured and persisted directly in artifact direc
   - Automated browser acceptance walkthrough in headless Chrome.
   - Full backend and frontend regression test runs.
   - Clean `@schoolos/web` and `@schoolos/api` production builds.
+
+---
+
+### Step 5I.8: Finance Vertical Stage 2 Phase 2D.1 Execution Record (Schema Foundations & Database Safeguards)
+
+- **Execution Date:** 13 November 2026
+- **Architecture Baseline:** `docs/FINANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` (Version 2.2.0)
+- **Status:** **COMPLETED & ENGINE-HARDENED — 100% VERIFIED**
+- **Target Database:** `schoolos_v2_test` (Verified on port 5432; `schoolos_v2_dev` frozen at 21 tables / 5 migrations).
+
+#### 1. Architectural & Accounting Design Reconciliation
+Prior to schema alteration or migration authoring, the existing Finance Stage 1 implementation (`GeneralLedgerService`, `SequenceService`, Chart of Accounts, check constraints, and `docs/FINANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` Section 5.3) was thoroughly inspected, resolving the following core decisions:
+
+1. **Payment Channels vs. Settlement Verification:**
+   - **Payment Channels (`FinPaymentChannel`):** Kept strictly distinct from verification methods. Enumeration: `CASH`, `BANK_TRANSFER`, `POS`, `ONLINE_GATEWAY`.
+   - **Verification Methods (`FinPaymentVerificationMethod`):** `CASHIER_VERIFIED` (Cash handover at cashier desk), `BURSAR_CLEARED` (Credit alert verified on bank statement), `POS_SETTLED` (Terminal batch slip reconciled), `GATEWAY_SETTLED` (Cryptographic webhook match).
+   - **Settlement Status (`FinPaymentSettlementStatus`):** `INITIATED`, `PENDING_CLEARANCE`, `CONFIRMED`, `FAILED`, `CANCELLED`. Invoices are strictly NOT reduced and receipts NOT issued unless `settlementStatus === CONFIRMED`.
+   - **Reconciliation Status (`FinPaymentReconciliationStatus`):** Decoupled as an independent attribute (`UNRECONCILED`, `RECONCILED`, `DISCREPANCY_FLAGGED`). Bank reconciliation does not lock out subsequent legitimate refunds.
+2. **Confirmed Payment Immutability:**
+   - Database trigger `trg_fin_payment_immutability` blocks `DELETE` operations on any payment with `settlementStatus = 'CONFIRMED'`.
+   - Modifying core economic facts (`tenantId`, `schoolId`, `campusId`, `paymentNumber`, `channel`, `amount`, `currency`, `studentId`, `depositedAccountId`, `paymentDate`, or transitioning out of `CONFIRMED`) is rejected by kernel trigger with a descriptive exception.
+   - Legitimate lifecycle operations remain fully permitted: updating `reconciliationStatus`, `reconciledAt`, `reconciledById`, `reconciliationNotes`, `notes`, `journalEntryId`, and allocation amounts (`allocatedAmount`, `unallocatedAmount`, `refundedAmount`).
+3. **Refund Accounting & Multi-Stage Lifecycle:**
+   - Refund states (`FinRefundStatus`): `REQUESTED -> APPROVED -> DISBURSED | FAILED | REJECTED`.
+   - Maker-checker governance: Requested by staff/bursar, approved by principal/admin, disbursed by cashier/bursar with recorded disbursement reference.
+   - Accounting resolution: Refunding unapplied credit debits `Account 2020 Unapplied Payments Clearing` and credits `Account 2040 Refund Payable / Pending Disbursal`. Outbound payment debits `Account 2040` and credits `Account 1010/1020 Liquid Asset`.
+   - Kernel limit: Cumulative non-rejected refunds cannot exceed the target payment's total amount.
+4. **Credit Note Accounting:**
+   - `FinCreditNoteStatus`: `DRAFT`, `ISSUED`, `APPLIED`, `VOIDED`.
+   - Linked to specific `invoiceId` and `studentId` with sequential `CRN-YYYY-XXXXXX` numbering.
+   - Prevents duplicate reductions; amount constrained by kernel trigger to not exceed invoice `totalAmount`.
+5. **Overpayments & Unapplied Amounts (No Wallets):**
+   - Preserves full received amount without loss or premature auto-wallet deposit.
+   - `amount = allocatedAmount + unallocatedAmount` invariant enforced by database check constraint.
+   - Excess funds held in `unallocatedAmount` backed by liability `Account 2020 Unapplied Payments Clearing`.
+6. **Receipt & Sequence Guarantees:**
+   - Monotonic sequential numbering (`PMT-YYYY-XXXXXX`, `REC-YYYY-XXXXXX`, `RFD-YYYY-XXXXXX`, `CRN-YYYY-XXXXXX`) driven by existing `SequenceService`.
+   - Uses `school_sequences` row locks (`ON CONFLICT DO UPDATE RETURNING`). Aborted transactions roll back counter increment, guaranteeing auditability without gap inflation.
+
+#### 2. Schema Models, Migration & Database Safeguards
+- **Models Implemented in `packages/database/prisma/schema.prisma`:**
+  - `FinPayment`: Payment header with full multi-channel, multi-status, allocation, and audit fields.
+  - `FinPaymentAllocation`: Child allocation linkage between confirmed payments and invoices.
+  - `FinPaymentReceipt`: Printable receipt record with unique `receiptNumber` per school.
+  - `FinRefund`: Governed refund ticket tracking request, approval, disbursal, and GL linkage.
+  - `FinCreditNote`: Audited fee reduction ticket linked to invoice, student, and GL.
+- **Enums Added:** `FinPaymentChannel`, `FinPaymentSettlementStatus`, `FinPaymentVerificationMethod`, `FinPaymentReconciliationStatus`, `FinRefundStatus`, `FinCreditNoteStatus`.
+- **Prisma Migration Applied:**
+  - `20261113050000_add_finance_stage2d_payments_and_receipts` applied cleanly to `schoolos_v2_test`.
+- **Database Engine Check Constraints:**
+  - `chk_fin_payment_amounts`: `amount > 0 AND allocatedAmount >= 0 AND unallocatedAmount >= 0 AND refundedAmount >= 0 AND allocatedAmount + unallocatedAmount = amount AND refundedAmount <= amount`.
+  - `chk_fin_payment_unconfirmed_zero_allocation`: `settlementStatus = 'CONFIRMED' OR allocatedAmount = 0`.
+  - `chk_fin_payment_allocation_amount`: `allocatedAmount > 0`.
+  - `chk_fin_payment_receipt_amount`: `totalAmount > 0`.
+  - `chk_fin_refund_amount`: `amount > 0`.
+  - `chk_fin_credit_note_amount`: `amount > 0`.
+- **Database Engine Triggers:**
+  - `trg_fin_payment_immutability` on `fin_payments`: Prohibits deletion and core economic modification of confirmed payments.
+  - `trg_fin_payment_allocation_guard` on `fin_payment_allocations`: Prohibits allocation on unconfirmed payments, enforces single-student boundary, and enforces payment amount ceiling.
+  - `trg_fin_refund_guard` on `fin_refunds`: Validates confirmed payment, tenant/school matching, and enforces payment amount refund ceiling.
+  - `trg_fin_credit_note_guard` on `fin_credit_notes`: Enforces student/tenant/school matching and caps credit amount at invoice total.
+
+#### 3. Automated Test Verification Scorecard
+- **Database Integrity Test Suite:** `packages/database/test/finance-stage2d.integrity.test.js`
+  - **Result: 14 / 14 PASS (100%), 0 Failures**
+  - `TC_FIN_STAGE2D_01`: Creates payments across all 4 channels with correct defaults (PASS).
+  - `TC_FIN_STAGE2D_02`: Rejects cross-tenant and cross-school references (PASS).
+  - `TC_FIN_STAGE2D_03`: Rejects zero or negative payment amounts via check constraint (PASS).
+  - `TC_FIN_STAGE2D_04`: Enforces conservation of funds ($A_{\text{alloc}} + A_{\text{unalloc}} = A_{\text{total}}$) (PASS).
+  - `TC_FIN_STAGE2D_05`: Rejects non-zero allocatedAmount on unconfirmed payments (PASS).
+  - `TC_FIN_STAGE2D_06`: Trigger blocks FinPaymentAllocation creation on unconfirmed payments (PASS).
+  - `TC_FIN_STAGE2D_07`: Prohibits cross-student payment allocation (PASS).
+  - `TC_FIN_STAGE2D_08`: Enforces allocation limit against payment total amount (PASS).
+  - `TC_FIN_STAGE2D_09`: Prohibits DELETE on CONFIRMED payments (PASS).
+  - `TC_FIN_STAGE2D_10`: Prohibits UPDATE of core financial facts on CONFIRMED payments (PASS).
+  - `TC_FIN_STAGE2D_11`: Allows permitted lifecycle, reconciliation, and allocation updates (PASS).
+  - `TC_FIN_STAGE2D_12`: Enforces refund ceiling and target payment validation (PASS).
+  - `TC_FIN_STAGE2D_13`: Enforces credit note invoice matching and ceiling limits (PASS).
+  - `TC_FIN_STAGE2D_14`: Enforces receipt number uniqueness per school (PASS).
+- **Comprehensive Regression Scorecard:**
+  - Finance Stage 1 DB Integrity Suite: **6 / 6 PASS (100%)**
+  - Finance Stage 2 DB Integrity Suite: **10 / 10 PASS (100%)**
+  - Finance Stage 2 Lease Invariance Suite: **7 / 7 PASS (100%)**
+  - Finance Stage 2D.1 Integrity Suite: **14 / 14 PASS (100%)**
+  - Finance Stage 1 E2E API Suite: **33 / 33 PASS (100%)**
+  - Finance Stage 2 E2E API Suite: **16 / 16 PASS (100%)**
+  - Finance Invoice Atomicity Suite: **5 / 5 PASS (100%)**
+  - **Total Finance Backend & DB Tests: 91 / 91 PASS (100%), ZERO FAILURES**
+  - **Total Web Frontend Tests: 147 / 147 PASS (100%), ZERO FAILURES**
+  - **Grand Total Unique Automated Tests: 238 / 238 PASS (100%), ZERO FAILURES**
+- **Production Builds:**
+  - `@schoolos/database`: Built cleanly (`tsc -b`, Exit 0).
+  - `@schoolos/api`: Built cleanly (`tsc`, Exit 0).
+  - `@schoolos/web`: Built cleanly (`next build`, Exit 0, 23/23 routes compiled).
+- **Database Environment Verification:**
+  - `schoolos_v2_dev`: Exactly 21 base tables, 5 applied migrations (strictly untouched).
+  - `schoolos_v2_test`: Exactly 68 base tables (5 new Stage 2D tables), 29 applied migrations.
+- **Repository State:**
+  - Preserved untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+  - Zero Git remotes configured; no push attempted.
+- **Next Authorized Milestone:** Finance Vertical Stage 2 Phase 2D.2 (Cashier Payment Engine & Allocation Services) — Awaiting Owner Authorization.
+
 

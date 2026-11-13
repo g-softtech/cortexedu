@@ -972,6 +972,78 @@ async function main() {
   await takeScreenshot('Invoice Pagination Controls Navigation', 'GAP_11_invoice_pagination_navigation.png');
   recordResult('GAP-3.3', 'Invoice Pagination Controls Navigation', 'PASS', 'Navigated across pages with dynamic row slicing');
 
+  // 4. Class Filter: Senior Secondary 1 vs Senior Secondary 2
+  await cdp.evaluate(`document.getElementById('btn-reset-invoice-filters')?.click()`);
+  await new Promise((r) => setTimeout(r, 1000));
+
+  // Filter by SS1
+  await cdp.evaluate(`
+    (() => {
+      const classSelect = document.getElementById('invoice-class-filter');
+      window.__setVal(classSelect, '${classSS1.id}');
+    })()
+  `);
+  await new Promise((r) => setTimeout(r, 2000));
+  await takeScreenshot('Invoice Filter Class SS1', 'GAP_16_invoice_filtering_class_ss1.png');
+
+  const visibleSS1Rows = await cdp.evaluate(`
+    Array.from(document.querySelectorAll('table tbody tr')).map(r => r.textContent)
+  `);
+  console.log('  [DEBUG] Visible SS1 filtered rows count:', visibleSS1Rows.length);
+  assert.ok(visibleSS1Rows.length > 0, 'Must have invoices visible under SS1 class filter');
+  assert.ok(visibleSS1Rows.some(r => r.includes('Chinedu Okafor') || r.includes('SM1')), 'Must display SS1 student invoices');
+  assert.ok(!visibleSS1Rows.some(r => r.includes('Zainab Bello') || r.includes('SA1')), 'Must EXCLUDE SS2 student invoices from SS1 filter');
+
+  const ss1PaginationText = await cdp.evaluate(`
+    (() => {
+      const el = Array.from(document.querySelectorAll('div, span')).find(e => e.textContent && e.textContent.includes('Showing') && e.textContent.includes('of'));
+      return el ? el.textContent.trim() : '';
+    })()
+  `);
+  recordResult('GAP-3.4', 'Invoice Class Filter Browser Verification', 'PASS', `SS1 filter displayed ${visibleSS1Rows.length} rows, excluded SS2 class, pagination text: "${ss1PaginationText}"`);
+
+  // Filter by SS2
+  await cdp.evaluate(`
+    (() => {
+      const classSelect = document.getElementById('invoice-class-filter');
+      window.__setVal(classSelect, '${classSS2.id}');
+    })()
+  `);
+  await new Promise((r) => setTimeout(r, 2000));
+
+  const visibleSS2Rows = await cdp.evaluate(`
+    Array.from(document.querySelectorAll('table tbody tr')).map(r => r.textContent)
+  `);
+  console.log('  [DEBUG] Visible SS2 filtered rows count:', visibleSS2Rows.length);
+  assert.ok(visibleSS2Rows.some(r => r.includes('Zainab Bello') || r.includes('SA1')), 'Must display SS2 student invoices');
+  assert.ok(!visibleSS2Rows.some(r => r.includes('Chinedu Okafor') || r.includes('SM1')), 'Must EXCLUDE SS1 student invoices from SS2 filter');
+
+  // Direct API Verification for Class Filter
+  const tokenBursarForApi = createTestToken({
+    sub: userBursar.id,
+    email: userBursar.email,
+    tenantId: tenant.id,
+    schoolId: school.id,
+    roles: ['BURSAR'],
+  });
+
+  const resSS1Api = await makeApiRequest('GET', `/api/v1/finance/invoices?schoolId=${school.id}&classId=${classSS1.id}`, null, tokenBursarForApi);
+  assert.strictEqual(resSS1Api.status, 200, 'Class-filtered API request must return 200 OK');
+  const ss1Invoices = resSS1Api.data?.data?.invoices || [];
+  assert.ok(ss1Invoices.length > 0, 'API must return invoices for SS1');
+  assert.ok(ss1Invoices.every(i => i.studentId === studentMain1.id), 'Every returned invoice under SS1 filter must belong to SS1 student');
+
+  const resSS2Api = await makeApiRequest('GET', `/api/v1/finance/invoices?schoolId=${school.id}&classId=${classSS2.id}`, null, tokenBursarForApi);
+  assert.strictEqual(resSS2Api.status, 200, 'Class-filtered API request must return 200 OK');
+  const ss2Invoices = resSS2Api.data?.data?.invoices || [];
+  assert.ok(ss2Invoices.length > 0, 'API must return invoices for SS2');
+  assert.ok(ss2Invoices.every(i => i.studentId === studentAnnex1.id), 'Every returned invoice under SS2 filter must belong to SS2 student');
+  recordResult('GAP-3.5', 'Invoice Class Filter API Verification', 'PASS', `API confirmed: SS1 query returned ${ss1Invoices.length} invoices, SS2 query returned ${ss2Invoices.length} invoices, zero leakage across classes`);
+
+  // Reset back to ALL
+  await cdp.evaluate(`document.getElementById('btn-reset-invoice-filters')?.click()`);
+  await new Promise((r) => setTimeout(r, 1000));
+
   // =================================================================
   // GAP 4: BILLING-RUN LIFECYCLE (PARTIALLY FAILED & RETRY BEHAVIOR)
   // =================================================================

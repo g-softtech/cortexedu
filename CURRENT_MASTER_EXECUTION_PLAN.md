@@ -4348,6 +4348,8 @@ All 14 visual screenshot files captured and persisted directly in artifact direc
    - `GAP-3.1`: Status filter `VOIDED` dynamically queries backend and renders exclusively voided invoice records with `Voided` badges (`GAP_09_invoice_filtering_status_voided.png`). **PASS**
    - `GAP-3.2`: Campus filter `Annex Campus` isolates ledger view strictly to Annex Campus students (`Zainab Bello`, `INV-ANNX`), excluding Main Campus student records (`GAP_10_invoice_filtering_campus_isolation.png`). **PASS**
    - `GAP-3.3`: Pagination navigation controls dynamically slice and paginate records with active page count indicators (`GAP_11_invoice_pagination_navigation.png`). **PASS**
+   - `GAP-3.4`: Invoice class filter browser verification: selecting Class Senior Secondary 1 (`classSS1`) dynamically filters ledger to SS1 student invoices, excludes other classes (Senior Secondary 2), and maintains consistent pagination display (`GAP_16_invoice_filtering_class_ss1.png`). **PASS**
+   - `GAP-3.5`: Invoice class filter direct API verification: `GET /api/v1/finance/invoices?schoolId=...&classId=...` strictly isolates results to students enrolled in the target class with zero cross-class leakage. **PASS**
 
 4. **Gap 4: Billing-Run Lifecycle, Failure Telemetry & Retry (2/2 PASS)**
    - `GAP-4.1`: Partially failed billing run table row displays `Partially Failed` badge and `3 / 5` progress count; details modal displays student failure entries with error codes and retryable badges (`GAP_12_billing_run_partially_failed_telemetry.png`). **PASS**
@@ -4369,33 +4371,64 @@ All 14 visual screenshot files captured and persisted directly in artifact direc
    - `GAP-6.6`: School Admin role direct API query to `/api/v1/finance/invoices` succeeds with `200 OK`. **PASS**
    - `GAP-6.7`: Tenant Admin role direct API query to `/api/v1/finance/invoices` succeeds with `200 OK`. **PASS**
 
-##### B. In-Scope Defect Fix Applied During Gap Closure
-- **Worker Lease Re-Acquisition on Run Retry:**
-  - `apps/api/src/modules/finance/repositories/billing-runs.repository.ts`: Updated `acquireLease()` SQL `WHERE` clause to permit lease acquisition on `PARTIALLY_FAILED` and `FAILED` runs in addition to `PENDING` and stale `PROCESSING` runs:
-    ```sql
-    WHERE "id" = $3 AND (
-      "status" = 'PENDING'::"FinBillingRunStatus"
-      OR "status" = 'PARTIALLY_FAILED'::"FinBillingRunStatus"
-      OR "status" = 'FAILED'::"FinBillingRunStatus"
-      OR (
-        "status" = 'PROCESSING'::"FinBillingRunStatus"
-        AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" < clock_timestamp())
-      )
-    )
-    ```
-    This resolved the `409 ConflictException` on retry attempts for failed/partially failed runs while maintaining strict wall-clock lease fencing.
+##### B. In-Scope Defect Fixes Applied During Gap Closure
+1. **Worker Lease Re-Acquisition on Run Retry:**
+   - `apps/api/src/modules/finance/repositories/billing-runs.repository.ts`: Updated `acquireLease()` SQL `WHERE` clause to permit lease acquisition on `PARTIALLY_FAILED` and `FAILED` runs in addition to `PENDING` and stale `PROCESSING` runs:
+     ```sql
+     WHERE "id" = $3 AND (
+       "status" = 'PENDING'::"FinBillingRunStatus"
+       OR "status" = 'PARTIALLY_FAILED'::"FinBillingRunStatus"
+       OR "status" = 'FAILED'::"FinBillingRunStatus"
+       OR (
+         "status" = 'PROCESSING'::"FinBillingRunStatus"
+         AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" < clock_timestamp())
+       )
+     )
+     ```
+     This resolved the `409 ConflictException` on retry attempts for failed/partially failed runs while maintaining strict wall-clock lease fencing.
 
-##### C. Reconciled Grand Scorecard
+2. **Invoice Class Filter Repository Wiring:**
+   - `apps/api/src/modules/finance/repositories/invoices.repository.ts`: Connected `filters.classId` in `findInvoices()` `where` clause to filter by student active enrollment in target class:
+     ```typescript
+     ...(filters.classId
+       ? {
+           student: {
+             enrollments: {
+               some: {
+                 classId: filters.classId,
+                 ...(filters.academicYearId ? { academicYearId: filters.academicYearId } : {}),
+               },
+             },
+           },
+         }
+       : {}),
+     ```
+     This aligned the backend repository with `QueryInvoicesDto` and the frontend `<select id="invoice-class-filter">`.
+
+##### C. Database Environment Verification Ledger (Read-Only Audit)
+- **`schoolos_v2_dev` (Development Database):**
+  - Base Tables: **21**
+  - Applied Migrations: **5**
+  - Latest Applied Migration: `20261015060000_add_student_enrollments` (finished at `2026-10-15T16:10:43.738Z`)
+  - Verification: Confirmed strictly untouched throughout Finance Stage 2.
+- **`schoolos_v2_test` (Test Database):**
+  - Base Tables: **63**
+  - Applied Migrations: **26**
+  - Migration History on Disk: Exactly 26 migration directories in `packages/database/prisma/migrations`.
+  - Active Test Target: Connected on port 5432 and verified across all test runs.
+
+##### D. Reconciled Grand Scorecard
 - **Automated Backend & Database Suites:** **77 / 77 PASS (100%)**
 - **Automated Frontend Web Suites:** **147 / 147 PASS (100%)**
 - **Grand Total Unique Automated Tests:** **224 / 224 PASS (100%), ZERO FAILURES**
-- **Acceptance Gap Verification Tests:** **31 / 31 PASS (100%), ZERO FAILURES**
+- **Acceptance Gap Verification Tests:** **33 / 33 PASS (100%), ZERO FAILURES**
 - **Full Acceptance Suite Browser Scenarios:** **27 / 27 PASS (100%), ZERO FAILURES**
-- **Visual Evidence Artifacts:** **29 Total Screenshots (14 Phase 2C + 15 Gap Closure)**
+- **Visual Evidence Artifacts:** **30 Total Screenshots (14 Phase 2C + 16 Gap Closure)**
 - **Production Builds:** `@schoolos/web` Exit 0, `@schoolos/api` Exit 0
 - **Database Target:** `schoolos_v2_test` (63 tables, 26 migrations)
 - **Dev Database:** `schoolos_v2_dev` frozen at 21 tables / 5 migrations
 - **Legacy Port 3000:** Intact and running throughout
 - **Untracked File:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact
 - **Git Remote:** None configured; no push attempted
+- **Authorization Status:** Browser and API acceptance gap closure complete; awaiting formal Owner Acceptance decision. Strictly zero Phase 2D work undertaken.
 

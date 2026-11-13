@@ -145,6 +145,18 @@ export class InvoicesRepository {
       ...(filters.academicYearId ? { academicYearId: filters.academicYearId } : {}),
       ...(filters.termId ? { termId: filters.termId } : {}),
       ...(filters.campusId ? { campusId: filters.campusId } : {}),
+      ...(filters.classId
+        ? {
+            student: {
+              enrollments: {
+                some: {
+                  classId: filters.classId,
+                  ...(filters.academicYearId ? { academicYearId: filters.academicYearId } : {}),
+                },
+              },
+            },
+          }
+        : {}),
       ...(filters.status ? { status: filters.status } : {}),
       ...(filters.billingRunId ? { billingRunId: filters.billingRunId } : {}),
       ...(filters.search

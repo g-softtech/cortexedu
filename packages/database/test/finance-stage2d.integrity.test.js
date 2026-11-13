@@ -28,6 +28,7 @@ describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database 
   let tenantA;
   let schoolA;
   let campusA1;
+  let campusA2;
   let tenantB;
   let schoolB;
   let studentA1;
@@ -55,6 +56,9 @@ describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database 
     });
     campusA1 = await prisma.campus.create({
       data: { tenantId: tenantA.id, schoolId: schoolA.id, name: `Main Campus ${suffix}`, code: `MAIN_${suffix}` },
+    });
+    campusA2 = await prisma.campus.create({
+      data: { tenantId: tenantA.id, schoolId: schoolA.id, name: `Annex Campus ${suffix}`, code: `ANNEX_${suffix}` },
     });
 
     tenantB = await prisma.tenant.create({
@@ -523,7 +527,7 @@ describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database 
           },
         });
       },
-      /Total allocated amounts .* would exceed payment total amount/i,
+      /Total allocated amounts .* would exceed payment .*total amount/i,
       'Expected trigger to reject cumulative allocations exceeding payment total amount'
     );
   });
@@ -780,7 +784,7 @@ describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database 
           },
         });
       },
-      /Credit note amount .* cannot exceed invoice total amount/i,
+      /(Cumulative credit notes|Credit note amount) .* exceed invoice total amount/i,
       'Expected trigger to reject credit note exceeding invoice total amount'
     );
   });
@@ -838,4 +842,426 @@ describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database 
       'Expected duplicate receipt number to fail unique constraint'
     );
   });
+
+  // --------------------------------------------------------------------------
+  // TEST 10: Payment Fund Conservation Mathematics (Audit Part A.1)
+  // --------------------------------------------------------------------------
+  test('TC_FIN_STAGE2D_15: Should maintain exact fund conservation across all states (amount = allocated + unallocated + refunded)', async () => {
+    // 1. Entirely Allocated: 100k amount = 100k allocated + 0 unallocated + 0 refunded
+    const p1 = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: studentA1.id,
+        paymentNumber: `PMT-${suffix}-CONSERV-ALL-ALLOC`,
+        channel: FinPaymentChannel.CASH,
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        amount: 100000.00,
+        allocatedAmount: 100000.00,
+        unallocatedAmount: 0.00,
+        refundedAmount: 0.00,
+        depositedAccountId: acctCash.id,
+        payerName: 'Mr Ogunlesi',
+        receivedById: 'cashier-1',
+      },
+    });
+    assert.equal(Number(p1.allocatedAmount) + Number(p1.unallocatedAmount) + Number(p1.refundedAmount), 100000.00);
+
+    // 2. Entirely Unapplied: 100k amount = 0 allocated + 100k unallocated + 0 refunded
+    const p2 = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: studentA1.id,
+        paymentNumber: `PMT-${suffix}-CONSERV-ALL-UNAPP`,
+        channel: FinPaymentChannel.BANK_TRANSFER,
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        amount: 100000.00,
+        allocatedAmount: 0.00,
+        unallocatedAmount: 100000.00,
+        refundedAmount: 0.00,
+        depositedAccountId: acctBank.id,
+        payerName: 'Mr Ogunlesi',
+        receivedById: 'bursar-1',
+      },
+    });
+    assert.equal(Number(p2.allocatedAmount) + Number(p2.unallocatedAmount) + Number(p2.refundedAmount), 100000.00);
+
+    // 3. Partially Allocated with Unapplied: 100k amount = 60k allocated + 40k unallocated + 0 refunded
+    const p3 = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: studentA1.id,
+        paymentNumber: `PMT-${suffix}-CONSERV-PARTIAL`,
+        channel: FinPaymentChannel.POS,
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        amount: 100000.00,
+        allocatedAmount: 60000.00,
+        unallocatedAmount: 40000.00,
+        refundedAmount: 0.00,
+        depositedAccountId: acctBank.id,
+        payerName: 'Mr Ogunlesi',
+        receivedById: 'cashier-1',
+      },
+    });
+    assert.equal(Number(p3.allocatedAmount) + Number(p3.unallocatedAmount) + Number(p3.refundedAmount), 100000.00);
+
+    // 4. Refunded from Unapplied: 100k amount = 60k allocated + 15k unallocated + 25k refunded
+    const p4 = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: studentA1.id,
+        paymentNumber: `PMT-${suffix}-CONSERV-REFUNDED`,
+        channel: FinPaymentChannel.CASH,
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        amount: 100000.00,
+        allocatedAmount: 60000.00,
+        unallocatedAmount: 15000.00,
+        refundedAmount: 25000.00,
+        depositedAccountId: acctCash.id,
+        payerName: 'Mr Ogunlesi',
+        receivedById: 'cashier-1',
+      },
+    });
+    assert.equal(Number(p4.allocatedAmount) + Number(p4.unallocatedAmount) + Number(p4.refundedAmount), 100000.00);
+  });
+
+  // --------------------------------------------------------------------------
+  // TEST 11: Refund Eligibility and Invoice Allocation Traceability (Audit Part A.2)
+  // --------------------------------------------------------------------------
+  test('TC_FIN_STAGE2D_16: Should reject invoice refund if payment was never allocated to target invoice', async () => {
+    // Payment created but NOT allocated to invoiceA1
+    const payment = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: studentA1.id,
+        paymentNumber: `PMT-${suffix}-NO-ALLOC-REFUND`,
+        channel: FinPaymentChannel.CASH,
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        amount: 50000.00,
+        unallocatedAmount: 50000.00,
+        depositedAccountId: acctCash.id,
+        payerName: 'Mr Ogunlesi',
+        receivedById: 'cashier-1',
+      },
+    });
+
+    // Attempt to refund targeting invoiceA1 without having allocated funds to it
+    await assert.rejects(
+      async () => {
+        await prisma.finRefund.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            refundNumber: `RFD-${suffix}-ERR-NO-ALLOC`,
+            paymentId: payment.id,
+            invoiceId: invoiceA1.id,
+            amount: 20000.00,
+            reason: 'Invalid invoice refund attempt',
+            status: FinRefundStatus.REQUESTED,
+            requestedById: 'bursar-1',
+          },
+        });
+      },
+      /Payment .* has zero allocation to this invoice/i,
+      'Expected trigger to reject refund for invoice with zero allocation'
+    );
+  });
+
+  test('TC_FIN_STAGE2D_17: Should reject invoice refund exceeding allocated amount on that specific invoice', async () => {
+    const payment = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: studentA1.id,
+        paymentNumber: `PMT-${suffix}-EXCEED-INV-ALLOC`,
+        channel: FinPaymentChannel.CASH,
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        amount: 60000.00,
+        unallocatedAmount: 60000.00,
+        depositedAccountId: acctCash.id,
+        payerName: 'Mr Ogunlesi',
+        receivedById: 'cashier-1',
+      },
+    });
+
+    // Allocate 30,000 to invoiceA1
+    await prisma.finPaymentAllocation.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        paymentId: payment.id,
+        invoiceId: invoiceA1.id,
+        allocatedAmount: 30000.00,
+        allocatedById: 'cashier-1',
+      },
+    });
+
+    // Valid partial invoice refund: 15,000 <= 30,000
+    const rfdValid = await prisma.finRefund.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        refundNumber: `RFD-${suffix}-VALID-INV-1`,
+        paymentId: payment.id,
+        invoiceId: invoiceA1.id,
+        amount: 15000.00,
+        reason: 'Authorized partial refund on invoice',
+        status: FinRefundStatus.APPROVED,
+        requestedById: 'bursar-1',
+      },
+    });
+    assert.equal(rfdValid.status, 'APPROVED');
+
+    // Excess invoice refund: 20,000 (cumulative would be 35,000 > 30,000 allocated)
+    await assert.rejects(
+      async () => {
+        await prisma.finRefund.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            refundNumber: `RFD-${suffix}-EXCEED-INV-2`,
+            paymentId: payment.id,
+            invoiceId: invoiceA1.id,
+            amount: 20000.00,
+            reason: 'Excess invoice refund attempt',
+            status: FinRefundStatus.REQUESTED,
+            requestedById: 'bursar-1',
+          },
+        });
+      },
+      /Cumulative refunds on invoice .* would exceed total allocated amount/i,
+      'Expected trigger to reject cumulative invoice refunds exceeding payment allocation'
+    );
+  });
+
+  // --------------------------------------------------------------------------
+  // TEST 12: Campus Isolation Safeguards (Audit Part A.3)
+  // --------------------------------------------------------------------------
+  test('TC_FIN_STAGE2D_18: Should reject cross-campus allocation between distinct campus-scoped records', async () => {
+    // Invoice in Campus A2 (Annex)
+    const invoiceA2Annex = await prisma.finInvoice.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        campusId: campusA2.id, // Annex campus
+        studentId: studentA1.id,
+        academicYearId: academicYearA.id,
+        termId: academicTermA.id,
+        invoiceNumber: `INV-${suffix}-ANNEX-001`,
+        status: FinInvoiceStatus.ISSUED,
+        dueDate: new Date('2026-10-31'),
+        subtotalAmount: 50000.00,
+        discountAmount: 0.00,
+        totalAmount: 50000.00,
+        paidAmount: 0.00,
+        balanceRemaining: 50000.00,
+        createdById: 'admin-1',
+      },
+    });
+
+    // Payment scoped strictly to Campus A1 (Main)
+    const paymentA1 = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        campusId: campusA1.id, // Main campus
+        studentId: studentA1.id,
+        paymentNumber: `PMT-${suffix}-CAMPUS-A1`,
+        channel: FinPaymentChannel.CASH,
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        amount: 40000.00,
+        unallocatedAmount: 40000.00,
+        depositedAccountId: acctCash.id,
+        payerName: 'Mr Ogunlesi',
+        receivedById: 'cashier-1',
+      },
+    });
+
+    // Attempt cross-campus allocation: Payment (Main) -> Invoice (Annex)
+    await assert.rejects(
+      async () => {
+        await prisma.finPaymentAllocation.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            paymentId: paymentA1.id,
+            invoiceId: invoiceA2Annex.id,
+            allocatedAmount: 20000.00,
+            allocatedById: 'cashier-1',
+          },
+        });
+      },
+      /Campus mismatch: Cannot allocate payment from campus .* to invoice from campus/i,
+      'Expected trigger to reject cross-campus allocation'
+    );
+  });
+
+  test('TC_FIN_STAGE2D_19: Should reject cross-campus payment receipt', async () => {
+    const payment = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        campusId: campusA1.id, // Main campus
+        studentId: studentA1.id,
+        paymentNumber: `PMT-${suffix}-CAMPUS-REC-1`,
+        channel: FinPaymentChannel.CASH,
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        amount: 20000.00,
+        unallocatedAmount: 20000.00,
+        depositedAccountId: acctCash.id,
+        payerName: 'Mr Ogunlesi',
+        receivedById: 'cashier-1',
+      },
+    });
+
+    // Attempt receipt with campusA2 on payment with campusA1
+    await assert.rejects(
+      async () => {
+        await prisma.finPaymentReceipt.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA2.id, // Mismatched campus!
+            paymentId: payment.id,
+            receiptNumber: `REC-${suffix}-MISMATCH`,
+            totalAmount: 20000.00,
+            payerName: 'Mr Ogunlesi',
+            issuedById: 'cashier-1',
+          },
+        });
+      },
+      /Campus mismatch: Receipt campus .* does not match payment campus/i,
+      'Expected trigger to reject cross-campus receipt creation'
+    );
+  });
+
+  test('TC_FIN_STAGE2D_20: Should reject cross-campus refund and credit note', async () => {
+    const payment = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        campusId: campusA1.id, // Main campus
+        studentId: studentA1.id,
+        paymentNumber: `PMT-${suffix}-CAMPUS-RFD-1`,
+        channel: FinPaymentChannel.CASH,
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        amount: 30000.00,
+        unallocatedAmount: 30000.00,
+        depositedAccountId: acctCash.id,
+        payerName: 'Mr Ogunlesi',
+        receivedById: 'cashier-1',
+      },
+    });
+
+    // 1. Cross-campus refund
+    await assert.rejects(
+      async () => {
+        await prisma.finRefund.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA2.id, // Mismatched campus!
+            refundNumber: `RFD-${suffix}-CAMPUS-MISMATCH`,
+            paymentId: payment.id,
+            amount: 10000.00,
+            reason: 'Cross campus refund test',
+            requestedById: 'bursar-1',
+          },
+        });
+      },
+      /Campus mismatch: Refund campus .* does not match payment campus/i,
+      'Expected trigger to reject cross-campus refund'
+    );
+
+    // 2. Cross-campus credit note on Invoice A1 (Main campus)
+    await assert.rejects(
+      async () => {
+        await prisma.finCreditNote.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA2.id, // Mismatched campus! Invoice A1 is campusA1
+            creditNoteNumber: `CRN-${suffix}-CAMPUS-MISMATCH`,
+            invoiceId: invoiceA1.id,
+            studentId: studentA1.id,
+            amount: 15000.00,
+            reason: 'Cross campus credit note test',
+            issuedById: 'admin-1',
+          },
+        });
+      },
+      /Campus mismatch: Credit note campus .* does not match invoice campus/i,
+      'Expected trigger to reject cross-campus credit note'
+    );
+  });
+
+  // --------------------------------------------------------------------------
+  // TEST 13: Cumulative Credit Note Ceiling on Invoice (Audit Part A.5)
+  // --------------------------------------------------------------------------
+  test('TC_FIN_STAGE2D_21: Should reject cumulative credit notes exceeding invoice total amount', async () => {
+    // Create an invoice of 40,000
+    const inv = await prisma.finInvoice.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        campusId: campusA1.id,
+        studentId: studentA1.id,
+        academicYearId: academicYearA.id,
+        termId: academicTermA.id,
+        invoiceNumber: `INV-${suffix}-CRN-CEIL`,
+        status: FinInvoiceStatus.ISSUED,
+        dueDate: new Date('2026-10-31'),
+        subtotalAmount: 40000.00,
+        discountAmount: 0.00,
+        totalAmount: 40000.00,
+        paidAmount: 0.00,
+        balanceRemaining: 40000.00,
+        createdById: 'admin-1',
+      },
+    });
+
+    // Credit Note 1: 25,000 (valid <= 40,000)
+    const crn1 = await prisma.finCreditNote.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        campusId: campusA1.id,
+        creditNoteNumber: `CRN-${suffix}-CEIL-01`,
+        invoiceId: inv.id,
+        studentId: studentA1.id,
+        amount: 25000.00,
+        reason: 'First credit note concession',
+        status: FinCreditNoteStatus.ISSUED,
+        issuedById: 'admin-1',
+      },
+    });
+    assert.equal(crn1.status, 'ISSUED');
+
+    // Credit Note 2: 20,000 (cumulative would be 45,000 > 40,000)
+    await assert.rejects(
+      async () => {
+        await prisma.finCreditNote.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA1.id,
+            creditNoteNumber: `CRN-${suffix}-CEIL-02`,
+            invoiceId: inv.id,
+            studentId: studentA1.id,
+            amount: 20000.00,
+            reason: 'Excess cumulative credit note',
+            status: FinCreditNoteStatus.ISSUED,
+            issuedById: 'admin-1',
+          },
+        });
+      },
+      /Cumulative credit notes .* would exceed invoice total amount/i,
+      'Expected trigger to reject cumulative credit notes exceeding invoice total amount'
+    );
+  });
 });
+

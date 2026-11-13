@@ -562,6 +562,11 @@ async function runTests() {
       assert.equal(payment.journalEntryId, null, 'Unconfirmed transfer should not have journal entry yet');
       bankPaymentId = payment.id;
 
+      // Verify that pending payment has NOT prematurely reduced invoice balances
+      const checkInv1 = await prisma.finInvoice.findUnique({ where: { id: invoice1.id } });
+      assert.equal(Number(checkInv1.paidAmount), 60000.00, 'Pending transfer must not reduce invoice balance');
+      assert.equal(Number(checkInv1.balanceRemaining), 40000.00);
+
       recordPass('Scenario 2: Multi-Channel Bank Transfer (Pending Clearance, Mandatory Reference)');
     } catch (e) {
       recordFail('Scenario 2: Multi-Channel Bank Transfer', e);
@@ -614,6 +619,12 @@ async function runTests() {
         where: { schoolId, idempotencyKey: idempKey },
       });
       assert.equal(count, 1);
+
+      // Verify no duplicate journal was posted on idempotent replay
+      const journalsCount = await prisma.finJournalEntry.count({
+        where: { sourceType: 'PAYMENT', sourceId: p1.id },
+      });
+      assert.equal(journalsCount, 1, 'Idempotent replay must not post duplicate journal entry');
 
       recordPass('Scenario 3: Idempotency Protection (Idempotent Replay Prevents Duplicate Payments & Sequences)');
     } catch (e) {
@@ -677,6 +688,20 @@ async function runTests() {
       assert.equal(Number(creditLine.credit), 80000.00);
       assert.equal(creditLine.accountId, unappliedAccount.id);
 
+      // Verify idempotent re-confirmation prevents duplicate journal entries or re-posting
+      const resReplay = await makeRequest(
+        'POST',
+        `/api/v1/finance/payments/${bankPaymentId}/confirm`,
+        { verificationMethod: 'BURSAR_CLEARED' },
+        bursarToken
+      );
+      assert.equal(resReplay.status, 200);
+      assert.equal(resReplay.data.data.isAlreadyConfirmed, true);
+      const bankJournals = await prisma.finJournalEntry.count({
+        where: { sourceType: 'PAYMENT', sourceId: bankPaymentId },
+      });
+      assert.equal(bankJournals, 1, 'Confirmation replay must not create duplicate journal entry');
+
       recordPass('Scenario 5: Settlement Confirmation (Transitions to CONFIRMED, Credits Account 2020 Unapplied)');
     } catch (e) {
       recordFail('Scenario 5: Settlement Confirmation', e);
@@ -730,9 +755,34 @@ async function runTests() {
       assert.equal(debitTotal, 70000.00);
       assert.equal(creditTotal, 70000.00);
 
-      recordPass('Scenario 6 & 7: Overpayment Handling (Invoice Fully Settled, Excess 30k Held in Account 2020, No Wallets)');
+      recordPass('Scenario 6: Overpayment Handling (Invoice Fully Settled, Excess 30k Held in Account 2020, No Wallets)');
     } catch (e) {
-      recordFail('Scenario 6 & 7: Overpayment Handling', e);
+      recordFail('Scenario 6: Overpayment Handling', e);
+    }
+
+    // ========================================================================
+    // SCENARIO 7: Fund Conservation Invariant Verification on Overpayment Record
+    // ========================================================================
+    try {
+      const pmtDb = await prisma.finPayment.findUnique({ where: { id: overpaymentId } });
+      assert.ok(pmtDb, 'Expected overpayment record to exist in database');
+      const totalAmount = Number(pmtDb.amount);
+      const allocated = Number(pmtDb.allocatedAmount);
+      const unallocated = Number(pmtDb.unallocatedAmount);
+      const refunded = Number(pmtDb.refundedAmount);
+
+      assert.equal(
+        totalAmount,
+        allocated + unallocated + refunded,
+        'Database fund conservation invariant violated: amount must equal allocated + unallocated + refunded'
+      );
+      assert.equal(allocated, 40000.00);
+      assert.equal(unallocated, 30000.00);
+      assert.equal(refunded, 0.00);
+
+      recordPass('Scenario 7: Fund Conservation Invariant (amount = allocatedAmount + unallocatedAmount + refundedAmount)');
+    } catch (e) {
+      recordFail('Scenario 7: Fund Conservation Invariant', e);
     }
 
     // ========================================================================
@@ -797,6 +847,24 @@ async function runTests() {
       assert.equal(Number(inv2.paidAmount), 50000.00);
       assert.equal(Number(inv2.balanceRemaining), 0.00);
       assert.equal(inv2.status, 'PAID');
+
+      // Verify balanced re-allocation GL entry: Debit 2020 (15k), Credit 1200 (15k)
+      const reallocJournal = await prisma.finJournalEntry.findFirst({
+        where: {
+          sourceType: 'PAYMENT',
+          sourceId: overpaymentId,
+          lines: { some: { accountId: unappliedAccount.id, debit: { gt: 0 } } },
+        },
+        include: { lines: true },
+      });
+      assert.ok(reallocJournal, 'Expected re-allocation journal entry to exist');
+      assert.equal(reallocJournal.lines.length, 2);
+      const drLine = reallocJournal.lines.find((l) => Number(l.debit) > 0);
+      const crLine = reallocJournal.lines.find((l) => Number(l.credit) > 0);
+      assert.equal(Number(drLine.debit), 15000.00);
+      assert.equal(drLine.accountId, unappliedAccount.id);
+      assert.equal(Number(crLine.credit), 15000.00);
+      assert.equal(crLine.accountId, arAccount.id);
 
       recordPass('Scenario 9: Post-Settlement Allocation (Discharges Account 2020 to Settle Invoice 2)');
     } catch (e) {

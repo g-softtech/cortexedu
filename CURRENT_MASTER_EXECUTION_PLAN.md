@@ -10,7 +10,7 @@
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/database`).
-- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2B Formal Acceptance & Closure Checkpoint on branch `main` (77/77 Finance PASS, 134/134 Web PASS, 211/211 Grand Unique PASS).
+- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2C Formal Owner Acceptance & Closure Checkpoint on branch `main` (77/77 Finance PASS, 147/147 Web PASS, 224/224 Grand Unique PASS, 33/33 Gap Verification PASS).
 - **Key CBT Checkpoints:**
   - DEF-CBT-05 & DEF-CBT-06 Implementation Checkpoint: `36584e67cd4b87380110b8962b21cce09bcee141` on branch `main`
   - Documentation Reconciliation Checkpoint: `e781b39008a717bab2ed8dfcfb12071798772fe2` on branch `main`
@@ -36,7 +36,7 @@
   - Step 5G Stage 6 Evidence Reconciliation Checkpoint: `6984f6e955a6b168afff82f84a1c621f15f11d29` on branch `main`
   - Combined Examination Implementation Checkpoint: `163e7bf5bfc1144a42a8440474beb30d9e504189` on branch `main`
   - Combined Examination Acceptance Documentation Checkpoint: `bd24a3ab0f2fdac2ca81d351c5bf9072139a5e83` on branch `main` (Formal Owner Acceptance: 8 November 2026)
-- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2B Formal Acceptance & Closure Checkpoint on branch `main` (77/77 Finance PASS, 134/134 Web PASS, 211/211 Grand Unique PASS).
+- **Current Git Checkpoint:** Finance Vertical Stage 2 Phase 2C Formal Owner Acceptance & Closure Checkpoint on branch `main` (77/77 Finance PASS, 147/147 Web PASS, 224/224 Grand Unique PASS, 33/33 Gap Verification PASS).
 - **Git Remote Status:** No remote configured (`git remote -v` empty; no push claimed; all history tracked locally on `main`). Tracked working tree clean; unrelated untracked design document `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved intact.
 - **Key Finance Checkpoints:**
   - Base Architecture Blueprint Checkpoint: `170aa363ab33229bae6d68c6a5bb17ae07d45914` on branch `main`
@@ -59,6 +59,11 @@
   - Stage 2 Phase 2B Precision Wording Clarification Checkpoint: `ad4b9ac93e1a89cba35ea39601d51a66e6dc8155` on branch `main`
   - Stage 2 Phase 2B Documentation Reference Checkpoint: `939f7d6a5416dfb75567a57c2cbe09c3d4f40f31` on branch `main`
   - Stage 2 Phase 2B Formal Owner Acceptance & Closure Checkpoint: `15c22156855691b73067f40823eeea2bac866cd9` on branch `main` (Formal Owner Acceptance: 12 November 2026)
+  - Stage 2 Phase 2C Implementation Checkpoint: `6c03176ae42b554dd9ea89634705269b30d169cd` on branch `main`
+  - Stage 2 Phase 2C Browser Acceptance Checkpoint: `e3775954c3fb3ce7343c380b8202b71c10b7d4c9` on branch `main`
+  - Stage 2 Phase 2C Acceptance Gap Closure Checkpoint: `9e6b50cd0b88ba190961ed52851af20a332fcbbc` on branch `main`
+  - Stage 2 Phase 2C Final Class Filter & DB Audit Checkpoint: `e350db22494077c7e4fee6308edaa07e17cc43f9` on branch `main`
+  - Stage 2 Phase 2C Formal Owner Acceptance & Closure Checkpoint: `e350db22494077c7e4fee6308edaa07e17cc43f9` on branch `main` (Formal Owner Acceptance: 13 November 2026)
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
@@ -3818,13 +3823,13 @@ The following non-blocking items from the Attendance Stage 5 audit are recorded 
 - **Secure QR Identity Infrastructure:** Card/token architecture to be planned appropriately without conflating student physical movement with classroom roll-call attendance.
 
 #### 5. Immediate Authorized Position
-- **Current Roadmap Status:** Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog), Stage 2 Phase 2A (Schema Foundations & Database Integrity), Phase 2B (Billing Engine & Invoicing Services), and Phase 2C (Frontend Invoicing Workspace, Billing Wizard & Branded Print View) are **FORMALLY IMPLEMENTED & VERIFIED** (12 November 2026).
-- **Current Milestone Completed:** Finance Vertical Stage 2 Phase 2C (Frontend Invoicing Workspace, Billing Wizard Modal, Ad-Hoc Invoicing, Branded Print Layout & Voiding Lifecycle) is **COMPLETED & VERIFIED** (12 November 2026).
-- **Next Task:** Finance Vertical Stage 2 Phase 2D (Payments, Receipts & Debtor Ledger Management) — **AWAITING OWNER AUTHORIZATION**.
+- **Current Roadmap Status:** Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog), Stage 2 Phase 2A (Schema Foundations & Database Integrity), Phase 2B (Billing Engine & Invoicing Services), and Phase 2C (Frontend Invoicing Workspace, Billing Wizard & Branded Print View) are **FORMALLY OWNER ACCEPTED & CLOSED** (13 November 2026).
+- **Current Milestone Completed:** Finance Vertical Stage 2 Phase 2C (Frontend Invoicing Workspace, Billing Wizard Modal, Ad-Hoc Invoicing, Branded Print Layout & Voiding Lifecycle) is **FORMALLY ACCEPTED AND CLOSED BY OWNER** (13 November 2026).
+- **Current Authorized Phase:** Finance Vertical Stage 2 Phase 2D (Payments, Receipts, Allocations & Refunds) — **FORMALLY AUTHORIZED BY OWNER (13 November 2026)**.
 - **Phase 2A Status:** **COMPLETED, TIMEZONE-HARDENED & CLOSED** (11 November 2026 — 55/55 PASS, clean working tree, zero remote).
 - **Phase 2B Status:** **COMPLETED, TIMEZONE/WALL-CLOCK HARDENED, ATOMICITY-VERIFIED & CLOSED** (12 November 2026 — 77/77 Finance PASS, 134/134 Web PASS, 211/211 Grand Unique PASS, clean working tree, zero remote).
-- **Phase 2C Status:** **COMPLETED & FULLY VERIFIED** (12 November 2026 — 77/77 Finance Backend PASS, 147/147 Web PASS, 224/224 Grand Unique PASS, Web Build Exit 0, API Build Exit 0, clean tracked tree, zero remote).
-- **Scope Boundary:** No Finance Stage 2 Phase 2D implementation, payment recording, receipts, student wallets, refund journals, or Guardian billing portal development is authorized until explicit authorization is granted.
+- **Phase 2C Status:** **COMPLETED, FULLY VERIFIED, OWNER ACCEPTED & CLOSED** (13 November 2026 — 77/77 Finance Backend PASS, 147/147 Web PASS, 224/224 Grand Unique PASS, 33/33 Gap Tests PASS, 27/27 Browser Acceptance Scenarios PASS, 30 Visual Screenshots, Web Build Exit 0, API Build Exit 0, clean tracked tree, zero remote).
+- **Scope Boundary:** Phase 2D covers Payment Collections, Payment Receipts, Debit/Credit Allocations, and Refunds/Credit Notes. Stored-value guardian family wallets remain strictly deferred to subsequent vertical stages per canonical architecture design.
 
 ---
 
@@ -4430,5 +4435,74 @@ All 14 visual screenshot files captured and persisted directly in artifact direc
 - **Legacy Port 3000:** Intact and running throughout
 - **Untracked File:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact
 - **Git Remote:** None configured; no push attempted
-- **Authorization Status:** Browser and API acceptance gap closure complete; awaiting formal Owner Acceptance decision. Strictly zero Phase 2D work undertaken.
+- **Authorization Status:** **PHASE 2C FORMALLY OWNER ACCEPTED AND CLOSED (13 November 2026)**.
+
+---
+
+### Step 5I.6: Finance Vertical Stage 2 Phase 2C Formal Owner Acceptance & Closure Record
+
+- **Formal Acceptance Date:** 13 November 2026
+- **Acceptance Decision:** **PHASE 2C FORMALLY ACCEPTED AND CLOSED BY OWNER.**
+- **Accepted Checkpoint Chain:**
+  - Final Accepted Checkpoint: `e350db22494077c7e4fee6308edaa07e17cc43f9` on branch `main`
+  - Phase 2C Implementation Checkpoint: `6c03176ae42b554dd9ea89634705269b30d169cd` on branch `main`
+  - Phase 2C Browser Acceptance Checkpoint: `e3775954c3fb3ce7343c380b8202b71c10b7d4c9` on branch `main`
+  - Acceptance Gap Closure Checkpoint: `9e6b50cd0b88ba190961ed52851af20a332fcbbc` on branch `main`
+  - Final Class Filter & DB Audit Checkpoint: `e350db22494077c7e4fee6308edaa07e17cc43f9` on branch `main`
+  - Phase 2B Formal Closure Checkpoint: `15c22156855691b73067f40823eeea2bac866cd9` on branch `main`
+- **Reconciled Verification Scorecard:**
+  - Finance Domain Backend & Database Tests: **77 / 77 PASS (100%)**
+  - Web Frontend Test Suites: **147 / 147 PASS (100%)**
+  - Grand Total Unique Automated Tests: **224 / 224 PASS (100%), ZERO FAILURES**
+  - Targeted Acceptance Gap Tests: **33 / 33 PASS (100%), ZERO FAILURES**
+  - Full Acceptance Suite Browser Scenarios: **27 / 27 PASS (100%), ZERO FAILURES**
+  - Total Visual Screenshots Captured: **30 Visual Artifacts**
+  - Production Builds: `@schoolos/web` (Exit 0), `@schoolos/api` (Exit 0)
+- **Corrections Documented & Verified:**
+  1. Billing-Run Retry Lease Correction (`BillingRunsRepository.acquireLease()` in `apps/api/src/modules/finance/repositories/billing-runs.repository.ts`): Updated SQL WHERE clause to allow lease acquisition on `PARTIALLY_FAILED` and `FAILED` runs, resolving `409 ConflictException` on retry.
+  2. Invoice Class-Filter Repository Wiring (`InvoicesRepository.findInvoices()` in `apps/api/src/modules/finance/repositories/invoices.repository.ts`): Connected `filters.classId` in Prisma `where` clause to filter by student active enrollment in target class, verified via browser screenshot `GAP_16_invoice_filtering_class_ss1.png` and direct REST API assertions.
+- **Database Environment Verification (Read-Only Confirmation):**
+  - `schoolos_v2_dev`: Exactly 21 base tables, 5 applied migrations, latest migration `20261015060000_add_student_enrollments` finished 2026-10-15 (strictly untouched throughout Finance Stage 2).
+  - `schoolos_v2_test`: Exactly 63 base tables, 26 applied migrations, matching 26 migration directories on disk.
+- **Repository State:** Clean tracked working tree, `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved untracked, zero Git remotes configured, zero pushes attempted.
+
+---
+
+### Step 5I.7: Finance Vertical Stage 2 Phase 2D Execution Plan (Payments, Receipts, Allocations & Refunds)
+
+- **Authorization Status:** **FORMALLY AUTHORIZED BY OWNER (13 November 2026)**
+- **Authoritative Design Contract:** `docs/FINANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` (Version 2.2.0)
+- **Scope Definition & Canonical Boundaries:**
+  Phase 2D governs the cashier and payment lifecycle:
+  1. **Payment Collections:** Multi-channel recording (Cash, Bank Transfer, POS, Online Gateway) with channel-specific confirmation rules (`CASHIER_VERIFIED`, `BURSAR_CLEARED`, `POS_SETTLED`, `GATEWAY_SETTLED`), idempotency protection, and immutable audit logs.
+  2. **Payment Receipts:** Monotonically numbered official payment receipts (`REC-YYYY-XXXXXX` generated via `SequenceService`), printable branded receipt layout via `@media print`.
+  3. **Debit & Credit Allocations:** Explicit allocation of confirmed payments against open invoices (FIFO or selective allocation), decreasing `balanceRemaining`, incrementing `paidAmount`, transitioning invoice status (`ISSUED` -> `PARTIALLY_PAID` -> `PAID`), and posting balanced GL journal entries (`Debit 1010/1020 Cash/Bank Asset, Credit 1200 Accounts Receivable Asset`).
+  4. **Refunds & Credit Adjustments:** Audited refund requests (`REQUESTED -> APPROVED -> DISBURSED`), maker-checker authorization, original payer traceability, compensating balanced reversal entries, credit notes (`CRN`), maintaining void restrictions on paid invoices.
+  - **Explicit Non-Scope:** Stored-value guardian family wallets and overpayment wallet routing are strictly deferred to subsequent vertical stages.
+
+#### Controlled Staged Breakdown:
+- **Phase 2D.1: Schema Foundations & Database Safeguards**
+  - Prisma schema models: `FinPayment`, `FinPaymentAllocation`, `FinPaymentReceipt`, `FinRefund`, `FinCreditNote`.
+  - Check constraints & kernel triggers: Enforce non-negative amounts, $\sum \text{Allocations} \le \text{Payment Amount}$, $\sum \text{Refunds} \le \text{Payment Amount}$, immutable payment records once confirmed.
+  - Automated database integrity test suite (`packages/database/test/finance-stage2d.integrity.test.js`).
+- **Phase 2D.2: Cashier Payment Engine & Allocation Services**
+  - Payment recording service with idempotency key enforcement.
+  - Atomic invoice allocation reducing invoice balance and transitioning status.
+  - Balanced double-entry general ledger journal posting via `GeneralLedgerService`.
+  - Backend integration tests (`apps/api/test/finance-stage2d.payments.test.js`).
+- **Phase 2D.3: Receipts & Branded Print Service**
+  - Receipt generation service with monotonic `REC-YYYY-XXXXXX` numbering via `SequenceService`.
+  - Official digital receipt document structure, payment method breakdown, institutional branding.
+- **Phase 2D.4: Refunds & Credit Notes Governance**
+  - Refund request and maker-checker approval state machine.
+  - Traceability to original payment reference and allocation reversal.
+  - Compensating GL journal entries nullifying settled liabilities/receivables.
+- **Phase 2D.5: Frontend Cashier Workspace & Receipt Viewer**
+  - Cashier payment terminal UI (`/dashboard/finance/payments/new` or tab in `/dashboard/finance/invoices`).
+  - Invoice selection, payment method options, live balance calculation.
+  - Branded printable receipt modal and receipt history list.
+- **Phase 2D.6: End-to-End Regression, Browser Acceptance & Production Builds**
+  - Automated browser acceptance walkthrough in headless Chrome.
+  - Full backend and frontend regression test runs.
+  - Clean `@schoolos/web` and `@schoolos/api` production builds.
 

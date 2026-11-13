@@ -244,3 +244,4 @@ DROP TRIGGER IF EXISTS trg_fin_payment_receipt_guard ON "fin_payment_receipts";
 CREATE TRIGGER trg_fin_payment_receipt_guard
 BEFORE INSERT OR UPDATE ON "fin_payment_receipts"
 FOR EACH ROW EXECUTE FUNCTION fn_fin_payment_receipt_guard();
+

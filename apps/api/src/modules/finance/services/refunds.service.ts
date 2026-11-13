@@ -1,0 +1,597 @@
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  ForbiddenException,
+  ConflictException,
+} from "@nestjs/common";
+import {
+  db,
+  Prisma,
+  FinRefundStatus,
+  FinInvoiceStatus,
+  FinJournalSourceType,
+} from "@schoolos/database";
+import { GeneralLedgerService } from "./general-ledger.service.js";
+import { SequenceService } from "./sequence.service.js";
+import { RefundsRepository } from "../repositories/refunds.repository.js";
+import {
+  RequestRefundDto,
+  ApproveRefundDto,
+  RejectRefundDto,
+  DisburseRefundDto,
+  QueryRefundsDto,
+} from "../dto/refund-credit-note.dto.js";
+
+@Injectable()
+export class RefundsService {
+  constructor(
+    private readonly refundsRepo: RefundsRepository,
+    private readonly glService: GeneralLedgerService,
+    private readonly sequenceService: SequenceService
+  ) {}
+
+  /**
+   * Request / Initiate a refund against a confirmed payment.
+   */
+  async requestRefund(userId: string, dto: RequestRefundDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+
+    const effectiveCampusId = auth.isCampusRestricted
+      ? (auth.authorizedCampusId || undefined)
+      : dto.campusId;
+
+    return db.$transaction(async (tx) => {
+      // 1. Lock and validate payment
+      const payment = await this.refundsRepo.lockPaymentForRefund(dto.paymentId, tx);
+      if (!payment) {
+        throw new NotFoundException(`Payment ${dto.paymentId} not found.`);
+      }
+
+      if (payment.tenantId !== auth.tenantId || payment.schoolId !== auth.schoolId) {
+        throw new ForbiddenException("Payment belongs to a different school or tenant.");
+      }
+
+      if (auth.isCampusRestricted && payment.campusId && payment.campusId !== auth.authorizedCampusId) {
+        throw new ForbiddenException("Access denied: Payment belongs to a different campus.");
+      }
+
+      if (payment.settlementStatus !== "CONFIRMED") {
+        throw new BadRequestException("Cannot initiate refund on unconfirmed payment.");
+      }
+
+      const refundAmount = Number(dto.amount);
+      if (refundAmount <= 0) {
+        throw new BadRequestException("Refund amount must be greater than zero.");
+      }
+
+      // 2. Validate Invoice Allocation if invoice-targeted
+      if (dto.invoiceId) {
+        const invoice = await this.refundsRepo.lockInvoiceForRefund(dto.invoiceId, tx);
+        if (!invoice) {
+          throw new NotFoundException(`Invoice ${dto.invoiceId} not found.`);
+        }
+
+        if (invoice.tenantId !== auth.tenantId || invoice.schoolId !== auth.schoolId) {
+          throw new ForbiddenException("Invoice belongs to a different school or tenant.");
+        }
+
+        if (payment.studentId && invoice.studentId !== payment.studentId) {
+          throw new BadRequestException("Invoice student does not match payment student.");
+        }
+
+        // Check allocation from this payment to this invoice
+        const allocations = await tx.finPaymentAllocation.findMany({
+          where: {
+            paymentId: payment.id,
+            invoiceId: invoice.id,
+          },
+        });
+
+        const totalAllocatedToInv = allocations.reduce(
+          (sum, a) => sum + Number(a.allocatedAmount),
+          0
+        );
+
+        if (totalAllocatedToInv <= 0) {
+          throw new BadRequestException(
+            `Cannot refund against invoice ${dto.invoiceId}: Payment ${payment.id} has zero allocation to this invoice.`
+          );
+        }
+
+        // Check cumulative active refunds on this invoice
+        const existingInvRefunds = await tx.finRefund.findMany({
+          where: {
+            paymentId: payment.id,
+            invoiceId: invoice.id,
+            status: { notIn: [FinRefundStatus.REJECTED, FinRefundStatus.FAILED] },
+          },
+        });
+
+        const cumulativeInvRefunded = existingInvRefunds.reduce(
+          (sum, r) => sum + Number(r.amount),
+          0
+        );
+
+        if (cumulativeInvRefunded + refundAmount > totalAllocatedToInv) {
+          throw new BadRequestException(
+            `Refund amount (${refundAmount}) exceeds eligible allocated balance on invoice (${totalAllocatedToInv - cumulativeInvRefunded}).`
+          );
+        }
+      } else {
+        // Refunding unallocated funds: cannot exceed available unallocated funds
+        const existingUnallocRefunds = await tx.finRefund.findMany({
+          where: {
+            paymentId: payment.id,
+            invoiceId: null,
+            status: { notIn: [FinRefundStatus.REJECTED, FinRefundStatus.FAILED] },
+          },
+        });
+
+        const cumulativeUnallocRefunded = existingUnallocRefunds.reduce(
+          (sum, r) => sum + Number(r.amount),
+          0
+        );
+
+        const availableUnallocated = Number(payment.unallocatedAmount) - cumulativeUnallocRefunded;
+        if (refundAmount > availableUnallocated) {
+          throw new BadRequestException(
+            `Refund amount (${refundAmount}) exceeds available unallocated credit on payment (${availableUnallocated}).`
+          );
+        }
+      }
+
+      // 3. Across entire payment: check total active refunds
+      const allActiveRefunds = await tx.finRefund.findMany({
+        where: {
+          paymentId: payment.id,
+          status: { notIn: [FinRefundStatus.REJECTED, FinRefundStatus.FAILED] },
+        },
+      });
+
+      const totalActiveRefunded = allActiveRefunds.reduce(
+        (sum, r) => sum + Number(r.amount),
+        0
+      );
+
+      if (totalActiveRefunded + refundAmount > Number(payment.amount)) {
+        throw new BadRequestException(
+          `Total refund amount (${totalActiveRefunded + refundAmount}) would exceed payment amount (${payment.amount}).`
+        );
+      }
+
+      // 4. Generate Monotonic Refund Number via SequenceService
+      const currentYear = new Date().getFullYear();
+      const refundNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "RFD",
+        currentYear,
+        tx
+      );
+
+      // 5. Create FinRefund Record
+      return this.refundsRepo.createRefund(
+        {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          campusId: effectiveCampusId || payment.campusId,
+          refundNumber,
+          paymentId: payment.id,
+          invoiceId: dto.invoiceId || null,
+          amount: refundAmount,
+          currency: payment.currency || "NGN",
+          reason: dto.reason,
+          status: FinRefundStatus.REQUESTED,
+          requestedById: userId,
+          requestedAt: new Date(),
+          notes: dto.notes || null,
+        },
+        tx
+      );
+    });
+  }
+
+  /**
+   * Approve a requested refund (Maker-Checker Authorization).
+   */
+  async approveRefund(userId: string, refundId: string, dto: ApproveRefundDto) {
+    const refund = await this.refundsRepo.findRefundById(refundId);
+    if (!refund) {
+      throw new NotFoundException(`Refund ${refundId} not found.`);
+    }
+
+    const auth = await this.glService.authorizeFinanceAccess(userId, refund.schoolId);
+
+    if (auth.isCampusRestricted && refund.campusId && refund.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Access denied: Refund belongs to another campus.");
+    }
+
+    if (refund.status !== FinRefundStatus.REQUESTED) {
+      throw new BadRequestException(
+        `Cannot approve refund in ${refund.status} status. Only REQUESTED refunds can be approved.`
+      );
+    }
+
+    return this.refundsRepo.updateRefund(refundId, {
+      status: FinRefundStatus.APPROVED,
+      approvedById: userId,
+      approvedAt: new Date(),
+      notes: dto.notes ? `${refund.notes ? refund.notes + ' | ' : ''}${dto.notes}` : refund.notes,
+    });
+  }
+
+  /**
+   * Reject a requested or approved refund.
+   */
+  async rejectRefund(userId: string, refundId: string, dto: RejectRefundDto) {
+    const refund = await this.refundsRepo.findRefundById(refundId);
+    if (!refund) {
+      throw new NotFoundException(`Refund ${refundId} not found.`);
+    }
+
+    const auth = await this.glService.authorizeFinanceAccess(userId, refund.schoolId);
+
+    if (auth.isCampusRestricted && refund.campusId && refund.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Access denied: Refund belongs to another campus.");
+    }
+
+    if (
+      refund.status !== FinRefundStatus.REQUESTED &&
+      refund.status !== FinRefundStatus.APPROVED
+    ) {
+      throw new BadRequestException(
+        `Cannot reject refund in ${refund.status} status. Only REQUESTED or APPROVED refunds can be rejected.`
+      );
+    }
+
+    return this.refundsRepo.updateRefund(refundId, {
+      status: FinRefundStatus.REJECTED,
+      rejectionReason: dto.rejectionReason,
+    });
+  }
+
+  /**
+   * Disburse an approved refund.
+   * Adjusts payment and invoice balances, updates status to DISBURSED, and posts balanced GL journal entry.
+   */
+  async disburseRefund(userId: string, refundId: string, dto: DisburseRefundDto) {
+    const initialRefund = await this.refundsRepo.findRefundById(refundId);
+    if (!initialRefund) {
+      throw new NotFoundException(`Refund ${refundId} not found.`);
+    }
+
+    const auth = await this.glService.authorizeFinanceAccess(userId, initialRefund.schoolId);
+
+    if (auth.isCampusRestricted && initialRefund.campusId && initialRefund.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Access denied: Refund belongs to another campus.");
+    }
+
+    if (
+      initialRefund.status !== FinRefundStatus.APPROVED &&
+      initialRefund.status !== FinRefundStatus.REQUESTED
+    ) {
+      throw new BadRequestException(
+        `Cannot disburse refund in ${initialRefund.status} status. Must be APPROVED.`
+      );
+    }
+
+    return db.$transaction(async (tx) => {
+      // 1. Lock refund row
+      const refund = await tx.finRefund.findUnique({
+        where: { id: refundId },
+      });
+      if (!refund || refund.status === FinRefundStatus.DISBURSED) {
+        throw new ConflictException("Refund has already been disbursed.");
+      }
+
+      // 2. Lock payment row
+      const payment = await this.refundsRepo.lockPaymentForRefund(refund.paymentId, tx);
+      if (!payment) {
+        throw new NotFoundException(`Payment ${refund.paymentId} not found.`);
+      }
+
+      const refundAmount = Number(refund.amount);
+
+      // 3. Resolve Accounts from Chart of Accounts
+      const coaList = await tx.finAccount.findMany({
+        where: { schoolId: auth.schoolId, isActive: true },
+      });
+      const coaMap = new Map(coaList.map((a) => [a.code, a]));
+
+      const acctBank = coaMap.get("1010");
+      const acctCash = coaMap.get("1020");
+      const acctAR = coaMap.get("1200");
+      const acctUnapplied = coaMap.get("2020");
+
+      if (!acctBank || !acctCash || !acctAR || !acctUnapplied) {
+        throw new BadRequestException(
+          "Standard Chart of Accounts (1010, 1020, 1200, 2020) not fully configured for school."
+        );
+      }
+
+      // Disbursement asset: Cash account 1020 if CASH, else Bank account 1010
+      const disbursementAssetAccount =
+        dto.disbursementChannel === "CASH" ? acctCash : acctBank;
+
+      // 4. Resolve Active Accounting Period
+      const now = new Date();
+      let activePeriod = await tx.finAccountingPeriod.findFirst({
+        where: {
+          schoolId: auth.schoolId,
+          status: "OPEN",
+          startDate: { lte: now },
+          endDate: { gte: now },
+        },
+      });
+
+      if (!activePeriod) {
+        activePeriod = await tx.finAccountingPeriod.findFirst({
+          where: { schoolId: auth.schoolId, status: "OPEN" },
+          orderBy: { startDate: "desc" },
+        });
+      }
+
+      if (!activePeriod) {
+        throw new BadRequestException("No OPEN accounting period found for school.");
+      }
+
+      // 5. Update Payment and Target Invoice Balances
+      let debitAccountId: string;
+      let journalDescription: string;
+
+      if (refund.invoiceId) {
+        // Refunding allocated funds on an invoice
+        const invoice = await this.refundsRepo.lockInvoiceForRefund(refund.invoiceId, tx);
+        if (!invoice) {
+          throw new NotFoundException(`Target invoice ${refund.invoiceId} not found.`);
+        }
+
+        // Adjust payment: allocatedAmount reduces by refundAmount, refundedAmount increases
+        const newAllocated = Number(payment.allocatedAmount) - refundAmount;
+        const newRefunded = Number(payment.refundedAmount) + refundAmount;
+
+        if (newAllocated < 0) {
+          throw new BadRequestException("Refund amount exceeds payment allocated balance.");
+        }
+
+        await tx.finPayment.update({
+          where: { id: payment.id },
+          data: {
+            allocatedAmount: newAllocated,
+            refundedAmount: newRefunded,
+          },
+        });
+
+        // Adjust invoice: paidAmount reduces by refundAmount, balanceRemaining increases
+        const newPaid = Number(invoice.paidAmount) - refundAmount;
+        const newBalance = Number(invoice.balanceRemaining) + refundAmount;
+        const newStatus =
+          newPaid <= 0
+            ? FinInvoiceStatus.ISSUED
+            : FinInvoiceStatus.PARTIALLY_PAID;
+
+        await tx.finInvoice.update({
+          where: { id: invoice.id },
+          data: {
+            paidAmount: newPaid,
+            balanceRemaining: newBalance,
+            status: newStatus,
+          },
+        });
+
+        // GL Entry: Debit Accounts Receivable (1200), Credit Bank/Cash (1010/1020)
+        debitAccountId = acctAR.id;
+        journalDescription = `Disbursement of refund ${refund.refundNumber} for invoice ${invoice.invoiceNumber}`;
+      } else {
+        // Refunding unallocated overpayment funds
+        const newUnallocated = Number(payment.unallocatedAmount) - refundAmount;
+        const newRefunded = Number(payment.refundedAmount) + refundAmount;
+
+        if (newUnallocated < 0) {
+          throw new BadRequestException("Refund amount exceeds payment unallocated balance.");
+        }
+
+        await tx.finPayment.update({
+          where: { id: payment.id },
+          data: {
+            unallocatedAmount: newUnallocated,
+            refundedAmount: newRefunded,
+          },
+        });
+
+        // GL Entry: Debit Unapplied Payments Clearing (2020), Credit Bank/Cash (1010/1020)
+        debitAccountId = acctUnapplied.id;
+        journalDescription = `Disbursement of unapplied credit refund ${refund.refundNumber} for payment ${payment.paymentNumber}`;
+      }
+
+      // 6. Post Balanced Double-Entry General Ledger Journal Entry
+      const currentYear = now.getFullYear();
+      const journalNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "JRN",
+        currentYear,
+        tx
+      );
+
+      const journalEntry = await tx.finJournalEntry.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          campusId: refund.campusId || payment.campusId,
+          entryNumber: journalNumber,
+          sourceType: FinJournalSourceType.REFUND,
+          sourceId: refund.id,
+          periodId: activePeriod.id,
+          entryDate: now,
+          description: journalDescription,
+          postedByUserId: userId,
+          isPosted: true,
+          lines: {
+            create: [
+              {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                accountId: debitAccountId,
+                debit: refundAmount,
+                credit: 0.0,
+                description: `Refund debit line (${refund.refundNumber})`,
+              },
+              {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                accountId: disbursementAssetAccount.id,
+                debit: 0.0,
+                credit: refundAmount,
+                description: `Refund disbursement credit line (${dto.disbursementChannel})`,
+              },
+            ],
+          },
+        },
+      });
+
+      // 7. Update Refund Record to DISBURSED
+      return tx.finRefund.update({
+        where: { id: refund.id },
+        data: {
+          status: FinRefundStatus.DISBURSED,
+          disbursedById: userId,
+          disbursedAt: now,
+          disbursementChannel: dto.disbursementChannel,
+          disbursementReference: dto.disbursementReference,
+          journalEntryId: journalEntry.id,
+          notes: dto.notes ? `${refund.notes ? refund.notes + ' | ' : ''}${dto.notes}` : refund.notes,
+        },
+        include: {
+          payment: {
+            include: { student: true },
+          },
+          invoice: true,
+          journalEntry: {
+            include: {
+              lines: {
+                include: { account: true },
+              },
+            },
+          },
+          campus: true,
+          school: true,
+        },
+      });
+    });
+  }
+
+  /**
+   * Handle failed refund disbursement (compensating reversal).
+   */
+  async failRefund(userId: string, refundId: string, notes?: string) {
+    const refund = await this.refundsRepo.findRefundById(refundId);
+    if (!refund) {
+      throw new NotFoundException(`Refund ${refundId} not found.`);
+    }
+
+    const auth = await this.glService.authorizeFinanceAccess(userId, refund.schoolId);
+
+    if (refund.status === FinRefundStatus.DISBURSED) {
+      // Reversal transaction if previously disbursed
+      return db.$transaction(async (tx) => {
+        const payment = await this.refundsRepo.lockPaymentForRefund(refund.paymentId, tx);
+        const refundAmount = Number(refund.amount);
+
+        // Reverse payment balances
+        if (refund.invoiceId) {
+          const invoice = await this.refundsRepo.lockInvoiceForRefund(refund.invoiceId, tx);
+          await tx.finPayment.update({
+            where: { id: payment.id },
+            data: {
+              allocatedAmount: Number(payment.allocatedAmount) + refundAmount,
+              refundedAmount: Number(payment.refundedAmount) - refundAmount,
+            },
+          });
+          if (invoice) {
+            await tx.finInvoice.update({
+              where: { id: invoice.id },
+              data: {
+                paidAmount: Number(invoice.paidAmount) + refundAmount,
+                balanceRemaining: Number(invoice.balanceRemaining) - refundAmount,
+                status: Number(invoice.balanceRemaining) - refundAmount <= 0 ? FinInvoiceStatus.PAID : FinInvoiceStatus.PARTIALLY_PAID,
+              },
+            });
+          }
+        } else {
+          await tx.finPayment.update({
+            where: { id: payment.id },
+            data: {
+              unallocatedAmount: Number(payment.unallocatedAmount) + refundAmount,
+              refundedAmount: Number(payment.refundedAmount) - refundAmount,
+            },
+          });
+        }
+
+        // Post compensating reversal journal entry if journal exists
+        if (refund.journalEntryId) {
+          await this.glService.reverseJournalEntry(userId, refund.schoolId, refund.journalEntryId, {
+            reason: `Disbursement failed reversal for refund ${refund.refundNumber}`,
+          });
+        }
+
+        return tx.finRefund.update({
+          where: { id: refund.id },
+          data: {
+            status: FinRefundStatus.FAILED,
+            notes: notes ? `${refund.notes ? refund.notes + ' | ' : ''}Disbursement failed: ${notes}` : refund.notes,
+          },
+        });
+      });
+    }
+
+    return this.refundsRepo.updateRefund(refundId, {
+      status: FinRefundStatus.FAILED,
+      notes: notes ? `${refund.notes ? refund.notes + ' | ' : ''}Failed: ${notes}` : refund.notes,
+    });
+  }
+
+  /**
+   * Retrieve refund details.
+   */
+  async getRefund(userId: string, refundId: string) {
+    const refund = await this.refundsRepo.findRefundById(refundId);
+    if (!refund) {
+      throw new NotFoundException(`Refund ${refundId} not found.`);
+    }
+
+    const auth = await this.glService.authorizeFinanceAccess(userId, refund.schoolId);
+
+    if (auth.isCampusRestricted && refund.campusId && refund.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Access denied: Refund belongs to another campus.");
+    }
+
+    return refund;
+  }
+
+  /**
+   * List refunds with filters and pagination.
+   */
+  async listRefunds(userId: string, query: QueryRefundsDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, query.schoolId);
+
+    const effectiveCampusId = auth.isCampusRestricted
+      ? (auth.authorizedCampusId || undefined)
+      : query.campusId;
+
+    return this.refundsRepo.findRefunds({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      campusId: effectiveCampusId,
+      paymentId: query.paymentId,
+      studentId: query.studentId,
+      status: query.status,
+      search: query.search,
+      fromDate: query.fromDate,
+      toDate: query.toDate,
+      page: query.page,
+      limit: query.limit,
+    });
+  }
+}

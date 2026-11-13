@@ -36,6 +36,7 @@ import {
   ArrowRight,
   ShieldAlert,
   Receipt,
+  FileMinus,
 } from 'lucide-react';
 
 export default function FinanceInvoicesPage() {
@@ -490,6 +491,42 @@ export default function FinanceInvoicesPage() {
           >
             <Receipt size={15} color="#10B981" />
             <span>Official Receipts</span>
+          </button>
+
+          <button
+            id="btn-goto-credit-notes"
+            onClick={() => router.push('/dashboard/finance/credit-notes')}
+            className="btn-secondary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.65rem 1rem',
+              fontSize: '0.85rem',
+              borderColor: 'rgba(56, 189, 248, 0.3)',
+              color: '#38BDF8',
+            }}
+          >
+            <FileMinus size={15} color="#38BDF8" />
+            <span>Credit Notes</span>
+          </button>
+
+          <button
+            id="btn-goto-refunds"
+            onClick={() => router.push('/dashboard/finance/refunds')}
+            className="btn-secondary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.65rem 1rem',
+              fontSize: '0.85rem',
+              borderColor: 'rgba(245, 158, 11, 0.3)',
+              color: '#F59E0B',
+            }}
+          >
+            <RefreshCw size={15} color="#F59E0B" />
+            <span>Refunds</span>
           </button>
 
           <button

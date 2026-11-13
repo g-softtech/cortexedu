@@ -6,16 +6,22 @@ import { FinanceBillingRunController } from "./controllers/finance-billing-run.c
 import { FinanceInvoiceController } from "./controllers/finance-invoice.controller.js";
 import { FinancePaymentController } from "./controllers/finance-payment.controller.js";
 import { FinanceReceiptController } from "./controllers/finance-receipt.controller.js";
+import { FinanceRefundController } from "./controllers/finance-refund.controller.js";
+import { FinanceCreditNoteController } from "./controllers/finance-credit-note.controller.js";
 import { FinanceRepository } from "./repositories/finance.repository.js";
 import { BillingRunsRepository } from "./repositories/billing-runs.repository.js";
 import { InvoicesRepository } from "./repositories/invoices.repository.js";
 import { PaymentsRepository } from "./repositories/payments.repository.js";
+import { RefundsRepository } from "./repositories/refunds.repository.js";
+import { CreditNotesRepository } from "./repositories/credit-notes.repository.js";
 import { SequenceService } from "./services/sequence.service.js";
 import { GeneralLedgerService } from "./services/general-ledger.service.js";
 import { FeeStructureService } from "./services/fee-structure.service.js";
 import { BillingEngineService } from "./services/billing-engine.service.js";
 import { InvoiceService } from "./services/invoice.service.js";
 import { PaymentsService } from "./services/payments.service.js";
+import { RefundsService } from "./services/refunds.service.js";
+import { CreditNotesService } from "./services/credit-notes.service.js";
 
 @Module({
   imports: [IdentityModule],
@@ -26,30 +32,40 @@ import { PaymentsService } from "./services/payments.service.js";
     FinanceInvoiceController,
     FinancePaymentController,
     FinanceReceiptController,
+    FinanceRefundController,
+    FinanceCreditNoteController,
   ],
   providers: [
     FinanceRepository,
     BillingRunsRepository,
     InvoicesRepository,
     PaymentsRepository,
+    RefundsRepository,
+    CreditNotesRepository,
     SequenceService,
     GeneralLedgerService,
     FeeStructureService,
     BillingEngineService,
     InvoiceService,
     PaymentsService,
+    RefundsService,
+    CreditNotesService,
   ],
   exports: [
     FinanceRepository,
     BillingRunsRepository,
     InvoicesRepository,
     PaymentsRepository,
+    RefundsRepository,
+    CreditNotesRepository,
     SequenceService,
     GeneralLedgerService,
     FeeStructureService,
     BillingEngineService,
     InvoiceService,
     PaymentsService,
+    RefundsService,
+    CreditNotesService,
   ],
 })
 export class FinanceModule {}

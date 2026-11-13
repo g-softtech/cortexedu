@@ -2584,6 +2584,8 @@ model FinRefund {
   disbursedById         String?
   disbursedAt           DateTime?
   disbursementReference String?
+  disbursementChannel   String?
+  rejectionReason       String?
   journalEntryId        String?
   notes                 String?
   createdAt             DateTime        @default(now())
@@ -2621,6 +2623,9 @@ model FinCreditNote {
   issuedById       String
   issuedAt         DateTime?
   appliedAt        DateTime?
+  voidedById       String?
+  voidedAt         DateTime?
+  voidReason       String?
   notes            String?
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt

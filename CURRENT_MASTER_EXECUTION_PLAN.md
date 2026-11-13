@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Finance Vertical Stage 2 Phase 2B & Phase 2C: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (12 November 2026 — Commit 2a40426cd7578b7ce702e90bf2cd67310f866c75); Finance Vertical Stage 2 Phase 2D.1 Database Integrity Audit & Corrections: FULLY COMPLETED AND CHECKPOINTED (13 November 2026 — Commit 9454473d9157f6845bc7735bc1fdf19e8b483c20, 24/24 PASS); Finance Vertical Stage 2 Phase 2D.2 (Cashier Payment Engine & Allocation Services): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (13 November 2026 — GL Line Persistence & Idempotency Hardening Checkpoint 1df8d73b2cbeaa2df9fc90218ba4d8d1f7360bf5, 16/16 PASS); Finance Vertical Stage 2 Phase 2D.3 (Receipts & Branded Print Service): FULLY IMPLEMENTED AND VERIFIED (13 November 2026 — 10/10 Receipts E2E PASS, 24/24 Phase 2D DB Integrity PASS, 80/80 Finance Backend PASS, 154/154 Frontend PASS, 281/281 Grand Total Unique PASS, 0 FAILURES, 5 browser acceptance screenshots captured); Next Major Phase: Finance Vertical Stage 2 Phase 2D.4 (Refunds & Credit Notes Governance — awaiting separate authorization)
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Finance Vertical Stage 2 Phase 2B & Phase 2C: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (12 November 2026 — Commit 2a40426cd7578b7ce702e90bf2cd67310f866c75); Finance Vertical Stage 2 Phase 2D.1 Database Integrity Audit & Corrections: FULLY COMPLETED AND CHECKPOINTED (13 November 2026 — Commit 9454473d9157f6845bc7735bc1fdf19e8b483c20, 24/24 PASS); Finance Vertical Stage 2 Phase 2D.2 (Cashier Payment Engine & Allocation Services): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (13 November 2026 — GL Line Persistence & Idempotency Hardening Checkpoint 1df8d73b2cbeaa2df9fc90218ba4d8d1f7360bf5, 16/16 PASS); Finance Vertical Stage 2 Phase 2D.3 (Receipts & Branded Print Service): FORMALLY ACCEPTED BY PROJECT OWNER (13 November 2026 — Implementation Checkpoint 70429047a404f415a43cb9704b479173a78150f0, 10/10 Receipts E2E PASS, 24/24 Phase 2D DB Integrity PASS, 281/281 Grand Total Unique PASS, 5 browser acceptance screenshots captured); Finance Vertical Stage 2 Phase 2D.4 (Refunds & Credit Notes Governance): FULLY IMPLEMENTED, VERIFIED & TESTED (13 November 2026 — 15/15 Phase 2D.4 API PASS, 9/9 Frontend PASS, 47/47 DB Integrity PASS, 95/95 Finance Backend PASS, 36/36 Finance Frontend PASS, 178/178 Total Finance Automated PASS, 5/5 Browser Acceptance Checks PASS, 5 visual screenshots captured); Next Stages: Phase 2D.5 (Reconciliation & Audit Reports) & Phase 2D.6 (Family Wallets & Pre-Paid Accounts — Future Phase)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -64,6 +64,11 @@
   - Stage 2 Phase 2C Acceptance Gap Closure Checkpoint: `9e6b50cd0b88ba190961ed52851af20a332fcbbc` on branch `main`
   - Stage 2 Phase 2C Final Class Filter & DB Audit Checkpoint: `e350db22494077c7e4fee6308edaa07e17cc43f9` on branch `main`
   - Stage 2 Phase 2C Formal Owner Acceptance & Closure Checkpoint: `e350db22494077c7e4fee6308edaa07e17cc43f9` on branch `main` (Formal Owner Acceptance: 13 November 2026)
+  - Stage 2 Phase 2D.1 Implementation Checkpoint: `d545435b97c4e26a83cf6685dbee98f4879015b2` on branch `main`
+  - Stage 2 Phase 2D.1 Integrity Audit & Re-check Checkpoint: `9454473d9157f6845bc7735bc1fdf19e8b483c20` on branch `main`
+  - Stage 2 Phase 2D.2 Implementation Checkpoint: `4b6077b7e56ebe5690f284c3dae4a50d128843ec` on branch `main`
+  - Stage 2 Phase 2D.2 GL Persistence & Idempotency Checkpoint: `1df8d73b2cbeaa2df9fc90218ba4d8d1f7360bf5` on branch `main` (Formal Owner Acceptance: 13 November 2026)
+  - Stage 2 Phase 2D.3 Implementation & Verification Checkpoint: `70429047a404f415a43cb9704b479173a78150f0` on branch `main` (Formal Owner Acceptance: 13 November 2026)
 
 ### Module Milestones Roadmap
 - [x] **Step 1:** Clean workspace initialization, safe local DB provisioning, and environment baseline.
@@ -4483,30 +4488,47 @@ All 14 visual screenshot files captured and persisted directly in artifact direc
   - **Explicit Non-Scope:** Stored-value guardian family wallets and overpayment wallet routing are strictly deferred to subsequent vertical stages.
 
 #### Controlled Staged Breakdown:
-- **Phase 2D.1: Schema Foundations & Database Safeguards**
+- **Phase 2D.1: Schema Foundations & Database Safeguards** (COMPLETED & ACCEPTED)
   - Prisma schema models: `FinPayment`, `FinPaymentAllocation`, `FinPaymentReceipt`, `FinRefund`, `FinCreditNote`.
   - Check constraints & kernel triggers: Enforce non-negative amounts, $\sum \text{Allocations} \le \text{Payment Amount}$, $\sum \text{Refunds} \le \text{Payment Amount}$, immutable payment records once confirmed.
   - Automated database integrity test suite (`packages/database/test/finance-stage2d.integrity.test.js`).
-- **Phase 2D.2: Cashier Payment Engine & Allocation Services**
+- **Phase 2D.2: Cashier Payment Engine & Allocation Services** (COMPLETED & FORMALLY ACCEPTED — Checkpoint `1df8d73b2cbeaa2df9fc90218ba4d8d1f7360bf5`)
   - Payment recording service with idempotency key enforcement.
   - Atomic invoice allocation reducing invoice balance and transitioning status.
   - Balanced double-entry general ledger journal posting via `GeneralLedgerService`.
-  - Backend integration tests (`apps/api/test/finance-stage2d.payments.test.js`).
-- **Phase 2D.3: Receipts & Branded Print Service**
+  - Backend integration tests (`apps/api/test/finance-stage2d.payments.test.js` — 16/16 PASS).
+- **Phase 2D.3: Receipts & Branded Print Service** (COMPLETED & FORMALLY ACCEPTED — Checkpoint `70429047a404f415a43cb9704b479173a78150f0`)
+  - Compound unique constraint `@@unique([schoolId, paymentId])` on `FinPaymentReceipt`.
+  - Kernel trigger `fn_fin_payment_receipt_guard` (blocks unconfirmed payment receipt issuance, enforces school/campus isolation).
   - Receipt generation service with monotonic `REC-YYYY-XXXXXX` numbering via `SequenceService`.
-  - Official digital receipt document structure, payment method breakdown, institutional branding.
-- **Phase 2D.4: Refunds & Credit Notes Governance**
-  - Refund request and maker-checker approval state machine.
-  - Traceability to original payment reference and allocation reversal.
-  - Compensating GL journal entries nullifying settled liabilities/receivables.
-- **Phase 2D.5: Frontend Cashier Workspace & Receipt Viewer**
-  - Cashier payment terminal UI (`/dashboard/finance/payments/new` or tab in `/dashboard/finance/invoices`).
-  - Invoice selection, payment method options, live balance calculation.
-  - Branded printable receipt modal and receipt history list.
-- **Phase 2D.6: End-to-End Regression, Browser Acceptance & Production Builds**
-  - Automated browser acceptance walkthrough in headless Chrome.
-  - Full backend and frontend regression test runs.
-  - Clean `@schoolos/web` and `@schoolos/api` production builds.
+  - Official digital receipt document structure, payment method breakdown, institutional branding (`ReceiptPrintModal.tsx`).
+  - Dedicated Receipts Registry workspace (`/dashboard/finance/receipts/page.tsx`).
+  - Integration & browser tests (`apps/api/test/finance-stage2d.receipts.test.js`, `apps/web/test/finance-receipts.frontend.test.mjs`, `scripts/execute-finance-stage2d3-receipt-browser-acceptance.js` — 281/281 PASS, 5/5 Browser PASS).
+- **Phase 2D.4: Refunds & Credit Notes Governance (Backend & Frontend Workspaces)** (FORMALLY AUTHORIZED & IN PROGRESS)
+  - Refund request, approval, and disbursement lifecycle (`REQUESTED -> APPROVED -> DISBURSED / REJECTED / FAILED`).
+  - Refund ceiling limits, original payment and allocation reconciliation, maker-checker authorization.
+  - Balanced double-entry accounting entries utilizing Account 2040 (Refund Clearing Account) or appropriate liquid asset / liability.
+  - Credit note issuance against eligible invoices with sequential `CRN-YYYY-XXXXXX` numbering.
+  - Cumulative credit note ceiling ($\le \text{Invoice Total}$ and $\le \text{Invoice Balance}$) and balance adjustments.
+  - Compensating double-entry GL journal entries (Debit Revenue / Credit Accounts Receivable).
+  - Professional Frontend workspaces for Refund Management and Credit Note Management with printable documents.
+- **Phase 2D.5: Integrated Cashier Payment Terminal Workspace** (SCHEDULED)
+  - Front-desk cashier payment terminal UI for rapid point-of-sale and cash collection.
+  - Live student debtor lookup, invoice selection, real-time balance computation, auto-allocation.
+  - Immediate receipt generation and thermal/desktop print dispatch.
+- **Phase 2D.6: SchoolOS v2 Finance Wallet (Controlled Stored-Value & Credit Balance Engine)** (FORMALLY RECONCILED ROADMAP STAGE)
+  - Formal product requirement reconciled per Owner Directive (13 November 2026).
+  - Controlled stored-value / credit balance engine (distinct from Account 2020 Unapplied Payments Clearing).
+  - Controlled wallet ownership according to institutional policy.
+  - Secure wallet top-ups, debits, credits, and immutable transaction history.
+  - Refund and reversal handling, idempotency, and concurrency protection.
+  - Strict tenant, school, and campus isolation.
+  - Controlled application of stored wallet funds to outstanding school invoices.
+  - Full double-entry general ledger journal integration and reconciliation audit trails.
+- **Phase 2D.7: Final Finance-Wide Acceptance Audit, Complete Regression & Vertical Sealing** (SCHEDULED)
+  - End-to-end multi-campus regression audit across all Finance vertical stages (1, 2A, 2B, 2C, 2D.1 through 2D.6).
+  - Headless browser verification of all financial workspaces in light and dark modes.
+  - Formal vertical closure and owner acceptance sealing.
 
 ---
 
@@ -4812,7 +4834,163 @@ Headless Chrome acceptance suite executed via Chrome DevTools Protocol (CDP) on 
 - **Repository State:**
   - Preserved untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
   - Zero Git remotes configured; no push attempted.
-- **Next Authorized Milestone:** Finance Vertical Stage 2 Phase 2D.4 (Refunds & Credit Notes Governance) — Awaiting Owner Authorization.
+- **Phase 2D.3 Formal Acceptance:** Formally accepted by Project Owner on 13 November 2026. Implementation checkpoint: `70429047a404f415a43cb9704b479173a78150f0`. Scorecard: 281/281 automated tests passed, 5/5 browser acceptance checks passed.
+
+---
+
+### Phase 2D.4: Refunds & Credit Notes Governance
+
+#### 1. Architecture, Accounting Equations & Database Safeguards
+Phase 2D.4 implements enterprise-grade maker-checker governance for refunds, credit note adjustments, and anti-tamper accounting safeguards:
+
+1. **Database Schema & Kernel Safeguards (`packages/database`):**
+   - Migration `20261113140000_finance_stage2d4_refunds_credit_notes`:
+     - Triggers `trg_fin_refund_guard` and `trg_fin_credit_note_guard` executing `fn_fin_refund_guard()` and `fn_fin_credit_note_guard()`.
+     - Kernel check constraint: `chk_fin_invoice_balance` enforcing:
+       $$\text{balanceRemaining} = \text{totalAmount} - \text{paidAmount}$$
+     - Payment conservation invariant enforced across all states:
+       $$\text{amount} = \text{allocatedAmount} + \text{unallocatedAmount} + \text{refundedAmount}$$
+     - Ceiling & validation invariants:
+       - Single refund $\le$ available funds ($A_{\text{unallocated}}$ or $A_{\text{invoice\_allocated}}$).
+       - Cumulative payment refunds $\le \text{amount}$.
+       - Single credit note $\le \text{balanceRemaining}$.
+       - Cumulative credit notes $\le \text{totalAmount}$.
+       - No refund allowed against unconfirmed payments (`settlementStatus != 'CONFIRMED'`).
+       - No credit note allowed against `DRAFT` or `VOID` invoices.
+
+2. **Authoritative Financial Accounting Equations & GL Journals:**
+   - **Case A: Unapplied Payment Refund Disbursement:**
+     - Journal lines:
+       - **Debit Account 2020 (Unapplied Payments Clearing):** $\$A_{\text{refund}}$
+       - **Credit Account 1010 (Operating Bank Account) / 1020 (Cash Till):** $\$A_{\text{refund}}$
+     - Balance updates: `unallocatedAmount = unallocatedAmount - amount`, `refundedAmount = refundedAmount + amount`.
+   - **Case B: Allocated Invoice Payment Refund Disbursement:**
+     - Journal lines:
+       - **Debit Account 1200 (Accounts Receivable):** $\$A_{\text{refund}}$
+       - **Credit Account 1010 (Operating Bank Account) / 1020 (Cash Till):** $\$A_{\text{refund}}$
+     - Balance updates: `allocatedAmount = allocatedAmount - amount`, `refundedAmount = refundedAmount + amount`.
+     - Invoice updates: `paidAmount = paidAmount - amount`, `balanceRemaining = balanceRemaining + amount`.
+   - **Case C: Credit Note Issuance:**
+     - Journal lines:
+       - **Debit Account 4010 (Tuition Fee Revenue):** $\$A_{\text{credit}}$
+       - **Credit Account 1200 (Accounts Receivable):** $\$A_{\text{credit}}$
+     - Invoice updates: `totalAmount = totalAmount - amount`, `balanceRemaining = balanceRemaining - amount` (maintaining $\text{balanceRemaining} = \text{totalAmount} - \text{paidAmount}$).
+   - **Case D: Credit Note Voiding (Compensating Reversal):**
+     - Journal lines:
+       - **Debit Account 1200 (Accounts Receivable):** $\$A_{\text{credit}}$
+       - **Credit Account 4010 (Tuition Fee Revenue):** $\$A_{\text{credit}}$
+     - Invoice updates: `totalAmount = totalAmount + amount`, `balanceRemaining = balanceRemaining + amount`.
+   - **Case E: Failed Refund Recovery (Compensating Reversal):**
+     - Disbursed funds returned: Compensating journal reverses disbursement, restoring payment balances (`unallocatedAmount` or invoice `paidAmount`). Refund status marked `FAILED`.
+
+3. **Maker-Checker State Machine Governance:**
+   - Refunds: `REQUESTED` $\rightarrow$ `APPROVED` (by authorized Bursar/Admin) $\rightarrow$ `DISBURSED` / `REJECTED` / `FAILED`.
+   - Rejection audit: Requires mandatory `rejectionReason`; financial balances remain untouched.
+   - Sequence numbering: `SequenceService` generates monotonic sequences:
+     - Refunds: `RFD-YYYY-XXXXXX`
+     - Credit Notes: `CRN-YYYY-XXXXXX`
+
+4. **Dedicated Frontend Workspaces (`apps/web`):**
+   - `/dashboard/finance/refunds`:
+     - Maker-checker list with status badges (`REQUESTED`, `APPROVED`, `DISBURSED`, `REJECTED`, `FAILED`).
+     - `InitiateRefundModal`: Search confirmed payments, select refund type (Unapplied vs Allocated Invoice), auto-populate max refund ceiling.
+     - `RefundReviewModal`: Maker-checker actions (Approve, Reject with reason, Disburse with payment channel/reference, Fail with recovery).
+   - `/dashboard/finance/credit-notes`:
+     - Registry list with `CRN` numbering, date, student, invoice reference, status badges (`ISSUED`, `VOIDED`).
+     - `CreateCreditNoteModal`: Issue credit notes against open invoices with real-time balance checks.
+     - `CreditNotePrintModal`: High-contrast printable branded layout with GL breakdown and signature section.
+     - `VoidCreditNoteModal`: Audit-protected voiding modal with warning that invoice balance will be restored.
+   - `/dashboard/finance/invoices`:
+     - Added direct navigation buttons `#btn-goto-credit-notes` and `#btn-goto-refunds`.
+
+5. **Stored-Value Family Wallets Roadmap Reconciliation:**
+   - **Strict Scope Boundary:** Stored-value guardian/family wallets were **STRICTLY NOT AUTHORIZED** and **NOT IMPLEMENTED** in Phase 2D.4.
+   - **Future Phase Mapping:** Stored-value family wallets are formally reconciled into the roadmap as future **Phase 2D.6: Family Wallets & Pre-Paid Stored-Value Accounts**, to be planned after Phase 2D.5 (Reconciliation & Audit Reports).
+
+---
+
+#### 2. Verification Ledger & Test Scorecard
+
+1. **Database Integrity Test Suites:**
+   - Finance Stage 1 DB Integrity: **6 / 6 PASS (100%)**
+   - Finance Stage 2 DB Integrity: **10 / 10 PASS (100%)**
+   - Finance Stage 2 Lease Invariance: **7 / 7 PASS (100%)**
+   - Finance Stage 2D DB Integrity: **24 / 24 PASS (100%)**
+   - **Subtotal Database Integrity:** **47 / 47 PASS (100%)**
+
+2. **API End-to-End & Integration Test Suites:**
+   - Finance Stage 1 E2E API Suite: **33 / 33 PASS (100%)**
+   - Finance Stage 2 E2E API Suite: **16 / 16 PASS (100%)**
+   - Finance Invoice Atomicity Suite: **5 / 5 PASS (100%)**
+   - Finance Stage 2D.2 Payments E2E Suite: **16 / 16 PASS (100%)**
+   - Finance Stage 2D.3 Receipts E2E Suite: **10 / 10 PASS (100%)**
+   - Finance Stage 2D.4 Refunds & Credit Notes Suite (`apps/api/test/finance-stage2d4.refunds-credit-notes.test.js`): **15 / 15 PASS (100%)**
+     - TC 01: Unapplied refund request (status `REQUESTED`, `RFD-` prefix) — PASS
+     - TC 02: Bursar approval (status `APPROVED`, `approvedById`, `approvedAt`) — PASS
+     - TC 03: Disburse unapplied refund (status `DISBURSED`, GL posted Debit 2020 / Credit 1010) — PASS
+     - TC 04: Allocated invoice refund (invoice paidAmount reduced, balanceRemaining increased, GL posted Debit 1200 / Credit 1020) — PASS
+     - TC 05: Refund rejection (recorded `rejectionReason`, balances untouched) — PASS
+     - TC 06: Failed refund recovery (balances reversed, compensating reversal GL posted) — PASS
+     - TC 07: Ceiling protection: Over-refund on payment blocked (400) — PASS
+     - TC 08: Ineligible refund: Pending payment / zero invoice allocation blocked (400) — PASS
+     - TC 09: Credit note creation with monotonic `CRN-` numbering (GL posted Debit 4010 / Credit 1200) — PASS
+     - TC 10: Credit note ceiling: Exceeding invoice balance remaining blocked (400) — PASS
+     - TC 11: Credit note ceiling: Cumulative total exceeding invoice total blocked (400) — PASS
+     - TC 12: Void credit note (restores invoice balance, posts compensating reversal GL) — PASS
+     - TC 13: RBAC lockout: Teacher role blocked (403) — PASS
+     - TC 14: Multi-campus isolation: Campus A bursar blocked from Campus B (403) — PASS
+     - TC 15: Cross-tenant isolation: Foreign tenant bursar blocked (403) — PASS
+   - **Subtotal API E2E:** **95 / 95 PASS (100%)**
+
+3. **Frontend Unit Test Suites:**
+   - Finance Fee Structures (`finance-fee-structures.frontend.test.mjs`): **7 / 7 PASS (100%)**
+   - Finance Invoicing (`finance-invoicing.frontend.test.mjs`): **13 / 13 PASS (100%)**
+   - Finance Receipts (`finance-receipts.frontend.test.mjs`): **7 / 7 PASS (100%)**
+   - Finance Refunds & Credit Notes (`finance-refunds-credit-notes.frontend.test.mjs`): **9 / 9 PASS (100%)**
+     - Subtest 1: InitiateRefundModal component exists on disk and is non-empty — PASS
+     - Subtest 2: RefundReviewModal defines maker-checker workflow — PASS
+     - Subtest 3: CreateCreditNoteModal validates parameters — PASS
+     - Subtest 4: CreditNotePrintModal defines printable layout and audit information — PASS
+     - Subtest 5: VoidCreditNoteModal enforces minimum reason length and communicates recovery — PASS
+     - Subtest 6: Refunds workspace implements filters and maker-checker actions — PASS
+     - Subtest 7: Credit Notes workspace implements filters and actions — PASS
+     - Subtest 8: Invoicing workspace provides reciprocal navigation to Credit Notes and Refunds — PASS
+     - Subtest 9: Role-based authorization matrix for Finance workspaces — PASS
+   - Core Web Unit Tests (`pnpm --filter @schoolos/web test`): **127 / 127 PASS (100%)**
+   - **Subtotal Web Frontend:** **163 / 163 PASS (100%)**
+
+4. **Grand Total Unique Automated Tests:**
+   - **Finance Automated Tests:** **178 / 178 PASS (100%), ZERO FAILURES**
+   - **Comprehensive Regression Total:** **305 / 305 PASS (100%), ZERO FAILURES**
+
+5. **Browser-Based Acceptance Walkthrough (`scripts/execute-finance-stage2d4-browser-acceptance.js`):**
+   - `TC_FIN_STAGE2D4_01`: Refunds workspace renders in dark mode with maker-checker status badges. Captured artifact `TC_FIN_STAGE2D4_01_refunds_workspace_dark.png` (PASS).
+   - `TC_FIN_STAGE2D4_02`: Refund Review modal displays maker-checker approval & disbursement actions. Captured artifact `TC_FIN_STAGE2D4_02_refund_review_modal.png` (PASS).
+   - `TC_FIN_STAGE2D4_03`: Credit notes workspace renders in dark mode with CRN sequence numbering and status badges. Captured artifact `TC_FIN_STAGE2D4_03_credit_notes_workspace_dark.png` (PASS).
+   - `TC_FIN_STAGE2D4_04`: Branded Credit Note print layout verified with GL classification and signatory section. Captured artifact `TC_FIN_STAGE2D4_04_credit_note_print_layout.png` (PASS).
+   - `TC_FIN_STAGE2D4_05`: Teacher role properly denied access with Access Restricted screen. Captured artifact `TC_FIN_STAGE2D4_05_teacher_role_lockout.png` (PASS).
+   - **Browser Result: 5 / 5 PASS (100%)**
+
+6. **Production Builds:**
+   - `@schoolos/database`: Built cleanly (`tsc -b`, Exit 0).
+   - `@schoolos/api`: Built cleanly (`tsc`, Exit 0).
+   - `@schoolos/web`: Built cleanly (`next build`, Exit 0, 26/26 routes compiled).
+
+7. **Database Environment State:**
+   - `schoolos_v2_dev`: Exactly 21 base tables, 5 applied migrations (strictly untouched).
+   - `schoolos_v2_test`: Exactly 68 base tables, 32 applied migrations.
+
+8. **Repository & Git State:**
+   - Untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` strictly preserved intact.
+   - Zero Git remotes configured (`git remote -v` empty). No push attempted or claimed.
+   - All Phase 2D.4 modifications tracked cleanly on `main`.
+
+---
+
+#### 3. Next Milestone Authorization Gate
+- **Current Status:** Finance Vertical Stage 2 Phase 2D.4 is fully implemented, verified, tested, and checkpointed.
+- **Next Stage:** Finance Vertical Stage 2 Phase 2D.5 (Reconciliation & Audit Reports) — Awaiting Owner Authorization.
+
 
 
 

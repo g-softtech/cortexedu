@@ -1263,5 +1263,152 @@ describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database 
       'Expected trigger to reject cumulative credit notes exceeding invoice total amount'
     );
   });
+
+  // =========================================================================
+  // TC_FIN_STAGE2D_22: Prohibits Receipt on UNCONFIRMED Payment
+  // =========================================================================
+  test('TC_FIN_STAGE2D_22: Should reject receipt issuance on unconfirmed payment', async () => {
+    // Payment with PENDING_CLEARANCE
+    const pmtPending = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        campusId: campusA1.id,
+        paymentNumber: `PMT-${suffix}-PENDING-REC`,
+        channel: FinPaymentChannel.BANK_TRANSFER,
+        amount: 30000.00,
+        currency: 'NGN',
+        studentId: studentA1.id,
+        depositedAccountId: acctBank.id,
+        payerName: 'Mr. Pending',
+        settlementStatus: FinPaymentSettlementStatus.PENDING_CLEARANCE,
+        unallocatedAmount: 30000.00,
+        receivedById: 'cashier-1',
+      },
+    });
+
+    await assert.rejects(
+      async () => {
+        await prisma.finPaymentReceipt.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA1.id,
+            paymentId: pmtPending.id,
+            receiptNumber: `REC-${suffix}-PENDING-FAIL`,
+            totalAmount: 30000.00,
+            currency: 'NGN',
+            payerName: 'Mr. Pending',
+            issuedById: 'bursar-1',
+          },
+        });
+      },
+      /RECEIPT_UNCONFIRMED_PAYMENT/i,
+      'Expected trigger to reject receipt issuance for unconfirmed payment'
+    );
+  });
+
+  // =========================================================================
+  // TC_FIN_STAGE2D_23: Prohibits Duplicate Receipts for Same Payment
+  // =========================================================================
+  test('TC_FIN_STAGE2D_23: Should enforce unique receipt per payment (no duplicate receipts)', async () => {
+    const pmtConf = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        campusId: campusA1.id,
+        paymentNumber: `PMT-${suffix}-REC-UNIQ`,
+        channel: FinPaymentChannel.CASH,
+        amount: 25000.00,
+        currency: 'NGN',
+        studentId: studentA1.id,
+        depositedAccountId: acctCash.id,
+        payerName: 'Mrs. Unique',
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        allocatedAmount: 25000.00,
+        receivedById: 'cashier-1',
+      },
+    });
+
+    // Receipt 1 succeeds
+    const rec1 = await prisma.finPaymentReceipt.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        campusId: campusA1.id,
+        paymentId: pmtConf.id,
+        receiptNumber: `REC-${suffix}-UNIQ-01`,
+        totalAmount: 25000.00,
+        currency: 'NGN',
+        payerName: 'Mrs. Unique',
+        issuedById: 'bursar-1',
+      },
+    });
+    assert.ok(rec1.id);
+
+    // Receipt 2 for same payment must fail with unique constraint violation
+    await assert.rejects(
+      async () => {
+        await prisma.finPaymentReceipt.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA1.id,
+            paymentId: pmtConf.id, // Duplicate payment!
+            receiptNumber: `REC-${suffix}-UNIQ-02`,
+            totalAmount: 25000.00,
+            currency: 'NGN',
+            payerName: 'Mrs. Unique',
+            issuedById: 'bursar-1',
+          },
+        });
+      },
+      /Unique constraint failed on the fields: \(`schoolId`,`paymentId`\)|fin_payment_receipts_schoolId_paymentId_key/i,
+      'Expected unique constraint failure for duplicate payment receipt'
+    );
+  });
+
+  // =========================================================================
+  // TC_FIN_STAGE2D_24: Rejects Receipt Total Exceeding Payment Amount
+  // =========================================================================
+  test('TC_FIN_STAGE2D_24: Should reject receipt totalAmount exceeding payment amount', async () => {
+    const pmtAmount = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        campusId: campusA1.id,
+        paymentNumber: `PMT-${suffix}-REC-AMT`,
+        channel: FinPaymentChannel.CASH,
+        amount: 10000.00,
+        currency: 'NGN',
+        studentId: studentA1.id,
+        depositedAccountId: acctCash.id,
+        payerName: 'Mrs. Ceiling',
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        allocatedAmount: 10000.00,
+        receivedById: 'cashier-1',
+      },
+    });
+
+    await assert.rejects(
+      async () => {
+        await prisma.finPaymentReceipt.create({
+          data: {
+            tenantId: tenantA.id,
+            schoolId: schoolA.id,
+            campusId: campusA1.id,
+            paymentId: pmtAmount.id,
+            receiptNumber: `REC-${suffix}-EXCESS-01`,
+            totalAmount: 15000.00, // Exceeds 10,000!
+            currency: 'NGN',
+            payerName: 'Mrs. Ceiling',
+            issuedById: 'bursar-1',
+          },
+        });
+      },
+      /RECEIPT_AMOUNT_EXCEEDS_PAYMENT/i,
+      'Expected trigger to reject receipt amount exceeding payment amount'
+    );
+  });
 });
 

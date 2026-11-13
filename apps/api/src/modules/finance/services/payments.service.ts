@@ -27,6 +27,8 @@ import {
   ConfirmPaymentDto,
   AllocatePaymentDto,
   QueryPaymentsDto,
+  IssueReceiptDto,
+  QueryReceiptsDto,
 } from "../dto/payment.dto.js";
 
 @Injectable()
@@ -804,5 +806,244 @@ export class PaymentsService {
       page: dto.page,
       limit: dto.limit,
     });
+  }
+
+  // =========================================================================
+  // RECEIPTS & BRANDED PRINT SERVICE (PHASE 2D.3)
+  // =========================================================================
+
+  /**
+   * Issue official receipt for a CONFIRMED payment.
+   * If receipt already exists, idempotently returns the existing official receipt.
+   * Enforces that payment must be CONFIRMED, campus isolation, and sequential numbering REC-YYYY-XXXXXX.
+   */
+  async issueReceipt(userId: string, paymentId: string, dto?: IssueReceiptDto) {
+    const payment = await db.finPayment.findUnique({
+      where: { id: paymentId },
+      include: {
+        student: true,
+        receipts: true,
+      },
+    });
+    if (!payment) {
+      throw new NotFoundException("Payment record not found.");
+    }
+
+    const auth = await this.glService.authorizeFinanceAccess(userId, payment.schoolId);
+
+    if (auth.isCampusRestricted && payment.campusId && payment.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Access denied: You are not authorized to issue receipts for another campus.");
+    }
+
+    if (payment.settlementStatus !== FinPaymentSettlementStatus.CONFIRMED) {
+      throw new BadRequestException(
+        `Cannot issue receipt for payment with status ${payment.settlementStatus}. Only CONFIRMED payments can have receipts issued.`
+      );
+    }
+
+    // Idempotent duplicate protection: Check if receipt already exists for this payment
+    const existingReceipt = await this.paymentsRepo.findReceiptByPaymentId(payment.schoolId, payment.id);
+    if (existingReceipt) {
+      return {
+        ...this.formatReceiptResponse(existingReceipt),
+        isAlreadyIssued: true,
+      };
+    }
+
+    const currentYear = new Date().getFullYear();
+
+    return db.$transaction(async (tx) => {
+      // Row lock payment to prevent concurrent receipt issuance races
+      await tx.$queryRawUnsafe(
+        `SELECT "id" FROM "fin_payments" WHERE "id" = $1 FOR UPDATE`,
+        paymentId
+      );
+
+      // Re-check after lock
+      const lockedExisting = await tx.finPaymentReceipt.findFirst({
+        where: { schoolId: auth.schoolId, paymentId },
+      });
+      if (lockedExisting) {
+        const fullLocked = await this.paymentsRepo.findReceiptById(auth.schoolId, lockedExisting.id, tx);
+        return {
+          ...this.formatReceiptResponse(fullLocked!),
+          isAlreadyIssued: true,
+        };
+      }
+
+      // Generate sequential receipt number: REC-YYYY-XXXXXX
+      const receiptNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "REC",
+        currentYear,
+        tx
+      );
+
+      const receipt = await this.paymentsRepo.createReceipt(
+        {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          campusId: payment.campusId,
+          paymentId: payment.id,
+          receiptNumber,
+          receiptDate: new Date(),
+          totalAmount: payment.amount,
+          currency: payment.currency || "NGN",
+          payerName: payment.payerName,
+          issuedById: auth.userId,
+          notes: dto?.notes || `Official payment receipt for ${payment.paymentNumber}`,
+        },
+        tx
+      );
+
+      const fullReceipt = await this.paymentsRepo.findReceiptById(auth.schoolId, receipt.id, tx);
+      return this.formatReceiptResponse(fullReceipt!);
+    });
+  }
+
+  /**
+   * Get receipt by receipt ID.
+   */
+  async getReceipt(userId: string, receiptId: string) {
+    const receipt = await db.finPaymentReceipt.findUnique({
+      where: { id: receiptId },
+      select: { schoolId: true, campusId: true },
+    });
+    if (!receipt) {
+      throw new NotFoundException("Receipt not found.");
+    }
+
+    const auth = await this.glService.authorizeFinanceAccess(userId, receipt.schoolId);
+    if (auth.isCampusRestricted && receipt.campusId && receipt.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Access denied: You are not authorized to view receipts for another campus.");
+    }
+
+    const fullReceipt = await this.paymentsRepo.findReceiptById(receipt.schoolId, receiptId);
+    if (!fullReceipt) {
+      throw new NotFoundException("Receipt details not found.");
+    }
+    return this.formatReceiptResponse(fullReceipt);
+  }
+
+  /**
+   * Get official receipt by payment ID.
+   */
+  async getPaymentReceipt(userId: string, paymentId: string) {
+    const payment = await db.finPayment.findUnique({
+      where: { id: paymentId },
+      select: { schoolId: true, campusId: true },
+    });
+    if (!payment) {
+      throw new NotFoundException("Payment record not found.");
+    }
+
+    const auth = await this.glService.authorizeFinanceAccess(userId, payment.schoolId);
+    if (auth.isCampusRestricted && payment.campusId && payment.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Access denied: You are not authorized to view receipts for another campus.");
+    }
+
+    const receipt = await this.paymentsRepo.findReceiptByPaymentId(payment.schoolId, paymentId);
+    if (!receipt) {
+      throw new NotFoundException(`No official receipt has been issued for payment ${paymentId}.`);
+    }
+    return this.formatReceiptResponse(receipt);
+  }
+
+  /**
+   * Query and list receipts with filters and pagination.
+   */
+  async listReceipts(userId: string, dto: QueryReceiptsDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+
+    const effectiveCampusId = auth.isCampusRestricted
+      ? (auth.authorizedCampusId || undefined)
+      : dto.campusId;
+
+    return this.paymentsRepo.findReceipts({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      campusId: effectiveCampusId,
+      studentId: dto.studentId,
+      search: dto.search,
+      fromDate: dto.fromDate,
+      toDate: dto.toDate,
+      page: dto.page,
+      limit: dto.limit,
+    });
+  }
+
+  /**
+   * Format comprehensive branded receipt response with breakdown.
+   */
+  private formatReceiptResponse(receipt: any) {
+    const payment = receipt.payment;
+    const allocations = (payment?.allocations || []).map((alloc: any) => ({
+      allocationId: alloc.id,
+      invoiceId: alloc.invoiceId,
+      invoiceNumber: alloc.invoice?.invoiceNumber,
+      amountApplied: Number(alloc.allocatedAmount),
+      invoiceTotal: Number(alloc.invoice?.totalAmount || 0),
+      invoicePaidAmount: Number(alloc.invoice?.paidAmount || 0),
+      invoiceBalanceRemaining: Number(alloc.invoice?.balanceRemaining || 0),
+      invoiceStatus: alloc.invoice?.status,
+      termName: alloc.invoice?.term?.name,
+      items: (alloc.invoice?.items || []).map((item: any) => ({
+        description: item.description || item.name,
+        feeType: item.category || item.feeType,
+        amount: Number(item.subtotalAmount || item.unitAmount || item.amount || 0),
+      })),
+    }));
+
+    return {
+      id: receipt.id,
+      receiptNumber: receipt.receiptNumber,
+      receiptDate: receipt.receiptDate,
+      totalAmount: Number(receipt.totalAmount),
+      currency: receipt.currency,
+      payerName: receipt.payerName,
+      payerRelationship: payment?.payerRelationship,
+      payerPhone: payment?.payerPhone,
+      payerEmail: payment?.payerEmail,
+      channel: payment?.channel,
+      transactionReference: payment?.transactionReference,
+      notes: receipt.notes,
+      issuedById: receipt.issuedById,
+      createdAt: receipt.createdAt,
+      payment: {
+        id: payment?.id,
+        paymentNumber: payment?.paymentNumber,
+        paymentDate: payment?.paymentDate,
+        amount: Number(payment?.amount || 0),
+        allocatedAmount: Number(payment?.allocatedAmount || 0),
+        unallocatedAmount: Number(payment?.unallocatedAmount || 0),
+        settlementStatus: payment?.settlementStatus,
+      },
+      student: payment?.student
+        ? {
+            id: payment.student.id,
+            admissionNumber: payment.student.studentNumber,
+            studentNumber: payment.student.studentNumber,
+            firstName: payment.student.firstName,
+            lastName: payment.student.lastName,
+          }
+        : null,
+      allocations,
+      unappliedAmount: Number(payment?.unallocatedAmount || 0),
+      school: receipt.school
+        ? {
+            id: receipt.school.id,
+            name: receipt.school.name,
+            code: receipt.school.code,
+          }
+        : null,
+      campus: receipt.campus
+        ? {
+            id: receipt.campus.id,
+            name: receipt.campus.name,
+            code: receipt.campus.code,
+          }
+        : null,
+    };
   }
 }

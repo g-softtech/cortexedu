@@ -1,0 +1,29 @@
+import {
+  Controller,
+  Get,
+  Param,
+  Query,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
+import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
+import { PaymentsService } from "../services/payments.service.js";
+import { QueryReceiptsDto } from "../dto/payment.dto.js";
+
+@Controller("api/v1/finance/receipts")
+@UseGuards(JwtAuthGuard)
+export class FinanceReceiptController {
+  constructor(private readonly paymentsService: PaymentsService) {}
+
+  @Get()
+  async listReceipts(@Req() req: any, @Query() query: QueryReceiptsDto) {
+    const data = await this.paymentsService.listReceipts(req.user.sub, query);
+    return { success: true, data };
+  }
+
+  @Get(":id")
+  async getReceipt(@Req() req: any, @Param("id") id: string) {
+    const data = await this.paymentsService.getReceipt(req.user.sub, id);
+    return { success: true, data };
+  }
+}

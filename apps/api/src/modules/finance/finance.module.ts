@@ -5,6 +5,7 @@ import { FinanceFeeStructureController } from "./controllers/finance-fee-structu
 import { FinanceBillingRunController } from "./controllers/finance-billing-run.controller.js";
 import { FinanceInvoiceController } from "./controllers/finance-invoice.controller.js";
 import { FinancePaymentController } from "./controllers/finance-payment.controller.js";
+import { FinanceReceiptController } from "./controllers/finance-receipt.controller.js";
 import { FinanceRepository } from "./repositories/finance.repository.js";
 import { BillingRunsRepository } from "./repositories/billing-runs.repository.js";
 import { InvoicesRepository } from "./repositories/invoices.repository.js";
@@ -24,6 +25,7 @@ import { PaymentsService } from "./services/payments.service.js";
     FinanceBillingRunController,
     FinanceInvoiceController,
     FinancePaymentController,
+    FinanceReceiptController,
   ],
   providers: [
     FinanceRepository,

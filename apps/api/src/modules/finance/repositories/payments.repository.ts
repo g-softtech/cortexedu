@@ -176,5 +176,176 @@ export class PaymentsRepository {
       },
     };
   }
+
+  // -----------------------------------------------------------
+  // RECEIPTS REPOSITORY
+  // -----------------------------------------------------------
+
+  async findReceiptByPaymentId(schoolId: string, paymentId: string, tx?: Prisma.TransactionClient) {
+    const client = tx || db;
+    return client.finPaymentReceipt.findFirst({
+      where: { schoolId, paymentId },
+      include: {
+        payment: {
+          include: {
+            student: true,
+            depositedAccount: true,
+            allocations: {
+              include: {
+                invoice: {
+                  include: {
+                    items: {
+                      include: { feeStructureItem: true },
+                    },
+                    term: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+        campus: true,
+        school: true,
+      },
+    });
+  }
+
+  async findReceiptById(schoolId: string, id: string, tx?: Prisma.TransactionClient) {
+    const client = tx || db;
+    return client.finPaymentReceipt.findFirst({
+      where: { schoolId, id },
+      include: {
+        payment: {
+          include: {
+            student: true,
+            depositedAccount: true,
+            allocations: {
+              include: {
+                invoice: {
+                  include: {
+                    items: {
+                      include: { feeStructureItem: true },
+                    },
+                    term: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+        campus: true,
+        school: true,
+      },
+    });
+  }
+
+  async createReceipt(data: Prisma.FinPaymentReceiptUncheckedCreateInput, tx?: Prisma.TransactionClient) {
+    const client = tx || db;
+    return client.finPaymentReceipt.create({
+      data,
+      include: {
+        payment: {
+          include: {
+            student: true,
+            allocations: {
+              include: {
+                invoice: {
+                  include: {
+                    items: true,
+                    term: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+        campus: true,
+        school: true,
+      },
+    });
+  }
+
+  async findReceipts(params: {
+    tenantId: string;
+    schoolId: string;
+    campusId?: string;
+    studentId?: string;
+    search?: string;
+    fromDate?: string;
+    toDate?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const {
+      tenantId,
+      schoolId,
+      campusId,
+      studentId,
+      search,
+      fromDate,
+      toDate,
+      page = 1,
+      limit = 25,
+    } = params;
+
+    const where: Prisma.FinPaymentReceiptWhereInput = {
+      tenantId,
+      schoolId,
+      ...(campusId ? { campusId } : {}),
+      ...(studentId ? { payment: { studentId } } : {}),
+      ...(search
+        ? {
+            OR: [
+              { receiptNumber: { contains: search, mode: "insensitive" } },
+              { payerName: { contains: search, mode: "insensitive" } },
+              { payment: { paymentNumber: { contains: search, mode: "insensitive" } } },
+              { payment: { student: { firstName: { contains: search, mode: "insensitive" } } } },
+              { payment: { student: { lastName: { contains: search, mode: "insensitive" } } } },
+            ],
+          }
+        : {}),
+      ...(fromDate || toDate
+        ? {
+            receiptDate: {
+              ...(fromDate ? { gte: new Date(fromDate) } : {}),
+              ...(toDate ? { lte: new Date(toDate) } : {}),
+            },
+          }
+        : {}),
+    };
+
+    const skip = (page - 1) * limit;
+
+    const [total, receipts] = await Promise.all([
+      db.finPaymentReceipt.count({ where }),
+      db.finPaymentReceipt.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { receiptDate: "desc" },
+        include: {
+          payment: {
+            include: {
+              student: true,
+              allocations: {
+                include: { invoice: true },
+              },
+            },
+          },
+          campus: true,
+        },
+      }),
+    ]);
+
+    return {
+      data: receipts,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
 }
 

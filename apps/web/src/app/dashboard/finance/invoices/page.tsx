@@ -35,6 +35,7 @@ import {
   RefreshCw,
   ArrowRight,
   ShieldAlert,
+  Receipt,
 } from 'lucide-react';
 
 export default function FinanceInvoicesPage() {
@@ -471,6 +472,24 @@ export default function FinanceInvoicesPage() {
           >
             <CreditCard size={15} color="var(--gold-glow)" />
             <span>Fee Catalog</span>
+          </button>
+
+          <button
+            id="btn-goto-receipts"
+            onClick={() => router.push('/dashboard/finance/receipts')}
+            className="btn-secondary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.65rem 1rem',
+              fontSize: '0.85rem',
+              borderColor: 'rgba(16, 185, 129, 0.3)',
+              color: '#10B981',
+            }}
+          >
+            <Receipt size={15} color="#10B981" />
+            <span>Official Receipts</span>
           </button>
 
           <button

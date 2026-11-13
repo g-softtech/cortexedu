@@ -165,3 +165,48 @@ export class QueryPaymentsDto {
   limit?: number;
 }
 
+export class IssueReceiptDto {
+  @IsString()
+  @IsOptional()
+  notes?: string;
+}
+
+export class QueryReceiptsDto {
+  @IsString()
+  @IsNotEmpty()
+  schoolId!: string;
+
+  @IsString()
+  @IsOptional()
+  campusId?: string;
+
+  @IsString()
+  @IsOptional()
+  studentId?: string;
+
+  @IsString()
+  @IsOptional()
+  search?: string;
+
+  @IsString()
+  @IsOptional()
+  fromDate?: string;
+
+  @IsString()
+  @IsOptional()
+  toDate?: string;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(1)
+  @Type(() => Number)
+  page?: number;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(1)
+  @Type(() => Number)
+  limit?: number;
+}
+
+

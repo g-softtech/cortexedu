@@ -17,6 +17,7 @@ import {
   ConfirmPaymentDto,
   AllocatePaymentDto,
   QueryPaymentsDto,
+  IssueReceiptDto,
 } from "../dto/payment.dto.js";
 
 @Controller("api/v1/finance/payments")
@@ -66,6 +67,23 @@ export class FinancePaymentController {
     @Body() dto: AllocatePaymentDto
   ) {
     const data = await this.paymentsService.allocatePayment(req.user.sub, id, dto);
+    return { success: true, data };
+  }
+
+  @Post(":id/receipt")
+  @HttpCode(HttpStatus.CREATED)
+  async issueReceipt(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Body() dto: IssueReceiptDto
+  ) {
+    const data = await this.paymentsService.issueReceipt(req.user.sub, id, dto);
+    return { success: true, data };
+  }
+
+  @Get(":id/receipt")
+  async getPaymentReceipt(@Req() req: any, @Param("id") id: string) {
+    const data = await this.paymentsService.getPaymentReceipt(req.user.sub, id);
     return { success: true, data };
   }
 }

@@ -1,11 +1,11 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Finance Vertical Stage 2 Phase 2B & Phase 2C: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (12 November 2026 — Commit 2a40426cd7578b7ce702e90bf2cd67310f866c75); Finance Vertical Stage 2 Phase 2D.1 Database Integrity Audit & Corrections: FULLY COMPLETED AND CHECKPOINTED (13 November 2026 — Commit 9454473d9157f6845bc7735bc1fdf19e8b483c20, 21/21 PASS); Finance Vertical Stage 2 Phase 2D.2 (Cashier Payment Engine & Allocation Services): FULLY IMPLEMENTED AND VERIFIED (13 November 2026 — 16/16 Payments E2E PASS, 114/114 Finance Backend PASS, 147/147 Frontend PASS, 261/261 Grand Total Unique PASS, 0 FAILURES); Next Major Phase: Finance Vertical Stage 2 Phase 2D.3 (Receipts & Branded Print Service — awaiting separate authorization)
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Finance Vertical Stage 2 Phase 2B & Phase 2C: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (12 November 2026 — Commit 2a40426cd7578b7ce702e90bf2cd67310f866c75); Finance Vertical Stage 2 Phase 2D.1 Database Integrity Audit & Corrections: FULLY COMPLETED AND CHECKPOINTED (13 November 2026 — Commit 9454473d9157f6845bc7735bc1fdf19e8b483c20, 24/24 PASS); Finance Vertical Stage 2 Phase 2D.2 (Cashier Payment Engine & Allocation Services): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (13 November 2026 — GL Line Persistence & Idempotency Hardening Checkpoint 1df8d73b2cbeaa2df9fc90218ba4d8d1f7360bf5, 16/16 PASS); Finance Vertical Stage 2 Phase 2D.3 (Receipts & Branded Print Service): FULLY IMPLEMENTED AND VERIFIED (13 November 2026 — 10/10 Receipts E2E PASS, 24/24 Phase 2D DB Integrity PASS, 80/80 Finance Backend PASS, 154/154 Frontend PASS, 281/281 Grand Total Unique PASS, 0 FAILURES, 5 browser acceptance screenshots captured); Next Major Phase: Finance Vertical Stage 2 Phase 2D.4 (Refunds & Credit Notes Governance — awaiting separate authorization)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
 - **Database Baseline (Frozen):** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev` (strictly preserved at 21 tables, 5 applied migrations).
-- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (68 tables, 30 applied migrations).
+- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (68 tables, 31 applied migrations).
 - **Backend API:** Port `3005` (`http://localhost:3005`)
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
@@ -4687,10 +4687,132 @@ Phase 2D.2 implements the backend cashier payment engine, settlement workflow, i
   - `@schoolos/web`: Built cleanly (`next build`, Exit 0, 23/23 routes compiled).
 - **Database Environment Verification:**
   - `schoolos_v2_dev`: Exactly 21 base tables, 5 applied migrations (strictly untouched).
-  - `schoolos_v2_test`: Exactly 68 base tables, 30 applied migrations.
+  - `schoolos_v2_test`: Exactly 68 base tables, 31 applied migrations.
 - **Repository State:**
   - Preserved untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
   - Zero Git remotes configured; no push attempted.
-- **Next Authorized Milestone:** Finance Vertical Stage 2 Phase 2D.3 (Receipts & Branded Print Service) — Awaiting Owner Authorization.
+- **Phase 2D.2 Formal Acceptance & Closure:** Formally accepted and closed by Project Owner on 13 November 2026. GL line persistence, account ID matching, idempotency replay, and duplicate confirmation rejection hardened at checkpoint `1df8d73b2cbeaa2df9fc90218ba4d8d1f7360bf5`.
+
+---
+
+### Phase 2D.2 Accounting Reconciliation & Audit Findings
+Following the Owner Directive of 13 November 2026 regarding Chart of Accounts semantics:
+1. **Canonical Account Code Mapping Verification:**
+   - Direct database inspection of `STANDARD_CHART_OF_ACCOUNTS` in `packages/database/prisma/schema.prisma` and `finance.repository.ts` confirmed the canonical definitions:
+     - `1010`: **School Operating Bank Account** (Category: `ASSET`, Normal Balance: `DEBIT`, System Account).
+     - `1020`: **Cash-in-Hand / Cashier Till** (Category: `ASSET`, Normal Balance: `DEBIT`, System Account).
+     - `1200`: **Accounts Receivable (Students)** (Category: `ASSET`, Normal Balance: `DEBIT`, System Account).
+     - `2020`: **Unapplied Payments Clearing** (Category: `LIABILITY`, Normal Balance: `CREDIT`, System Account).
+     - `2040`: **Refund Clearing Account** (Category: `LIABILITY`, Normal Balance: `CREDIT`, System Account).
+2. **Implementation vs. Reporting Audit:**
+   - The actual implementation in `apps/api/src/modules/finance/services/payments.service.ts` already correctly debited Account `1020` (Cash-in-Hand) upon immediate cash receipt collections, and debited Account `1010` (Operating Bank Account) upon settlement confirmation of bank transfers / clearing payments.
+   - The reported discrepancy was solely an inverted textual description in an earlier progress report summary.
+3. **Automated Test Hardening:**
+   - Enhanced `apps/api/test/finance-stage2d.payments.test.js` to assert exact GL journal line persistence:
+     - Verified line amounts, account IDs, and debit/credit balances ($D = C$).
+     - Verified that confirmed payments cannot be re-confirmed and duplicate confirmation attempts are rejected.
+     - Verified that idempotency replays return the existing journal without generating duplicate entries.
+   - Checkpoint: `1df8d73b2cbeaa2df9fc90218ba4d8d1f7360bf5`.
+
+---
+
+### Phase 2D.3: Receipts & Branded Print Service
+
+#### 1. Architecture & Component Implementation
+Phase 2D.3 delivers official audit-grade payment receipts with institutional branding, print layout styling, and database engine uniqueness safeguards:
+
+1. **Database Schema Foundations & Database Safeguards (`packages/database`):**
+   - Added compound unique constraint `@@unique([schoolId, paymentId])` to `FinPaymentReceipt` in `schema.prisma`.
+   - Migration `20261113080000_finance_stage2d3_receipts_safeguards`:
+     - Creates unique index `fin_payment_receipts_schoolId_paymentId_key` preventing multiple receipts per payment.
+     - Creates PostgreSQL trigger `trg_fin_payment_receipt_guard` executing `fn_fin_payment_receipt_guard()`.
+     - Safeguards enforced at the PostgreSQL engine level:
+       - `RECEIPT_UNCONFIRMED_PAYMENT`: Blocks receipt issuance on any payment whose `settlementStatus != 'CONFIRMED'`.
+       - `RECEIPT_SCHOOL_MISMATCH` & `RECEIPT_CAMPUS_MISMATCH`: Enforces multi-tenant and campus integrity between receipt and payment.
+       - `RECEIPT_AMOUNT_EXCEEDED`: Enforces $A_{\text{receipt}} \le A_{\text{payment}}$.
+2. **Backend API Endpoints & Services (`apps/api`):**
+   - **DTOs (`payment.dto.ts`):** `IssueReceiptDto`, `QueryReceiptsDto`.
+   - **Repository (`payments.repository.ts`):** `createReceipt()`, `findReceiptById()`, `findReceiptByPaymentId()`, `findReceipts()` with search, date range, campus scoping, and pagination.
+   - **Service (`payments.service.ts`):**
+     - `issueReceipt()`: Transactional issuance with row-level locking. Generates monotonic gapless receipt numbers via `SequenceService` (`REC-YYYY-XXXXXX`). Idempotent: re-issuance returns the existing receipt record without generating redundant sequences.
+     - `getReceipt()` & `getPaymentReceipt()`: Comprehensive receipt retrieval with student particulars, itemized invoice breakdown, and Account 2020 unapplied funds callout.
+     - `listReceipts()`: Paginated registry query with campus scoping and search.
+   - **Controllers:**
+     - `FinancePaymentController`: `POST /api/v1/finance/payments/:id/receipt`, `GET /api/v1/finance/payments/:id/receipt`.
+     - `FinanceReceiptController`: `GET /api/v1/finance/receipts`, `GET /api/v1/finance/receipts/:id`.
+3. **Frontend Receipts Registry & Branded Print Modal (`apps/web`):**
+   - `ReceiptPrintModal.tsx`:
+     - Institutional branding header with school crest/logo container and official receipt badge.
+     - Payer details, student details, payment channel, transaction reference, payment date, and receipt date.
+     - Itemized invoice allocation breakdown table (Invoice #, Term, Description, Category, Amount Applied, Invoice Balance).
+     - Account 2020 Unapplied Payments callout highlighted when $A_{\text{unapplied}} > 0$.
+     - Authorized bursar signature line and audit verification footer with anti-tamper confirmation.
+     - High-contrast `@media print` rules isolating `#printable-receipt-document` and concealing screen controls.
+   - `/dashboard/finance/receipts/page.tsx`:
+     - Full-featured Receipts Registry workspace with real-time search, campus filter, pagination, and direct "View & Print" modal trigger.
+     - Role-based access control protecting the workspace against unauthorized roles.
+
+#### 2. Automated Test Verification (100% Passing)
+1. **Database Integrity Suite (`packages/database/test/finance-stage2d.integrity.test.js`):**
+   - `TC_FIN_STAGE2D_22`: Rejects receipt issuance on unconfirmed payments via database trigger (PASS).
+   - `TC_FIN_STAGE2D_23`: Enforces unique receipt per payment via unique constraint `fin_payment_receipts_schoolId_paymentId_key` (PASS).
+   - `TC_FIN_STAGE2D_24`: Rejects receipt total amount exceeding payment amount (PASS).
+   - **Result: 24 / 24 PASS (100%)**
+2. **API Receipts Suite (`apps/api/test/finance-stage2d.receipts.test.js`):**
+   - `Scenario 1`: Official Receipt Generation for Confirmed Payment (Itemized Breakdown & Monotonic REC Number) (PASS).
+   - `Scenario 2`: Unconfirmed Payment Receipt Rejection (Strict HTTP 400 Rejection on PENDING_CLEARANCE) (PASS).
+   - `Scenario 3`: Duplicate Receipt Prevention (Idempotent Replay Returns Original REC Record) (PASS).
+   - `Scenario 4`: Database Unique Constraint Protection (`fin_payment_receipts_schoolId_paymentId_key`) (PASS).
+   - `Scenario 5`: Overpayment Receipt Presentation (Accurate Unapplied Credit Callout in Account 2020) (PASS).
+   - `Scenario 6`: Receipt Retrieval Endpoints (`GET :id/receipt` & `GET /receipts/:id`) (PASS).
+   - `Scenario 7`: Paginated Receipt History (Filtered by School & Student ID) (PASS).
+   - `Scenario 8`: Campus Scoping Isolation (Campus A1 Bursar Blocked from Annex Campus Receipts) (PASS).
+   - `Scenario 9`: Cross-Tenant Isolation (Foreign Tenant Bursar Blocked from School A Receipts) (PASS).
+   - `Scenario 10`: Role-Based Access Control (Teacher Role Strictly Forbidden from Issuing Receipts) (PASS).
+   - **Result: 10 / 10 PASS (100%)**
+3. **Frontend Component Suite (`apps/web/test/finance-receipts.frontend.test.mjs`):**
+   - 7 / 7 unit tests verifying modal existence, `#printable-receipt-document` container, `@media print` rules, currency formatting (₦), itemized allocation tables, Account 2020 unapplied callout, and audit signature sections (PASS).
+
+#### 3. Browser-Based Acceptance Verification (`scripts/execute-finance-stage2d3-receipt-browser-acceptance.js`)
+Headless Chrome acceptance suite executed via Chrome DevTools Protocol (CDP) on debugging port 9336:
+- `Test 1`: Navigated to `/dashboard/finance/receipts`. Verified title "Official Payment Receipts" and table row rendering confirmed receipt `REC-2026-000001` with payer, channel, and allocated/unapplied amounts (PASS). Captured artifact `TC_FIN_STAGE2D3_01_receipts_registry_workspace_dark.png`.
+- `Test 2`: Clicked "View & Print". Verified modal backdrop and rendered `#printable-receipt-document` (PASS). Captured dark mode preview artifact `TC_FIN_STAGE2D3_02_receipt_preview_dark.png`.
+- `Test 3`: Toggled light theme. Verified high-contrast typography, crisp borders, and institutional color tokens (PASS). Captured light mode preview artifact `TC_FIN_STAGE2D3_03_receipt_preview_light.png`.
+- `Test 4`: Emulated `@media print` media via CDP `Emulation.setEmulatedMedia({ media: 'print' })`. Verified high-contrast black-on-white layout, concealed UI control bars, and clean receipt geometry (PASS). Captured print layout artifact `TC_FIN_STAGE2D3_04_receipt_print_layout.png`.
+- `Test 5`: Evaluated RBAC security by injecting Teacher session and navigating to `/dashboard/finance/receipts`. Verified that access was strictly rejected with "Access Restricted" gate and zero financial data leaked (PASS). Captured lockout artifact `TC_FIN_STAGE2D3_05_teacher_role_lockout.png`.
+
+#### 4. Comprehensive Full Regression Scorecard
+- **Database Integrity Test Suites:**
+  - Finance Stage 1 DB Integrity Suite: **6 / 6 PASS (100%)**
+  - Finance Stage 2 DB Integrity Suite: **10 / 10 PASS (100%)**
+  - Finance Stage 2 Lease Invariance Suite: **7 / 7 PASS (100%)**
+  - Finance Stage 2D DB Integrity Suite: **24 / 24 PASS (100%)**
+  - **Subtotal Database Integrity:** **47 / 47 PASS (100%)**
+- **API End-to-End Test Suites:**
+  - Finance Stage 1 E2E API Suite: **33 / 33 PASS (100%)**
+  - Finance Stage 2 E2E API Suite: **16 / 16 PASS (100%)**
+  - Finance Invoice Atomicity Suite: **5 / 5 PASS (100%)**
+  - Finance Stage 2D.2 Payments E2E Suite: **16 / 16 PASS (100%)**
+  - Finance Stage 2D.3 Receipts E2E Suite: **10 / 10 PASS (100%)**
+  - **Subtotal API E2E:** **80 / 80 PASS (100%)**
+- **Frontend Test Suites:**
+  - Core Web Unit Tests (`pnpm --filter @schoolos/web test`): **127 / 127 PASS (100%)**
+  - Finance Invoicing Workspace Tests (`finance-invoicing.frontend.test.mjs`): **13 / 13 PASS (100%)**
+  - Finance Fee Structures Workspace Tests (`finance-fee-structures.frontend.test.mjs`): **7 / 7 PASS (100%)**
+  - Finance Receipts Workspace Tests (`finance-receipts.frontend.test.mjs`): **7 / 7 PASS (100%)**
+  - **Subtotal Web Frontend:** **154 / 154 PASS (100%)**
+- **Grand Total Unique Automated Tests: 281 / 281 PASS (100%), ZERO FAILURES**
+- **Production Builds:**
+  - `@schoolos/database`: Built cleanly (`tsc -b`, Exit 0).
+  - `@schoolos/api`: Built cleanly (`tsc`, Exit 0).
+  - `@schoolos/web`: Built cleanly (`next build`, Exit 0, 24/24 routes compiled).
+- **Database State:**
+  - `schoolos_v2_dev`: Exactly 21 base tables, 5 applied migrations (strictly untouched).
+  - `schoolos_v2_test`: Exactly 68 base tables, 31 applied migrations.
+- **Repository State:**
+  - Preserved untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+  - Zero Git remotes configured; no push attempted.
+- **Next Authorized Milestone:** Finance Vertical Stage 2 Phase 2D.4 (Refunds & Credit Notes Governance) — Awaiting Owner Authorization.
+
 
 

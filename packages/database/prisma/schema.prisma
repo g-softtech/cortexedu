@@ -2558,6 +2558,7 @@ model FinPaymentReceipt {
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, receiptNumber])
+  @@unique([schoolId, paymentId])
   @@index([tenantId, schoolId])
   @@index([paymentId])
   @@index([receiptDate])

@@ -169,10 +169,21 @@ sequenceDiagram
    - *Wallet Mutation:* Creates `CREDIT_INVOICE_REFUND` wallet transaction and increments wallet balance.
 
 8. **External Refund of Wallet-Funded Invoice Payment (Disbursed via Bank/Cash):**
-   - **Debit:** `1200` Accounts Receivable (reopens invoice receivable balance or clears credit note) — ₦15,000.00
-   - **Credit:** `1010` School Operating Bank Account (or `1020` Cash-in-Hand) — ₦15,000.00
+   - **Debit:** `1200` Accounts Receivable (reopens invoice receivable balance) — ₦20,000.00
+   - **Credit:** `1010` School Operating Bank Account (or `1020` Cash-in-Hand) — ₦20,000.00
    - *Source Type:* `REFUND`
-   - *Economic Reality:* Liquid cash leaves the school. The wallet balance and Account 2050 Stored-Value Liability remain untouched because the original wallet spend is not credited back to the stored-value pool.
+   - *Scenario A — External Refund Accompanied by Approved Credit Note:*
+     - Original invoice recognition: Debit 1200 AR / Credit 4010 Revenue (₦20,000.00).
+     - Wallet settlement: Debit 2050 Wallet Liability / Credit 1200 AR (₦20,000.00). Invoice is fully PAID (`balanceRemaining = 0`).
+     - Credit note guard: Attempting to create a credit note while `balanceRemaining === 0` is strictly rejected (HTTP 400).
+     - External refund disbursement: Debit 1200 AR / Credit 1010 Bank (₦20,000.00). Liquid cash leaves the school. Invoice receivable re-opens (`balanceRemaining = ₦20,000.00`, `status = ISSUED`).
+     - Approved credit note issuance: With `balanceRemaining` re-opened, an authorized Credit Note is issued: Debit 4010 Revenue / Credit 1200 AR (₦20,000.00).
+     - Final Balances: Net AR = ₦0.00, Net Revenue = ₦0.00. Invoice `balanceRemaining = ₦0.00`, `paidAmount = ₦0.00`, `totalAmount = ₦0.00`. The customer receives cash and owes ₦0.00.
+   - *Scenario B — External Refund Without a Credit Note:*
+     - Permitted by Phase 2D.4 policy when an erroneous payment is refunded to the parent, but the underlying tuition/fee obligation is NOT cancelled.
+     - External refund disbursement: Debit 1200 AR / Credit 1010 Bank (₦12,000.00).
+     - Invoice receivable re-opens: `balanceRemaining = ₦12,000.00` (`status = ISSUED`).
+     - Final Balances: Liquid cash is returned to the parent, but the customer still legitimately owes ₦12,000.00 to the school. The re-opened invoice appears in aged debtors and student billing statements, strictly preventing unintended customer refunds while leaving the school's fee unbilled.
 
 9. **External Refund of Unapplied Wallet-Channel Payment (Disbursed via Bank/Cash):**
    - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦8,000.00

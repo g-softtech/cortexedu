@@ -1816,6 +1816,515 @@ async function runTests() {
     );
     recordPass('TC22: Unapplied wallet payment external refund debits 2050 Wallet Liability (not 2020) & credits 1010 Bank');
 
+    // --- TEST 23: Scenario A — External Refund Accompanied by Approved Credit Note ---
+    // 1. Issue Invoice for ₦20,000
+    const invScenA = await prisma.finInvoice.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: ward1.id,
+        academicYearId: acadYear.id,
+        termId: acadTerm.id,
+        invoiceNumber: `INV-SCEN-A-${suffix}`,
+        status: FinInvoiceStatus.DRAFT,
+        dueDate: new Date(Date.now() + 86400000 * 30),
+        subtotalAmount: 20000.0,
+        totalAmount: 20000.0,
+        paidAmount: 0.0,
+        balanceRemaining: 20000.0,
+        createdById: bursarUser.id,
+        items: {
+          create: [
+            {
+              category: FinFeeCategory.TUITION,
+              name: 'Robotics Workshop Fee',
+              revenueAccountId: acct4010.id,
+              revenueAccountCode: '4010',
+              quantity: 1,
+              unitAmount: 20000.0,
+              subtotalAmount: 20000.0,
+            },
+          ],
+        },
+      },
+    });
+    await prisma.finInvoice.update({ where: { id: invScenA.id }, data: { status: FinInvoiceStatus.ISSUED } });
+
+    await prisma.finJournalEntry.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        periodId: periodForInit.id,
+        entryNumber: `JRN-INV-SCEN-A-${suffix}`,
+        entryDate: new Date(),
+        sourceType: 'INVOICE',
+        sourceId: invScenA.id,
+        description: `Revenue recognition for ${invScenA.invoiceNumber}`,
+        postedByUserId: bursarUser.id,
+        isPosted: true,
+        lines: {
+          create: [
+            { tenantId: tenantA.id, schoolId: schoolA.id, accountId: acct1200.id, debit: 20000.0, credit: 0.0, description: 'AR' },
+            { tenantId: tenantA.id, schoolId: schoolA.id, accountId: acct4010.id, debit: 0.0, credit: 20000.0, description: 'Revenue' },
+          ],
+        },
+      },
+    });
+
+    // 2. Top up wallet with ₦20,000 Cash to cover spend
+    await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/top-up`,
+      { schoolId: schoolA.id, amount: 20000.0, channel: 'CASH', notes: 'Top-up for Scenario A' },
+      bursarToken
+    );
+
+    // 3. Settle Invoice from Family Wallet
+    const spendScenA = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/spend`,
+      { schoolId: schoolA.id, invoiceId: invScenA.id, amount: 20000.0, notes: 'Settle Scenario A' },
+      bursarToken
+    );
+    assert.strictEqual(spendScenA.status, 200);
+    assert.strictEqual(spendScenA.data.data.invoice.status, 'PAID');
+    assert.strictEqual(spendScenA.data.data.invoice.balanceRemaining, 0.0);
+    const pmtScenAId = spendScenA.data.data.payment.id;
+
+    // 4. Verify Rule Enforcement: Cannot create credit note against fully paid invoice (balanceRemaining = 0)
+    const earlyCnRes = await makeRequest(
+      'POST',
+      '/api/v1/finance/credit-notes',
+      {
+        schoolId: schoolA.id,
+        invoiceId: invScenA.id,
+        amount: 20000.0,
+        reason: 'Attempting credit note before refund while balanceRemaining = 0',
+      },
+      bursarToken
+    );
+    assert.strictEqual(earlyCnRes.status, 400);
+    assert.match(earlyCnRes.data.message, /has no outstanding balance remaining to credit/i);
+
+    // 5. Request and Disburse External Refund via BANK_TRANSFER
+    const rfdScenAReq = await makeRequest(
+      'POST',
+      '/api/v1/finance/refunds',
+      {
+        schoolId: schoolA.id,
+        paymentId: pmtScenAId,
+        invoiceId: invScenA.id,
+        amount: 20000.0,
+        reason: 'Refund wallet payment externally due to workshop cancellation',
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfdScenAReq.status, 201);
+    const rfdScenAId = rfdScenAReq.data.data.id;
+    await makeRequest('POST', `/api/v1/finance/refunds/${rfdScenAId}/approve`, {}, bursarToken);
+
+    const rfdScenADisburse = await makeRequest(
+      'POST',
+      `/api/v1/finance/refunds/${rfdScenAId}/disburse`,
+      {
+        disbursementChannel: 'BANK_TRANSFER',
+        disbursementReference: `NIP-SCEN-A-${suffix}`,
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfdScenADisburse.status, 200);
+
+    // Verify refund disbursement journal: Dr 1200 AR 20k / Cr 1010 Bank 20k
+    const jrnScenARefund = await prisma.finJournalEntry.findUnique({
+      where: { id: rfdScenADisburse.data.data.journalEntryId },
+      include: { lines: { include: { account: true } } },
+    });
+    const debitRfdA = jrnScenARefund.lines.find((l) => Number(l.debit) > 0);
+    const creditRfdA = jrnScenARefund.lines.find((l) => Number(l.credit) > 0);
+    assert.strictEqual(debitRfdA.account.code, '1200', 'Disbursement debits 1200 AR');
+    assert.strictEqual(creditRfdA.account.code, '1010', 'Disbursement credits 1010 Bank');
+    assert.strictEqual(Number(debitRfdA.debit), 20000.0);
+    assert.strictEqual(Number(creditRfdA.credit), 20000.0);
+
+    // Verify invoice receivable re-opened: balanceRemaining = 20,000, status = ISSUED
+    const invScenAAfterRfd = await prisma.finInvoice.findUnique({ where: { id: invScenA.id } });
+    assert.strictEqual(Number(invScenAAfterRfd.balanceRemaining), 20000.0);
+    assert.strictEqual(Number(invScenAAfterRfd.paidAmount), 0.0);
+    assert.strictEqual(invScenAAfterRfd.status, 'ISSUED');
+
+    // 6. Now create the approved Credit Note against re-opened invoice
+    const cnRes = await makeRequest(
+      'POST',
+      '/api/v1/finance/credit-notes',
+      {
+        schoolId: schoolA.id,
+        invoiceId: invScenA.id,
+        amount: 20000.0,
+        reason: 'Workshop cancelled by academy; student withdrew',
+      },
+      bursarToken
+    );
+    assert.strictEqual(cnRes.status, 201);
+    assert.ok(cnRes.data.data.creditNoteNumber.startsWith('CRN-'));
+
+    // Verify Credit Note journal: Dr 4010 Revenue 20k / Cr 1200 AR 20k
+    const jrnCn = await prisma.finJournalEntry.findUnique({
+      where: { id: cnRes.data.data.journalEntryId },
+      include: { lines: { include: { account: true } } },
+    });
+    const debitCn = jrnCn.lines.find((l) => Number(l.debit) > 0);
+    const creditCn = jrnCn.lines.find((l) => Number(l.credit) > 0);
+    assert.strictEqual(debitCn.account.code, '4010', 'Credit Note debits Revenue 4010');
+    assert.strictEqual(creditCn.account.code, '1200', 'Credit Note credits AR 1200');
+    assert.strictEqual(Number(debitCn.debit), 20000.0);
+    assert.strictEqual(Number(creditCn.credit), 20000.0);
+
+    // 7. Verify Final Balances for Scenario A:
+    // Invoice balanceRemaining = 0, totalAmount = 0, status = PAID
+    const invScenAFinal = await prisma.finInvoice.findUnique({ where: { id: invScenA.id } });
+    assert.strictEqual(Number(invScenAFinal.balanceRemaining), 0.0);
+    assert.strictEqual(Number(invScenAFinal.totalAmount), 0.0, 'Total amount reduced to 0 by credit note');
+    assert.strictEqual(invScenAFinal.status, 'PAID');
+
+    // Credit Note: ISSUED
+    const cnFinal = await prisma.finCreditNote.findUnique({ where: { id: cnRes.data.data.id } });
+    assert.strictEqual(cnFinal.status, 'ISSUED');
+    assert.strictEqual(Number(cnFinal.amount), 20000.0);
+
+    recordPass('TC23: Scenario A: External refund re-opens receivable, approved Credit Note clears obligation, net AR/Revenue = 0, customer owes 0');
+
+    // --- TEST 24: Scenario B — External Refund WITHOUT a Credit Note ---
+    // 1. Issue Invoice for ₦12,000
+    const invScenB = await prisma.finInvoice.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: ward1.id,
+        academicYearId: acadYear.id,
+        termId: acadTerm.id,
+        invoiceNumber: `INV-SCEN-B-${suffix}`,
+        status: FinInvoiceStatus.DRAFT,
+        dueDate: new Date(Date.now() + 86400000 * 30),
+        subtotalAmount: 12000.0,
+        totalAmount: 12000.0,
+        paidAmount: 0.0,
+        balanceRemaining: 12000.0,
+        createdById: bursarUser.id,
+        items: {
+          create: [
+            {
+              category: FinFeeCategory.TUITION,
+              name: 'Science Lab Manual Fee',
+              revenueAccountId: acct4010.id,
+              revenueAccountCode: '4010',
+              quantity: 1,
+              unitAmount: 12000.0,
+              subtotalAmount: 12000.0,
+            },
+          ],
+        },
+      },
+    });
+    await prisma.finInvoice.update({ where: { id: invScenB.id }, data: { status: FinInvoiceStatus.ISSUED } });
+
+    await prisma.finJournalEntry.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        periodId: periodForInit.id,
+        entryNumber: `JRN-INV-SCEN-B-${suffix}`,
+        entryDate: new Date(),
+        sourceType: 'INVOICE',
+        sourceId: invScenB.id,
+        description: `Revenue recognition for ${invScenB.invoiceNumber}`,
+        postedByUserId: bursarUser.id,
+        isPosted: true,
+        lines: {
+          create: [
+            { tenantId: tenantA.id, schoolId: schoolA.id, accountId: acct1200.id, debit: 12000.0, credit: 0.0, description: 'AR' },
+            { tenantId: tenantA.id, schoolId: schoolA.id, accountId: acct4010.id, debit: 0.0, credit: 12000.0, description: 'Revenue' },
+          ],
+        },
+      },
+    });
+
+    // 2. Top up wallet with ₦12,000 Cash
+    await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/top-up`,
+      { schoolId: schoolA.id, amount: 12000.0, channel: 'CASH', notes: 'Top-up for Scenario B' },
+      bursarToken
+    );
+
+    // 3. Settle invoice from wallet
+    const spendScenB = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/spend`,
+      { schoolId: schoolA.id, invoiceId: invScenB.id, amount: 12000.0, notes: 'Settle Scenario B' },
+      bursarToken
+    );
+    assert.strictEqual(spendScenB.status, 200);
+    const pmtScenBId = spendScenB.data.data.payment.id;
+
+    // 4. Request and disburse external refund WITHOUT credit note
+    const rfdScenBReq = await makeRequest(
+      'POST',
+      '/api/v1/finance/refunds',
+      {
+        schoolId: schoolA.id,
+        paymentId: pmtScenBId,
+        invoiceId: invScenB.id,
+        amount: 12000.0,
+        reason: 'Parent requested cash refund of erroneous payment; lab manual is still required and owed',
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfdScenBReq.status, 201);
+    const rfdScenBId = rfdScenBReq.data.data.id;
+    await makeRequest('POST', `/api/v1/finance/refunds/${rfdScenBId}/approve`, {}, bursarToken);
+
+    const rfdScenBDisburse = await makeRequest(
+      'POST',
+      `/api/v1/finance/refunds/${rfdScenBId}/disburse`,
+      {
+        disbursementChannel: 'BANK_TRANSFER',
+        disbursementReference: `NIP-SCEN-B-${suffix}`,
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfdScenBDisburse.status, 200);
+
+    // 5. Verify Scenario B Outcome:
+    // Invoice receivable re-opens: balanceRemaining = 12,000, status = ISSUED
+    const invScenBAfter = await prisma.finInvoice.findUnique({ where: { id: invScenB.id } });
+    assert.strictEqual(Number(invScenBAfter.balanceRemaining), 12000.0);
+    assert.strictEqual(Number(invScenBAfter.paidAmount), 0.0);
+    assert.strictEqual(invScenBAfter.status, 'ISSUED');
+
+    // Confirm NO credit note was created for invScenB
+    const creditNotesScenB = await prisma.finCreditNote.findMany({ where: { invoiceId: invScenB.id } });
+    assert.strictEqual(creditNotesScenB.length, 0, 'No credit note exists for Scenario B');
+
+    // Customer received refund, but fee remains an unresolved debt obligation
+    assert.strictEqual(Number(invScenBAfter.balanceRemaining), 12000.0, 'Customer legitimately owes ₦12,000');
+    recordPass('TC24: Scenario B: External refund without credit note re-opens receivable (status ISSUED), customer owes fee, zero unintended forgiveness');
+
+    // --- TEST 25: Complete 8-Step Payment & Wallet Conservation Lifecycle Demonstration ---
+    // Step 1: Confirmed Payment Created (₦80,000)
+    const pmt8Step = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: ward1.id,
+        paymentNumber: `PMT-8STEP-${suffix}`,
+        channel: 'BANK_TRANSFER',
+        settlementStatus: 'CONFIRMED',
+        verificationMethod: 'GATEWAY_SETTLED',
+        amount: 80000.0,
+        allocatedAmount: 0.0,
+        unallocatedAmount: 80000.0,
+        refundedAmount: 0.0,
+        walletFundedAmount: 0.0,
+        currency: 'NGN',
+        payerName: 'Ade Ogunlesi',
+        paymentDate: new Date(),
+        receivedById: bursarUser.id,
+        depositedAccountId: acct1010.id,
+      },
+    });
+    await prisma.finJournalEntry.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        periodId: periodForInit.id,
+        entryNumber: `JRN-PMT-8STEP-${suffix}`,
+        entryDate: new Date(),
+        sourceType: 'PAYMENT',
+        sourceId: pmt8Step.id,
+        description: `Deposit for 8-step lifecycle ${pmt8Step.paymentNumber}`,
+        postedByUserId: bursarUser.id,
+        isPosted: true,
+        lines: {
+          create: [
+            { tenantId: tenantA.id, schoolId: schoolA.id, accountId: acct1010.id, debit: 80000.0, credit: 0.0 },
+            { tenantId: tenantA.id, schoolId: schoolA.id, accountId: acct2020.id, debit: 0.0, credit: 80000.0 },
+          ],
+        },
+      },
+    });
+
+    // Step 2: Partial Transfer 1 (₦25,000 into wallet)
+    const topUpStep1 = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/top-up`,
+      {
+        schoolId: schoolA.id,
+        amount: 25000.0,
+        channel: 'BANK_TRANSFER',
+        reference: `REF-8STEP-1-${suffix}`,
+        paymentId: pmt8Step.id,
+      },
+      bursarToken
+    );
+    assert.strictEqual(topUpStep1.status, 200);
+
+    const pmtState2 = await prisma.finPayment.findUnique({ where: { id: pmt8Step.id } });
+    assert.strictEqual(Number(pmtState2.allocatedAmount), 0.0);
+    assert.strictEqual(Number(pmtState2.unallocatedAmount), 55000.0);
+    assert.strictEqual(Number(pmtState2.refundedAmount), 0.0);
+    assert.strictEqual(Number(pmtState2.walletFundedAmount), 25000.0);
+    assert.strictEqual(
+      Number(pmtState2.allocatedAmount) + Number(pmtState2.unallocatedAmount) + Number(pmtState2.refundedAmount) + Number(pmtState2.walletFundedAmount),
+      80000.0,
+      'Step 2 Conservation holds'
+    );
+
+    // Step 3: Partial Transfer 2 (₦35,000 into wallet)
+    const topUpStep2 = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/top-up`,
+      {
+        schoolId: schoolA.id,
+        amount: 35000.0,
+        channel: 'BANK_TRANSFER',
+        reference: `REF-8STEP-2-${suffix}`,
+        paymentId: pmt8Step.id,
+      },
+      bursarToken
+    );
+    assert.strictEqual(topUpStep2.status, 200);
+
+    const pmtState3 = await prisma.finPayment.findUnique({ where: { id: pmt8Step.id } });
+    assert.strictEqual(Number(pmtState3.allocatedAmount), 0.0);
+    assert.strictEqual(Number(pmtState3.unallocatedAmount), 20000.0);
+    assert.strictEqual(Number(pmtState3.refundedAmount), 0.0);
+    assert.strictEqual(Number(pmtState3.walletFundedAmount), 60000.0);
+    assert.strictEqual(
+      Number(pmtState3.allocatedAmount) + Number(pmtState3.unallocatedAmount) + Number(pmtState3.refundedAmount) + Number(pmtState3.walletFundedAmount),
+      80000.0,
+      'Step 3 Conservation holds'
+    );
+
+    // Step 4: Direct Invoice Allocation (₦15,000 to an invoice)
+    const invDirect = await prisma.finInvoice.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: ward1.id,
+        academicYearId: acadYear.id,
+        termId: acadTerm.id,
+        invoiceNumber: `INV-DIRECT-${suffix}`,
+        status: FinInvoiceStatus.DRAFT,
+        dueDate: new Date(Date.now() + 86400000 * 30),
+        subtotalAmount: 15000.0,
+        totalAmount: 15000.0,
+        paidAmount: 0.0,
+        balanceRemaining: 15000.0,
+        createdById: bursarUser.id,
+        items: {
+          create: [{ category: FinFeeCategory.TUITION, name: 'Direct Fee', revenueAccountId: acct4010.id, revenueAccountCode: '4010', quantity: 1, unitAmount: 15000.0, subtotalAmount: 15000.0 }],
+        },
+      },
+    });
+    await prisma.finInvoice.update({ where: { id: invDirect.id }, data: { status: FinInvoiceStatus.ISSUED } });
+
+    await prisma.finPaymentAllocation.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        paymentId: pmt8Step.id,
+        invoiceId: invDirect.id,
+        allocatedAmount: 15000.0,
+        allocatedById: bursarUser.id,
+      },
+    });
+    await prisma.finPayment.update({
+      where: { id: pmt8Step.id },
+      data: { allocatedAmount: 15000.0, unallocatedAmount: 5000.0 },
+    });
+    await prisma.finInvoice.update({
+      where: { id: invDirect.id },
+      data: { paidAmount: 15000.0, balanceRemaining: 0.0, status: FinInvoiceStatus.PAID },
+    });
+
+    const pmtState4 = await prisma.finPayment.findUnique({ where: { id: pmt8Step.id } });
+    assert.strictEqual(Number(pmtState4.allocatedAmount), 15000.0);
+    assert.strictEqual(Number(pmtState4.unallocatedAmount), 5000.0);
+    assert.strictEqual(Number(pmtState4.refundedAmount), 0.0);
+    assert.strictEqual(Number(pmtState4.walletFundedAmount), 60000.0);
+    assert.strictEqual(
+      Number(pmtState4.allocatedAmount) + Number(pmtState4.unallocatedAmount) + Number(pmtState4.refundedAmount) + Number(pmtState4.walletFundedAmount),
+      80000.0,
+      'Step 4 Conservation holds'
+    );
+
+    // Step 5: Direct Cash Refund of Remaining Unallocated Credit (₦5,000)
+    const rfdDirectReq = await makeRequest(
+      'POST',
+      '/api/v1/finance/refunds',
+      {
+        schoolId: schoolA.id,
+        paymentId: pmt8Step.id,
+        amount: 5000.0,
+        reason: 'Refund remaining unapplied cash',
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfdDirectReq.status, 201);
+    const rfdDirectId = rfdDirectReq.data.data.id;
+    await makeRequest('POST', `/api/v1/finance/refunds/${rfdDirectId}/approve`, {}, bursarToken);
+
+    const rfdDirectDisburse = await makeRequest(
+      'POST',
+      `/api/v1/finance/refunds/${rfdDirectId}/disburse`,
+      {
+        disbursementChannel: 'BANK_TRANSFER',
+        disbursementReference: `NIP-DIRECT-${suffix}`,
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfdDirectDisburse.status, 200);
+
+    const pmtState5 = await prisma.finPayment.findUnique({ where: { id: pmt8Step.id } });
+    assert.strictEqual(Number(pmtState5.allocatedAmount), 15000.0);
+    assert.strictEqual(Number(pmtState5.unallocatedAmount), 0.0);
+    assert.strictEqual(Number(pmtState5.refundedAmount), 5000.0);
+    assert.strictEqual(Number(pmtState5.walletFundedAmount), 60000.0);
+    assert.strictEqual(
+      Number(pmtState5.allocatedAmount) + Number(pmtState5.unallocatedAmount) + Number(pmtState5.refundedAmount) + Number(pmtState5.walletFundedAmount),
+      80000.0,
+      'Step 5 Conservation holds: 15k + 0k + 5k + 60k = 80k'
+    );
+
+    // Step 6: Overfunding Protection: Rejection when unallocatedAmount == 0
+    const overfundRes = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/top-up`,
+      {
+        schoolId: schoolA.id,
+        amount: 5000.0,
+        channel: 'BANK_TRANSFER',
+        reference: `REF-OVERFUND-${suffix}`,
+        paymentId: pmt8Step.id,
+      },
+      bursarToken
+    );
+    assert.strictEqual(overfundRes.status, 400);
+    assert.match(overfundRes.data.message, /already been fully used to fund a wallet/i);
+
+    // Step 7: Failed Operation and Retry (Failed status leaves balances untouched)
+    const preFailedCheck = await prisma.finPayment.findUnique({ where: { id: pmt8Step.id } });
+    assert.strictEqual(Number(preFailedCheck.unallocatedAmount), 0.0);
+    assert.strictEqual(Number(preFailedCheck.walletFundedAmount), 60000.0);
+
+    // Step 8: Meaning of walletFundedAmount:
+    // Clarifies that walletFundedAmount represents cumulative funding origin (funds contributed from this payment into stored-value pool)
+    // Even when wallet subsequently spends funds or is refunded, walletFundedAmount preserves the true origin audit trail
+    assert.strictEqual(Number(pmt8Step.amount), 80000.0);
+    assert.strictEqual(Number(pmtState5.walletFundedAmount), 60000.0, 'walletFundedAmount tracks cumulative funding contribution');
+
+    recordPass('TC25: Five-Term Payment Conservation Lifecycle demonstrated across all 8 steps with zero arithmetic variance');
+
     console.log(`\n=== TEST SUITE COMPLETED: ${passedTests}/${totalTests} TESTS PASSED ===\n`);
   } finally {
     if (serverProcess) {

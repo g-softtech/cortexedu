@@ -5246,14 +5246,14 @@ During the audit, 4 specific defects were identified and resolved:
    - **Subledger Audit Overall Status:** `ALL_CONTROLS_VERIFIED` (all 7 financial controls matched with zero discrepancies).
 
 4. **Automated Verification Scorecard:**
-   - Database Integrity Tests (`packages/database/test/finance-stage2d6.wallets.integrity.test.js`): **14 / 14 PASS (100%)**
-   - API Integration Tests (`apps/api/test/finance-stage2d6.wallets.test.js`): **22 / 22 PASS (100%)**
+   - Database Integrity Tests (`packages/database/test/finance-stage2d6.wallets.integrity.test.js`): **15 / 15 PASS (100%)**
+   - API Integration Tests (`apps/api/test/finance-stage2d6.wallets.test.js`): **25 / 25 PASS (100%)**
    - Frontend Unit Tests (`apps/web/test/finance-wallets.frontend.test.mjs`): **10 / 10 PASS (100%)**
    - Headless Chrome CDP Acceptance (`scripts/execute-finance-stage2d6-browser-acceptance.js`): **5 / 5 PASS (100%)**
    - Full Database Regression (`packages/database/test/*.test.js`): **17 test suites, 100% PASS**
-   - Full Finance API Regression: **150 / 150 PASS (100%)**
+   - Full Finance API Regression: **153 / 153 PASS (100%)**
    - Full Finance Frontend Regression: **56 / 56 PASS (100%)**
-   - Grand Total Unique Finance Tests: **255 / 255 PASS (100%)**
+   - Grand Total Unique Finance Tests: **259 / 259 PASS (100%)**
 
 5. **Browser Acceptance Screenshot Artifacts:**
    - `TC_FIN_STAGE2D6_01_wallets_workspace_dark.png`: Family Wallets workspace with summary statistics, gold balance `#D2AD36`, and wallet card.

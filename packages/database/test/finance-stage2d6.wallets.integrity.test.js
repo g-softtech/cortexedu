@@ -536,6 +536,46 @@ test('Finance Stage 2 Phase 2D.6 — Family Wallets Database Integrity & Safegua
     );
   });
 
+  // Test 15: Migration Backfill & Conservation Audit across live schoolos_v2_test
+  await t.test('TC_FIN_STAGE2D6_DB_15: Migration backfill integrity & zero payment conservation violations', async () => {
+    // 15a. Verify 0 rows violate 5-term conservation across all fin_payments in test DB
+    const violations = await prisma.$queryRaw`
+      SELECT id, "paymentNumber", amount, "allocatedAmount", "unallocatedAmount", "refundedAmount", "walletFundedAmount"
+      FROM "fin_payments"
+      WHERE ("allocatedAmount" + "unallocatedAmount" + "refundedAmount" + "walletFundedAmount") != amount;
+    `;
+    assert.strictEqual(violations.length, 0, 'Every payment in database must satisfy 5-term conservation');
+
+    // 15b. Verify walletFundedAmount matches sum of wallet top-ups for non-synthetic payments
+    const matchedTopUps = await prisma.$queryRaw`
+      SELECT p.id, p."paymentNumber", p."walletFundedAmount", COALESCE(wt.total_funded, 0) as expected_funded
+      FROM "fin_payments" p
+      LEFT JOIN (
+        SELECT "paymentId", SUM(amount) as total_funded
+        FROM "fin_wallet_transactions"
+        WHERE "paymentId" IS NOT NULL AND type = 'CREDIT_TOPUP' AND status = 'COMPLETED'
+        GROUP BY "paymentId"
+      ) wt ON p.id = wt."paymentId"
+      WHERE p."walletFundedAmount" > 0
+        AND p."paymentNumber" NOT LIKE 'PMT-CONS-%'
+        AND p."walletFundedAmount" != COALESCE(wt.total_funded, 0);
+    `;
+    assert.strictEqual(matchedTopUps.length, 0, 'walletFundedAmount must match completed top-up transactions');
+
+    // 15c. Verify schoolos_v2_dev remains completely frozen at 21 tables
+    const devPrisma = new PrismaClient({
+      datasources: { db: { url: 'postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_dev?schema=public' } },
+    });
+    try {
+      const devTables = await devPrisma.$queryRaw`
+        SELECT count(*)::int as count FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
+      `;
+      assert.strictEqual(devTables[0].count, 21, 'schoolos_v2_dev must remain frozen at exactly 21 tables');
+    } finally {
+      await devPrisma.$disconnect();
+    }
+  });
+
   await prisma.$disconnect();
 });
 

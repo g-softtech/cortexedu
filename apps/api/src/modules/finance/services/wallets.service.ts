@@ -338,6 +338,7 @@ export class WalletsService {
         data: {
           tenantId: auth.tenantId,
           schoolId: auth.schoolId,
+          campusId: auth.authorizedCampusId || null,
           periodId: openPeriod.id,
           entryNumber,
           entryDate: new Date(),
@@ -797,6 +798,7 @@ export class WalletsService {
         data: {
           tenantId: auth.tenantId,
           schoolId: auth.schoolId,
+          campusId: auth.authorizedCampusId || null,
           periodId: openPeriod.id,
           entryNumber,
           entryDate: new Date(),

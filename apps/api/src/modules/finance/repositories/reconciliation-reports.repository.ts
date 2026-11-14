@@ -344,7 +344,7 @@ export class ReconciliationReportsRepository {
         journalEntry: {
           isPosted: true,
           ...(filters?.periodId ? { periodId: filters.periodId } : {}),
-          ...(filters?.campusId ? { campusId: filters.campusId } : {}),
+          ...(filters?.campusId ? { OR: [{ campusId: filters.campusId }, { campusId: null }] } : {}),
         },
       },
       select: {

@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Finance Vertical Stage 2 Phase 2B & Phase 2C: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (12 November 2026 — Commit 2a40426cd7578b7ce702e90bf2cd67310f866c75); Finance Vertical Stage 2 Phase 2D.1 Database Integrity Audit & Corrections: FULLY COMPLETED AND CHECKPOINTED (13 November 2026 — Commit 9454473d9157f6845bc7735bc1fdf19e8b483c20, 24/24 PASS); Finance Vertical Stage 2 Phase 2D.2 (Cashier Payment Engine & Allocation Services): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (13 November 2026 — GL Line Persistence & Idempotency Hardening Checkpoint 1df8d73b2cbeaa2df9fc90218ba4d8d1f7360bf5, 16/16 PASS); Finance Vertical Stage 2 Phase 2D.3 (Receipts & Branded Print Service): FORMALLY ACCEPTED BY PROJECT OWNER (13 November 2026 — Implementation Checkpoint 70429047a404f415a43cb9704b479173a78150f0, 10/10 Receipts E2E PASS, 24/24 Phase 2D DB Integrity PASS, 281/281 Grand Total Unique PASS, 5 browser acceptance screenshots captured); Finance Vertical Stage 2 Phase 2D.4 (Refunds & Credit Notes Governance): AUDITED, DEFECT-CLOSED & VERIFIED (14 November 2026 — Implementation Checkpoint 2c93f0b20b3c7dd8b246774414865d52df206b75, Financial-Integrity Audit & Hardening Checkpoint 9aa55a7db0f9418de9059a9c1c233499f72db8ac, 21/21 Audit Integrity PASS, 15/15 Phase 2D.4 API PASS, 47/47 DB Integrity PASS, 116/116 Finance API PASS, 36/36 Frontend PASS, 199/199 Grand Unique Finance PASS, 5/5 Browser Acceptance Checks PASS); Next Stages: Phase 2D.5 (Reconciliation & Audit Reports) & Phase 2D.6 (Family Wallets & Pre-Paid Accounts — Future Phase)
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Finance Vertical Stage 2 Phase 2B & Phase 2C: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (12 November 2026 — Commit 2a40426cd7578b7ce702e90bf2cd67310f866c75); Finance Vertical Stage 2 Phase 2D.1 Database Integrity Audit & Corrections: FULLY COMPLETED AND CHECKPOINTED (13 November 2026 — Commit 9454473d9157f6845bc7735bc1fdf19e8b483c20, 24/24 PASS); Finance Vertical Stage 2 Phase 2D.2 (Cashier Payment Engine & Allocation Services): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (13 November 2026 — GL Line Persistence & Idempotency Hardening Checkpoint 1df8d73b2cbeaa2df9fc90218ba4d8d1f7360bf5, 16/16 PASS); Finance Vertical Stage 2 Phase 2D.3 (Receipts & Branded Print Service): FORMALLY ACCEPTED BY PROJECT OWNER (13 November 2026 — Implementation Checkpoint 70429047a404f415a43cb9704b479173a78150f0, 10/10 Receipts E2E PASS, 24/24 Phase 2D DB Integrity PASS, 281/281 Grand Total Unique PASS, 5 browser acceptance screenshots captured); Finance Vertical Stage 2 Phase 2D.4 (Refunds & Credit Notes Governance): AUDITED, DEFECT-CLOSED & VERIFIED (14 November 2026 — Implementation Checkpoint 2c93f0b20b3c7dd8b246774414865d52df206b75, Financial-Integrity Audit & Hardening Checkpoint 9aa55a7db0f9418de9059a9c1c233499f72db8ac, 21/21 Audit Integrity PASS, 15/15 Phase 2D.4 API PASS, 47/47 DB Integrity PASS, 116/116 Finance API PASS, 36/36 Frontend PASS, 199/199 Grand Unique Finance PASS, 5/5 Browser Acceptance Checks PASS); Finance Vertical Stage 2 Phase 2D.5 (Reconciliation & Audit Reports): FULLY IMPLEMENTED, VERIFIED & PASSING (14 November 2026 — 12/12 API PASS, 10/10 Frontend PASS, 5/5 Browser Acceptance PASS, 47/47 DB Integrity PASS, 128/128 Total Finance API PASS, 46/46 Total Frontend PASS, 221/221 Grand Unique Finance PASS, 5 screenshots captured); Next Stage: Phase 2D.6 (Family Wallets & Pre-Paid Accounts — Future Phase)
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -5068,13 +5068,82 @@ During the audit, 4 specific defects were identified and resolved:
 
 ---
 
-#### 5. Next Milestone Authorization Gate
-- **Current Status:** Finance Vertical Stage 2 Phase 2D.4 Financial-Integrity Audit is fully completed, verified, defect-closed, and checkpointed.
+#### 5. Phase 2D.5 Implementation & Verification Record (Reconciliation & Audit Reports)
+
+**Implementation Status:** FULLY IMPLEMENTED, VERIFIED & PASSING (14 November 2026)  
+**Target Database:** `schoolos_v2_test` (68 tables, 32 applied migrations)  
+**Baseline Database:** `schoolos_v2_dev` (21 tables, 5 applied migrations — FROZEN & UNTOUCHED)  
+**Ports:** API `3005`, Web `3002`, Legacy `3000`  
+
+1. **Delivered Architecture & Endpoints:**
+   - Multi-channel bank reconciliation & settlement matching:
+     - `POST /api/v1/finance/reconciliation/payments/:id` (single payment reconciliation, discrepancy flagging with mandatory audit notes, unreconcile)
+     - `POST /api/v1/finance/reconciliation/payments/batch` (atomic batch matching of statement lines)
+   - Daily Cashbook & Settlement Reconciliation report:
+     - `GET /api/v1/finance/reports/daily-cashbook` (channel breakdown: CASH, BANK_TRANSFER, POS, ONLINE_GATEWAY with totals, confirmed, pending, unreconciled, and discrepancy telemetry)
+   - Debtor Aging & Receivables Analysis report:
+     - `GET /api/v1/finance/reports/debtor-aging` (4 age brackets: 0–30 days, 31–60 days, 61–90 days, 91+ days overdue with itemized debtor records and GL Account 1200 cross-reconciliation)
+   - General Ledger Sub-ledger Integrity Audit Scorecard:
+     - `GET /api/v1/finance/reports/subledger-audit` (covers all 6 financial controls with $0.00 variance checks)
+       - Control 1: Accounts Receivable Control (Invoices vs Account 1200)
+       - Control 2: Unapplied Payments Clearing Control (Payments vs Account 2020)
+       - Control 3: Payment Fund Conservation Invariant ($\text{Alloc} + \text{Unalloc} + \text{Ref} = \text{Total}$)
+       - Control 4: Trial Balance Equality ($\sum \text{Debits} == \sum \text{Credits}$)
+       - Control 5: Invoice Itemization Integrity ($\sum \text{Item amounts} == \text{subtotal}$)
+       - Control 6: Payment Allocation Traceability ($\sum \text{Allocation rows} == \text{allocatedAmount}$)
+   - Fee Collection & Revenue Realization Summary report:
+     - `GET /api/v1/finance/reports/fee-collection-summary` (breakdown by fee category: TUITION, BOARDING, TRANSPORT, EXAM, UNIFORM, OTHER)
+   - Frontend Invoicing & Reconciliation Workspace at `/dashboard/finance/reports`:
+     - 4 interactive tabs (`cashbook`, `debtor-aging`, `subledger-audit`, `fee-realization`)
+     - Reconcile Payment action modal (`ReconcilePaymentModal.tsx`) with audit notes & statement ref
+     - Light/Dark theme support
+     - Strict RBAC lockout screen for unauthorized roles (e.g., TEACHER)
+
+2. **Automated Test Results:**
+   - Database Integrity Tests: **47 / 47 PASS (100%)**
+     - `finance-stage1.integrity.test.js`: 6 / 6 PASS
+     - `finance-stage2.integrity.test.js`: 10 / 10 PASS
+     - `finance-stage2.lease.test.js`: 7 / 7 PASS
+     - `finance-stage2d.integrity.test.js`: 24 / 24 PASS
+   - Backend API Integration Tests: **74 / 74 PASS (100%)**
+     - `finance-stage2d.payments.test.js`: 16 / 16 PASS
+     - `finance-stage2d.receipts.test.js`: 10 / 10 PASS
+     - `finance-stage2d4.refunds-credit-notes.test.js`: 15 / 15 PASS
+     - `finance-stage2d4.audit-integrity.test.js`: 21 / 21 PASS
+     - `finance-stage2d5.reconciliation-reports.test.js`: 12 / 12 PASS
+   - Frontend Unit Tests: **46 / 46 PASS (100%)**
+     - `finance-fee-structures.frontend.test.mjs`: 7 / 7 PASS
+     - `finance-invoicing.frontend.test.mjs`: 13 / 13 PASS
+     - `finance-receipts.frontend.test.mjs`: 7 / 7 PASS
+     - `finance-refunds-credit-notes.frontend.test.mjs`: 9 / 9 PASS
+     - `finance-reconciliation-reports.frontend.test.mjs`: 10 / 10 PASS
+   - **Grand Total Unique Finance Tests: 221 / 221 PASS (100%), ZERO FAILURES**
+
+3. **Browser Acceptance Verification (`scripts/execute-finance-stage2d5-browser-acceptance.js`):** **5 / 5 PASS (100%)**
+   - `TC_FIN_STAGE2D5_01_cashbook_reconciliation_dark.png`: Daily cashbook workspace with channel breakdown, KPIs, and reconciliation action buttons in dark mode.
+   - `TC_FIN_STAGE2D5_02_reconcile_action_modal.png`: Interactive payment reconciliation modal with statement reference, action selector, and notes.
+   - `TC_FIN_STAGE2D5_03_debtor_aging_analysis_dark.png`: Debtor aging analysis with 4 buckets, itemized debtors table, and GL Account 1200 MATCHED cross-reconciliation banner.
+   - `TC_FIN_STAGE2D5_04_subledger_gl_audit_scorecard.png`: Subledger GL audit scorecard rendering all 6 automated controls verified with zero discrepancies.
+   - `TC_FIN_STAGE2D5_05_teacher_role_lockout.png`: Security access lockout screen preventing teacher role from accessing financial reconciliation workspaces.
+
+4. **Production Package Builds:**
+   - `@schoolos/database`: Built cleanly (`tsc -b`, Exit 0).
+   - `@schoolos/api`: Built cleanly (`tsc`, Exit 0).
+   - `@schoolos/web`: Built cleanly (`next build`, Exit 0, 27/27 static routes generated).
+
+5. **Production Promotion Readiness & Forward Roadmap:**
+   - **Readiness:** Phase 2D.5 is fully implemented, verified across database, backend API, frontend web, and Chrome browser automation. Zero regressions identified.
+   - **Next Stage:** Phase 2D.6 — Family Wallets & Pre-Paid Accounts (Controlled Stored-Value & Credit Balance Engine — Future Phase).
+   - **Environment Boundary:** Zero Git remote configured (`git remote -v` empty). No push attempted or claimed. `schoolos_v2_dev` strictly preserved. Untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact.
+
+---
+
+#### 6. Next Milestone Authorization Gate
+- **Current Status:** Finance Vertical Stage 2 Phase 2D.5 (Reconciliation & Audit Reports) is fully implemented, verified, tested, and checkpointed.
 - **Roadmap Sequence:**
-  - **Phase 2D.4:** Refunds & Credit Notes Governance (Audited & Verified).
-  - **Phase 2D.5:** Reconciliation & Audit Reports (Next Scheduled Stage — Awaiting Owner Authorization).
-  - **Phase 2D.6:** SchoolOS v2 Finance Wallet (Controlled Stored-Value & Credit Balance Engine — Future Phase).
-- **Next Stage:** Finance Vertical Stage 2 Phase 2D.5 (Reconciliation & Audit Reports) — Awaiting Owner Authorization.
+  - **Phase 2D.5:** Reconciliation & Audit Reports (Completed & Ready for Owner Acceptance).
+  - **Phase 2D.6:** SchoolOS v2 Finance Wallet (Controlled Stored-Value & Credit Balance Engine — Scheduled Future Phase).
+- **Next Stage:** Finance Vertical Stage 2 Phase 2D.6 (Family Wallets & Pre-Paid Accounts) — Awaiting Owner Authorization.
 
 
 

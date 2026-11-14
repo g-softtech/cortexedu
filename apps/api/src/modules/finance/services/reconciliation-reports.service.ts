@@ -1,0 +1,740 @@
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+} from "@nestjs/common";
+import {
+  db,
+  FinPaymentChannel,
+  FinPaymentSettlementStatus,
+  FinPaymentReconciliationStatus,
+  FinNormalBalance,
+  FinFeeCategory,
+} from "@schoolos/database";
+import { GeneralLedgerService } from "./general-ledger.service.js";
+import { ReconciliationReportsRepository } from "../repositories/reconciliation-reports.repository.js";
+import {
+  ReconcilePaymentDto,
+  BatchReconcilePaymentsDto,
+  QueryDailyCashbookDto,
+  QueryDebtorAgingDto,
+  QuerySubledgerAuditDto,
+  QueryFeeCollectionSummaryDto,
+} from "../dto/reconciliation-reports.dto.js";
+
+@Injectable()
+export class ReconciliationReportsService {
+  constructor(
+    private readonly glService: GeneralLedgerService,
+    private readonly repo: ReconciliationReportsRepository
+  ) {}
+
+  /**
+   * Reconcile a single payment record against bank statement or POS settlement
+   */
+  async reconcilePayment(
+    userId: string,
+    schoolId: string,
+    paymentId: string,
+    dto: ReconcilePaymentDto
+  ) {
+    let targetSchoolId = schoolId;
+    if (!targetSchoolId) {
+      const p = await db.finPayment.findUnique({ where: { id: paymentId }, select: { schoolId: true } });
+      if (p) targetSchoolId = p.schoolId;
+    }
+    const auth = await this.glService.authorizeFinanceAccess(userId, targetSchoolId);
+
+    const payment = await this.repo.findPaymentById(auth.tenantId, auth.schoolId, paymentId);
+    if (!payment) {
+      throw new NotFoundException(`Payment ${paymentId} not found.`);
+    }
+
+    if (auth.isCampusRestricted && payment.campusId && payment.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Access denied: Payment belongs to another campus.");
+    }
+
+    // Only CONFIRMED payments can be reconciled against statements
+    if (
+      dto.status === FinPaymentReconciliationStatus.RECONCILED &&
+      payment.settlementStatus !== FinPaymentSettlementStatus.CONFIRMED
+    ) {
+      throw new BadRequestException(
+        `Cannot reconcile payment in ${payment.settlementStatus} status. Only CONFIRMED payments can be reconciled.`
+      );
+    }
+
+    if (
+      dto.status === FinPaymentReconciliationStatus.DISCREPANCY_FLAGGED &&
+      (!dto.notes || dto.notes.trim().length === 0)
+    ) {
+      throw new BadRequestException(
+        "A detailed explanation note is required when flagging a reconciliation discrepancy."
+      );
+    }
+
+    const reconciledAt =
+      dto.status === FinPaymentReconciliationStatus.UNRECONCILED ? null : new Date();
+    const reconciledById =
+      dto.status === FinPaymentReconciliationStatus.UNRECONCILED ? null : userId;
+
+    let notes = dto.notes || payment.reconciliationNotes;
+    if (dto.statementReference) {
+      notes = notes ? `${notes} [Statement Ref: ${dto.statementReference}]` : `[Statement Ref: ${dto.statementReference}]`;
+    }
+
+    return this.repo.updatePaymentReconciliation(auth.tenantId, auth.schoolId, paymentId, {
+      reconciliationStatus: dto.status,
+      reconciledAt,
+      reconciledById,
+      reconciliationNotes: notes,
+    });
+  }
+
+  /**
+   * Batch reconcile confirmed payments
+   */
+  async batchReconcilePayments(
+    userId: string,
+    schoolId: string,
+    dto: BatchReconcilePaymentsDto
+  ) {
+    let targetSchoolId = schoolId;
+    if (!targetSchoolId && dto.paymentIds?.length > 0) {
+      const p = await db.finPayment.findUnique({ where: { id: dto.paymentIds[0] }, select: { schoolId: true } });
+      if (p) targetSchoolId = p.schoolId;
+    }
+    const auth = await this.glService.authorizeFinanceAccess(userId, targetSchoolId);
+
+    const reconciledAt =
+      dto.status === FinPaymentReconciliationStatus.UNRECONCILED ? null : new Date();
+    const reconciledById =
+      dto.status === FinPaymentReconciliationStatus.UNRECONCILED ? null : userId;
+
+    const result = await this.repo.batchUpdatePaymentReconciliation(
+      auth.tenantId,
+      auth.schoolId,
+      dto.paymentIds,
+      {
+        reconciliationStatus: dto.status,
+        reconciledAt,
+        reconciledById,
+        reconciliationNotes: dto.notes,
+      }
+    );
+
+    return {
+      success: true,
+      count: result.count,
+      status: dto.status,
+    };
+  }
+
+  /**
+   * Generate Daily Cashbook & Settlement Reconciliation report
+   */
+  async getDailyCashbook(userId: string, query: QueryDailyCashbookDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, query.schoolId);
+
+    const campusId = auth.isCampusRestricted ? auth.authorizedCampusId : query.campusId;
+
+    const startDate = query.startDate ? new Date(query.startDate) : undefined;
+    const endDate = query.endDate ? new Date(query.endDate) : undefined;
+    if (endDate) {
+      endDate.setHours(23, 59, 59, 999);
+    }
+
+    const payments = await this.repo.findCashbookPayments(auth.tenantId, auth.schoolId, {
+      campusId: campusId ?? undefined,
+      startDate,
+      endDate,
+      channel: query.channel,
+      cashierId: query.cashierId,
+      reconciliationStatus: query.reconciliationStatus,
+    });
+
+    let grossTotal = 0;
+    let confirmedTotal = 0;
+    let pendingTotal = 0;
+    let failedTotal = 0;
+    let allocatedTotal = 0;
+    let unallocatedTotal = 0;
+    let refundedTotal = 0;
+
+    let cashConfirmed = 0;
+    let cashRefunded = 0;
+    let bankConfirmed = 0;
+    let bankRefunded = 0;
+
+    let reconciledCount = 0;
+    let reconciledAmount = 0;
+    let unreconciledCount = 0;
+    let unreconciledAmount = 0;
+    let discrepancyCount = 0;
+    let discrepancyAmount = 0;
+
+    const channelMap: Record<string, { count: number; total: number; confirmed: number }> = {
+      CASH: { count: 0, total: 0, confirmed: 0 },
+      BANK_TRANSFER: { count: 0, total: 0, confirmed: 0 },
+      POS: { count: 0, total: 0, confirmed: 0 },
+      ONLINE: { count: 0, total: 0, confirmed: 0 },
+    };
+
+    const records = payments.map((p: any) => {
+      const amount = Number(p.amount);
+      const allocated = Number(p.allocatedAmount);
+      const unallocated = Number(p.unallocatedAmount);
+      const refunded = Number(p.refundedAmount);
+
+      grossTotal += amount;
+      allocatedTotal += allocated;
+      unallocatedTotal += unallocated;
+      refundedTotal += refunded;
+
+      if (channelMap[p.channel]) {
+        channelMap[p.channel].count += 1;
+        channelMap[p.channel].total += amount;
+      }
+
+      if (p.settlementStatus === FinPaymentSettlementStatus.CONFIRMED) {
+        confirmedTotal += amount;
+        if (channelMap[p.channel]) {
+          channelMap[p.channel].confirmed += amount;
+        }
+
+        if (p.channel === FinPaymentChannel.CASH) {
+          cashConfirmed += amount;
+          cashRefunded += refunded;
+        } else {
+          bankConfirmed += amount;
+          bankRefunded += refunded;
+        }
+
+        if (p.reconciliationStatus === FinPaymentReconciliationStatus.RECONCILED) {
+          reconciledCount += 1;
+          reconciledAmount += amount;
+        } else if (p.reconciliationStatus === FinPaymentReconciliationStatus.DISCREPANCY_FLAGGED) {
+          discrepancyCount += 1;
+          discrepancyAmount += amount;
+        } else {
+          unreconciledCount += 1;
+          unreconciledAmount += amount;
+        }
+      } else if (p.settlementStatus === FinPaymentSettlementStatus.PENDING_CLEARANCE) {
+        pendingTotal += amount;
+      } else if (p.settlementStatus === FinPaymentSettlementStatus.FAILED) {
+        failedTotal += amount;
+      }
+
+      return {
+        id: p.id,
+        paymentNumber: p.paymentNumber,
+        channel: p.channel,
+        settlementStatus: p.settlementStatus,
+        reconciliationStatus: p.reconciliationStatus,
+        reconciliationNotes: p.reconciliationNotes,
+        reconciledAt: p.reconciledAt,
+        amount,
+        allocatedAmount: allocated,
+        unallocatedAmount: unallocated,
+        refundedAmount: refunded,
+        netActiveAmount: amount - refunded,
+        currency: p.currency,
+        payerName: p.payerName,
+        transactionReference: p.transactionReference,
+        paymentDate: p.paymentDate,
+        student: p.student,
+        campus: p.campus,
+        depositedAccount: p.depositedAccount,
+        receipt: p.receipts[0] || null,
+        allocationsCount: p.allocations.length,
+        refundsCount: p.refunds.length,
+      };
+    });
+
+    return {
+      schoolId: auth.schoolId,
+      campusId: campusId || null,
+      filters: {
+        startDate: query.startDate || null,
+        endDate: query.endDate || null,
+        channel: query.channel || null,
+        cashierId: query.cashierId || null,
+        reconciliationStatus: query.reconciliationStatus || null,
+      },
+      summary: {
+        totalRecords: payments.length,
+        grossTotal,
+        confirmedTotal,
+        pendingTotal,
+        failedTotal,
+        allocatedTotal,
+        unallocatedTotal,
+        refundedTotal,
+        netCashInTill: cashConfirmed - cashRefunded,
+        netBankInflow: bankConfirmed - bankRefunded,
+        channelBreakdown: channelMap,
+        reconciliation: {
+          reconciledCount,
+          reconciledAmount,
+          unreconciledCount,
+          unreconciledAmount,
+          discrepancyCount,
+          discrepancyAmount,
+          reconciliationRate:
+            confirmedTotal > 0
+              ? Number(((reconciledAmount / confirmedTotal) * 100).toFixed(2))
+              : 0,
+        },
+      },
+      records,
+    };
+  }
+
+  /**
+   * Generate Debtor Aging & Receivables Analysis report
+   */
+  async getDebtorAging(userId: string, query: QueryDebtorAgingDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, query.schoolId);
+
+    const campusId = auth.isCampusRestricted ? auth.authorizedCampusId : query.campusId;
+    const asOfDate = query.asOfDate ? new Date(query.asOfDate) : new Date();
+
+    const invoices = await this.repo.findDebtorInvoices(auth.tenantId, auth.schoolId, {
+      campusId: campusId ?? undefined,
+      classArmId: query.classArmId,
+      search: query.search,
+    });
+
+    // Buckets aggregation per student
+    interface StudentDebtorEntry {
+      studentId: string;
+      studentNumber: string;
+      studentName: string;
+      className: string;
+      campusName: string;
+      openInvoiceCount: number;
+      totalInvoiced: number;
+      totalPaid: number;
+      totalCredited: number;
+      balanceRemaining: number;
+      current: number; // 0-30 days overdue or not due yet
+      days31To60: number; // 31-60 days
+      days61To90: number; // 61-90 days
+      days91Plus: number; // 91+ days
+      oldestDueDate: Date;
+      maxOverdueDays: number;
+      invoices: Array<{
+        id: string;
+        invoiceNumber: string;
+        dueDate: Date;
+        totalAmount: number;
+        paidAmount: number;
+        balanceRemaining: number;
+        overdueDays: number;
+        bucket: "CURRENT" | "DAYS_31_60" | "DAYS_61_90" | "DAYS_91_PLUS";
+      }>;
+    }
+
+    const debtorMap = new Map<string, StudentDebtorEntry>();
+
+    let totalReceivables = 0;
+    let grandCurrent = 0;
+    let grand31To60 = 0;
+    let grand61To90 = 0;
+    let grand91Plus = 0;
+
+    for (const inv of invoices) {
+      const balance = Number(inv.balanceRemaining);
+      if (balance <= 0) continue;
+
+      const dueDate = new Date(inv.dueDate);
+      const diffTime = asOfDate.getTime() - dueDate.getTime();
+      const overdueDays = Math.max(0, Math.floor(diffTime / (1000 * 60 * 60 * 24)));
+
+      let bucket: "CURRENT" | "DAYS_31_60" | "DAYS_61_90" | "DAYS_91_PLUS";
+      if (overdueDays <= 30) {
+        bucket = "CURRENT";
+        grandCurrent += balance;
+      } else if (overdueDays <= 60) {
+        bucket = "DAYS_31_60";
+        grand31To60 += balance;
+      } else if (overdueDays <= 90) {
+        bucket = "DAYS_61_90";
+        grand61To90 += balance;
+      } else {
+        bucket = "DAYS_91_PLUS";
+        grand91Plus += balance;
+      }
+
+      totalReceivables += balance;
+
+      const credits = inv.creditNotes.reduce((acc: number, c: any) => acc + Number(c.amount), 0);
+
+      const studentId = inv.studentId;
+      let entry = debtorMap.get(studentId);
+      if (!entry) {
+        const activeEnrollment = inv.student.enrollments[0];
+        const className = activeEnrollment?.classArm
+          ? `${activeEnrollment.classArm.class.name} - ${activeEnrollment.classArm.name}`
+          : "Unassigned";
+
+        entry = {
+          studentId,
+          studentNumber: inv.student.studentNumber,
+          studentName: `${inv.student.firstName} ${inv.student.lastName}`,
+          className,
+          campusName: inv.campus?.name || "School-wide",
+          openInvoiceCount: 0,
+          totalInvoiced: 0,
+          totalPaid: 0,
+          totalCredited: 0,
+          balanceRemaining: 0,
+          current: 0,
+          days31To60: 0,
+          days61To90: 0,
+          days91Plus: 0,
+          oldestDueDate: dueDate,
+          maxOverdueDays: overdueDays,
+          invoices: [],
+        };
+        debtorMap.set(studentId, entry);
+      }
+
+      entry.openInvoiceCount += 1;
+      entry.totalInvoiced += Number(inv.totalAmount);
+      entry.totalPaid += Number(inv.paidAmount);
+      entry.totalCredited += credits;
+      entry.balanceRemaining += balance;
+
+      if (bucket === "CURRENT") entry.current += balance;
+      else if (bucket === "DAYS_31_60") entry.days31To60 += balance;
+      else if (bucket === "DAYS_61_90") entry.days61To90 += balance;
+      else if (bucket === "DAYS_91_PLUS") entry.days91Plus += balance;
+
+      if (dueDate < entry.oldestDueDate) {
+        entry.oldestDueDate = dueDate;
+      }
+      if (overdueDays > entry.maxOverdueDays) {
+        entry.maxOverdueDays = overdueDays;
+      }
+
+      entry.invoices.push({
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        dueDate,
+        totalAmount: Number(inv.totalAmount),
+        paidAmount: Number(inv.paidAmount),
+        balanceRemaining: balance,
+        overdueDays,
+        bucket,
+      });
+    }
+
+    // GL Account 1200 Cross-Reconciliation
+    const lines = await this.repo.findPostedJournalLines(auth.tenantId, auth.schoolId, { campusId: campusId ?? undefined });
+    let glArDebit = 0;
+    let glArCredit = 0;
+    for (const l of lines) {
+      if (l.account.code === "1200") {
+        glArDebit += Number(l.debit);
+        glArCredit += Number(l.credit);
+      }
+    }
+    const glArNetBalance = glArDebit - glArCredit;
+    const arVariance = Number((totalReceivables - glArNetBalance).toFixed(2));
+
+    const debtors = Array.from(debtorMap.values()).sort(
+      (a, b) => b.balanceRemaining - a.balanceRemaining
+    );
+
+    return {
+      schoolId: auth.schoolId,
+      campusId: campusId || null,
+      asOfDate,
+      summary: {
+        totalDebtors: debtors.length,
+        totalReceivables: Number(totalReceivables.toFixed(2)),
+        agingBuckets: {
+          current_0_30: Number(grandCurrent.toFixed(2)),
+          days_31_60: Number(grand31To60.toFixed(2)),
+          days_61_90: Number(grand61To90.toFixed(2)),
+          days_91_plus: Number(grand91Plus.toFixed(2)),
+        },
+        percentages: {
+          current: totalReceivables > 0 ? Number(((grandCurrent / totalReceivables) * 100).toFixed(1)) : 0,
+          days_31_60: totalReceivables > 0 ? Number(((grand31To60 / totalReceivables) * 100).toFixed(1)) : 0,
+          days_61_90: totalReceivables > 0 ? Number(((grand61To90 / totalReceivables) * 100).toFixed(1)) : 0,
+          days_91_plus: totalReceivables > 0 ? Number(((grand91Plus / totalReceivables) * 100).toFixed(1)) : 0,
+        },
+        glCrossReconciliation: {
+          subledgerTotalReceivables: Number(totalReceivables.toFixed(2)),
+          glAccount1200Balance: Number(glArNetBalance.toFixed(2)),
+          variance: arVariance,
+          isMatched: Math.abs(arVariance) < 0.01,
+          status: Math.abs(arVariance) < 0.01 ? "MATCHED" : "VARIANCE_DETECTED",
+        },
+      },
+      debtors,
+    };
+  }
+
+  /**
+   * General Ledger Sub-ledger Cross-Reconciliation & Fund Integrity Audit
+   */
+  async getSubledgerGlAudit(userId: string, query: QuerySubledgerAuditDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, query.schoolId);
+    const campusId = auth.isCampusRestricted ? auth.authorizedCampusId : query.campusId;
+
+    // 1. Audit Accounts Receivable Sub-ledger (Invoices vs Account 1200)
+    const invoices = await this.repo.findInvoicesForArAudit(auth.tenantId, auth.schoolId, campusId ?? undefined);
+    const subledgerArBalance = invoices.reduce(
+      (acc: number, inv: any) => acc + Number(inv.balanceRemaining),
+      0
+    );
+
+    const journalLines = await this.repo.findPostedJournalLines(auth.tenantId, auth.schoolId, {
+      periodId: query.periodId,
+      campusId: campusId ?? undefined,
+    });
+
+    let glArDebit = 0;
+    let glArCredit = 0;
+    let glUnappliedDebit = 0;
+    let glUnappliedCredit = 0;
+    let grandDebit = 0;
+    let grandCredit = 0;
+
+    for (const l of journalLines) {
+      const d = Number(l.debit);
+      const c = Number(l.credit);
+      grandDebit += d;
+      grandCredit += c;
+
+      if (l.account.code === "1200") {
+        glArDebit += d;
+        glArCredit += c;
+      } else if (l.account.code === "2020") {
+        glUnappliedDebit += d;
+        glUnappliedCredit += c;
+      }
+    }
+
+    const glArNet = Number((glArDebit - glArCredit).toFixed(2));
+    const arVariance = Number((subledgerArBalance - glArNet).toFixed(2));
+
+    // 2. Audit Unapplied Payments Clearing Sub-ledger (Payments vs Account 2020)
+    const payments = await this.repo.findPaymentsForConservationAudit(
+      auth.tenantId,
+      auth.schoolId,
+      campusId ?? undefined
+    );
+    const confirmedPayments = payments.filter(
+      (p: any) => p.settlementStatus === FinPaymentSettlementStatus.CONFIRMED
+    );
+    const subledgerUnallocatedBalance = confirmedPayments.reduce(
+      (acc: number, p: any) => acc + Number(p.unallocatedAmount),
+      0
+    );
+
+    const glUnappliedNet = Number((glUnappliedCredit - glUnappliedDebit).toFixed(2));
+    const unappliedVariance = Number((subledgerUnallocatedBalance - glUnappliedNet).toFixed(2));
+
+    // 3. Audit Payment Fund Conservation Invariant
+    let conservationViolations = 0;
+    const conservationViolationsList: string[] = [];
+
+    for (const p of payments) {
+      const amt = Number(p.amount);
+      const alloc = Number(p.allocatedAmount);
+      const unalloc = Number(p.unallocatedAmount);
+      const ref = Number(p.refundedAmount);
+      const sum = Number((alloc + unalloc + ref).toFixed(2));
+
+      if (Math.abs(amt - sum) > 0.01) {
+        conservationViolations += 1;
+        conservationViolationsList.push(p.paymentNumber);
+      }
+    }
+
+    // 4. Trial Balance Equality Check
+    const trialBalanceDiff = Number(Math.abs(grandDebit - grandCredit).toFixed(2));
+    const isTrialBalanceBalanced = trialBalanceDiff < 0.01;
+
+    // 5. Invoice Subtotal vs Items Integrity Check
+    let invoiceItemViolations = 0;
+    for (const inv of invoices) {
+      const subtotal = Number(inv.totalAmount);
+      const itemsSum = (inv as any).items.reduce((acc: number, it: any) => acc + Number(it.subtotalAmount), 0);
+      if (Math.abs(subtotal - itemsSum) > 0.01) {
+        invoiceItemViolations += 1;
+      }
+    }
+
+    // 6. Payment Allocations Sub-records Match
+    let allocationSubrecordViolations = 0;
+    for (const p of payments) {
+      const allocField = Number(p.allocatedAmount);
+      const allocRowsSum = p.allocations.reduce((acc: number, al: any) => acc + Number(al.allocatedAmount), 0);
+      if (Math.abs(allocField - allocRowsSum) > 0.01) {
+        allocationSubrecordViolations += 1;
+      }
+    }
+
+    const allControlsPassed =
+      Math.abs(arVariance) < 0.01 &&
+      Math.abs(unappliedVariance) < 0.01 &&
+      conservationViolations === 0 &&
+      isTrialBalanceBalanced &&
+      invoiceItemViolations === 0 &&
+      allocationSubrecordViolations === 0;
+
+    return {
+      schoolId: auth.schoolId,
+      campusId: campusId || null,
+      periodId: query.periodId || null,
+      auditTimestamp: new Date(),
+      status: allControlsPassed ? "ALL_CONTROLS_VERIFIED" : "DISCREPANCIES_DETECTED",
+      allControlsPassed,
+      controls: [
+        {
+          id: "CTRL_01_AR_SUBLEDGER",
+          title: "Accounts Receivable Control (Account 1200)",
+          subledgerMetric: "Total Open Invoice Balances",
+          subledgerValue: Number(subledgerArBalance.toFixed(2)),
+          glAccountCode: "1200",
+          glAccountName: "Accounts Receivable",
+          glBalance: glArNet,
+          variance: arVariance,
+          status: Math.abs(arVariance) < 0.01 ? "MATCHED" : "DISCREPANCY_DETECTED",
+          description: "Compares the sum of open invoice balances to the net debit balance of GL Account 1200.",
+        },
+        {
+          id: "CTRL_02_UNAPPLIED_CLEARING",
+          title: "Unapplied Payments Clearing Control (Account 2020)",
+          subledgerMetric: "Total Confirmed Unallocated Credit",
+          subledgerValue: Number(subledgerUnallocatedBalance.toFixed(2)),
+          glAccountCode: "2020",
+          glAccountName: "Unapplied Payments Clearing",
+          glBalance: glUnappliedNet,
+          variance: unappliedVariance,
+          status: Math.abs(unappliedVariance) < 0.01 ? "MATCHED" : "DISCREPANCY_DETECTED",
+          description: "Compares customer overpayment credit balances to the net credit balance of GL Account 2020.",
+        },
+        {
+          id: "CTRL_03_FUND_CONSERVATION",
+          title: "Payment Conservation Invariant Check",
+          totalRecordsAudited: payments.length,
+          compliantCount: payments.length - conservationViolations,
+          violationCount: conservationViolations,
+          violatingReferences: conservationViolationsList,
+          status: conservationViolations === 0 ? "MATCHED" : "DISCREPANCY_DETECTED",
+          description: "Verifies amount = allocatedAmount + unallocatedAmount + refundedAmount for 100% of payments.",
+        },
+        {
+          id: "CTRL_04_TRIAL_BALANCE",
+          title: "General Ledger Trial Balance Equality Check",
+          totalDebits: Number(grandDebit.toFixed(2)),
+          totalCredits: Number(grandCredit.toFixed(2)),
+          variance: trialBalanceDiff,
+          status: isTrialBalanceBalanced ? "MATCHED" : "DISCREPANCY_DETECTED",
+          description: "Verifies total debits equal total credits across all posted journal entries.",
+        },
+        {
+          id: "CTRL_05_INVOICE_ITEMIZATION",
+          title: "Invoice Itemization Integrity Check",
+          totalInvoicesAudited: invoices.length,
+          compliantCount: invoices.length - invoiceItemViolations,
+          violationCount: invoiceItemViolations,
+          status: invoiceItemViolations === 0 ? "MATCHED" : "DISCREPANCY_DETECTED",
+          description: "Verifies invoice totalAmount equals the exact sum of line items.",
+        },
+        {
+          id: "CTRL_06_ALLOCATION_TRACEABILITY",
+          title: "Payment Allocation Sub-record Consistency Check",
+          totalPaymentsAudited: payments.length,
+          compliantCount: payments.length - allocationSubrecordViolations,
+          violationCount: allocationSubrecordViolations,
+          status: allocationSubrecordViolations === 0 ? "MATCHED" : "DISCREPANCY_DETECTED",
+          description: "Verifies payment allocatedAmount matches the sum of active allocation rows.",
+        },
+      ],
+    };
+  }
+
+  /**
+   * Generate Fee Revenue Realization & Collection Summary report
+   */
+  async getFeeCollectionSummary(userId: string, query: QueryFeeCollectionSummaryDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, query.schoolId);
+    const campusId = auth.isCampusRestricted ? auth.authorizedCampusId : query.campusId;
+
+    const invoices = await this.repo.findFeeRealizationData(auth.tenantId, auth.schoolId, {
+      campusId: campusId ?? undefined,
+      academicYearId: query.academicYearId,
+      termId: query.termId,
+    });
+
+    const categoryMap: Record<
+      string,
+      { invoiced: number; credited: number; paid: number; balance: number }
+    > = {};
+
+    let totalInvoiced = 0;
+    let totalPaid = 0;
+    let totalCredited = 0;
+    let totalOutstanding = 0;
+
+    for (const inv of invoices) {
+      const invTotal = Number(inv.totalAmount);
+      const invPaid = Number(inv.paidAmount);
+      const invBalance = Number(inv.balanceRemaining);
+      const invCredits = inv.creditNotes.reduce((acc: number, c: any) => acc + Number(c.amount), 0);
+
+      totalInvoiced += invTotal;
+      totalPaid += invPaid;
+      totalCredited += invCredits;
+      totalOutstanding += invBalance;
+
+      for (const item of inv.items) {
+        const cat = item.category || "OTHER";
+        if (!categoryMap[cat]) {
+          categoryMap[cat] = { invoiced: 0, credited: 0, paid: 0, balance: 0 };
+        }
+        categoryMap[cat].invoiced += Number((item as any).subtotalAmount);
+      }
+    }
+
+    const categories = Object.entries(categoryMap).map(([category, values]) => {
+      const pctOfTotal = totalInvoiced > 0 ? (values.invoiced / totalInvoiced) * 100 : 0;
+      return {
+        category,
+        invoicedAmount: Number(values.invoiced.toFixed(2)),
+        percentageOfTotalBilled: Number(pctOfTotal.toFixed(1)),
+      };
+    });
+
+    const netBilled = totalInvoiced - totalCredited;
+    const overallCollectionRate =
+      netBilled > 0 ? Number(((totalPaid / netBilled) * 100).toFixed(2)) : 0;
+
+    return {
+      schoolId: auth.schoolId,
+      campusId: campusId || null,
+      filters: {
+        academicYearId: query.academicYearId || null,
+        termId: query.termId || null,
+      },
+      summary: {
+        totalInvoiced: Number(totalInvoiced.toFixed(2)),
+        totalCredited: Number(totalCredited.toFixed(2)),
+        netBilled: Number(netBilled.toFixed(2)),
+        totalCollected: Number(totalPaid.toFixed(2)),
+        totalOutstanding: Number(totalOutstanding.toFixed(2)),
+        collectionRatePercentage: overallCollectionRate,
+      },
+      categories,
+    };
+  }
+}

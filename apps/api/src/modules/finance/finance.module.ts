@@ -8,12 +8,14 @@ import { FinancePaymentController } from "./controllers/finance-payment.controll
 import { FinanceReceiptController } from "./controllers/finance-receipt.controller.js";
 import { FinanceRefundController } from "./controllers/finance-refund.controller.js";
 import { FinanceCreditNoteController } from "./controllers/finance-credit-note.controller.js";
+import { FinanceReconciliationReportController } from "./controllers/finance-reconciliation-report.controller.js";
 import { FinanceRepository } from "./repositories/finance.repository.js";
 import { BillingRunsRepository } from "./repositories/billing-runs.repository.js";
 import { InvoicesRepository } from "./repositories/invoices.repository.js";
 import { PaymentsRepository } from "./repositories/payments.repository.js";
 import { RefundsRepository } from "./repositories/refunds.repository.js";
 import { CreditNotesRepository } from "./repositories/credit-notes.repository.js";
+import { ReconciliationReportsRepository } from "./repositories/reconciliation-reports.repository.js";
 import { SequenceService } from "./services/sequence.service.js";
 import { GeneralLedgerService } from "./services/general-ledger.service.js";
 import { FeeStructureService } from "./services/fee-structure.service.js";
@@ -22,6 +24,7 @@ import { InvoiceService } from "./services/invoice.service.js";
 import { PaymentsService } from "./services/payments.service.js";
 import { RefundsService } from "./services/refunds.service.js";
 import { CreditNotesService } from "./services/credit-notes.service.js";
+import { ReconciliationReportsService } from "./services/reconciliation-reports.service.js";
 
 @Module({
   imports: [IdentityModule],
@@ -34,6 +37,7 @@ import { CreditNotesService } from "./services/credit-notes.service.js";
     FinanceReceiptController,
     FinanceRefundController,
     FinanceCreditNoteController,
+    FinanceReconciliationReportController,
   ],
   providers: [
     FinanceRepository,
@@ -42,6 +46,7 @@ import { CreditNotesService } from "./services/credit-notes.service.js";
     PaymentsRepository,
     RefundsRepository,
     CreditNotesRepository,
+    ReconciliationReportsRepository,
     SequenceService,
     GeneralLedgerService,
     FeeStructureService,
@@ -50,6 +55,7 @@ import { CreditNotesService } from "./services/credit-notes.service.js";
     PaymentsService,
     RefundsService,
     CreditNotesService,
+    ReconciliationReportsService,
   ],
   exports: [
     FinanceRepository,
@@ -58,6 +64,7 @@ import { CreditNotesService } from "./services/credit-notes.service.js";
     PaymentsRepository,
     RefundsRepository,
     CreditNotesRepository,
+    ReconciliationReportsRepository,
     SequenceService,
     GeneralLedgerService,
     FeeStructureService,
@@ -66,6 +73,7 @@ import { CreditNotesService } from "./services/credit-notes.service.js";
     PaymentsService,
     RefundsService,
     CreditNotesService,
+    ReconciliationReportsService,
   ],
 })
 export class FinanceModule {}

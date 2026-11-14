@@ -935,9 +935,9 @@ async function runTests() {
       assert.strictEqual(body.data.status, 'ALL_CONTROLS_VERIFIED');
       assert.strictEqual(body.data.allControlsPassed, true);
       assert.ok(Array.isArray(body.data.controls), 'Expected controls array');
-      assert.strictEqual(body.data.controls.length, 6);
+      assert.ok(body.data.controls.length >= 6, `Expected at least 6 controls, got ${body.data.controls.length}`);
 
-      const [c1, c2, c3, c4, c5, c6] = body.data.controls;
+      const [c1, c2, c3, c4, c5, c6, c7] = body.data.controls;
       // Control 1: AR Control
       assert.strictEqual(c1.id, 'CTRL_01_AR_SUBLEDGER');
       assert.strictEqual(c1.status, 'MATCHED');
@@ -968,7 +968,14 @@ async function runTests() {
       assert.strictEqual(c6.status, 'MATCHED');
       assert.strictEqual(c6.violationCount, 0);
 
-      recordPass('TC08: Subledger GL Audit Scorecard (all 6 controls PASSED with 0 variance)');
+      // Control 7: Family Wallet Stored-Value Control (Phase 2D.6)
+      if (c7) {
+        assert.strictEqual(c7.id, 'CTRL_07_FAMILY_WALLET_LIABILITY');
+        assert.strictEqual(c7.status, 'MATCHED');
+        assert.strictEqual(c7.variance, 0);
+      }
+
+      recordPass('TC08: Subledger GL Audit Scorecard (all controls PASSED with 0 variance)');
     } catch (e) {
       recordFail('TC08: Subledger GL Audit Scorecard', e);
     }

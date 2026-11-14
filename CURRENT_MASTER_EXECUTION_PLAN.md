@@ -4987,8 +4987,91 @@ Phase 2D.4 implements enterprise-grade maker-checker governance for refunds, cre
 
 ---
 
-#### 3. Next Milestone Authorization Gate
-- **Current Status:** Finance Vertical Stage 2 Phase 2D.4 is fully implemented, verified, tested, and checkpointed.
+#### 4. Phase 2D.4 Financial-Integrity Audit & Defect Closure Record
+
+##### Audit Execution Overview
+Pursuant to the Owner Audit Directive, a comprehensive independent audit and deep financial verification of Phase 2D.4 (Refunds & Credit Notes Governance) was executed on 14 November 2026. The audit established an exhaustive dedicated test suite (`apps/api/test/finance-stage2d4.audit-integrity.test.js` running on dedicated port 3042 against `schoolos_v2_test`), covering 21 detailed mathematical and structural scenarios across all 10 refund conservation paths, credit note financial invariants, concurrency row-mutex locking, multi-campus boundaries, and engine-level triggers.
+
+##### Mathematical Proof of Fund Conservation Across 10 Specific Refund Paths
+For every transaction path, the fundamental fund conservation equation is maintained at all times:
+$$\text{payment.amount} = \text{payment.allocatedAmount} + \text{payment.unallocatedAmount} + \text{payment.refundedAmount}$$
+
+1. **Partial unapplied refund:** Initial unapplied ₦50,000. Refund ₦15,000. Balances: `allocatedAmount: 0`, `unallocatedAmount: 35,000`, `refundedAmount: 15,000`. Conservation: $0 + 35,000 + 15,000 = 50,000$. GL: Debit 2020 (Unapplied Payments Clearing), Credit 1010 (Cash on Hand).
+2. **Full refund of remaining unapplied payment:** Disburse remaining ₦35,000. Balances: `allocatedAmount: 0`, `unallocatedAmount: 0`, `refundedAmount: 50,000`. Conservation: $0 + 0 + 50,000 = 50,000$.
+3. **Partial refund of an allocated payment:** Initial allocated ₦50,000 on Invoice A (₦100,000 total). Refund ₦15,000. Balances: `allocatedAmount: 35,000`, `unallocatedAmount: 0`, `refundedAmount: 15,000`. Conservation: $35,000 + 0 + 15,000 = 50,000$. Invoice A: `paidAmount` decreases from 50,000 to 35,000, `balanceRemaining` increases from 50,000 to 65,000. Allocation record decremented from 50,000 to 35,000. GL: Debit 1200 (Accounts Receivable), Credit 1020 (Operating Bank).
+4. **Full refund of remaining allocated payment:** Disburse remaining ₦35,000 against Invoice A. Balances: `allocatedAmount: 0`, `unallocatedAmount: 0`, `refundedAmount: 50,000`. Conservation: $0 + 0 + 50,000 = 50,000$. Invoice A: `paidAmount: 0`, `balanceRemaining: 100,000`, status reopened to `ISSUED`. Allocation record decremented to 0.00.
+5. **Refund across multiple invoice allocations:** Payment ₦100,000 allocated across Invoice A (₦60,000) and Invoice B (₦40,000). Refund ₦15,000 against Invoice B. Invoice B allocation decremented from 40,000 to 25,000. Invoice B `paidAmount` becomes 25,000, `balanceRemaining` becomes 25,000. Payment: `allocatedAmount: 85,000`, `unallocatedAmount: 0`, `refundedAmount: 15,000`. Conservation: $85,000 + 0 + 15,000 = 100,000$.
+6. **Rejected refund:** Request refund ₦10,000, reject with mandatory `rejectionReason`. Balances untouched: `allocatedAmount: 85,000`, `unallocatedAmount: 0`, `refundedAmount: 15,000`.
+7. **Failed refund disbursement with compensating reversal:** Disburse refund ₦25,000 against Invoice B. Then mark FAILED due to banking transmission timeout. Payment balances restored: `allocatedAmount: 85,000`, `refundedAmount: 15,000`. Invoice B balances restored: `paidAmount: 25,000`, `balanceRemaining: 25,000`. Compensating GL reversal posted with `isReversed: true` and `reversalOfEntryId` linkage.
+8. **Compensating reversal on failed disbursement:** Reversal entry debits Bank and credits Accounts Receivable, returning ledger to exact pre-disbursement position.
+9. **Duplicate submission & repeated operations:** Repeated approvals, disbursements, and failures rejected with HTTP 400 Bad Request via state-machine guards.
+10. **Concurrent refund requests:** Concurrent requests against the same payment row are serialized via `FOR UPDATE` row mutex. Only the first request within available funds succeeds; the second is rejected with HTTP 400.
+
+##### Credit-Note Financial Correctness Audit
+1. **Unpaid Invoice:** Credit note of ₦20,000 issued against ₦100,000 unpaid invoice (`paidAmount: 0`, `balanceRemaining: 100,000`). Result: `totalAmount: 80,000`, `balanceRemaining: 80,000`, `paidAmount: 0`. Status: `ISSUED`. GL: Debit 4010 (Tuition Revenue), Credit 1200 (Accounts Receivable).
+2. **Partially Paid Invoice:** Credit note of ₦15,000 issued against ₦90,000 invoice with ₦40,000 paid (`balanceRemaining: 50,000`). Result: `totalAmount: 75,000`, `balanceRemaining: 35,000`, `paidAmount: 40,000`. Status: `PARTIALLY_PAID`.
+3. **Fully Paid Invoice Audit Case (Owner Requirement):**
+   - **Scenario:** Invoice of ₦100,000 is fully paid (`paidAmount: 100,000`, `balanceRemaining: 0.00`). Bursar requests a credit note of ₦20,000.
+   - **Result:** **STRICTLY REJECTED with HTTP 400 Bad Request** (`Invoice ... has no outstanding balance remaining to credit. Outstanding balance: 0. To return settled funds to a customer, initiate a Refund against the payment allocation instead.`).
+   - **Accounting Reason:** Credit notes are debit adjustments to outstanding debtor balances ($\text{Debit Revenue}, \text{Credit AR}$). Crediting a zero-balance invoice would cause debtor balances to become negative and violate PostgreSQL check constraint `chk_fin_invoice_balance` ($\text{balanceRemaining} \ge 0$). The proper financial workflow for returning cash on a settled invoice is an **Allocated Refund** against the payment.
+4. **Previous Credits:** Cumulative credit notes cannot exceed invoice `balanceRemaining`. Attempting a second credit note exceeding remaining balance is strictly blocked with HTTP 400.
+5. **Concurrent Credits:** Invoice `FOR UPDATE` lock serializes concurrent credit note requests. Exactly one request succeeds up to the available balance; concurrent excess requests are rejected.
+6. **Voided Credit Notes:** Voiding a credit note restores invoice `totalAmount` and `balanceRemaining`, and posts a balanced compensating journal entry (Debit 1200 AR / Credit 4010 Revenue). Duplicate voids are rejected with HTTP 400.
+
+##### Audit Defect Resolutions
+During the audit, 4 specific defects were identified and resolved:
+1. **Defect 1 (Double-subtraction in unallocated refund check):** In `refunds.service.ts`, `requestRefund()` was deducting already disbursed refunds from `payment.unallocatedAmount`. Since disbursed refunds had already reduced `unallocatedAmount` upon disbursement, disbursed refunds were double-deducted. *Fix:* Restructured pending refund lookup to filter strictly by `status IN ('REQUESTED', 'APPROVED')`.
+2. **Defect 2 (`fin_payment_allocations` was not decremented on allocated refund disbursement):** When an allocated refund was disbursed, `payment.allocatedAmount` and invoice balances were updated, but `FinPaymentAllocation.allocatedAmount` remained at its original gross amount. Subsequent allocations from the payment's unrefunded funds failed under database trigger `fn_fin_payment_allocation_guard`. *Fix:* Updated `disburseRefund()` to decrement `FinPaymentAllocation.allocatedAmount` and `failRefund()` to restore it.
+3. **Defect 3 (Check constraint `chk_fin_payment_allocation_amount`):** The constraint `CHECK ("allocatedAmount" > 0)` rejected reducing an allocation to 0.00 when fully refunded. *Fix:* Updated constraint in database migration to `CHECK ("allocatedAmount" >= 0)`.
+4. **Defect 4 (Trigger `fn_fin_payment_allocation_guard` blocked allocation reduction):** The trigger compared `NEW."allocatedAmount" > v_invoice."balanceRemaining"` indiscriminately on both `INSERT` and `UPDATE`. On refund disbursement, the invoice unpaid balance is smaller than the remaining historical allocation. *Fix:* Scoped the check to `TG_OP = 'INSERT'`, and on `TG_OP = 'UPDATE'` only check increases `(NEW."allocatedAmount" - OLD."allocatedAmount") > v_invoice."balanceRemaining"`.
+
+##### Complete Verification Scorecard
+1. **Financial-Integrity Audit Suite (`apps/api/test/finance-stage2d4.audit-integrity.test.js`):** **21 / 21 PASS (100%)**
+2. **Phase 2D.4 Integration Suite (`apps/api/test/finance-stage2d4.refunds-credit-notes.test.js`):** **15 / 15 PASS (100%)**
+3. **Database Integrity Suites (4 suites):**
+   - `packages/database/test/finance-stage1.integrity.test.js`: **6 / 6 PASS (100%)**
+   - `packages/database/test/finance-stage2.integrity.test.js`: **10 / 10 PASS (100%)**
+   - `packages/database/test/finance-stage2.lease.test.js`: **7 / 7 PASS (100%)**
+   - `packages/database/test/finance-stage2d.integrity.test.js`: **24 / 24 PASS (100%)**
+   - **DB Subtotal: 47 / 47 PASS (100%)**
+4. **Backend API Suites (5 additional suites):**
+   - `apps/api/test/finance-stage2d.payments.test.js`: **16 / 16 PASS (100%)**
+   - `apps/api/test/finance-stage2d.receipts.test.js`: **10 / 10 PASS (100%)**
+   - `apps/api/test/finance-invoice-atomicity.test.js`: **5 / 5 PASS (100%)**
+   - `apps/api/test/finance-stage1.e2e.test.js`: **33 / 33 PASS (100%)**
+   - `apps/api/test/finance-stage2.e2e.test.js`: **16 / 16 PASS (100%)**
+   - **Total Backend API Tests: 116 / 116 PASS (100%)**
+5. **Frontend Test Suites (4 suites):**
+   - `finance-fee-structures.frontend.test.mjs`: **7 / 7 PASS (100%)**
+   - `finance-invoicing.frontend.test.mjs`: **13 / 13 PASS (100%)**
+   - `finance-receipts.frontend.test.mjs`: **7 / 7 PASS (100%)**
+   - `finance-refunds-credit-notes.frontend.test.mjs`: **9 / 9 PASS (100%)**
+   - **Frontend Subtotal: 36 / 36 PASS (100%)**
+6. **Grand Total Unique Finance Tests:** **199 / 199 PASS (100%), ZERO FAILURES**
+7. **Browser Acceptance (`scripts/execute-finance-stage2d4-browser-acceptance.js`):** **5 / 5 PASS (100%)**
+   - Dark mode Refunds workspace: `TC_FIN_STAGE2D4_01_refunds_workspace_dark.png`
+   - Maker-checker Review modal: `TC_FIN_STAGE2D4_02_refund_review_modal.png`
+   - Dark mode Credit Notes workspace: `TC_FIN_STAGE2D4_03_credit_notes_workspace_dark.png`
+   - Branded Credit Note print layout: `TC_FIN_STAGE2D4_04_credit_note_print_layout.png`
+   - Teacher role lockout screen: `TC_FIN_STAGE2D4_05_teacher_role_lockout.png`
+8. **Production Builds:**
+   - `@schoolos/database`: Built cleanly (`tsc -b`, Exit 0).
+   - `@schoolos/api`: Built cleanly (`tsc`, Exit 0).
+   - `@schoolos/web`: Built cleanly (`next build`, Exit 0, 26/26 routes compiled).
+9. **Environment Guardrails:**
+   - `schoolos_v2_dev`: Exactly 21 base tables (strictly untouched and frozen).
+   - `schoolos_v2_test`: Exactly 68 base tables (active test database).
+   - Untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact.
+   - Zero Git remotes configured (`git remote -v` empty). No push attempted or claimed.
+
+---
+
+#### 5. Next Milestone Authorization Gate
+- **Current Status:** Finance Vertical Stage 2 Phase 2D.4 Financial-Integrity Audit is fully completed, verified, defect-closed, and checkpointed.
+- **Roadmap Sequence:**
+  - **Phase 2D.4:** Refunds & Credit Notes Governance (Audited & Verified).
+  - **Phase 2D.5:** Reconciliation & Audit Reports (Next Scheduled Stage — Awaiting Owner Authorization).
+  - **Phase 2D.6:** SchoolOS v2 Finance Wallet (Controlled Stored-Value & Credit Balance Engine — Future Phase).
 - **Next Stage:** Finance Vertical Stage 2 Phase 2D.5 (Reconciliation & Audit Reports) — Awaiting Owner Authorization.
 
 

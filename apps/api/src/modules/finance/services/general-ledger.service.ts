@@ -409,6 +409,7 @@ export class GeneralLedgerService {
           postedByUserId: auth.userId,
           sourceType: FinJournalSourceType.MANUAL,
           sourceId: original.id,
+          reversalOfEntryId: original.id,
           isPosted: true,
         },
         reversedLines,

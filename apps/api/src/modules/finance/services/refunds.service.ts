@@ -99,41 +99,43 @@ export class RefundsService {
           );
         }
 
-        // Check cumulative active refunds on this invoice
-        const existingInvRefunds = await tx.finRefund.findMany({
+        // Check active pending/approved refunds on this invoice
+        const pendingInvRefunds = await tx.finRefund.findMany({
           where: {
             paymentId: payment.id,
             invoiceId: invoice.id,
-            status: { notIn: [FinRefundStatus.REJECTED, FinRefundStatus.FAILED] },
+            status: { in: [FinRefundStatus.REQUESTED, FinRefundStatus.APPROVED] },
           },
         });
 
-        const cumulativeInvRefunded = existingInvRefunds.reduce(
+        const pendingInvReserved = pendingInvRefunds.reduce(
           (sum, r) => sum + Number(r.amount),
           0
         );
 
-        if (cumulativeInvRefunded + refundAmount > totalAllocatedToInv) {
+        const availableInvoiceAllocated = totalAllocatedToInv - pendingInvReserved;
+        if (refundAmount > availableInvoiceAllocated) {
           throw new BadRequestException(
-            `Refund amount (${refundAmount}) exceeds eligible allocated balance on invoice (${totalAllocatedToInv - cumulativeInvRefunded}).`
+            `Refund amount (${refundAmount}) exceeds eligible allocated balance on invoice (${availableInvoiceAllocated}).`
           );
         }
       } else {
         // Refunding unallocated funds: cannot exceed available unallocated funds
-        const existingUnallocRefunds = await tx.finRefund.findMany({
+        // Pending/approved refunds reserve unallocated funds that have not yet been deducted from unallocatedAmount
+        const pendingUnallocRefunds = await tx.finRefund.findMany({
           where: {
             paymentId: payment.id,
             invoiceId: null,
-            status: { notIn: [FinRefundStatus.REJECTED, FinRefundStatus.FAILED] },
+            status: { in: [FinRefundStatus.REQUESTED, FinRefundStatus.APPROVED] },
           },
         });
 
-        const cumulativeUnallocRefunded = existingUnallocRefunds.reduce(
+        const pendingUnallocReserved = pendingUnallocRefunds.reduce(
           (sum, r) => sum + Number(r.amount),
           0
         );
 
-        const availableUnallocated = Number(payment.unallocatedAmount) - cumulativeUnallocRefunded;
+        const availableUnallocated = Number(payment.unallocatedAmount) - pendingUnallocReserved;
         if (refundAmount > availableUnallocated) {
           throw new BadRequestException(
             `Refund amount (${refundAmount}) exceeds available unallocated credit on payment (${availableUnallocated}).`
@@ -141,22 +143,23 @@ export class RefundsService {
         }
       }
 
-      // 3. Across entire payment: check total active refunds
-      const allActiveRefunds = await tx.finRefund.findMany({
+      // 3. Across entire payment: check active pending refunds against net unrefunded payment
+      const pendingPaymentRefunds = await tx.finRefund.findMany({
         where: {
           paymentId: payment.id,
-          status: { notIn: [FinRefundStatus.REJECTED, FinRefundStatus.FAILED] },
+          status: { in: [FinRefundStatus.REQUESTED, FinRefundStatus.APPROVED] },
         },
       });
 
-      const totalActiveRefunded = allActiveRefunds.reduce(
+      const totalPendingPayment = pendingPaymentRefunds.reduce(
         (sum, r) => sum + Number(r.amount),
         0
       );
 
-      if (totalActiveRefunded + refundAmount > Number(payment.amount)) {
+      const netUnrefundedPayment = Number(payment.amount) - Number(payment.refundedAmount);
+      if (totalPendingPayment + refundAmount > netUnrefundedPayment) {
         throw new BadRequestException(
-          `Total refund amount (${totalActiveRefunded + refundAmount}) would exceed payment amount (${payment.amount}).`
+          `Total refund amount (${totalPendingPayment + refundAmount}) would exceed payment net unrefunded amount (${netUnrefundedPayment}).`
         );
       }
 
@@ -355,15 +358,7 @@ export class RefundsService {
           throw new BadRequestException("Refund amount exceeds payment allocated balance.");
         }
 
-        await tx.finPayment.update({
-          where: { id: payment.id },
-          data: {
-            allocatedAmount: newAllocated,
-            refundedAmount: newRefunded,
-          },
-        });
-
-        // Adjust invoice: paidAmount reduces by refundAmount, balanceRemaining increases
+        // 1. Adjust invoice: paidAmount reduces by refundAmount, balanceRemaining increases
         const newPaid = Number(invoice.paidAmount) - refundAmount;
         const newBalance = Number(invoice.balanceRemaining) + refundAmount;
         const newStatus =
@@ -377,6 +372,38 @@ export class RefundsService {
             paidAmount: newPaid,
             balanceRemaining: newBalance,
             status: newStatus,
+          },
+        });
+
+        // 2. Reduce affected payment allocation
+        const allocations = await tx.finPaymentAllocation.findMany({
+          where: {
+            paymentId: payment.id,
+            invoiceId: invoice.id,
+          },
+          orderBy: { createdAt: "desc" },
+        });
+
+        let remainingToDeduct = refundAmount;
+        for (const alloc of allocations) {
+          if (remainingToDeduct <= 0) break;
+          const currentAllocAmt = Number(alloc.allocatedAmount);
+          const deductAmt = Math.min(currentAllocAmt, remainingToDeduct);
+          await tx.finPaymentAllocation.update({
+            where: { id: alloc.id },
+            data: {
+              allocatedAmount: currentAllocAmt - deductAmt,
+            },
+          });
+          remainingToDeduct -= deductAmt;
+        }
+
+        // 3. Update payment balances
+        await tx.finPayment.update({
+          where: { id: payment.id },
+          data: {
+            allocatedAmount: newAllocated,
+            refundedAmount: newRefunded,
           },
         });
 
@@ -493,6 +520,14 @@ export class RefundsService {
 
     const auth = await this.glService.authorizeFinanceAccess(userId, refund.schoolId);
 
+    if (refund.status === FinRefundStatus.FAILED) {
+      throw new BadRequestException("Refund is already in FAILED status.");
+    }
+
+    if (refund.status === FinRefundStatus.REJECTED) {
+      throw new BadRequestException("Cannot fail a refund in REJECTED status.");
+    }
+
     if (refund.status === FinRefundStatus.DISBURSED) {
       // Reversal transaction if previously disbursed
       return db.$transaction(async (tx) => {
@@ -509,6 +544,24 @@ export class RefundsService {
               refundedAmount: Number(payment.refundedAmount) - refundAmount,
             },
           });
+
+          // Restore affected payment allocation
+          const allocations = await tx.finPaymentAllocation.findMany({
+            where: {
+              paymentId: payment.id,
+              invoiceId: refund.invoiceId,
+            },
+            orderBy: { createdAt: "asc" },
+          });
+
+          if (allocations.length > 0) {
+            await tx.finPaymentAllocation.update({
+              where: { id: allocations[0].id },
+              data: {
+                allocatedAmount: Number(allocations[0].allocatedAmount) + refundAmount,
+              },
+            });
+          }
           if (invoice) {
             await tx.finInvoice.update({
               where: { id: invoice.id },

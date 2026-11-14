@@ -705,7 +705,7 @@ describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database 
           },
         });
       },
-      /Total active refund amounts .* would exceed payment total amount/i,
+      /Total active refund amounts .* would exceed payment (unrefunded )?total amount/i,
       'Expected trigger to reject cumulative refunds exceeding payment amount'
     );
 
@@ -1033,7 +1033,7 @@ describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database 
           },
         });
       },
-      /Cumulative refunds on invoice .* would exceed total allocated amount/i,
+      /Cumulative (active )?refunds on invoice .* would exceed (remaining|total) allocated amount/i,
       'Expected trigger to reject cumulative invoice refunds exceeding payment allocation'
     );
   });

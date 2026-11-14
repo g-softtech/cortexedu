@@ -190,3 +190,4 @@ export class CreditNotesRepository {
     return rows[0] || null;
   }
 }
+

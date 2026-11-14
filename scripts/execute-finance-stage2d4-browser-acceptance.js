@@ -439,7 +439,8 @@ async function main() {
     // Helper to inject auth state into localStorage / sessionStorage
     async function injectAuth(token, userObj) {
       await cdp.send('Page.navigate', { url: `http://127.0.0.1:${WEB_PORT}/login` });
-      await new Promise((r) => setTimeout(r, 1200));
+      await cdp.waitFor("window.location.href.includes('/login') && Boolean(document.querySelector('input'))", 15000);
+      await new Promise((r) => setTimeout(r, 600));
 
       const authPayload = JSON.stringify({
         accessToken: token,

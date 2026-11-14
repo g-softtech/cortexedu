@@ -196,3 +196,4 @@ export class QueryCreditNotesDto {
   @Max(100)
   limit?: number = 25;
 }
+

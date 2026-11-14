@@ -284,6 +284,34 @@ enum FinPaymentChannel {
   BANK_TRANSFER
   POS
   ONLINE_GATEWAY
+  WALLET
+}
+
+enum FinWalletStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum FinWalletTransactionType {
+  CREDIT_TOPUP
+  DEBIT_INVOICE_PAYMENT
+  DEBIT_WITHDRAWAL
+  CREDIT_INVOICE_REFUND
+  REVERSAL
+  ADMIN_ADJUSTMENT
+}
+
+enum FinWalletTransactionDirection {
+  CREDIT
+  DEBIT
+}
+
+enum FinWalletTransactionStatus {
+  COMPLETED
+  PENDING_CONFIRMATION
+  FAILED
+  CANCELLED
 }
 
 enum FinPaymentSettlementStatus {
@@ -348,6 +376,9 @@ model User {
   auditLogs          SecurityAuditLog[]
   staffProfiles      StaffProfile[]
   staffStatusChanges StaffStatusHistory[]
+  createdWallets     FinFamilyWallet[]      @relation("WalletCreatedBy")
+  initiatedWalletTxs FinWalletTransaction[] @relation("WalletTxInitiatedBy")
+  verifiedWalletTxs  FinWalletTransaction[] @relation("WalletTxVerifiedBy")
 
   @@index([email])
   @@index([platformRole])
@@ -426,6 +457,8 @@ model Tenant {
   finPaymentReceipts        FinPaymentReceipt[]
   finRefunds                FinRefund[]
   finCreditNotes            FinCreditNote[]
+  finFamilyWallets          FinFamilyWallet[]
+  finWalletTransactions     FinWalletTransaction[]
 
   @@index([slug])
   @@index([status])
@@ -495,6 +528,8 @@ model School {
   finPaymentReceipts        FinPaymentReceipt[]
   finRefunds                FinRefund[]
   finCreditNotes            FinCreditNote[]
+  finFamilyWallets          FinFamilyWallet[]
+  finWalletTransactions     FinWalletTransaction[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -887,6 +922,7 @@ model Student {
   invoices           FinInvoice[]
   finPayments        FinPayment[]
   finCreditNotes     FinCreditNote[]
+  walletTransactions FinWalletTransaction[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -911,6 +947,7 @@ model Guardian {
 
   tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   students StudentGuardian[]
+  wallets  FinFamilyWallet[]
 
   @@index([tenantId])
   @@index([email])
@@ -2178,9 +2215,10 @@ model FinJournalEntry {
   period            FinAccountingPeriod  @relation(fields: [tenantId, schoolId, periodId], references: [tenantId, schoolId, id], onDelete: Restrict)
   lines             FinJournalLine[]
   invoices          FinInvoice[]
-  finPayments       FinPayment[]         @relation("PaymentJournalEntry")
-  finRefunds        FinRefund[]          @relation("RefundJournalEntry")
-  finCreditNotes    FinCreditNote[]      @relation("CreditNoteJournalEntry")
+  finPayments        FinPayment[]           @relation("PaymentJournalEntry")
+  finRefunds         FinRefund[]            @relation("RefundJournalEntry")
+  finCreditNotes     FinCreditNote[]        @relation("CreditNoteJournalEntry")
+  walletTransactions FinWalletTransaction[] @relation("WalletTxJournalEntry")
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, entryNumber])
@@ -2389,6 +2427,7 @@ model FinInvoice {
   allocations       FinPaymentAllocation[]
   refunds           FinRefund[]
   creditNotes       FinCreditNote[]
+  walletTransactions FinWalletTransaction[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, invoiceNumber])
@@ -2495,9 +2534,10 @@ model FinPayment {
   student          Student                @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Restrict)
   depositedAccount FinAccount             @relation("DepositedPayments", fields: [tenantId, schoolId, depositedAccountId], references: [tenantId, schoolId, id], onDelete: Restrict)
   journalEntry     FinJournalEntry?       @relation("PaymentJournalEntry", fields: [tenantId, schoolId, journalEntryId], references: [tenantId, schoolId, id], onDelete: SetNull)
-  allocations      FinPaymentAllocation[]
-  receipts         FinPaymentReceipt[]
-  refunds          FinRefund[]
+  allocations        FinPaymentAllocation[]
+  receipts           FinPaymentReceipt[]
+  refunds            FinRefund[]
+  walletTransactions FinWalletTransaction[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, paymentNumber])
@@ -2595,8 +2635,9 @@ model FinRefund {
   school       School           @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   campus       Campus?          @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
   payment      FinPayment       @relation(fields: [tenantId, schoolId, paymentId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  invoice      FinInvoice?      @relation(fields: [tenantId, schoolId, invoiceId], references: [tenantId, schoolId, id], onDelete: SetNull)
-  journalEntry FinJournalEntry? @relation("RefundJournalEntry", fields: [tenantId, schoolId, journalEntryId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  invoice      FinInvoice?            @relation(fields: [tenantId, schoolId, invoiceId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  journalEntry FinJournalEntry?       @relation("RefundJournalEntry", fields: [tenantId, schoolId, journalEntryId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  walletTransactions FinWalletTransaction[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, refundNumber])
@@ -2644,4 +2685,89 @@ model FinCreditNote {
   @@index([studentId])
   @@index([status])
   @@map("fin_credit_notes")
+}
+
+// -------------------------------------------------------------
+// FINANCE: FAMILY WALLETS & STORED-VALUE ACCOUNTS (Phase 2D.6)
+// -------------------------------------------------------------
+
+model FinFamilyWallet {
+  id           String          @id @default(uuid())
+  tenantId     String
+  schoolId     String
+  guardianId   String
+  walletNumber String          // e.g. "WAL-2026-000001"
+  status       FinWalletStatus @default(ACTIVE)
+  currency     String          @default("NGN")
+  balance      Decimal         @default(0) @db.Decimal(12, 2)
+  createdById  String
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  tenant       Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  guardian     Guardian               @relation(fields: [guardianId], references: [id], onDelete: Restrict)
+  createdBy    User                   @relation("WalletCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  transactions FinWalletTransaction[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, guardianId])
+  @@unique([schoolId, walletNumber])
+  @@index([tenantId, schoolId])
+  @@index([guardianId])
+  @@index([status])
+  @@map("fin_family_wallets")
+}
+
+model FinWalletTransaction {
+  id                      String                        @id @default(uuid())
+  tenantId                String
+  schoolId                String
+  walletId                String
+  transactionNumber       String                        // e.g. "WTX-2026-000001"
+  type                    FinWalletTransactionType
+  direction               FinWalletTransactionDirection
+  status                  FinWalletTransactionStatus    @default(COMPLETED)
+  amount                  Decimal                       @db.Decimal(12, 2)
+  balanceBefore           Decimal                       @db.Decimal(12, 2)
+  balanceAfter            Decimal                       @db.Decimal(12, 2)
+  channel                 FinPaymentChannel             @default(WALLET)
+  reference               String?
+  idempotencyKey          String?
+  paymentId               String?
+  invoiceId               String?
+  studentId               String?
+  refundId                String?
+  journalEntryId          String?
+  reversalOfTransactionId String?
+  notes                   String?
+  initiatedById           String
+  verifiedById            String?
+  createdAt               DateTime                      @default(now())
+
+  tenant       Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  wallet       FinFamilyWallet        @relation(fields: [tenantId, schoolId, walletId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  payment      FinPayment?            @relation(fields: [tenantId, schoolId, paymentId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  invoice      FinInvoice?            @relation(fields: [tenantId, schoolId, invoiceId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  student      Student?               @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  refund       FinRefund?             @relation(fields: [tenantId, schoolId, refundId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  journalEntry FinJournalEntry?       @relation("WalletTxJournalEntry", fields: [tenantId, schoolId, journalEntryId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  initiatedBy  User                   @relation("WalletTxInitiatedBy", fields: [initiatedById], references: [id], onDelete: Restrict)
+  verifiedBy   User?                  @relation("WalletTxVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  reversalOf   FinWalletTransaction?  @relation("WalletTxReversal", fields: [reversalOfTransactionId], references: [id], onDelete: SetNull)
+  reversals    FinWalletTransaction[] @relation("WalletTxReversal")
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, transactionNumber])
+  @@unique([schoolId, idempotencyKey])
+  @@index([tenantId, schoolId])
+  @@index([walletId])
+  @@index([type])
+  @@index([status])
+  @@index([paymentId])
+  @@index([invoiceId])
+  @@index([studentId])
+  @@index([createdAt])
+  @@map("fin_wallet_transactions")
 }

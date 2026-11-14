@@ -182,3 +182,105 @@ export function formatDate(dateString?: string | null): string {
   }
 }
 
+export type FinWalletStatus = 'ACTIVE' | 'SUSPENDED' | 'CLOSED';
+export type FinWalletTransactionType =
+  | 'CREDIT_TOPUP'
+  | 'DEBIT_INVOICE_PAYMENT'
+  | 'DEBIT_WITHDRAWAL'
+  | 'CREDIT_INVOICE_REFUND'
+  | 'REVERSAL'
+  | 'ADMIN_ADJUSTMENT';
+export type FinWalletTransactionDirection = 'CREDIT' | 'DEBIT';
+export type FinWalletTransactionStatus = 'COMPLETED' | 'FAILED' | 'REVERSED';
+
+export interface StudentWard {
+  id: string;
+  studentNumber: string;
+  firstName: string;
+  lastName: string;
+  fullName?: string;
+  campusName?: string | null;
+  relationship?: string;
+  isPrimary?: boolean;
+}
+
+export interface GuardianReference {
+  id: string;
+  firstName: string;
+  lastName: string;
+  fullName?: string;
+  email?: string | null;
+  phone?: string | null;
+  wards?: StudentWard[];
+}
+
+export interface FamilyWalletRecord {
+  id: string;
+  tenantId: string;
+  schoolId: string;
+  guardianId: string;
+  walletNumber: string;
+  status: FinWalletStatus;
+  balance: number | string;
+  currency: string;
+  notes?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  guardian: GuardianReference;
+  transactions?: WalletTransactionRecord[];
+  _count?: {
+    transactions?: number;
+  };
+}
+
+export interface WalletTransactionRecord {
+  id: string;
+  walletId: string;
+  transactionNumber: string;
+  type: FinWalletTransactionType;
+  direction: FinWalletTransactionDirection;
+  amount: number | string;
+  balanceBefore: number | string;
+  balanceAfter: number | string;
+  paymentChannel?: string | null;
+  reference?: string | null;
+  idempotencyKey?: string | null;
+  status: FinWalletTransactionStatus;
+  notes?: string | null;
+  createdAt: string;
+  invoiceId?: string | null;
+  paymentId?: string | null;
+  journalEntryId?: string | null;
+  studentId?: string | null;
+  student?: {
+    id: string;
+    studentNumber: string;
+    firstName: string;
+    lastName: string;
+  } | null;
+  invoice?: {
+    id: string;
+    invoiceNumber: string;
+    totalAmount: number | string;
+    balanceRemaining: number | string;
+  } | null;
+  payment?: {
+    id: string;
+    paymentNumber: string;
+    amount: number | string;
+    receipt?: {
+      id: string;
+      receiptNumber: string;
+    } | null;
+  } | null;
+  wallet?: {
+    id: string;
+    walletNumber: string;
+    guardian?: {
+      firstName: string;
+      lastName: string;
+    };
+  };
+}
+
+

@@ -583,6 +583,8 @@ export class ReconciliationReportsService {
     let glArCredit = 0;
     let glUnappliedDebit = 0;
     let glUnappliedCredit = 0;
+    let glWalletDebit = 0;
+    let glWalletCredit = 0;
     let grandDebit = 0;
     let grandCredit = 0;
 
@@ -598,6 +600,9 @@ export class ReconciliationReportsService {
       } else if (l.account.code === "2020") {
         glUnappliedDebit += d;
         glUnappliedCredit += c;
+      } else if (l.account.code === "2050") {
+        glWalletDebit += d;
+        glWalletCredit += c;
       }
     }
 
@@ -662,13 +667,29 @@ export class ReconciliationReportsService {
       }
     }
 
+    // 7. Audit Family Wallet Stored-Value Liability Sub-ledger (Wallets vs Account 2050)
+    const activeWallets = await db.finFamilyWallet.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        status: { not: "CLOSED" as any },
+      },
+    });
+    const subledgerWalletBalance = activeWallets.reduce(
+      (acc: number, w: any) => acc + Number(w.balance),
+      0
+    );
+    const glWalletNet = Number((glWalletCredit - glWalletDebit).toFixed(2));
+    const walletVariance = Number((subledgerWalletBalance - glWalletNet).toFixed(2));
+
     const allControlsPassed =
       Math.abs(arVariance) < 0.01 &&
       Math.abs(unappliedVariance) < 0.01 &&
       conservationViolations === 0 &&
       isTrialBalanceBalanced &&
       invoiceItemViolations === 0 &&
-      allocationSubrecordViolations === 0;
+      allocationSubrecordViolations === 0 &&
+      Math.abs(walletVariance) < 0.01;
 
     return {
       schoolId: auth.schoolId,
@@ -738,6 +759,18 @@ export class ReconciliationReportsService {
           violationCount: allocationSubrecordViolations,
           status: allocationSubrecordViolations === 0 ? "MATCHED" : "DISCREPANCY_DETECTED",
           description: "Verifies payment allocatedAmount matches the sum of active allocation rows.",
+        },
+        {
+          id: "CTRL_07_FAMILY_WALLET_LIABILITY",
+          title: "Family Wallet Stored-Value Liability Control (Account 2050)",
+          subledgerMetric: "Total Active Family Wallet Balances",
+          subledgerValue: Number(subledgerWalletBalance.toFixed(2)),
+          glAccountCode: "2050",
+          glAccountName: "Family Wallet Stored-Value Liability",
+          glBalance: glWalletNet,
+          variance: walletVariance,
+          status: Math.abs(walletVariance) < 0.01 ? "MATCHED" : "DISCREPANCY_DETECTED",
+          description: "Compares the sum of active family wallet balances to the net credit balance of GL Account 2050.",
         },
       ],
     };

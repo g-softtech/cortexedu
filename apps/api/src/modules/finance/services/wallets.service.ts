@@ -1,0 +1,842 @@
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  ForbiddenException,
+  ConflictException,
+} from "@nestjs/common";
+import {
+  db,
+  Prisma,
+  FinWalletStatus,
+  FinWalletTransactionType,
+  FinWalletTransactionDirection,
+  FinWalletTransactionStatus,
+  FinPaymentChannel,
+  FinPaymentSettlementStatus,
+  FinPaymentVerificationMethod,
+  FinPaymentReconciliationStatus,
+  FinInvoiceStatus,
+  FinJournalSourceType,
+  FinAccountingPeriodStatus,
+  FinAccountCategory,
+  FinNormalBalance,
+} from "@schoolos/database";
+import { WalletsRepository } from "../repositories/wallets.repository.js";
+import { FinanceRepository } from "../repositories/finance.repository.js";
+import { InvoicesRepository } from "../repositories/invoices.repository.js";
+import { GeneralLedgerService } from "./general-ledger.service.js";
+import { SequenceService } from "./sequence.service.js";
+import {
+  CreateWalletDto,
+  TopUpWalletDto,
+  SpendWalletDto,
+  WithdrawWalletDto,
+  UpdateWalletStatusDto,
+  QueryWalletsDto,
+  QueryWalletTransactionsDto,
+} from "../dto/wallet.dto.js";
+
+@Injectable()
+export class WalletsService {
+  constructor(
+    private readonly walletsRepo: WalletsRepository,
+    private readonly financeRepo: FinanceRepository,
+    private readonly invoicesRepo: InvoicesRepository,
+    private readonly glService: GeneralLedgerService,
+    private readonly sequenceService: SequenceService
+  ) {}
+
+  /**
+   * Helper to ensure Canonical Account 2050 (Family Wallet Stored-Value Liability) exists
+   */
+  private async ensureWalletLiabilityAccount(tenantId: string, schoolId: string, tx?: Prisma.TransactionClient) {
+    const client = tx || db;
+    let account = await client.finAccount.findFirst({
+      where: { tenantId, schoolId, code: "2050" },
+    });
+
+    if (!account) {
+      account = await client.finAccount.create({
+        data: {
+          tenantId,
+          schoolId,
+          code: "2050",
+          name: "Family Wallet Stored-Value Liability",
+          category: FinAccountCategory.LIABILITY,
+          normalBalance: FinNormalBalance.CREDIT,
+          description: "Advance customer deposits held in trust for family fee settlement.",
+          isActive: true,
+        },
+      });
+    }
+
+    return account;
+  }
+
+  /**
+   * Create or activate a Family Wallet for a guardian
+   */
+  async createWallet(userId: string, dto: CreateWalletDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+
+    const guardian = await db.guardian.findFirst({
+      where: { id: dto.guardianId, tenantId: auth.tenantId },
+    });
+    if (!guardian) {
+      throw new NotFoundException("Guardian not found in this organization.");
+    }
+
+    const existing = await this.walletsRepo.findWalletByGuardianId(
+      auth.tenantId,
+      auth.schoolId,
+      dto.guardianId
+    );
+    if (existing) {
+      throw new ConflictException("A family wallet already exists for this guardian in this school.");
+    }
+
+    const currentYear = new Date().getFullYear();
+    const walletNumber = await this.sequenceService.nextSequenceNumber(
+      auth.tenantId,
+      auth.schoolId,
+      "WAL",
+      currentYear
+    );
+
+    return this.walletsRepo.createWallet({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId,
+      guardianId: dto.guardianId,
+      walletNumber,
+      status: FinWalletStatus.ACTIVE,
+      currency: "NGN",
+      balance: 0.0,
+      createdById: userId,
+    });
+  }
+
+  /**
+   * List wallets with filters and pagination
+   */
+  async getWallets(userId: string, dto: QueryWalletsDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+    return this.walletsRepo.findWallets(auth.tenantId, auth.schoolId, {
+      guardianId: dto.guardianId,
+      status: dto.status,
+      search: dto.search,
+      page: dto.page,
+      limit: dto.limit,
+    });
+  }
+
+  /**
+   * Get wallet details with eligible wards and recent transactions
+   */
+  async getWalletById(userId: string, schoolId: string, walletId: string) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, schoolId);
+
+    const wallet = await this.walletsRepo.findWalletById(auth.tenantId, auth.schoolId, walletId);
+    if (!wallet) {
+      throw new NotFoundException("Family wallet not found.");
+    }
+
+    const wards = await this.walletsRepo.findEligibleWards(auth.tenantId, auth.schoolId, wallet.guardianId);
+
+    return {
+      ...wallet,
+      eligibleWards: wards,
+    };
+  }
+
+  /**
+   * Get wallet transactions
+   */
+  async getWalletTransactions(userId: string, dto: QueryWalletTransactionsDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+    return this.walletsRepo.findWalletTransactions(auth.tenantId, auth.schoolId, {
+      walletId: dto.walletId,
+      type: dto.type,
+      status: dto.status,
+      page: dto.page,
+      limit: dto.limit,
+    });
+  }
+
+  /**
+   * Top-Up / Fund Family Wallet
+   */
+  async topUpWallet(userId: string, walletId: string, dto: TopUpWalletDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+
+    // 1. Idempotency Check
+    if (dto.idempotencyKey) {
+      const existing = await this.walletsRepo.findTransactionByIdempotencyKey(
+        auth.schoolId,
+        dto.idempotencyKey
+      );
+      if (existing) {
+        return {
+          ...existing,
+          isIdempotentReplay: true,
+        };
+      }
+    }
+
+    // 2. Reference validation for non-cash channels
+    if (dto.channel !== FinPaymentChannel.CASH) {
+      if (!dto.reference || dto.reference.trim().length === 0) {
+        throw new BadRequestException(`External transaction reference is mandatory for payment channel ${dto.channel}.`);
+      }
+    }
+
+    const amount = Number(dto.amount);
+    if (amount <= 0) {
+      throw new BadRequestException("Top-up amount must be strictly greater than zero.");
+    }
+
+    const currentYear = new Date().getFullYear();
+
+    return db.$transaction(async (tx) => {
+      // 3. Acquire Wallet Row Lock
+      const [wallet] = await tx.$queryRaw<Array<{ id: string; status: FinWalletStatus; balance: string }>>`
+        SELECT id, status, balance FROM "fin_family_wallets"
+        WHERE id = ${walletId} AND "tenantId" = ${auth.tenantId} AND "schoolId" = ${auth.schoolId}
+        FOR UPDATE;
+      `;
+      if (!wallet) {
+        throw new NotFoundException("Family wallet not found.");
+      }
+
+      if (wallet.status !== FinWalletStatus.ACTIVE) {
+        throw new BadRequestException(`Cannot top up wallet in ${wallet.status} status.`);
+      }
+
+      // 4. Ensure Chart of Accounts & Open Period
+      const walletLiabilityAcct = await this.ensureWalletLiabilityAccount(auth.tenantId, auth.schoolId, tx);
+
+      const liquidCode = dto.channel === FinPaymentChannel.CASH ? "1010" : "1020";
+      const liquidAcct = await tx.finAccount.findFirst({
+        where: { tenantId: auth.tenantId, schoolId: auth.schoolId, code: liquidCode },
+      });
+      if (!liquidAcct) {
+        throw new BadRequestException(`Asset account ${liquidCode} not found in chart of accounts.`);
+      }
+
+      const openPeriod = await tx.finAccountingPeriod.findFirst({
+        where: { tenantId: auth.tenantId, schoolId: auth.schoolId, status: FinAccountingPeriodStatus.OPEN },
+        orderBy: { startDate: "desc" },
+      });
+      if (!openPeriod) {
+        throw new BadRequestException("No active OPEN accounting period found for GL posting.");
+      }
+
+      // 5. Post Balanced GL Journal Entry
+      // Cash: Debit 1010 (Cash on Hand) / Credit 2050 (Wallet Liability)
+      // Bank: Debit 1020 (Operating Bank) / Credit 2050 (Wallet Liability)
+      const entryNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "JRN",
+        currentYear,
+        tx
+      );
+
+      const journalEntry = await tx.finJournalEntry.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          periodId: openPeriod.id,
+          entryNumber,
+          entryDate: new Date(),
+          sourceType: FinJournalSourceType.WALLET_TRANSACTION,
+          description: `Family Wallet Top-up [Channel: ${dto.channel}]`,
+          postedByUserId: userId,
+          isPosted: true,
+          postedAt: new Date(),
+          lines: {
+            create: [
+              {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                accountId: liquidAcct.id,
+                debit: amount,
+                credit: 0,
+                description: `Deposit via ${dto.channel}`,
+              },
+              {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                accountId: walletLiabilityAcct.id,
+                debit: 0,
+                credit: amount,
+                description: `Credit to Family Wallet liability`,
+              },
+            ],
+          },
+        },
+      });
+
+      // 6. Update Wallet Balance
+      const balanceBefore = Number(wallet.balance);
+      const balanceAfter = Number((balanceBefore + amount).toFixed(2));
+
+      await this.walletsRepo.updateWalletBalance(walletId, balanceAfter, tx);
+
+      // 7. Record Immutable Wallet Transaction
+      const transactionNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "WTX",
+        currentYear,
+        tx
+      );
+
+      const walletTx = await this.walletsRepo.createTransaction(
+        {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          walletId,
+          transactionNumber,
+          type: FinWalletTransactionType.CREDIT_TOPUP,
+          direction: FinWalletTransactionDirection.CREDIT,
+          status: FinWalletTransactionStatus.COMPLETED,
+          amount,
+          balanceBefore,
+          balanceAfter,
+          channel: dto.channel,
+          reference: dto.reference || null,
+          idempotencyKey: dto.idempotencyKey || null,
+          journalEntryId: journalEntry.id,
+          notes: dto.notes || null,
+          initiatedById: userId,
+          verifiedById: userId,
+        },
+        tx
+      );
+
+      return {
+        success: true,
+        transaction: walletTx,
+        newBalance: balanceAfter,
+      };
+    });
+  }
+
+  /**
+   * Settle an invoice using Family Wallet pre-funded balance
+   */
+  async spendWallet(userId: string, walletId: string, dto: SpendWalletDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+
+    // 1. Idempotency Check
+    if (dto.idempotencyKey) {
+      const existing = await this.walletsRepo.findTransactionByIdempotencyKey(
+        auth.schoolId,
+        dto.idempotencyKey
+      );
+      if (existing) {
+        return {
+          ...existing,
+          isIdempotentReplay: true,
+        };
+      }
+    }
+
+    const spendAmount = Number(dto.amount);
+    if (spendAmount <= 0) {
+      throw new BadRequestException("Spending amount must be strictly greater than zero.");
+    }
+
+    const currentYear = new Date().getFullYear();
+
+    return db.$transaction(async (tx) => {
+      // 2. Acquire Wallet Row Lock
+      const [walletRow] = await tx.$queryRaw<Array<{ id: string; status: FinWalletStatus; balance: string; guardianId: string }>>`
+        SELECT id, status, balance, "guardianId" FROM "fin_family_wallets"
+        WHERE id = ${walletId} AND "tenantId" = ${auth.tenantId} AND "schoolId" = ${auth.schoolId}
+        FOR UPDATE;
+      `;
+      if (!walletRow) {
+        throw new NotFoundException("Family wallet not found.");
+      }
+
+      if (walletRow.status !== FinWalletStatus.ACTIVE) {
+        throw new BadRequestException(`Cannot spend from wallet in ${walletRow.status} status.`);
+      }
+
+      const currentBalance = Number(walletRow.balance);
+      if (currentBalance < spendAmount) {
+        throw new BadRequestException(
+          `Insufficient wallet balance. Available: ₦${currentBalance.toLocaleString()}, requested: ₦${spendAmount.toLocaleString()}.`
+        );
+      }
+
+      // 3. Inspect Target Invoice
+      const invoice = await tx.finInvoice.findFirst({
+        where: { id: dto.invoiceId, tenantId: auth.tenantId, schoolId: auth.schoolId },
+        include: { student: true },
+      });
+      if (!invoice) {
+        throw new NotFoundException("Invoice not found in this school.");
+      }
+
+      if (invoice.status !== FinInvoiceStatus.ISSUED && invoice.status !== FinInvoiceStatus.PARTIALLY_PAID) {
+        throw new BadRequestException(`Cannot apply payment to an invoice in ${invoice.status} status.`);
+      }
+
+      const balanceRemaining = Number(invoice.balanceRemaining);
+      if (spendAmount > balanceRemaining) {
+        throw new BadRequestException(
+          `Spending amount (₦${spendAmount.toLocaleString()}) exceeds invoice remaining balance (₦${balanceRemaining.toLocaleString()}).`
+        );
+      }
+
+      // 4. Verify Ward Eligibility (Invoice student MUST be linked to wallet's guardian)
+      const isEligibleWard = await tx.studentGuardian.findFirst({
+        where: {
+          guardianId: walletRow.guardianId,
+          studentId: invoice.studentId,
+          tenantId: auth.tenantId,
+        },
+      });
+      if (!isEligibleWard) {
+        throw new ForbiddenException("Target invoice student is not an eligible ward of this family wallet.");
+      }
+
+      // 5. Ensure Core Accounts & Open Period
+      const walletLiabilityAcct = await this.ensureWalletLiabilityAccount(auth.tenantId, auth.schoolId, tx);
+      const arAcct = await tx.finAccount.findFirst({
+        where: { tenantId: auth.tenantId, schoolId: auth.schoolId, code: "1200" },
+      });
+      if (!arAcct) {
+        throw new BadRequestException("Accounts Receivable account (1200) not found in chart of accounts.");
+      }
+
+      const openPeriod = await tx.finAccountingPeriod.findFirst({
+        where: { tenantId: auth.tenantId, schoolId: auth.schoolId, status: FinAccountingPeriodStatus.OPEN },
+        orderBy: { startDate: "desc" },
+      });
+      if (!openPeriod) {
+        throw new BadRequestException("No active OPEN accounting period found for GL posting.");
+      }
+
+      // 6. Post Balanced GL Journal Entry:
+      // Debit: 2050 (Family Wallet Stored-Value Liability)
+      // Credit: 1200 (Accounts Receivable)
+      const entryNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "JRN",
+        currentYear,
+        tx
+      );
+
+      const journalEntry = await tx.finJournalEntry.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          campusId: invoice.campusId || null,
+          periodId: openPeriod.id,
+          entryNumber,
+          entryDate: new Date(),
+          sourceType: FinJournalSourceType.WALLET_TRANSACTION,
+          description: `Family Wallet Invoice Settlement [Invoice: ${invoice.invoiceNumber}]`,
+          postedByUserId: userId,
+          isPosted: true,
+          postedAt: new Date(),
+          lines: {
+            create: [
+              {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                accountId: walletLiabilityAcct.id,
+                debit: spendAmount,
+                credit: 0,
+                description: `Debit Wallet Liability to settle ${invoice.invoiceNumber}`,
+              },
+              {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                accountId: arAcct.id,
+                debit: 0,
+                credit: spendAmount,
+                description: `Credit AR for ${invoice.invoiceNumber}`,
+              },
+            ],
+          },
+        },
+      });
+
+      // 7. Record Payment Sub-ledger Row (Channel: WALLET, Confirmed, 100% Allocated)
+      const paymentNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "PMT",
+        currentYear,
+        tx
+      );
+
+      const guardian = await tx.guardian.findUnique({ where: { id: walletRow.guardianId } });
+      const payerName = guardian ? `${guardian.firstName} ${guardian.lastName}` : "Family Wallet";
+
+      const payment = await tx.finPayment.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          campusId: invoice.campusId || null,
+          studentId: invoice.studentId,
+          paymentNumber,
+          channel: FinPaymentChannel.WALLET,
+          settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+          verificationMethod: FinPaymentVerificationMethod.CASHIER_VERIFIED,
+          reconciliationStatus: FinPaymentReconciliationStatus.RECONCILED,
+          reconciledAt: new Date(),
+          reconciledById: userId,
+          reconciliationNotes: `Settled automatically via Family Wallet [Ref: ${walletId}]`,
+          amount: spendAmount,
+          allocatedAmount: spendAmount,
+          unallocatedAmount: 0.0,
+          refundedAmount: 0.0,
+          currency: "NGN",
+          depositedAccountId: walletLiabilityAcct.id,
+          journalEntryId: journalEntry.id,
+          payerName,
+          payerPhone: guardian?.phone || null,
+          payerEmail: guardian?.email || null,
+          payerRelationship: isEligibleWard.relationship || "GUARDIAN",
+          paymentDate: new Date(),
+          confirmedAt: new Date(),
+          confirmedById: userId,
+          receivedById: userId,
+          notes: dto.notes || `Applied from Family Wallet`,
+        },
+      });
+
+      // 8. Record Allocation Sub-record
+      await tx.finPaymentAllocation.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          paymentId: payment.id,
+          invoiceId: invoice.id,
+          allocatedAmount: spendAmount,
+          allocatedById: userId,
+        },
+      });
+
+      // 9. Update Invoice Balances
+      const newPaidAmount = Number((Number(invoice.paidAmount) + spendAmount).toFixed(2));
+      const newBalanceRemaining = Number((balanceRemaining - spendAmount).toFixed(2));
+      const newStatus = newBalanceRemaining === 0 ? FinInvoiceStatus.PAID : FinInvoiceStatus.PARTIALLY_PAID;
+
+      await tx.finInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          paidAmount: newPaidAmount,
+          balanceRemaining: newBalanceRemaining,
+          status: newStatus,
+        },
+      });
+
+      // 10. Issue Official Payment Receipt
+      const receiptNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "REC",
+        currentYear,
+        tx
+      );
+
+      const receipt = await tx.finPaymentReceipt.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          campusId: invoice.campusId || null,
+          paymentId: payment.id,
+          receiptNumber,
+          receiptDate: new Date(),
+          totalAmount: spendAmount,
+          currency: "NGN",
+          payerName,
+          issuedById: userId,
+          notes: `Paid via Family Wallet`,
+        },
+      });
+
+      // 11. Deduct Wallet Balance & Record Immutable Transaction
+      const balanceBefore = currentBalance;
+      const balanceAfter = Number((balanceBefore - spendAmount).toFixed(2));
+
+      await this.walletsRepo.updateWalletBalance(walletId, balanceAfter, tx);
+
+      const transactionNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "WTX",
+        currentYear,
+        tx
+      );
+
+      const walletTx = await this.walletsRepo.createTransaction(
+        {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          walletId,
+          transactionNumber,
+          type: FinWalletTransactionType.DEBIT_INVOICE_PAYMENT,
+          direction: FinWalletTransactionDirection.DEBIT,
+          status: FinWalletTransactionStatus.COMPLETED,
+          amount: spendAmount,
+          balanceBefore,
+          balanceAfter,
+          channel: FinPaymentChannel.WALLET,
+          paymentId: payment.id,
+          invoiceId: invoice.id,
+          studentId: invoice.studentId,
+          journalEntryId: journalEntry.id,
+          idempotencyKey: dto.idempotencyKey || null,
+          notes: dto.notes || `Settled ${invoice.invoiceNumber}`,
+          initiatedById: userId,
+          verifiedById: userId,
+        },
+        tx
+      );
+
+      return {
+        success: true,
+        transaction: walletTx,
+        newBalance: balanceAfter,
+        payment,
+        receipt,
+        invoice: {
+          id: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          paidAmount: newPaidAmount,
+          balanceRemaining: newBalanceRemaining,
+          status: newStatus,
+        },
+      };
+    });
+  }
+
+  /**
+   * Withdraw funds from Family Wallet (Return to parent bank or cash)
+   */
+  async withdrawWallet(userId: string, walletId: string, dto: WithdrawWalletDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+
+    if (dto.idempotencyKey) {
+      const existing = await this.walletsRepo.findTransactionByIdempotencyKey(
+        auth.schoolId,
+        dto.idempotencyKey
+      );
+      if (existing) {
+        return {
+          ...existing,
+          isIdempotentReplay: true,
+        };
+      }
+    }
+
+    const amount = Number(dto.amount);
+    if (amount <= 0) {
+      throw new BadRequestException("Withdrawal amount must be strictly greater than zero.");
+    }
+
+    const currentYear = new Date().getFullYear();
+
+    return db.$transaction(async (tx) => {
+      const [wallet] = await tx.$queryRaw<Array<{ id: string; status: FinWalletStatus; balance: string }>>`
+        SELECT id, status, balance FROM "fin_family_wallets"
+        WHERE id = ${walletId} AND "tenantId" = ${auth.tenantId} AND "schoolId" = ${auth.schoolId}
+        FOR UPDATE;
+      `;
+      if (!wallet) {
+        throw new NotFoundException("Family wallet not found.");
+      }
+
+      if (wallet.status !== FinWalletStatus.ACTIVE) {
+        throw new BadRequestException(`Cannot withdraw from wallet in ${wallet.status} status.`);
+      }
+
+      const currentBalance = Number(wallet.balance);
+      if (currentBalance < amount) {
+        throw new BadRequestException(
+          `Insufficient balance for withdrawal. Available: ₦${currentBalance.toLocaleString()}, requested: ₦${amount.toLocaleString()}.`
+        );
+      }
+
+      const walletLiabilityAcct = await this.ensureWalletLiabilityAccount(auth.tenantId, auth.schoolId, tx);
+      const liquidCode = dto.channel === FinPaymentChannel.CASH ? "1010" : "1020";
+      const liquidAcct = await tx.finAccount.findFirst({
+        where: { tenantId: auth.tenantId, schoolId: auth.schoolId, code: liquidCode },
+      });
+      if (!liquidAcct) {
+        throw new BadRequestException(`Asset account ${liquidCode} not found in chart of accounts.`);
+      }
+
+      const openPeriod = await tx.finAccountingPeriod.findFirst({
+        where: { tenantId: auth.tenantId, schoolId: auth.schoolId, status: FinAccountingPeriodStatus.OPEN },
+        orderBy: { startDate: "desc" },
+      });
+      if (!openPeriod) {
+        throw new BadRequestException("No active OPEN accounting period found for GL posting.");
+      }
+
+      // Post Balanced GL: Debit 2050 (Wallet Liability) / Credit 1010 or 1020 (Liquid Asset)
+      const entryNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "JRN",
+        currentYear,
+        tx
+      );
+
+      const journalEntry = await tx.finJournalEntry.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          periodId: openPeriod.id,
+          entryNumber,
+          entryDate: new Date(),
+          sourceType: FinJournalSourceType.WALLET_TRANSACTION,
+          description: `Family Wallet Withdrawal to Parent [Channel: ${dto.channel}]`,
+          postedByUserId: userId,
+          isPosted: true,
+          postedAt: new Date(),
+          lines: {
+            create: [
+              {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                accountId: walletLiabilityAcct.id,
+                debit: amount,
+                credit: 0,
+                description: `Debit Wallet Liability on withdrawal`,
+              },
+              {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                accountId: liquidAcct.id,
+                debit: 0,
+                credit: amount,
+                description: `Disbursement via ${dto.channel}`,
+              },
+            ],
+          },
+        },
+      });
+
+      const balanceBefore = currentBalance;
+      const balanceAfter = Number((balanceBefore - amount).toFixed(2));
+
+      await this.walletsRepo.updateWalletBalance(walletId, balanceAfter, tx);
+
+      const transactionNumber = await this.sequenceService.nextSequenceNumber(
+        auth.tenantId,
+        auth.schoolId,
+        "WTX",
+        currentYear,
+        tx
+      );
+
+      const walletTx = await this.walletsRepo.createTransaction(
+        {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          walletId,
+          transactionNumber,
+          type: FinWalletTransactionType.DEBIT_WITHDRAWAL,
+          direction: FinWalletTransactionDirection.DEBIT,
+          status: FinWalletTransactionStatus.COMPLETED,
+          amount,
+          balanceBefore,
+          balanceAfter,
+          channel: dto.channel,
+          reference: dto.reference || null,
+          idempotencyKey: dto.idempotencyKey || null,
+          journalEntryId: journalEntry.id,
+          notes: dto.notes || `Withdrawn by parent`,
+          initiatedById: userId,
+          verifiedById: userId,
+        },
+        tx
+      );
+
+      return {
+        success: true,
+        transaction: walletTx,
+        newBalance: balanceAfter,
+      };
+    });
+  }
+
+  /**
+   * Update Wallet Lifecycle Status (ACTIVE, SUSPENDED, CLOSED)
+   */
+  async updateWalletStatus(userId: string, walletId: string, dto: UpdateWalletStatusDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+
+    const wallet = await this.walletsRepo.findWalletById(auth.tenantId, auth.schoolId, walletId);
+    if (!wallet) {
+      throw new NotFoundException("Family wallet not found.");
+    }
+
+    if (dto.status === FinWalletStatus.CLOSED && Number(wallet.balance) > 0) {
+      throw new BadRequestException(
+        `Cannot close wallet while it holds an active balance of ₦${Number(wallet.balance).toLocaleString()}. Withdraw or spend funds first.`
+      );
+    }
+
+    const updated = await this.walletsRepo.updateWalletStatus(walletId, dto.status);
+
+    return {
+      success: true,
+      wallet: updated,
+    };
+  }
+
+  /**
+   * Get eligible unpaid invoices for all wards linked to this wallet's guardian
+   */
+  async getEligibleInvoices(userId: string, schoolId: string, walletId: string) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, schoolId);
+
+    const wallet = await this.walletsRepo.findWalletById(auth.tenantId, auth.schoolId, walletId);
+    if (!wallet) {
+      throw new NotFoundException("Family wallet not found.");
+    }
+
+    const wards = await this.walletsRepo.findEligibleWards(auth.tenantId, auth.schoolId, wallet.guardianId);
+    const wardIds = wards.map((w) => w.id);
+
+    const invoices = await db.finInvoice.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        studentId: { in: wardIds },
+        status: { in: [FinInvoiceStatus.ISSUED, FinInvoiceStatus.PARTIALLY_PAID] },
+      },
+      include: {
+        student: true,
+        items: true,
+      },
+      orderBy: { dueDate: "asc" },
+    });
+
+    return {
+      walletBalance: Number(wallet.balance),
+      eligibleWards: wards,
+      invoices,
+    };
+  }
+
+  /**
+   * Search eligible guardians for creating family wallets
+   */
+  async getEligibleGuardians(userId: string, schoolId: string, search?: string) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, schoolId);
+    return this.walletsRepo.findEligibleGuardians(auth.tenantId, auth.schoolId, search);
+  }
+}

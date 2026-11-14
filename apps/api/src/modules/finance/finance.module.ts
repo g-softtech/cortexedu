@@ -9,6 +9,7 @@ import { FinanceReceiptController } from "./controllers/finance-receipt.controll
 import { FinanceRefundController } from "./controllers/finance-refund.controller.js";
 import { FinanceCreditNoteController } from "./controllers/finance-credit-note.controller.js";
 import { FinanceReconciliationReportController } from "./controllers/finance-reconciliation-report.controller.js";
+import { FinanceWalletController } from "./controllers/finance-wallet.controller.js";
 import { FinanceRepository } from "./repositories/finance.repository.js";
 import { BillingRunsRepository } from "./repositories/billing-runs.repository.js";
 import { InvoicesRepository } from "./repositories/invoices.repository.js";
@@ -16,6 +17,7 @@ import { PaymentsRepository } from "./repositories/payments.repository.js";
 import { RefundsRepository } from "./repositories/refunds.repository.js";
 import { CreditNotesRepository } from "./repositories/credit-notes.repository.js";
 import { ReconciliationReportsRepository } from "./repositories/reconciliation-reports.repository.js";
+import { WalletsRepository } from "./repositories/wallets.repository.js";
 import { SequenceService } from "./services/sequence.service.js";
 import { GeneralLedgerService } from "./services/general-ledger.service.js";
 import { FeeStructureService } from "./services/fee-structure.service.js";
@@ -25,6 +27,7 @@ import { PaymentsService } from "./services/payments.service.js";
 import { RefundsService } from "./services/refunds.service.js";
 import { CreditNotesService } from "./services/credit-notes.service.js";
 import { ReconciliationReportsService } from "./services/reconciliation-reports.service.js";
+import { WalletsService } from "./services/wallets.service.js";
 
 @Module({
   imports: [IdentityModule],
@@ -38,6 +41,7 @@ import { ReconciliationReportsService } from "./services/reconciliation-reports.
     FinanceRefundController,
     FinanceCreditNoteController,
     FinanceReconciliationReportController,
+    FinanceWalletController,
   ],
   providers: [
     FinanceRepository,
@@ -47,6 +51,7 @@ import { ReconciliationReportsService } from "./services/reconciliation-reports.
     RefundsRepository,
     CreditNotesRepository,
     ReconciliationReportsRepository,
+    WalletsRepository,
     SequenceService,
     GeneralLedgerService,
     FeeStructureService,
@@ -56,6 +61,7 @@ import { ReconciliationReportsService } from "./services/reconciliation-reports.
     RefundsService,
     CreditNotesService,
     ReconciliationReportsService,
+    WalletsService,
   ],
   exports: [
     FinanceRepository,
@@ -65,6 +71,7 @@ import { ReconciliationReportsService } from "./services/reconciliation-reports.
     RefundsRepository,
     CreditNotesRepository,
     ReconciliationReportsRepository,
+    WalletsRepository,
     SequenceService,
     GeneralLedgerService,
     FeeStructureService,
@@ -74,6 +81,7 @@ import { ReconciliationReportsService } from "./services/reconciliation-reports.
     RefundsService,
     CreditNotesService,
     ReconciliationReportsService,
+    WalletsService,
   ],
 })
 export class FinanceModule {}

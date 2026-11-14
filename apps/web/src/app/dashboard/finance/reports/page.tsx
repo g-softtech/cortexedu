@@ -252,6 +252,13 @@ export default function FinanceReportsPage() {
             >
               Refunds
             </Link>
+            <Link
+              href="/dashboard/finance/wallets"
+              id="btn-goto-wallets"
+              className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-amber-500"
+            >
+              Wallets
+            </Link>
           </div>
         </div>
 

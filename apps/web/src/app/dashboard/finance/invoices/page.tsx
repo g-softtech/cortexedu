@@ -37,6 +37,7 @@ import {
   ShieldAlert,
   Receipt,
   FileMinus,
+  Wallet,
 } from 'lucide-react';
 
 export default function FinanceInvoicesPage() {
@@ -527,6 +528,24 @@ export default function FinanceInvoicesPage() {
           >
             <RefreshCw size={15} color="#F59E0B" />
             <span>Refunds</span>
+          </button>
+
+          <button
+            id="btn-goto-wallets"
+            onClick={() => router.push('/dashboard/finance/wallets')}
+            className="btn-secondary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.65rem 1rem',
+              fontSize: '0.85rem',
+              borderColor: 'rgba(210, 173, 54, 0.3)',
+              color: '#D2AD36',
+            }}
+          >
+            <Wallet size={15} color="#D2AD36" />
+            <span>Family Wallets</span>
           </button>
 
           <button

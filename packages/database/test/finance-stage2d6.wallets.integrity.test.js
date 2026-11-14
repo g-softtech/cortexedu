@@ -1,0 +1,415 @@
+/**
+ * SchoolOS v2 — Finance Stage 2 Phase 2D.6
+ * Database Integrity & Financial Safeguards Test Suite
+ *
+ * Target Database: schoolos_v2_test
+ */
+
+const test = require('node:test');
+const assert = require('node:assert');
+const {
+  PrismaClient,
+  FinWalletStatus,
+  FinWalletTransactionType,
+  FinWalletTransactionDirection,
+  FinWalletTransactionStatus,
+  FinPaymentChannel,
+  StudentStatus,
+} = require('../dist/index.js');
+
+const TEST_DB_URL =
+  process.env.DATABASE_URL ||
+  'postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test?schema=public';
+
+const prisma = new PrismaClient({
+  datasources: { db: { url: TEST_DB_URL } },
+});
+
+test('Finance Stage 2 Phase 2D.6 — Family Wallets Database Integrity & Safeguards', async (t) => {
+  // 1. Safety verification
+  const [dbInfo] = await prisma.$queryRaw`SELECT current_database() as db_name;`;
+  assert.strictEqual(
+    dbInfo.db_name,
+    'schoolos_v2_test',
+    'Tests must run strictly against schoolos_v2_test!'
+  );
+
+  const suffix = Date.now().toString().slice(-6);
+
+  // Setup test tenant, school, campus, user, guardian, and student
+  const tenant = await prisma.tenant.create({
+    data: {
+      name: `Apex Wallets Academy ${suffix}`,
+      slug: `apex-wallets-${suffix}`,
+      status: 'ACTIVE',
+    },
+  });
+
+  const school = await prisma.school.create({
+    data: {
+      tenantId: tenant.id,
+      name: `Apex Wallets School ${suffix}`,
+      code: `AW_${suffix}`,
+      status: 'ACTIVE',
+    },
+  });
+
+  const bursarUser = await prisma.user.create({
+    data: {
+      email: `bursar.wallets.${suffix}@apex.test`,
+      passwordHash: 'argon2_dummy_hash',
+      firstName: 'Bursar',
+      lastName: 'Wallets',
+    },
+  });
+
+  const guardian = await prisma.guardian.create({
+    data: {
+      tenantId: tenant.id,
+      firstName: 'Ade',
+      lastName: `Ogunlesi_${suffix}`,
+      email: `ade.${suffix}@family.test`,
+      phone: `0803${suffix}`,
+    },
+  });
+
+  const student = await prisma.student.create({
+    data: {
+      tenantId: tenant.id,
+      schoolId: school.id,
+      studentNumber: `STU-W-${suffix}-1`,
+      firstName: 'Tola',
+      lastName: `Ogunlesi_${suffix}`,
+      dateOfBirth: new Date('2014-05-10'),
+      gender: 'FEMALE',
+      status: StudentStatus.ACTIVE,
+    },
+  });
+
+  await prisma.studentGuardian.create({
+    data: {
+      tenantId: tenant.id,
+      studentId: student.id,
+      guardianId: guardian.id,
+      isPrimary: true,
+    },
+  });
+
+  // Test 1: Create active family wallet
+  await t.test('TC_FIN_STAGE2D6_DB_01: Create active family wallet with default 0 balance', async () => {
+    const wallet = await prisma.finFamilyWallet.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school.id,
+        guardianId: guardian.id,
+        walletNumber: `WAL-2026-${suffix}01`,
+        status: FinWalletStatus.ACTIVE,
+        currency: 'NGN',
+        balance: 0.0,
+        createdById: bursarUser.id,
+      },
+    });
+
+    assert.ok(wallet.id);
+    assert.strictEqual(Number(wallet.balance), 0);
+    assert.strictEqual(wallet.status, FinWalletStatus.ACTIVE);
+  });
+
+  // Test 2: Unique compound constraint (schoolId, guardianId)
+  await t.test('TC_FIN_STAGE2D6_DB_02: Block duplicate wallet creation for same guardian in school', async () => {
+    await assert.rejects(
+      async () => {
+        await prisma.finFamilyWallet.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            guardianId: guardian.id,
+            walletNumber: `WAL-2026-${suffix}02`,
+            status: FinWalletStatus.ACTIVE,
+            balance: 0.0,
+            createdById: bursarUser.id,
+          },
+        });
+      },
+      /Unique constraint failed on the fields: \(`schoolId`,`guardianId`\)/i
+    );
+  });
+
+  // Test 3: Check constraint enforces balance >= 0
+  await t.test('TC_FIN_STAGE2D6_DB_03: Check constraint rejects negative wallet balance', async () => {
+    const guardian2 = await prisma.guardian.create({
+      data: {
+        tenantId: tenant.id,
+        firstName: 'Segun',
+        lastName: `Adeleke_${suffix}`,
+        email: `segun.${suffix}@family.test`,
+      },
+    });
+
+    await assert.rejects(
+      async () => {
+        await prisma.finFamilyWallet.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            guardianId: guardian2.id,
+            walletNumber: `WAL-2026-${suffix}03`,
+            status: FinWalletStatus.ACTIVE,
+            balance: -1000.0, // NEGATIVE
+            createdById: bursarUser.id,
+          },
+        });
+      },
+      /chk_fin_family_wallet_balance/i
+    );
+  });
+
+  // Test 4: Create valid wallet transactions with balance calculation invariant
+  await t.test('TC_FIN_STAGE2D6_DB_04: Create credit top-up transaction and update wallet balance', async () => {
+    const wallet = await prisma.finFamilyWallet.findUnique({
+      where: { schoolId_guardianId: { schoolId: school.id, guardianId: guardian.id } },
+    });
+
+    const tx = await prisma.finWalletTransaction.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school.id,
+        walletId: wallet.id,
+        transactionNumber: `WTX-2026-${suffix}01`,
+        type: FinWalletTransactionType.CREDIT_TOPUP,
+        direction: FinWalletTransactionDirection.CREDIT,
+        status: FinWalletTransactionStatus.COMPLETED,
+        amount: 50000.0,
+        balanceBefore: 0.0,
+        balanceAfter: 50000.0,
+        channel: FinPaymentChannel.BANK_TRANSFER,
+        reference: `ZENITH-TX-${suffix}`,
+        initiatedById: bursarUser.id,
+      },
+    });
+
+    await prisma.finFamilyWallet.update({
+      where: { id: wallet.id },
+      data: { balance: 50000.0 },
+    });
+
+    assert.ok(tx.id);
+    assert.strictEqual(Number(tx.amount), 50000.0);
+    assert.strictEqual(Number(tx.balanceAfter), 50000.0);
+  });
+
+  // Test 5: Check constraint rejects invalid balance arithmetic in transaction
+  await t.test('TC_FIN_STAGE2D6_DB_05: Check constraint chk_fin_wallet_tx_balance rejects arithmetic error', async () => {
+    const wallet = await prisma.finFamilyWallet.findUnique({
+      where: { schoolId_guardianId: { schoolId: school.id, guardianId: guardian.id } },
+    });
+
+    await assert.rejects(
+      async () => {
+        await prisma.finWalletTransaction.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            walletId: wallet.id,
+            transactionNumber: `WTX-2026-${suffix}02`,
+            type: FinWalletTransactionType.CREDIT_TOPUP,
+            direction: FinWalletTransactionDirection.CREDIT,
+            status: FinWalletTransactionStatus.COMPLETED,
+            amount: 20000.0,
+            balanceBefore: 50000.0,
+            balanceAfter: 80000.0, // ARITHMETIC ERROR: 50k + 20k != 80k
+            channel: FinPaymentChannel.CASH,
+            initiatedById: bursarUser.id,
+          },
+        });
+      },
+      /chk_fin_wallet_tx_balance/i
+    );
+  });
+
+  // Test 6: Check constraint rejects zero or negative transaction amount
+  await t.test('TC_FIN_STAGE2D6_DB_06: Check constraint chk_fin_wallet_tx_amount rejects zero or negative amount', async () => {
+    const wallet = await prisma.finFamilyWallet.findUnique({
+      where: { schoolId_guardianId: { schoolId: school.id, guardianId: guardian.id } },
+    });
+
+    await assert.rejects(
+      async () => {
+        await prisma.finWalletTransaction.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            walletId: wallet.id,
+            transactionNumber: `WTX-2026-${suffix}03`,
+            type: FinWalletTransactionType.DEBIT_INVOICE_PAYMENT,
+            direction: FinWalletTransactionDirection.DEBIT,
+            status: FinWalletTransactionStatus.COMPLETED,
+            amount: 0.0, // ZERO AMOUNT
+            balanceBefore: 50000.0,
+            balanceAfter: 50000.0,
+            initiatedById: bursarUser.id,
+          },
+        });
+      },
+      /chk_fin_wallet_tx_amount/i
+    );
+  });
+
+  // Test 7: Trigger prevents mutation of COMPLETED transaction
+  await t.test('TC_FIN_STAGE2D6_DB_07: Trigger trg_fin_wallet_transaction_guard blocks mutating completed transaction', async () => {
+    const tx = await prisma.finWalletTransaction.findUnique({
+      where: { schoolId_transactionNumber: { schoolId: school.id, transactionNumber: `WTX-2026-${suffix}01` } },
+    });
+
+    await assert.rejects(
+      async () => {
+        await prisma.finWalletTransaction.update({
+          where: { id: tx.id },
+          data: { amount: 99999.0 },
+        });
+      },
+      /Core financial facts of completed wallet transactions are immutable/i
+    );
+  });
+
+  // Test 8: Trigger prevents deleting wallet transactions
+  await t.test('TC_FIN_STAGE2D6_DB_08: Trigger trg_fin_wallet_transaction_guard blocks deleting transactions', async () => {
+    const tx = await prisma.finWalletTransaction.findUnique({
+      where: { schoolId_transactionNumber: { schoolId: school.id, transactionNumber: `WTX-2026-${suffix}01` } },
+    });
+
+    await assert.rejects(
+      async () => {
+        await prisma.finWalletTransaction.delete({
+          where: { id: tx.id },
+        });
+      },
+      /Wallet transactions are immutable financial records and cannot be deleted/i
+    );
+  });
+
+  // Test 9: Trigger blocks closing wallet with remaining balance > 0
+  await t.test('TC_FIN_STAGE2D6_DB_09: Trigger trg_fin_wallet_lifecycle_guard blocks closing wallet with positive balance', async () => {
+    const wallet = await prisma.finFamilyWallet.findUnique({
+      where: { schoolId_guardianId: { schoolId: school.id, guardianId: guardian.id } },
+    });
+
+    assert.ok(Number(wallet.balance) > 0);
+
+    await assert.rejects(
+      async () => {
+        await prisma.finFamilyWallet.update({
+          where: { id: wallet.id },
+          data: { status: FinWalletStatus.CLOSED },
+        });
+      },
+      /Wallet cannot be closed while retaining an active stored-value balance/i
+    );
+  });
+
+  // Test 10: Trigger blocks deleting wallet to preserve audit trails
+  await t.test('TC_FIN_STAGE2D6_DB_10: Trigger trg_fin_wallet_lifecycle_guard blocks deleting family wallets', async () => {
+    const wallet = await prisma.finFamilyWallet.findUnique({
+      where: { schoolId_guardianId: { schoolId: school.id, guardianId: guardian.id } },
+    });
+
+    await assert.rejects(
+      async () => {
+        await prisma.finFamilyWallet.delete({
+          where: { id: wallet.id },
+        });
+      },
+      /Family wallets cannot be deleted to preserve audit trails/i
+    );
+  });
+
+  // Test 11: Idempotency key uniqueness per school
+  await t.test('TC_FIN_STAGE2D6_DB_11: Idempotency key uniqueness enforced per school', async () => {
+    const wallet = await prisma.finFamilyWallet.findUnique({
+      where: { schoolId_guardianId: { schoolId: school.id, guardianId: guardian.id } },
+    });
+
+    const idemKey = `IDEM-TOPUP-${suffix}`;
+
+    await prisma.finWalletTransaction.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school.id,
+        walletId: wallet.id,
+        transactionNumber: `WTX-2026-${suffix}04`,
+        type: FinWalletTransactionType.CREDIT_TOPUP,
+        direction: FinWalletTransactionDirection.CREDIT,
+        status: FinWalletTransactionStatus.COMPLETED,
+        amount: 10000.0,
+        balanceBefore: 50000.0,
+        balanceAfter: 60000.0,
+        idempotencyKey: idemKey,
+        initiatedById: bursarUser.id,
+      },
+    });
+
+    await assert.rejects(
+      async () => {
+        await prisma.finWalletTransaction.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            walletId: wallet.id,
+            transactionNumber: `WTX-2026-${suffix}05`,
+            type: FinWalletTransactionType.CREDIT_TOPUP,
+            direction: FinWalletTransactionDirection.CREDIT,
+            status: FinWalletTransactionStatus.COMPLETED,
+            amount: 10000.0,
+            balanceBefore: 60000.0,
+            balanceAfter: 70000.0,
+            idempotencyKey: idemKey, // DUPLICATE KEY
+            initiatedById: bursarUser.id,
+          },
+        });
+      },
+      /Unique constraint failed on the fields: \(`schoolId`,`idempotencyKey`\)/i
+    );
+  });
+
+  // Test 12: Wards eligibility relational mapping via StudentGuardian
+  await t.test('TC_FIN_STAGE2D6_DB_12: Multi-ward resolution via StudentGuardian matches guardian wards', async () => {
+    // Add a second ward to the same guardian
+    const ward2 = await prisma.student.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school.id,
+        studentNumber: `STU-W-${suffix}-2`,
+        firstName: 'Femi',
+        lastName: `Ogunlesi_${suffix}`,
+        dateOfBirth: new Date('2016-08-15'),
+        gender: 'MALE',
+        status: StudentStatus.ACTIVE,
+      },
+    });
+
+    await prisma.studentGuardian.create({
+      data: {
+        tenantId: tenant.id,
+        studentId: ward2.id,
+        guardianId: guardian.id,
+        isPrimary: false,
+      },
+    });
+
+    const studentGuardians = await prisma.studentGuardian.findMany({
+      where: {
+        guardianId: guardian.id,
+        student: { schoolId: school.id, tenantId: tenant.id },
+      },
+      include: { student: true },
+    });
+
+    assert.strictEqual(studentGuardians.length, 2);
+    const wardIds = studentGuardians.map((sg) => sg.studentId);
+    assert.ok(wardIds.includes(student.id));
+    assert.ok(wardIds.includes(ward2.id));
+  });
+
+  await prisma.$disconnect();
+});
+

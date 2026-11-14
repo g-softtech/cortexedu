@@ -109,3 +109,22 @@ Execute the following verification steps immediately following any deployment:
 - [ ] **Check 7: Single Payment Reconciliation:** Reconcile a confirmed test payment with a statement reference; verify that `reconciliationStatus` persists as `RECONCILED` while invoice balance and GL journals remain completely invariant.
 - [ ] **Check 8: Role Lockout Enforcement:** Authenticate as a user with only the `TEACHER` role and attempt to access `GET /api/v1/finance/reports/daily-cashbook`. Confirm immediate return of HTTP `403 Forbidden`.
 - [ ] **Check 9: Frontend Workspace Navigation:** Load `https://<domain>/dashboard/finance/reports` in Chrome; verify tab switching across Cashbook, Debtor Aging, GL Audit, and Fee Realization.
+- [ ] **Check 10: All-or-Nothing Batch Reconciliation:** Submit a batch with multi-selected payments; verify that an invalid/unconfirmed payment in the batch strictly aborts the transaction with 400/403/404, while an all-valid batch succeeds atomically inside `db.$transaction`.
+
+---
+
+### 7. Bank-Statement Batch Reconciliation Semantics & Error Codes
+
+The batch payment reconciliation endpoint (`POST /api/v1/finance/reconciliation/payments/batch`) implements a strict **All-or-Nothing Transactional Contract**. Bank statement batches are never partially applied; every payment ID in the submission is validated upfront before any database writes occur.
+
+#### Strict Validation Rules:
+1. **Duplicate ID Detection:** The payload `paymentIds` array must not contain duplicate IDs. Duplicate IDs are rejected immediately with HTTP `400 Bad Request`.
+2. **Mandatory Discrepancy Note:** Flagging discrepancies (`status: DISCREPANCY_FLAGGED`) requires non-empty audit notes. Empty notes return HTTP `400 Bad Request`.
+3. **Tenant & Existence Boundary:** Every submitted payment ID must exist and belong to the active tenant. Missing or foreign tenant IDs trigger an immediate rollback and return HTTP `404 Not Found` with the list of missing IDs.
+4. **School Boundary:** Every payment ID must belong to the active school scope. Cross-school attempts return HTTP `403 Forbidden`.
+5. **Campus Boundary:** For campus-scoped users (e.g. Bursars restricted to Campus A), every payment must match their assigned campus. Any cross-campus payment ID returns HTTP `403 Forbidden`.
+6. **Settlement Status:** Only confirmed payments (`settlementStatus === 'CONFIRMED'`) are eligible for reconciliation. Payments in `PENDING_CLEARANCE` or `FAILED` status cause the entire batch to fail with HTTP `400 Bad Request`.
+7. **Transactional Mutex:** The database execution occurs inside an atomic `db.$transaction`. An in-transaction concurrency check asserts `updateResult.count === dto.paymentIds.length`, guaranteeing that concurrent status shifts cause the entire batch to roll back.
+8. **Auditable Response:** Successful execution returns `{ success: true, submittedCount: N, reconciledCount: N, count: N, status, paymentIds }`.
+
+

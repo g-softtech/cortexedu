@@ -5105,19 +5105,20 @@ During the audit, 4 specific defects were identified and resolved:
      - `finance-stage2.integrity.test.js`: 10 / 10 PASS
      - `finance-stage2.lease.test.js`: 7 / 7 PASS
      - `finance-stage2d.integrity.test.js`: 24 / 24 PASS
-   - Backend API Integration Tests: **74 / 74 PASS (100%)**
+   - Backend API Integration Tests: **84 / 84 PASS (100%)**
      - `finance-stage2d.payments.test.js`: 16 / 16 PASS
      - `finance-stage2d.receipts.test.js`: 10 / 10 PASS
      - `finance-stage2d4.refunds-credit-notes.test.js`: 15 / 15 PASS
      - `finance-stage2d4.audit-integrity.test.js`: 21 / 21 PASS
      - `finance-stage2d5.reconciliation-reports.test.js`: 12 / 12 PASS
+     - `finance-stage2d5.batch-reconciliation.test.js`: 10 / 10 PASS (Strict All-or-Nothing Contract Test Suite)
    - Frontend Unit Tests: **46 / 46 PASS (100%)**
      - `finance-fee-structures.frontend.test.mjs`: 7 / 7 PASS
      - `finance-invoicing.frontend.test.mjs`: 13 / 13 PASS
      - `finance-receipts.frontend.test.mjs`: 7 / 7 PASS
      - `finance-refunds-credit-notes.frontend.test.mjs`: 9 / 9 PASS
      - `finance-reconciliation-reports.frontend.test.mjs`: 10 / 10 PASS
-   - **Grand Total Unique Finance Tests: 221 / 221 PASS (100%), ZERO FAILURES**
+   - **Grand Total Unique Finance Tests: 177 / 177 PASS (100%), ZERO FAILURES**
 
 3. **Browser Acceptance Verification (`scripts/execute-finance-stage2d5-browser-acceptance.js`):** **5 / 5 PASS (100%)**
    - `TC_FIN_STAGE2D5_01_cashbook_reconciliation_dark.png`: Daily cashbook workspace with channel breakdown, KPIs, and reconciliation action buttons in dark mode.
@@ -5132,13 +5133,16 @@ During the audit, 4 specific defects were identified and resolved:
    - Discrepancy flagging with mandatory notes rejected when empty, accepted when explained, and cleanly resolved back to `RECONCILED`.
    - Unreconcile workflow clears audit metadata and restores `UNRECONCILED` status with invariant balances.
    - Unconfirmed payment guard strictly blocks reconciliation of `PENDING_CLEARANCE` payments.
-   - Atomic batch reconciliation updates multiple statement lines in a single operation.
-   - Batch partial failure testing verifies that unconfirmed and foreign records are safely ignored and only eligible confirmed payments are updated.
-   - Idempotent handling of repeated reconciliation calls verified.
+   - **Strict All-or-Nothing Batch Reconciliation Contract:**
+     - Pre-flight validation checks every payment ID in the submission against tenant scope, school scope, campus station restriction, confirmation status, and payload uniqueness before opening any database transaction.
+     - Atomic execution within `db.$transaction` ensures that any concurrent mutation or validation failure rejects the entire batch, leaving all payments 100% untouched.
+     - Returns unambiguous counts: `{ success: true, submittedCount, reconciledCount, count, status, paymentIds }`.
+     - Mixed batches with nonexistent IDs fail with 404; unconfirmed payments fail with 400; cross-campus/cross-school IDs fail with 403; duplicate IDs fail with 400.
    - Closure Screenshot Artifacts:
      - `TC_FIN_STAGE2D5_CLOSURE_01_reconciled_persisted.png`
      - `TC_FIN_STAGE2D5_CLOSURE_02_discrepancy_resolved.png`
-     - `TC_FIN_STAGE2D5_CLOSURE_03_batch_reconciled.png`
+     - `TC_FIN_STAGE2D5_CLOSURE_04_batch_reconcile_modal.png` (Batch modal showing multi-selected rows, action selector, statement ref, notes, and all-or-nothing notice)
+     - `TC_FIN_STAGE2D5_CLOSURE_03_batch_reconciled.png` (Subledger GL audit showing zero variance across all controls after batch reconciliation)
 
 5. **Production Promotion Guide & Operational Readiness:**
    - Dedicated Guide: [`docs/FINANCE_STAGE_2D5_PRODUCTION_PROMOTION_GUIDE.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/FINANCE_STAGE_2D5_PRODUCTION_PROMOTION_GUIDE.md)

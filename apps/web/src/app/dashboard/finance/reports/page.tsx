@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ReconcilePaymentModal } from "../../../../components/finance/ReconcilePaymentModal";
+import { BatchReconcileModal } from "../../../../components/finance/BatchReconcileModal";
 
 export default function FinanceReportsPage() {
   const [activeTab, setActiveTab] = useState<
@@ -19,6 +20,9 @@ export default function FinanceReportsPage() {
   const [selectedChannel, setSelectedChannel] = useState<string>("");
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
+  const [selectedPaymentIds, setSelectedPaymentIds] = useState<string[]>([]);
+  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+  const [batchSuccessMessage, setBatchSuccessMessage] = useState<string | null>(null);
 
   // Debtor Aging Data
   const [debtorAgingData, setDebtorAgingData] = useState<any>(null);
@@ -400,19 +404,85 @@ export default function FinanceReportsPage() {
               </button>
             </div>
 
+            {/* Batch Success Message */}
+            {batchSuccessMessage && (
+              <div
+                id="banner-batch-success"
+                className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg text-xs font-semibold text-emerald-800 dark:text-emerald-200 flex justify-between items-center"
+              >
+                <span>✓ {batchSuccessMessage}</span>
+                <button
+                  type="button"
+                  onClick={() => setBatchSuccessMessage(null)}
+                  className="text-emerald-600 dark:text-emerald-400 hover:opacity-75"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
             {/* Payments Table */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
-              <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center">
-                <h3 className="text-sm font-bold">Settlement & Statement Reconciliation Ledger</h3>
-                <span className="text-xs text-slate-400">
-                  {cashbookData?.records?.length || 0} transactions
-                </span>
+              <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <h3 className="text-sm font-bold">Settlement & Statement Reconciliation Ledger</h3>
+                  <span className="text-xs text-slate-400">
+                    {cashbookData?.records?.length || 0} transactions
+                  </span>
+                </div>
+
+                {selectedPaymentIds.length > 0 && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                      {selectedPaymentIds.length} payments selected
+                    </span>
+                    <button
+                      type="button"
+                      id="btn-open-batch-reconcile"
+                      onClick={() => setIsBatchModalOpen(true)}
+                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-xs transition"
+                    >
+                      Batch Reconcile ({selectedPaymentIds.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPaymentIds([])}
+                      className="px-2 py-1 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
+                      <th className="p-3 w-8 text-center">
+                        <input
+                          type="checkbox"
+                          id="checkbox-select-all-payments"
+                          checked={
+                            Boolean(cashbookData?.records?.length) &&
+                            cashbookData?.records
+                              ?.filter((p: any) => p.settlementStatus === "CONFIRMED")
+                              ?.every((p: any) => selectedPaymentIds.includes(p.id))
+                          }
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              const confirmedIds =
+                                cashbookData?.records
+                                  ?.filter((p: any) => p.settlementStatus === "CONFIRMED")
+                                  ?.map((p: any) => p.id) || [];
+                              setSelectedPaymentIds(confirmedIds);
+                            } else {
+                              setSelectedPaymentIds([]);
+                            }
+                          }}
+                          className="rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500"
+                        />
+                      </th>
                       <th className="p-3">Reference</th>
                       <th className="p-3">Date</th>
                       <th className="p-3">Student / Payer</th>
@@ -431,6 +501,25 @@ export default function FinanceReportsPage() {
                         key={p.id}
                         className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition"
                       >
+                        <td className="p-3 text-center">
+                          {p.settlementStatus === "CONFIRMED" ? (
+                            <input
+                              type="checkbox"
+                              id={`checkbox-select-payment-${p.id}`}
+                              checked={selectedPaymentIds.includes(p.id)}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedPaymentIds((prev) => [...prev, p.id]);
+                                } else {
+                                  setSelectedPaymentIds((prev) => prev.filter((id) => id !== p.id));
+                                }
+                              }}
+                              className="rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500"
+                            />
+                          ) : (
+                            <span className="text-slate-300 dark:text-slate-700">—</span>
+                          )}
+                        </td>
                         <td className="p-3 font-mono font-bold text-slate-900 dark:text-slate-100">
                           {p.paymentNumber}
                         </td>
@@ -895,6 +984,19 @@ export default function FinanceReportsPage() {
         onSuccess={() => {
           fetchCashbook();
         }}
+      />
+
+      {/* Batch Reconciliation Modal */}
+      <BatchReconcileModal
+        isOpen={isBatchModalOpen}
+        onClose={() => setIsBatchModalOpen(false)}
+        onSuccess={(submitted, reconciled) => {
+          setBatchSuccessMessage(`Successfully reconciled ${reconciled} of ${submitted} payments in batch.`);
+          setSelectedPaymentIds([]);
+          fetchCashbook();
+        }}
+        paymentIds={selectedPaymentIds}
+        schoolId={schoolId}
       />
     </div>
   );

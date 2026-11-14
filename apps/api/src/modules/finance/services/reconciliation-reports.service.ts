@@ -93,13 +93,35 @@ export class ReconciliationReportsService {
   }
 
   /**
-   * Batch reconcile confirmed payments
+   * Batch reconcile confirmed payments (Strict All-or-Nothing Atomic Contract)
    */
   async batchReconcilePayments(
     userId: string,
     schoolId: string,
     dto: BatchReconcilePaymentsDto
   ) {
+    // 1. Input payload validation
+    if (!dto.paymentIds || dto.paymentIds.length === 0) {
+      throw new BadRequestException("Batch reconciliation rejected: No payment IDs provided.");
+    }
+
+    const uniqueIds = new Set(dto.paymentIds);
+    if (uniqueIds.size !== dto.paymentIds.length) {
+      throw new BadRequestException(
+        "Batch reconciliation rejected: Duplicate payment IDs detected in submission. Every payment ID in a batch must be distinct."
+      );
+    }
+
+    if (
+      dto.status === FinPaymentReconciliationStatus.DISCREPANCY_FLAGGED &&
+      (!dto.notes || dto.notes.trim().length === 0)
+    ) {
+      throw new BadRequestException(
+        "Batch reconciliation rejected: A detailed explanation note is required when flagging reconciliation discrepancies."
+      );
+    }
+
+    // 2. Authorize Finance Access
     let targetSchoolId = schoolId;
     if (!targetSchoolId && dto.paymentIds?.length > 0) {
       const p = await db.finPayment.findUnique({ where: { id: dto.paymentIds[0] }, select: { schoolId: true } });
@@ -107,27 +129,85 @@ export class ReconciliationReportsService {
     }
     const auth = await this.glService.authorizeFinanceAccess(userId, targetSchoolId);
 
+    // 3. Pre-flight Validation: Fetch and inspect all submitted payments within tenant
+    const payments = await this.repo.findPaymentsForBatchValidation(auth.tenantId, dto.paymentIds);
+
+    // 3a. Nonexistent or Foreign Tenant IDs
+    const foundIds = new Set(payments.map((p) => p.id));
+    const missingIds = dto.paymentIds.filter((id) => !foundIds.has(id));
+    if (missingIds.length > 0) {
+      throw new NotFoundException(
+        `Batch reconciliation rejected: Payment(s) not found or belong to another organization: ${missingIds.join(", ")}`
+      );
+    }
+
+    // 3b. Cross-School Boundary Enforcement
+    const foreignSchool = payments.filter((p) => p.schoolId !== auth.schoolId);
+    if (foreignSchool.length > 0) {
+      const ids = foreignSchool.map((p) => p.paymentNumber || p.id).join(", ");
+      throw new ForbiddenException(
+        `Batch reconciliation rejected: Payment(s) belong to another school within the tenant: ${ids}`
+      );
+    }
+
+    // 3c. Cross-Campus Boundary Enforcement
+    if (auth.isCampusRestricted && auth.authorizedCampusId) {
+      const foreignCampus = payments.filter((p) => p.campusId && p.campusId !== auth.authorizedCampusId);
+      if (foreignCampus.length > 0) {
+        const ids = foreignCampus.map((p) => p.paymentNumber || p.id).join(", ");
+        throw new ForbiddenException(
+          `Batch reconciliation rejected: Payment(s) belong to another campus: ${ids}`
+        );
+      }
+    }
+
+    // 3d. Settlement Status Guard (Only CONFIRMED payments can be reconciled)
+    if (dto.status !== FinPaymentReconciliationStatus.UNRECONCILED) {
+      const unconfirmed = payments.filter((p) => p.settlementStatus !== FinPaymentSettlementStatus.CONFIRMED);
+      if (unconfirmed.length > 0) {
+        const details = unconfirmed.map((p) => `${p.paymentNumber || p.id} (${p.settlementStatus})`).join(", ");
+        throw new BadRequestException(
+          `Batch reconciliation rejected: Only CONFIRMED payments can be reconciled against statements. Unconfirmed payment(s): ${details}`
+        );
+      }
+    }
+
     const reconciledAt =
       dto.status === FinPaymentReconciliationStatus.UNRECONCILED ? null : new Date();
     const reconciledById =
       dto.status === FinPaymentReconciliationStatus.UNRECONCILED ? null : userId;
 
-    const result = await this.repo.batchUpdatePaymentReconciliation(
-      auth.tenantId,
-      auth.schoolId,
-      dto.paymentIds,
-      {
-        reconciliationStatus: dto.status,
-        reconciledAt,
-        reconciledById,
-        reconciliationNotes: dto.notes,
+    // 4. Transactional Execution with Concurrency Check
+    const result = await db.$transaction(async (tx) => {
+      const updateResult = await this.repo.batchUpdatePaymentReconciliation(
+        auth.tenantId,
+        auth.schoolId,
+        dto.paymentIds,
+        {
+          reconciliationStatus: dto.status,
+          reconciledAt,
+          reconciledById,
+          reconciliationNotes: dto.notes ? dto.notes.trim() : null,
+        },
+        tx
+      );
+
+      if (updateResult.count !== dto.paymentIds.length) {
+        throw new BadRequestException(
+          `Batch reconciliation concurrency conflict: Expected ${dto.paymentIds.length} payments to be updated, but ${updateResult.count} were modified. Transaction rolled back.`
+        );
       }
-    );
+
+      return updateResult;
+    });
 
     return {
       success: true,
+      submittedCount: dto.paymentIds.length,
+      reconciledCount: result.count,
       count: result.count,
       status: dto.status,
+      paymentIds: dto.paymentIds,
     };
   }
 

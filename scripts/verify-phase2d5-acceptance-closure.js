@@ -632,25 +632,40 @@ async function main() {
   assert.strictEqual(p3Db.reconciliationStatus, 'RECONCILED');
   console.log('✓ PASS: Batch reconciliation updated all 3 confirmed payments in single atomic operation.');
 
-  // --- 6. Batch Partial Failure & Safe Filtering ---
-  console.log('\n--- 6. Batch Partial Failure & Safeguard Filtering ---');
-  // Pass 1 valid payment + 1 unconfirmed payment + 1 nonexistent payment
-  const partialBatchRes = await makeApiRequest(
+  // --- 6. Batch Partial Failure & Strict All-or-Nothing Rejection ---
+  console.log('\n--- 6. Batch Partial Failure & Strict All-or-Nothing Invariant ---');
+  // A: Mixed batch with nonexistent payment ID must reject with 404
+  const mixedNonexistentRes = await makeApiRequest(
     'POST',
     `/api/v1/finance/reconciliation/payments/batch?schoolId=${school.id}`,
     {
-      paymentIds: [payment1.id, payment4Unconfirmed.id, '00000000-0000-0000-0000-000000000000'],
+      paymentIds: [payment1.id, '00000000-0000-0000-0000-000000000000'],
       status: 'DISCREPANCY_FLAGGED',
       notes: 'Auditor check',
     },
     token
   );
-  assert.strictEqual(partialBatchRes.status, 200);
-  // Only payment1 is CONFIRMED and exists, so count must be exactly 1
-  assert.strictEqual(partialBatchRes.data.data.count, 1, 'Only eligible CONFIRMED payments can be updated');
+  assert.strictEqual(mixedNonexistentRes.status, 404, 'Mixed batch with nonexistent ID must return 404');
+  assert.ok(mixedNonexistentRes.data.message.includes('not found'));
+
+  // B: Mixed batch with unconfirmed payment ID must reject with 400
+  const mixedUnconfirmedRes = await makeApiRequest(
+    'POST',
+    `/api/v1/finance/reconciliation/payments/batch?schoolId=${school.id}`,
+    {
+      paymentIds: [payment1.id, payment4Unconfirmed.id],
+      status: 'RECONCILED',
+      notes: 'Auditor batch check',
+    },
+    token
+  );
+  assert.strictEqual(mixedUnconfirmedRes.status, 400, 'Mixed batch with unconfirmed payment must return 400');
+  assert.ok(mixedUnconfirmedRes.data.message.includes('Only CONFIRMED payments can be reconciled'));
+
+  // Invariant verification: payment4Unconfirmed remains strictly UNRECONCILED
   const p4Db = await prisma.finPayment.findUnique({ where: { id: payment4Unconfirmed.id } });
-  assert.strictEqual(p4Db.reconciliationStatus, 'UNRECONCILED', 'Unconfirmed payment must NOT be modified in batch');
-  console.log('✓ PASS: Batch update safely ignores unconfirmed and nonexistent payments; only eligible records modified.');
+  assert.strictEqual(p4Db.reconciliationStatus, 'UNRECONCILED', 'Unconfirmed payment must remain UNRECONCILED');
+  console.log('✓ PASS: Mixed batches strictly rejected (all-or-nothing); zero partial updates allowed.');
 
   // Reset payment 1 to RECONCILED
   await makeApiRequest(
@@ -792,12 +807,73 @@ async function main() {
     console.log(`[CAPTURE] Saved: ${shot2}`);
     assert.ok(fs.existsSync(shot2) && fs.statSync(shot2) && fs.statSync(shot2).size > 5000);
 
-    // Close modal
+    // Close single modal
     await cdp.evaluate(`(() => {
       const cancelBtn = document.querySelector('#modal-reconcile-payment button[type="button"]');
       if (cancelBtn) cancelBtn.click();
     })()`);
     await new Promise((r) => setTimeout(r, 800));
+
+    // Multi-select payments in table and launch Batch Reconcile Modal
+    console.log('[BROWSER] Selecting payments for batch reconciliation...');
+    await cdp.evaluate(`(() => {
+      const checkboxes = document.querySelectorAll('input[id^="checkbox-select-payment-"]');
+      if (checkboxes.length >= 2) {
+        checkboxes[0].click();
+        checkboxes[1].click();
+      }
+    })()`);
+    await cdp.waitFor("document.querySelector('#btn-open-batch-reconcile') !== null", 10000);
+    await new Promise((r) => setTimeout(r, 600));
+
+    // Click Batch Reconcile button
+    await cdp.evaluate(`(() => {
+      const btn = document.querySelector('#btn-open-batch-reconcile');
+      if (btn) btn.click();
+    })()`);
+    await cdp.waitFor("document.querySelector('#modal-batch-reconcile') !== null", 10000);
+
+    // Populate Batch Statement Ref
+    await cdp.evaluate(`(() => {
+      const ref = document.querySelector('#input-batch-statement-ref');
+      if (ref) {
+        ref.value = 'BATCH/ZENITH/2026-11-14/SCH-981';
+        ref.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const notes = document.querySelector('#input-batch-notes');
+      if (notes) {
+        notes.value = 'Batch statement matched against Zenith November Electronic Advice';
+        notes.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    })()`);
+    await new Promise((r) => setTimeout(r, 1000));
+
+    // Capture Closure Screenshot 4: Batch Reconcile Modal Workflow
+    const shot4 = path.join(ARTIFACT_DIR, 'TC_FIN_STAGE2D5_CLOSURE_04_batch_reconcile_modal.png');
+    await cdp.captureScreenshot(shot4);
+    console.log(`[CAPTURE] Saved: ${shot4}`);
+    assert.ok(fs.existsSync(shot4) && fs.statSync(shot4).size > 5000);
+
+    // Execute Batch Reconcile in browser
+    await cdp.evaluate(`(() => {
+      const submitBtn = document.querySelector('#btn-submit-batch-reconcile');
+      if (submitBtn) submitBtn.click();
+    })()`);
+    await cdp.waitFor(
+      "Boolean(document.querySelector('#banner-batch-success')) || Boolean(document.querySelector('#banner-batch-error'))",
+      15000
+    );
+    const resultCheck = await cdp.evaluate(`(() => {
+      const err = document.querySelector('#banner-batch-error');
+      const succ = document.querySelector('#banner-batch-success');
+      return { err: err ? err.innerText : null, succ: succ ? succ.innerText : null };
+    })()`);
+    if (resultCheck.err) {
+      console.error('[BROWSER BATCH MODAL RETURNED ERROR]:', resultCheck.err);
+    }
+    assert.ok(resultCheck.succ, `Expected batch success, got error: ${resultCheck.err}`);
+    console.log(`[PASS] Browser Batch Reconcile executed successfully: ${resultCheck.succ}`);
+    await new Promise((r) => setTimeout(r, 1000));
 
     // Switch to Subledger GL Audit tab
     await cdp.evaluate(`(() => {
@@ -837,3 +913,4 @@ main().catch((err) => {
   console.error('CRITICAL ERROR IN ACCEPTANCE CLOSURE:', err);
   process.exit(1);
 });
+

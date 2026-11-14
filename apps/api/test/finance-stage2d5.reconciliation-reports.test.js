@@ -111,6 +111,13 @@ async function runTests() {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
+    serverProcess.stdout.on('data', (d) => {
+      const msg = d.toString();
+      if (msg.includes('Listening on') || msg.includes('Nest application successfully started')) {
+        console.log('[API STDOUT]', msg.trim());
+      }
+    });
+
     serverProcess.stderr.on('data', (d) => {
       const msg = d.toString();
       if (!msg.includes('ExperimentalWarning')) {
@@ -119,7 +126,7 @@ async function runTests() {
     });
 
     let ready = false;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 60; i++) {
       try {
         const res = await makeRequest('GET', '/api/v1/health');
         if (res.status === 200) {

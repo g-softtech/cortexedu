@@ -76,7 +76,31 @@ export class ReconciliationReportsRepository {
   }
 
   /**
-   * Batch update payment reconciliation status
+   * Find payments for batch reconciliation pre-flight validation
+   */
+  async findPaymentsForBatchValidation(
+    tenantId: string,
+    paymentIds: string[]
+  ) {
+    return db.finPayment.findMany({
+      where: {
+        id: { in: paymentIds },
+        tenantId,
+      },
+      select: {
+        id: true,
+        schoolId: true,
+        campusId: true,
+        settlementStatus: true,
+        reconciliationStatus: true,
+        paymentNumber: true,
+        amount: true,
+      },
+    });
+  }
+
+  /**
+   * Batch update payment reconciliation status (transactional)
    */
   async batchUpdatePaymentReconciliation(
     tenantId: string,
@@ -87,9 +111,11 @@ export class ReconciliationReportsRepository {
       reconciledAt: Date | null;
       reconciledById: string | null;
       reconciliationNotes?: string | null;
-    }
+    },
+    tx?: Prisma.TransactionClient
   ) {
-    return db.finPayment.updateMany({
+    const client = tx || db;
+    return client.finPayment.updateMany({
       where: {
         id: { in: paymentIds },
         tenantId,

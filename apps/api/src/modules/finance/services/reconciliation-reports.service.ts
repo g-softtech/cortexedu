@@ -11,6 +11,7 @@ import {
   FinPaymentReconciliationStatus,
   FinNormalBalance,
   FinFeeCategory,
+  FinWalletTransactionType,
 } from "@schoolos/database";
 import { GeneralLedgerService } from "./general-ledger.service.js";
 import { ReconciliationReportsRepository } from "../repositories/reconciliation-reports.repository.js";
@@ -618,8 +619,32 @@ export class ReconciliationReportsService {
     const confirmedPayments = payments.filter(
       (p: any) => p.settlementStatus === FinPaymentSettlementStatus.CONFIRMED
     );
+
+    // Sum of wallet top-ups that were funded from confirmed payments (which debited Account 2020)
+    const walletTopupsFromPayments = await db.finWalletTransaction.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        type: FinWalletTransactionType.CREDIT_TOPUP,
+        paymentId: { not: null },
+      },
+      select: { paymentId: true, amount: true },
+    });
+    const walletFundedByPaymentMap = new Map<string, number>();
+    for (const wtx of walletTopupsFromPayments) {
+      if (wtx.paymentId) {
+        walletFundedByPaymentMap.set(
+          wtx.paymentId,
+          (walletFundedByPaymentMap.get(wtx.paymentId) || 0) + Number(wtx.amount)
+        );
+      }
+    }
+
     const subledgerUnallocatedBalance = confirmedPayments.reduce(
-      (acc: number, p: any) => acc + Number(p.unallocatedAmount),
+      (acc: number, p: any) => {
+        const walletFunded = walletFundedByPaymentMap.get(p.id) || 0;
+        return acc + Math.max(0, Number(p.unallocatedAmount) - walletFunded);
+      },
       0
     );
 

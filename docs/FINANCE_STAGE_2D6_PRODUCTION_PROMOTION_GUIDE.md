@@ -23,9 +23,12 @@ Phase 2D.6 implements a true stored-value financial subsystem for family/guardia
    - Immutability trigger `trg_fin_wallet_transaction_guard`: completed wallet transactions can never be modified or deleted.
    - Lifecycle trigger `trg_fin_wallet_lifecycle_guard`: wallets with non-zero positive balances cannot be closed; wallets cannot be deleted.
 4. **Automated Double-Entry GL Integration:**
-   - **Top-up Deposit:** Debit 1010/1020 (Cash/Bank), Credit 2050 (Family Wallet Stored-Value Liability).
+   - **Standalone Cash Top-up:** Debit 1020 (Cash-in-Hand / Till), Credit 2050 (Family Wallet Stored-Value Liability).
+   - **Standalone Bank Top-up:** Debit 1010 (School Operating Bank), Credit 2050 (Family Wallet Stored-Value Liability).
+   - **Confirmed-Payment Reclassification (`paymentId` provided):** Debit 2020 (Unapplied Payments Clearing), Credit 2050 (Family Wallet Stored-Value Liability). Original receipt is already in 1010/1020; no second liquid asset debit is posted, avoiding double recognition.
    - **Invoice Settlement:** Debit 2050 (Family Wallet Stored-Value Liability), Credit 1200 (Accounts Receivable). Creates `FinPayment` with channel `WALLET`, updates invoice balance/status, issues `FinPaymentReceipt`.
-   - **Cashout Withdrawal:** Debit 2050 (Family Wallet Stored-Value Liability), Credit 1020/1010 (Bank/Cash).
+   - **Cashout Withdrawal:** Debit 2050 (Family Wallet Stored-Value Liability), Credit 1020 (Cash) or 1010 (Bank).
+   - **Wallet-Funded Invoice Refund:** Debit 1200 (Accounts Receivable), Credit 2050 (Family Wallet Stored-Value Liability), restoring wallet balance and invoice remaining balance.
 5. **Subledger GL Control 7:** Automated audit ensures `SUM(active wallet balances) == Net Credit(GL Account 2050)` with $0.00 variance.
 
 ---

@@ -213,60 +213,91 @@ export class WalletsService {
       }
 
       // 4. Validate Linked Payment & Duplicate Callback Protection
+      let debitAccountId: string;
+      let debitDescription: string;
+      let linkedPayment: any = null;
+
       if (dto.paymentId) {
-        const payment = await tx.finPayment.findUnique({
+        linkedPayment = await tx.finPayment.findUnique({
           where: { id: dto.paymentId },
         });
-        if (!payment || payment.tenantId !== auth.tenantId || payment.schoolId !== auth.schoolId) {
+        if (!linkedPayment || linkedPayment.tenantId !== auth.tenantId || linkedPayment.schoolId !== auth.schoolId) {
           throw new NotFoundException("Linked funding payment not found.");
         }
-        if (payment.settlementStatus !== FinPaymentSettlementStatus.CONFIRMED) {
+        if (linkedPayment.settlementStatus !== FinPaymentSettlementStatus.CONFIRMED) {
           throw new BadRequestException(
-            `Cannot fund wallet from payment with settlement status ${payment.settlementStatus}. Only CONFIRMED payments can fund a wallet.`
+            `Cannot fund wallet from payment with settlement status ${linkedPayment.settlementStatus}. Only CONFIRMED payments can fund a wallet.`
           );
         }
-        const existingFundingTx = await tx.finWalletTransaction.findFirst({
+
+        // Calculate prior wallet funding from this payment
+        const priorFundings = await tx.finWalletTransaction.aggregate({
           where: {
             schoolId: auth.schoolId,
             paymentId: dto.paymentId,
             type: FinWalletTransactionType.CREDIT_TOPUP,
           },
+          _sum: { amount: true },
         });
-        if (existingFundingTx) {
-          throw new BadRequestException(
-            `Payment ${payment.paymentNumber} has already been used to fund a wallet (${existingFundingTx.transactionNumber}). Duplicate funding callbacks are rejected.`
-          );
-        }
-      }
+        const priorFundedAmount = Number(priorFundings._sum.amount || 0);
+        const availableUnapplied = Number(linkedPayment.unallocatedAmount) - priorFundedAmount;
 
-      if (dto.channel !== FinPaymentChannel.CASH && dto.reference) {
-        const existingRefTx = await tx.finWalletTransaction.findFirst({
-          where: {
-            schoolId: auth.schoolId,
-            reference: dto.reference.trim(),
-            type: FinWalletTransactionType.CREDIT_TOPUP,
-          },
-        });
-        if (existingRefTx) {
+        if (availableUnapplied <= 0) {
           throw new BadRequestException(
-            `Duplicate funding callback rejected. A top-up with reference "${dto.reference.trim()}" already exists (${existingRefTx.transactionNumber}).`
+            `Payment ${linkedPayment.paymentNumber} has already been fully used to fund a wallet or has no remaining unapplied balance. Duplicate funding is rejected.`
           );
         }
+
+        if (amount > availableUnapplied) {
+          throw new BadRequestException(
+            `Top-up amount (₦${amount.toLocaleString()}) exceeds payment available unapplied balance (₦${availableUnapplied.toLocaleString()}).`
+          );
+        }
+
+        // Account 2020: Unapplied Payments Clearing
+        // The original receipt was already recognized when payment was confirmed (Dr 1010/1020, Cr 2020).
+        // Wallet funding reclassifies the clearing credit to wallet stored-value liability without a second Dr to 1010/1020.
+        const acct2020 = await tx.finAccount.findFirst({
+          where: { tenantId: auth.tenantId, schoolId: auth.schoolId, code: "2020" },
+        });
+        if (!acct2020) {
+          throw new BadRequestException("Unapplied Payments Clearing account 2020 not found in chart of accounts.");
+        }
+        debitAccountId = acct2020.id;
+        debitDescription = `Reclassify unapplied payment ${linkedPayment.paymentNumber} to wallet`;
+      } else {
+        // Standalone Top-Up (Genuinely new deposit at cash desk or bank)
+        if (dto.channel !== FinPaymentChannel.CASH && dto.reference) {
+          const existingRefTx = await tx.finWalletTransaction.findFirst({
+            where: {
+              schoolId: auth.schoolId,
+              reference: dto.reference.trim(),
+              type: FinWalletTransactionType.CREDIT_TOPUP,
+            },
+          });
+          if (existingRefTx) {
+            throw new BadRequestException(
+              `Duplicate funding callback rejected. A top-up with reference "${dto.reference.trim()}" already exists (${existingRefTx.transactionNumber}).`
+            );
+          }
+        }
+
+        // Authoritative COA for direct liquid deposit:
+        // 1010 — School Operating Bank Account
+        // 1020 — Cash-in-Hand / Cashier Till
+        const liquidCode = dto.channel === FinPaymentChannel.CASH ? "1020" : "1010";
+        const liquidAcct = await tx.finAccount.findFirst({
+          where: { tenantId: auth.tenantId, schoolId: auth.schoolId, code: liquidCode },
+        });
+        if (!liquidAcct) {
+          throw new BadRequestException(`Asset account ${liquidCode} not found in chart of accounts.`);
+        }
+        debitAccountId = liquidAcct.id;
+        debitDescription = `Deposit via ${dto.channel}`;
       }
 
       // 5. Ensure Chart of Accounts & Open Period
       const walletLiabilityAcct = await this.ensureWalletLiabilityAccount(auth.tenantId, auth.schoolId, tx);
-
-      // Authoritative COA:
-      // 1010 — School Operating Bank Account
-      // 1020 — Cash-in-Hand / Cashier Till
-      const liquidCode = dto.channel === FinPaymentChannel.CASH ? "1020" : "1010";
-      const liquidAcct = await tx.finAccount.findFirst({
-        where: { tenantId: auth.tenantId, schoolId: auth.schoolId, code: liquidCode },
-      });
-      if (!liquidAcct) {
-        throw new BadRequestException(`Asset account ${liquidCode} not found in chart of accounts.`);
-      }
 
       const openPeriod = await tx.finAccountingPeriod.findFirst({
         where: { tenantId: auth.tenantId, schoolId: auth.schoolId, status: FinAccountingPeriodStatus.OPEN },
@@ -277,8 +308,9 @@ export class WalletsService {
       }
 
       // 6. Post Balanced GL Journal Entry
-      // Cash top-up: Debit 1020 (Cash on Hand) / Credit 2050 (Wallet Liability)
-      // Bank top-up: Debit 1010 (School Operating Bank) / Credit 2050 (Wallet Liability)
+      // Standalone Cash top-up: Debit 1020 (Cash on Hand) / Credit 2050 (Wallet Liability)
+      // Standalone Bank top-up: Debit 1010 (School Operating Bank) / Credit 2050 (Wallet Liability)
+      // Confirmed-Payment Reclassification: Debit 2020 (Unapplied Payments Clearing) / Credit 2050 (Wallet Liability)
       const entryNumber = await this.sequenceService.nextSequenceNumber(
         auth.tenantId,
         auth.schoolId,
@@ -295,7 +327,9 @@ export class WalletsService {
           entryNumber,
           entryDate: new Date(),
           sourceType: FinJournalSourceType.WALLET_TRANSACTION,
-          description: `Family Wallet Top-up [Channel: ${dto.channel}]`,
+          description: dto.paymentId
+            ? `Family Wallet Top-up from Payment [${linkedPayment.paymentNumber}]`
+            : `Family Wallet Top-up [Channel: ${dto.channel}]`,
           postedByUserId: userId,
           isPosted: true,
           postedAt: new Date(),
@@ -304,10 +338,10 @@ export class WalletsService {
               {
                 tenantId: auth.tenantId,
                 schoolId: auth.schoolId,
-                accountId: liquidAcct.id,
+                accountId: debitAccountId,
                 debit: amount,
                 credit: 0,
-                description: `Deposit via ${dto.channel}`,
+                description: debitDescription,
               },
               {
                 tenantId: auth.tenantId,

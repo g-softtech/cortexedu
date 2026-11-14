@@ -5182,8 +5182,9 @@ During the audit, 4 specific defects were identified and resolved:
      - `2040` — Refund Payable / Clearing (Liability, Credit Normal)
      - `2050` — Family Wallet Stored-Value Liability (Liability, Credit Normal)
    - **Double-Entry Journal Invariants:**
-     - **Cash top-up:** Debit 1020 (Cash-in-Hand / Till) / Credit 2050 (Wallet Liability).
-     - **Bank-transfer top-up:** Debit 1010 (School Operating Bank) / Credit 2050 (Wallet Liability).
+     - **Standalone Cash top-up:** Debit 1020 (Cash-in-Hand / Till) / Credit 2050 (Wallet Liability).
+     - **Standalone Bank-transfer top-up:** Debit 1010 (School Operating Bank) / Credit 2050 (Wallet Liability).
+     - **Confirmed-payment wallet funding (paymentId provided):** Debit 2020 (Unapplied Payments Clearing) / Credit 2050 (Wallet Liability). The original receipt was already debited to 1010/1020 and credited to 2020 upon payment confirmation; wallet funding reclassifies the clearing credit to wallet stored-value liability without a second debit to 1010 or 1020, eliminating double recognition of liquid assets.
      - **Wallet-funded invoice settlement:** Debit 2050 (Wallet Liability) / Credit 1200 (Accounts Receivable).
      - **Cash withdrawal:** Debit 2050 (Wallet Liability) / Credit 1020 (Cash-in-Hand / Till).
      - **Bank withdrawal:** Debit 2050 (Wallet Liability) / Credit 1010 (School Operating Bank).

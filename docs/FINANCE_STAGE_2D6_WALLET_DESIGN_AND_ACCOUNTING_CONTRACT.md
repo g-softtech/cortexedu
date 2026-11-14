@@ -116,17 +116,31 @@ sequenceDiagram
 
 #### Journal Entries by Operation:
 
-1. **Top-Up Confirmed (Cash Deposit):**
+1. **Standalone Top-Up Confirmed (Genuinely New Cash Deposit):**
    - **Debit:** `1020` Cash-in-Hand / Cashier Till — ₦80,000.00
    - **Credit:** `2050` Family Wallet Stored-Value Liability — ₦80,000.00
    - *Source Type:* `WALLET_TRANSACTION`
+   - *Audit Trail:* Genuinely new cash accepted at till desk by authorized bursar/cashier.
 
-2. **Top-Up Confirmed (Bank Transfer / Online Gateway):**
+2. **Standalone Top-Up Confirmed (Genuinely New Bank Transfer):**
    - **Debit:** `1010` School Operating Bank Account — ₦100,000.00
    - **Credit:** `2050` Family Wallet Stored-Value Liability — ₦100,000.00
    - *Source Type:* `WALLET_TRANSACTION`
+   - *Audit Trail:* Mandatory unique external bank reference validated; duplicate references strictly blocked (HTTP 400).
 
-3. **Invoice Settlement via Wallet:**
+3. **Confirmed Payment Reclassification to Wallet (`paymentId` provided):**
+   - When an unapplied payment has already been confirmed via the payment engine, its original receipt was recognized (Debit 1010/1020, Credit 2020).
+   - Reclassifying this unapplied customer credit to stored-value liability MUST NOT debit 1010 or 1020 again (preventing double recognition of liquid assets).
+   - **Debit:** `2020` Unapplied Payments Clearing — ₦25,000.00
+   - **Credit:** `2050` Family Wallet Stored-Value Liability — ₦25,000.00
+   - *Source Type:* `WALLET_TRANSACTION`
+   - *Invariants Enforced:*
+     - Payment must be in `CONFIRMED` status (`INITIATED`, `PENDING_CLEARANCE`, `FAILED`, `CANCELLED` rejected).
+     - Prior cumulative funding is subtracted from `unallocatedAmount`; partial funding is tracked safely.
+     - Exhausted or already-allocated payments (`unallocatedAmount <= 0`) are rejected (HTTP 400).
+     - Subledger audit Control 2 reconciles unallocated subledger balances net of wallet top-ups against Account 2020 with $0.00 variance.
+
+4. **Invoice Settlement via Wallet:**
    - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦60,000.00
    - **Credit:** `1200` Accounts Receivable — ₦60,000.00
    - *Sub-ledger:*
@@ -135,22 +149,22 @@ sequenceDiagram
      - Invoice `paidAmount` increases by ₦60,000.00, `balanceRemaining` decreases by ₦60,000.00.
      - An official `FinPaymentReceipt` is issued.
 
-4. **Cash Withdrawal (Cash Payout at Till):**
+5. **Cash Withdrawal (Cash Payout at Till):**
    - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦10,000.00
    - **Credit:** `1020` Cash-in-Hand / Cashier Till — ₦10,000.00
    - *Source Type:* `WALLET_TRANSACTION`
 
-5. **Bank Withdrawal (Electronic Payout to Guardian Bank):**
+6. **Bank Withdrawal (Electronic Payout to Guardian Bank):**
    - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦30,000.00
    - **Credit:** `1010` School Operating Bank Account — ₦30,000.00
    - *Source Type:* `WALLET_TRANSACTION`
 
-6. **Invoice Refund Credited to Wallet:**
+7. **Invoice Refund Credited to Wallet:**
    - **Debit:** `1200` Accounts Receivable (reopens invoice receivable balance) — ₦15,000.00
    - **Credit:** `2050` Family Wallet Stored-Value Liability (restores wallet balance) — ₦15,000.00
    - *Source Type:* `REFUND`
 
-7. **External Refund of Wallet Payment:**
+8. **External Refund of Wallet Payment:**
    - **Debit:** `1200` Accounts Receivable — ₦15,000.00
    - **Credit:** `1010` School Operating Bank Account — ₦15,000.00
    - *Source Type:* `REFUND`

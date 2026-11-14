@@ -5196,10 +5196,19 @@ During the audit, 4 specific defects were identified and resolved:
      - Duplicate callback reference protection: Duplicate transaction references for bank transfers are rejected (HTTP 400).
      - Idempotency key uniqueness per school guarantees zero double-crediting on retries.
    - **Refund Integration (Phase 2D.4 Engine):**
-     - Supports refunding wallet-funded payments back into the Family Wallet (`disbursementChannel === 'WALLET'`), updating wallet balance and creating immutable `CREDIT_INVOICE_REFUND` transaction.
-     - Supports external cashout refund to guardian bank (`disbursementChannel === 'BANK_TRANSFER'`) without altering wallet balance.
+     - Supports refunding wallet-funded payments back into the Family Wallet (`disbursementChannel === 'WALLET'`), updating wallet balance and creating immutable `CREDIT_INVOICE_REFUND` transaction (Debit 1200 AR / Credit 2050 Wallet Liability).
+     - Supports external cashout refund of wallet-funded invoice payment to guardian bank (`disbursementChannel === 'BANK_TRANSFER'`) without altering wallet balance (Debit 1200 AR / Credit 1010 Bank), correctly re-opening receivable balance and reflecting the true cash outflow.
+     - Supports external cashout refund of unapplied wallet-channel payments (Debit 2050 Wallet Liability / Credit 1010 Bank), cleanly retiring stored-value liability alongside cash disbursement without touching Account 2020.
      - Reversal of wallet debits: Wallet refund transaction links `reversalOfTransactionId` to the original spend transaction.
      - Suspended wallet guard: Disbursing a refund to a wallet in `SUSPENDED` status is strictly rejected (HTTP 400).
+   - **Payment Conservation at Subledger Source of Truth:**
+     - Replaces report-only workarounds with subledger source-of-truth tracking: introduces `walletFundedAmount` column directly on `fin_payments`.
+     - When an unapplied payment funds a wallet, `unallocatedAmount` decrements and `walletFundedAmount` increments atomically under exclusive row locks (`SELECT ... FOR UPDATE`), eliminating race conditions.
+     - Enforced at PostgreSQL database level via check constraint `chk_fin_payment_amounts`:
+       $\text{amount} = \text{allocatedAmount} + \text{unallocatedAmount} + \text{refundedAmount} + \text{walletFundedAmount}$
+     - Unconfirmed payment guard `chk_fin_payment_unconfirmed_zero_allocation` enforces `walletFundedAmount = 0` whenever payment is not `CONFIRMED`.
+     - Control 2 (`CTRL_02_UNAPPLIED_CLEARING`) directly reconciles `SUM(confirmed unallocatedAmount)` with GL Account 2020 with $0.00 variance without post-hoc report adjustments.
+     - Control 3 (`CTRL_03_FUND_CONSERVATION`) audits 100% of payments against the 5-term conservation formula.
    - **Multi-Ward Relational Resolution:** Resolves wards linked to a family wallet's guardian via verified `StudentGuardian` records within the school. Cross-student or unrelated student fee spending is blocked with `403 Forbidden`.
    - **Database Check Constraints & Triggers:**
      - `chk_fin_family_wallet_balance`: `balance >= 0`.
@@ -5229,6 +5238,7 @@ During the audit, 4 specific defects were identified and resolved:
 2. **Database Migrations Applied to `schoolos_v2_test`:**
    - `20261114075000_add_wallet_payment_channel`: Adds `WALLET` to `FinPaymentChannel` enum.
    - `20261114080000_finance_stage2d6_family_wallets`: Creates tables `fin_family_wallets`, `fin_wallet_transactions`, enums, check constraints, indexes, and triggers.
+   - `20261114090000_finance_stage2d6_wallet_funded_payment_conservation`: Adds `walletFundedAmount` column to `fin_payments`, backfills existing allocations, and establishes database-enforced 5-term payment conservation (`chk_fin_payment_amounts` and `chk_fin_payment_unconfirmed_zero_allocation`).
 
 3. **Subledger GL Control 7 Audit Verification:**
    - `CTRL_07_FAMILY_WALLET_LIABILITY`: Compares sum of active family wallet balances (`subledgerValue: 20000`) to net credit balance of Account `2050` (`glBalance: 20000`).
@@ -5236,14 +5246,14 @@ During the audit, 4 specific defects were identified and resolved:
    - **Subledger Audit Overall Status:** `ALL_CONTROLS_VERIFIED` (all 7 financial controls matched with zero discrepancies).
 
 4. **Automated Verification Scorecard:**
-   - Database Integrity Tests (`packages/database/test/finance-stage2d6.wallets.integrity.test.js`): **12 / 12 PASS (100%)**
-   - API Integration Tests (`apps/api/test/finance-stage2d6.wallets.test.js`): **21 / 21 PASS (100%)**
+   - Database Integrity Tests (`packages/database/test/finance-stage2d6.wallets.integrity.test.js`): **14 / 14 PASS (100%)**
+   - API Integration Tests (`apps/api/test/finance-stage2d6.wallets.test.js`): **22 / 22 PASS (100%)**
    - Frontend Unit Tests (`apps/web/test/finance-wallets.frontend.test.mjs`): **10 / 10 PASS (100%)**
    - Headless Chrome CDP Acceptance (`scripts/execute-finance-stage2d6-browser-acceptance.js`): **5 / 5 PASS (100%)**
    - Full Database Regression (`packages/database/test/*.test.js`): **17 test suites, 100% PASS**
-   - Full Finance API Regression: **149 / 149 PASS (100%)**
+   - Full Finance API Regression: **150 / 150 PASS (100%)**
    - Full Finance Frontend Regression: **56 / 56 PASS (100%)**
-   - Grand Total Unique Finance Tests: **252 / 252 PASS (100%)**
+   - Grand Total Unique Finance Tests: **255 / 255 PASS (100%)**
 
 5. **Browser Acceptance Screenshot Artifacts:**
    - `TC_FIN_STAGE2D6_01_wallets_workspace_dark.png`: Family Wallets workspace with summary statistics, gold balance `#D2AD36`, and wallet card.

@@ -487,9 +487,24 @@ export class RefundsService {
           },
         });
 
-        // GL Entry: Debit Unapplied Payments Clearing (2020), Credit Bank/Cash (1010/1020)
-        debitAccountId = acctUnapplied.id;
-        journalDescription = `Disbursement of unapplied credit refund ${refund.refundNumber} for payment ${payment.paymentNumber}`;
+        // GL Entry: Debit Unapplied Payments Clearing (2020) or Family Wallet Stored-Value Liability (2050)
+        if (payment.channel === FinPaymentChannel.WALLET) {
+          let acctWallet = coaMap.get("2050") || undefined;
+          if (!acctWallet) {
+            const found = await tx.finAccount.findFirst({
+              where: { tenantId: auth.tenantId, schoolId: auth.schoolId, code: "2050" },
+            });
+            if (found) acctWallet = found;
+          }
+          if (!acctWallet) {
+            throw new BadRequestException("Family Wallet Liability account 2050 not configured for school.");
+          }
+          debitAccountId = acctWallet.id;
+          journalDescription = `Disbursement of wallet stored-value refund ${refund.refundNumber} for payment ${payment.paymentNumber}`;
+        } else {
+          debitAccountId = acctUnapplied.id;
+          journalDescription = `Disbursement of unapplied credit refund ${refund.refundNumber} for payment ${payment.paymentNumber}`;
+        }
       }
 
       // 6. Post Balanced Double-Entry General Ledger Journal Entry

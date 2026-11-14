@@ -95,6 +95,18 @@ test('Finance Stage 2 Phase 2D.6 — Family Wallets Database Integrity & Safegua
     },
   });
 
+  const bankAccount = await prisma.finAccount.create({
+    data: {
+      tenantId: tenant.id,
+      schoolId: school.id,
+      code: '1010',
+      name: 'School Operating Bank Account',
+      category: 'ASSET',
+      normalBalance: 'DEBIT',
+      isSystem: true,
+    },
+  });
+
   // Test 1: Create active family wallet
   await t.test('TC_FIN_STAGE2D6_DB_01: Create active family wallet with default 0 balance', async () => {
     const wallet = await prisma.finFamilyWallet.create({
@@ -408,6 +420,120 @@ test('Finance Stage 2 Phase 2D.6 — Family Wallets Database Integrity & Safegua
     const wardIds = studentGuardians.map((sg) => sg.studentId);
     assert.ok(wardIds.includes(student.id));
     assert.ok(wardIds.includes(ward2.id));
+  });
+
+  // Test 13: Payment Conservation Check Constraint (chk_fin_payment_amounts)
+  await t.test('TC_FIN_STAGE2D6_DB_13: Check constraint chk_fin_payment_amounts enforces 5-term payment conservation with walletFundedAmount', async () => {
+    // 13a. Valid payment satisfying conservation formula
+    const paymentValid = await prisma.finPayment.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school.id,
+        studentId: student.id,
+        paymentNumber: `PMT-CONS-${suffix}-01`,
+        channel: FinPaymentChannel.BANK_TRANSFER,
+        settlementStatus: 'CONFIRMED',
+        verificationMethod: 'GATEWAY_SETTLED',
+        amount: 100000.0,
+        allocatedAmount: 40000.0,
+        unallocatedAmount: 30000.0,
+        refundedAmount: 10000.0,
+        walletFundedAmount: 20000.0,
+        currency: 'NGN',
+        payerName: 'Parent Conserve',
+        paymentDate: new Date(),
+        receivedById: bursarUser.id,
+        depositedAccountId: bankAccount.id,
+      },
+    });
+    assert.ok(paymentValid.id);
+    assert.strictEqual(Number(paymentValid.walletFundedAmount), 20000.0);
+
+    // 13b. Reject when sum of parts does not equal total amount (arithmetic mismatch)
+    await assert.rejects(
+      async () => {
+        await prisma.finPayment.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            studentId: student.id,
+            paymentNumber: `PMT-CONS-${suffix}-02`,
+            channel: FinPaymentChannel.BANK_TRANSFER,
+            settlementStatus: 'CONFIRMED',
+            verificationMethod: 'GATEWAY_SETTLED',
+            amount: 100000.0,
+            allocatedAmount: 40000.0,
+            unallocatedAmount: 30000.0,
+            refundedAmount: 10000.0,
+            walletFundedAmount: 25000.0, // Sum = 105,000 != 100,000!
+            currency: 'NGN',
+            payerName: 'Parent Conserve',
+            paymentDate: new Date(),
+            receivedById: bursarUser.id,
+            depositedAccountId: bankAccount.id,
+          },
+        });
+      },
+      /chk_fin_payment_amounts|check constraint/i
+    );
+
+    // 13c. Reject negative walletFundedAmount
+    await assert.rejects(
+      async () => {
+        await prisma.finPayment.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            studentId: student.id,
+            paymentNumber: `PMT-CONS-${suffix}-03`,
+            channel: FinPaymentChannel.BANK_TRANSFER,
+            settlementStatus: 'CONFIRMED',
+            verificationMethod: 'GATEWAY_SETTLED',
+            amount: 100000.0,
+            allocatedAmount: 80000.0,
+            unallocatedAmount: 30000.0,
+            refundedAmount: 0.0,
+            walletFundedAmount: -10000.0, // Negative!
+            currency: 'NGN',
+            payerName: 'Parent Conserve',
+            paymentDate: new Date(),
+            receivedById: bursarUser.id,
+            depositedAccountId: bankAccount.id,
+          },
+        });
+      },
+      /chk_fin_payment_amounts|check constraint/i
+    );
+  });
+
+  // Test 14: Unconfirmed Payment Zero Allocation & Zero Wallet Funding Guard (chk_fin_payment_unconfirmed_zero_allocation)
+  await t.test('TC_FIN_STAGE2D6_DB_14: Check constraint blocks unconfirmed payment from having walletFundedAmount > 0', async () => {
+    await assert.rejects(
+      async () => {
+        await prisma.finPayment.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            studentId: student.id,
+            paymentNumber: `PMT-CONS-${suffix}-04`,
+            channel: FinPaymentChannel.BANK_TRANSFER,
+            settlementStatus: 'INITIATED', // UNCONFIRMED!
+            verificationMethod: 'GATEWAY_SETTLED',
+            amount: 50000.0,
+            allocatedAmount: 0.0,
+            unallocatedAmount: 30000.0,
+            refundedAmount: 0.0,
+            walletFundedAmount: 20000.0, // Cannot have wallet funding while INITIATED!
+            currency: 'NGN',
+            payerName: 'Parent Conserve',
+            paymentDate: new Date(),
+            receivedById: bursarUser.id,
+            depositedAccountId: bankAccount.id,
+          },
+        });
+      },
+      /chk_fin_payment_unconfirmed_zero_allocation|check constraint/i
+    );
   });
 
   await prisma.$disconnect();

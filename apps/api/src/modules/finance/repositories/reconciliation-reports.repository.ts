@@ -385,6 +385,7 @@ export class ReconciliationReportsRepository {
         allocatedAmount: true,
         unallocatedAmount: true,
         refundedAmount: true,
+        walletFundedAmount: true,
         allocations: {
           select: {
             id: true,

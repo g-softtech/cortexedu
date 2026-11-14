@@ -134,11 +134,14 @@ sequenceDiagram
    - **Debit:** `2020` Unapplied Payments Clearing — ₦25,000.00
    - **Credit:** `2050` Family Wallet Stored-Value Liability — ₦25,000.00
    - *Source Type:* `WALLET_TRANSACTION`
-   - *Invariants Enforced:*
-     - Payment must be in `CONFIRMED` status (`INITIATED`, `PENDING_CLEARANCE`, `FAILED`, `CANCELLED` rejected).
-     - Prior cumulative funding is subtracted from `unallocatedAmount`; partial funding is tracked safely.
-     - Exhausted or already-allocated payments (`unallocatedAmount <= 0`) are rejected (HTTP 400).
-     - Subledger audit Control 2 reconciles unallocated subledger balances net of wallet top-ups against Account 2020 with $0.00 variance.
+   - *Subledger Conservation at Source of Truth:*
+     - Funds transferred from unapplied payments directly mutate `fin_payments`: `unallocatedAmount` is decremented and `walletFundedAmount` is incremented.
+     - Protected by exclusive row locks (`SELECT ... FOR UPDATE`) on `fin_payments` within the database transaction, preventing concurrent double-funding race conditions.
+     - Strictly enforced by PostgreSQL database check constraint `chk_fin_payment_amounts`:
+       $$\text{amount} = \text{allocatedAmount} + \text{unallocatedAmount} + \text{refundedAmount} + \text{walletFundedAmount}$$
+     - Guarded by check constraint `chk_fin_payment_unconfirmed_zero_allocation` enforcing `walletFundedAmount = 0` whenever payment is not `CONFIRMED`.
+     - Subledger audit Control 2 (`CTRL_02_UNAPPLIED_CLEARING`) directly sums `p.unallocatedAmount` across confirmed payments and reconciles with GL Account 2020 with $0.00 variance without post-hoc report adjustments.
+     - Subledger audit Control 3 (`CTRL_03_FUND_CONSERVATION`) validates 100% mathematical conservation across all 5 terms for every payment record.
 
 4. **Invoice Settlement via Wallet:**
    - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦60,000.00
@@ -163,11 +166,19 @@ sequenceDiagram
    - **Debit:** `1200` Accounts Receivable (reopens invoice receivable balance) — ₦15,000.00
    - **Credit:** `2050` Family Wallet Stored-Value Liability (restores wallet balance) — ₦15,000.00
    - *Source Type:* `REFUND`
+   - *Wallet Mutation:* Creates `CREDIT_INVOICE_REFUND` wallet transaction and increments wallet balance.
 
-8. **External Refund of Wallet Payment:**
-   - **Debit:** `1200` Accounts Receivable — ₦15,000.00
-   - **Credit:** `1010` School Operating Bank Account — ₦15,000.00
+8. **External Refund of Wallet-Funded Invoice Payment (Disbursed via Bank/Cash):**
+   - **Debit:** `1200` Accounts Receivable (reopens invoice receivable balance or clears credit note) — ₦15,000.00
+   - **Credit:** `1010` School Operating Bank Account (or `1020` Cash-in-Hand) — ₦15,000.00
    - *Source Type:* `REFUND`
+   - *Economic Reality:* Liquid cash leaves the school. The wallet balance and Account 2050 Stored-Value Liability remain untouched because the original wallet spend is not credited back to the stored-value pool.
+
+9. **External Refund of Unapplied Wallet-Channel Payment (Disbursed via Bank/Cash):**
+   - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦8,000.00
+   - **Credit:** `1010` School Operating Bank Account (or `1020` Cash-in-Hand) — ₦8,000.00
+   - *Source Type:* `REFUND`
+   - *Economic Reality:* When unallocated funds originating from a wallet are refunded to an external bank account, Account 2050 (Family Wallet Stored-Value Liability) is debited directly—NOT Account 2020 (Unapplied Payments Clearing)—ensuring stored-value liability is cleanly retired alongside the outflow of liquid assets.
 
 ---
 

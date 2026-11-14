@@ -218,33 +218,34 @@ export class WalletsService {
       let linkedPayment: any = null;
 
       if (dto.paymentId) {
-        linkedPayment = await tx.finPayment.findUnique({
-          where: { id: dto.paymentId },
-        });
-        if (!linkedPayment || linkedPayment.tenantId !== auth.tenantId || linkedPayment.schoolId !== auth.schoolId) {
+        // Acquire Row Lock on Linked Payment
+        const [paymentRow] = await tx.$queryRaw<Array<{
+          id: string;
+          tenantId: string;
+          schoolId: string;
+          paymentNumber: string;
+          settlementStatus: FinPaymentSettlementStatus;
+          unallocatedAmount: string;
+          walletFundedAmount: string;
+        }>>`
+          SELECT id, "tenantId", "schoolId", "paymentNumber", "settlementStatus", "unallocatedAmount", "walletFundedAmount"
+          FROM "fin_payments"
+          WHERE id = ${dto.paymentId}
+          FOR UPDATE;
+        `;
+        if (!paymentRow || paymentRow.tenantId !== auth.tenantId || paymentRow.schoolId !== auth.schoolId) {
           throw new NotFoundException("Linked funding payment not found.");
         }
-        if (linkedPayment.settlementStatus !== FinPaymentSettlementStatus.CONFIRMED) {
+        if (paymentRow.settlementStatus !== FinPaymentSettlementStatus.CONFIRMED) {
           throw new BadRequestException(
-            `Cannot fund wallet from payment with settlement status ${linkedPayment.settlementStatus}. Only CONFIRMED payments can fund a wallet.`
+            `Cannot fund wallet from payment with settlement status ${paymentRow.settlementStatus}. Only CONFIRMED payments can fund a wallet.`
           );
         }
 
-        // Calculate prior wallet funding from this payment
-        const priorFundings = await tx.finWalletTransaction.aggregate({
-          where: {
-            schoolId: auth.schoolId,
-            paymentId: dto.paymentId,
-            type: FinWalletTransactionType.CREDIT_TOPUP,
-          },
-          _sum: { amount: true },
-        });
-        const priorFundedAmount = Number(priorFundings._sum.amount || 0);
-        const availableUnapplied = Number(linkedPayment.unallocatedAmount) - priorFundedAmount;
-
+        const availableUnapplied = Number(paymentRow.unallocatedAmount);
         if (availableUnapplied <= 0) {
           throw new BadRequestException(
-            `Payment ${linkedPayment.paymentNumber} has already been fully used to fund a wallet or has no remaining unapplied balance. Duplicate funding is rejected.`
+            `Payment ${paymentRow.paymentNumber} has already been fully used to fund a wallet or has no remaining unapplied balance. Duplicate funding is rejected.`
           );
         }
 
@@ -253,6 +254,20 @@ export class WalletsService {
             `Top-up amount (₦${amount.toLocaleString()}) exceeds payment available unapplied balance (₦${availableUnapplied.toLocaleString()}).`
           );
         }
+
+        // Direct Subledger Update: transfer from unallocatedAmount into walletFundedAmount
+        const newUnallocated = Number((availableUnapplied - amount).toFixed(2));
+        const newWalletFunded = Number((Number(paymentRow.walletFundedAmount || 0) + amount).toFixed(2));
+
+        await tx.finPayment.update({
+          where: { id: paymentRow.id },
+          data: {
+            unallocatedAmount: newUnallocated,
+            walletFundedAmount: newWalletFunded,
+          },
+        });
+
+        linkedPayment = paymentRow;
 
         // Account 2020: Unapplied Payments Clearing
         // The original receipt was already recognized when payment was confirmed (Dr 1010/1020, Cr 2020).

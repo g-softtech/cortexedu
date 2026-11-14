@@ -2508,6 +2508,7 @@ model FinPayment {
   allocatedAmount      Decimal                         @default(0) @db.Decimal(12, 2)
   unallocatedAmount    Decimal                         @default(0) @db.Decimal(12, 2)
   refundedAmount       Decimal                         @default(0) @db.Decimal(12, 2)
+  walletFundedAmount   Decimal                         @default(0) @db.Decimal(12, 2)
   currency             String                          @default("NGN")
   depositedAccountId   String
   journalEntryId       String?

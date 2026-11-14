@@ -35,7 +35,7 @@ Phase 2D.6 implements a true stored-value financial subsystem for family/guardia
 
 ## 2. DATABASE MIGRATIONS (ORDERED & PREREQUISITE-CHECKED)
 
-Two sequential PostgreSQL migrations must be applied to the target database in order:
+Three sequential PostgreSQL migrations must be applied to the target database in order:
 
 ### Migration 1: `20261114075000_add_wallet_payment_channel`
 - **Purpose:** Adds `'WALLET'` to PostgreSQL enum `FinPaymentChannel`.
@@ -55,6 +55,16 @@ Two sequential PostgreSQL migrations must be applied to the target database in o
 - **Triggers:**
   - `trg_fin_wallet_transaction_guard` on `fin_wallet_transactions` (BEFORE UPDATE OR DELETE)
   - `trg_fin_wallet_lifecycle_guard` on `fin_family_wallets` (BEFORE UPDATE OR DELETE)
+
+### Migration 3: `20261114090000_finance_stage2d6_wallet_funded_payment_conservation`
+- **Purpose:** Adds `walletFundedAmount` to `fin_payments`, backfills existing wallet-funded payment allocations, and establishes database-enforced 5-term payment conservation.
+- **SQL File:** `packages/database/prisma/migrations/20261114090000_finance_stage2d6_wallet_funded_payment_conservation/migration.sql`
+- **Key Schema & Integrity Changes:**
+  - Adds column: `fin_payments.walletFundedAmount DECIMAL(12,2) DEFAULT 0 NOT NULL`
+  - Re-establishes check constraint `chk_fin_payment_amounts`:
+    $$\text{amount} > 0 \land \text{allocatedAmount} \ge 0 \land \text{unallocatedAmount} \ge 0 \land \text{refundedAmount} \ge 0 \land \text{walletFundedAmount} \ge 0 \land \text{allocatedAmount} + \text{unallocatedAmount} + \text{refundedAmount} + \text{walletFundedAmount} = \text{amount}$$
+  - Re-establishes check constraint `chk_fin_payment_unconfirmed_zero_allocation`:
+    Non-CONFIRMED payments must have `allocatedAmount = 0` and `walletFundedAmount = 0`.
 
 ---
 

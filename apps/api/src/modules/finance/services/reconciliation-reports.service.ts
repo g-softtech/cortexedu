@@ -619,32 +619,8 @@ export class ReconciliationReportsService {
     const confirmedPayments = payments.filter(
       (p: any) => p.settlementStatus === FinPaymentSettlementStatus.CONFIRMED
     );
-
-    // Sum of wallet top-ups that were funded from confirmed payments (which debited Account 2020)
-    const walletTopupsFromPayments = await db.finWalletTransaction.findMany({
-      where: {
-        tenantId: auth.tenantId,
-        schoolId: auth.schoolId,
-        type: FinWalletTransactionType.CREDIT_TOPUP,
-        paymentId: { not: null },
-      },
-      select: { paymentId: true, amount: true },
-    });
-    const walletFundedByPaymentMap = new Map<string, number>();
-    for (const wtx of walletTopupsFromPayments) {
-      if (wtx.paymentId) {
-        walletFundedByPaymentMap.set(
-          wtx.paymentId,
-          (walletFundedByPaymentMap.get(wtx.paymentId) || 0) + Number(wtx.amount)
-        );
-      }
-    }
-
     const subledgerUnallocatedBalance = confirmedPayments.reduce(
-      (acc: number, p: any) => {
-        const walletFunded = walletFundedByPaymentMap.get(p.id) || 0;
-        return acc + Math.max(0, Number(p.unallocatedAmount) - walletFunded);
-      },
+      (acc: number, p: any) => acc + Number(p.unallocatedAmount),
       0
     );
 
@@ -660,7 +636,8 @@ export class ReconciliationReportsService {
       const alloc = Number(p.allocatedAmount);
       const unalloc = Number(p.unallocatedAmount);
       const ref = Number(p.refundedAmount);
-      const sum = Number((alloc + unalloc + ref).toFixed(2));
+      const walletFunded = Number((p as any).walletFundedAmount || 0);
+      const sum = Number((alloc + unalloc + ref + walletFunded).toFixed(2));
 
       if (Math.abs(amt - sum) > 0.01) {
         conservationViolations += 1;
@@ -756,7 +733,7 @@ export class ReconciliationReportsService {
           violationCount: conservationViolations,
           violatingReferences: conservationViolationsList,
           status: conservationViolations === 0 ? "MATCHED" : "DISCREPANCY_DETECTED",
-          description: "Verifies amount = allocatedAmount + unallocatedAmount + refundedAmount for 100% of payments.",
+          description: "Verifies amount = allocatedAmount + unallocatedAmount + refundedAmount + walletFundedAmount for 100% of payments.",
         },
         {
           id: "CTRL_04_TRIAL_BALANCE",

@@ -5126,14 +5126,35 @@ During the audit, 4 specific defects were identified and resolved:
    - `TC_FIN_STAGE2D5_04_subledger_gl_audit_scorecard.png`: Subledger GL audit scorecard rendering all 6 automated controls verified with zero discrepancies.
    - `TC_FIN_STAGE2D5_05_teacher_role_lockout.png`: Security access lockout screen preventing teacher role from accessing financial reconciliation workspaces.
 
-4. **Production Package Builds:**
+4. **Acceptance Closure Workflow & Accounting-Safety Verification (`scripts/verify-phase2d5-acceptance-closure.js`):** **100% PASS**
+   - Live reconciliation of eligible payment with statement reference (`STMT-GTB-2026-11-...`) and persistence of audit timestamp and auditor ID.
+   - Verification that payment amounts, allocated amounts, unallocated amounts, refunded amounts, invoice balances, and GL journals remain 100% unchanged.
+   - Discrepancy flagging with mandatory notes rejected when empty, accepted when explained, and cleanly resolved back to `RECONCILED`.
+   - Unreconcile workflow clears audit metadata and restores `UNRECONCILED` status with invariant balances.
+   - Unconfirmed payment guard strictly blocks reconciliation of `PENDING_CLEARANCE` payments.
+   - Atomic batch reconciliation updates multiple statement lines in a single operation.
+   - Batch partial failure testing verifies that unconfirmed and foreign records are safely ignored and only eligible confirmed payments are updated.
+   - Idempotent handling of repeated reconciliation calls verified.
+   - Closure Screenshot Artifacts:
+     - `TC_FIN_STAGE2D5_CLOSURE_01_reconciled_persisted.png`
+     - `TC_FIN_STAGE2D5_CLOSURE_02_discrepancy_resolved.png`
+     - `TC_FIN_STAGE2D5_CLOSURE_03_batch_reconciled.png`
+
+5. **Production Promotion Guide & Operational Readiness:**
+   - Dedicated Guide: [`docs/FINANCE_STAGE_2D5_PRODUCTION_PROMOTION_GUIDE.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/FINANCE_STAGE_2D5_PRODUCTION_PROMOTION_GUIDE.md)
+   - Schema Migrations Introduced: **0 (ZERO)**. All 32 existing migrations verified intact.
+   - Rollback Risk: Zero schema risk (code binary reversion only).
+   - Reference Data: Complete Chart of Accounts and active accounting periods documented.
+   - Post-deployment checklist and operational constraints fully detailed. Production deployment remains strictly unauthorized.
+
+6. **Production Package Builds:**
    - `@schoolos/database`: Built cleanly (`tsc -b`, Exit 0).
    - `@schoolos/api`: Built cleanly (`tsc`, Exit 0).
    - `@schoolos/web`: Built cleanly (`next build`, Exit 0, 27/27 static routes generated).
 
-5. **Production Promotion Readiness & Forward Roadmap:**
+7. **Production Promotion Readiness & Forward Roadmap:**
    - **Readiness:** Phase 2D.5 is fully implemented, verified across database, backend API, frontend web, and Chrome browser automation. Zero regressions identified.
-   - **Next Stage:** Phase 2D.6 — Family Wallets & Pre-Paid Accounts (Controlled Stored-Value & Credit Balance Engine — Future Phase).
+   - **Next Stage:** Phase 2D.6 — Family Wallets & Pre-Paid Accounts (Controlled Stored-Value & Credit Balance Engine — Scheduled Future Phase).
    - **Environment Boundary:** Zero Git remote configured (`git remote -v` empty). No push attempted or claimed. `schoolos_v2_dev` strictly preserved. Untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact.
 
 ---

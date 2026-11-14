@@ -164,8 +164,8 @@ async function main() {
 
   // Chart of Accounts Seed
   const coaDefs = [
-    { code: '1010', name: 'Cash on Hand', category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT },
-    { code: '1020', name: 'Operating Bank Account', category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT },
+    { code: '1010', name: 'School Operating Bank Account', category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT },
+    { code: '1020', name: 'Cash-in-Hand / Cashier Till', category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT },
     { code: '1200', name: 'Accounts Receivable', category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT },
     { code: '2020', name: 'Unapplied Payments Clearing', category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT },
     { code: '2040', name: 'Refund Payable / Clearing', category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT },
@@ -418,14 +418,14 @@ async function main() {
     },
   });
 
-  // Initial GL Posting for Top-Up: DR 1020 Bank (150k), CR 2050 Wallet Liability (150k)
+  // Initial GL Posting for Top-Up: DR 1010 Bank (150k), CR 2050 Wallet Liability (150k)
   await postJournal({
     date: new Date(),
     sourceType: FinJournalSourceType.WALLET_TRANSACTION,
     sourceId: topUpTx.id,
     description: `Initial Family Wallet Deposit [${wallet.walletNumber}]`,
     lines: [
-      { accountId: coaMap['1020'].id, debit: 150000.0, credit: 0.0, description: 'Operating Bank Account' },
+      { accountId: coaMap['1010'].id, debit: 150000.0, credit: 0.0, description: 'School Operating Bank Account' },
       { accountId: coaMap['2050'].id, debit: 0.0, credit: 150000.0, description: 'Family Wallet Stored-Value Liability' },
     ],
   });

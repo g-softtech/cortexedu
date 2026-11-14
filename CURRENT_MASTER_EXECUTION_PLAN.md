@@ -5163,9 +5163,9 @@ During the audit, 4 specific defects were identified and resolved:
 
 ---
 
-#### 6. Phase 2D.6 Implementation & Verification Record (Family Wallets & Pre-Paid Stored-Value Accounts)
+#### 6. Phase 2D.6 Implementation & Financial-Integrity Verification Record (Family Wallets & Pre-Paid Stored-Value Accounts)
 
-**Implementation Status:** FULLY IMPLEMENTED, VERIFIED & PASSING (14 November 2026)  
+**Implementation Status:** FULLY IMPLEMENTED, FINANCIAL INTEGRITY AUDITED & VERIFIED (14 November 2026)  
 **Target Database:** `schoolos_v2_test` (70 tables, 34 applied migrations)  
 **Baseline Database:** `schoolos_v2_dev` (21 tables, 5 applied migrations — FROZEN & UNTOUCHED)  
 **Ports:** API `3005`, Web `3002`, Legacy `3000` (untouched)  
@@ -5174,6 +5174,31 @@ During the audit, 4 specific defects were identified and resolved:
 
 1. **Delivered Architecture & Endpoints:**
    - **Canonical Chart of Accounts Entity:** Account `2050` — `Family Wallet Stored-Value Liability` (Category: `LIABILITY`, Normal Balance: `CREDIT`). Account `2020` (`Unapplied Payments Clearing`) strictly isolated for invoice overpayment clearing.
+   - **Authoritative GL Account Mapping Enforced:**
+     - `1010` — School Operating Bank Account (Asset, Debit Normal)
+     - `1020` — Cash-in-Hand / Cashier Till (Asset, Debit Normal)
+     - `1200` — Accounts Receivable (Asset, Debit Normal)
+     - `2020` — Unapplied Payments Clearing (Liability, Credit Normal)
+     - `2040` — Refund Payable / Clearing (Liability, Credit Normal)
+     - `2050` — Family Wallet Stored-Value Liability (Liability, Credit Normal)
+   - **Double-Entry Journal Invariants:**
+     - **Cash top-up:** Debit 1020 (Cash-in-Hand / Till) / Credit 2050 (Wallet Liability).
+     - **Bank-transfer top-up:** Debit 1010 (School Operating Bank) / Credit 2050 (Wallet Liability).
+     - **Wallet-funded invoice settlement:** Debit 2050 (Wallet Liability) / Credit 1200 (Accounts Receivable).
+     - **Cash withdrawal:** Debit 2050 (Wallet Liability) / Credit 1020 (Cash-in-Hand / Till).
+     - **Bank withdrawal:** Debit 2050 (Wallet Liability) / Credit 1010 (School Operating Bank).
+     - **Wallet refund credit:** Debit 1200 (AR) / Credit 2050 (Wallet Liability).
+     - **External refund:** Debit 1200 (AR) / Credit 1010 (Operating Bank).
+   - **Funding Verification & Confirmation Safeguards:**
+     - Enforces that only `CONFIRMED` payments can fund a wallet (`settlementStatus === CONFIRMED`). Initiated, unconfirmed, or failed payments are rejected (HTTP 400).
+     - Duplicate payment funding protection: A payment already used to fund a wallet cannot be reused (HTTP 400).
+     - Duplicate callback reference protection: Duplicate transaction references for bank transfers are rejected (HTTP 400).
+     - Idempotency key uniqueness per school guarantees zero double-crediting on retries.
+   - **Refund Integration (Phase 2D.4 Engine):**
+     - Supports refunding wallet-funded payments back into the Family Wallet (`disbursementChannel === 'WALLET'`), updating wallet balance and creating immutable `CREDIT_INVOICE_REFUND` transaction.
+     - Supports external cashout refund to guardian bank (`disbursementChannel === 'BANK_TRANSFER'`) without altering wallet balance.
+     - Reversal of wallet debits: Wallet refund transaction links `reversalOfTransactionId` to the original spend transaction.
+     - Suspended wallet guard: Disbursing a refund to a wallet in `SUSPENDED` status is strictly rejected (HTTP 400).
    - **Multi-Ward Relational Resolution:** Resolves wards linked to a family wallet's guardian via verified `StudentGuardian` records within the school. Cross-student or unrelated student fee spending is blocked with `403 Forbidden`.
    - **Database Check Constraints & Triggers:**
      - `chk_fin_family_wallet_balance`: `balance >= 0`.
@@ -5188,12 +5213,13 @@ During the audit, 4 specific defects were identified and resolved:
      - `GET /api/v1/finance/wallets/:id`: Fetch specific wallet details and linked wards.
      - `GET /api/v1/finance/wallets/:id/transactions`: Paginated immutable transaction audit ledger.
      - `GET /api/v1/finance/wallets/:id/eligible-invoices`: Fetch eligible unpaid invoices across all linked wards.
-     - `POST /api/v1/finance/wallets/:id/top-up`: Deposit funds (Debit 1010/1020, Credit 2050, idempotency key).
+     - `POST /api/v1/finance/wallets/:id/top-up`: Deposit funds (Debit 1020/1010, Credit 2050, idempotency key, paymentId link).
      - `POST /api/v1/finance/wallets/:id/spend`: Settle invoice (Debit 2050, Credit 1200, Channel `WALLET`, receipt issuance).
      - `POST /api/v1/finance/wallets/:id/withdraw`: Disburse cashout (Debit 2050, Credit 1020/1010).
      - `PATCH /api/v1/finance/wallets/:id/status`: Manage lifecycle status (`ACTIVE`, `SUSPENDED`, `CLOSED`).
    - **Frontend Family Wallets Workspace (`/dashboard/finance/wallets`):**
      - Gold stored-value balance styling (`#D2AD36`).
+     - Live double-entry transparency banners in Top-Up and Withdraw modals displaying corrected 1010/1020 debit/credit breakdowns.
      - Quick action modals: Top-Up, Pay Invoice (with ward & invoice selectors), Withdraw, and Open Wallet.
      - Immutable Audit Ledger Drawer with transaction direction badges and linked invoice/receipt references.
      - Strict RBAC lockout for non-finance users (`ShieldAlert` lockout screen for `TEACHER` role).
@@ -5204,19 +5230,19 @@ During the audit, 4 specific defects were identified and resolved:
    - `20261114080000_finance_stage2d6_family_wallets`: Creates tables `fin_family_wallets`, `fin_wallet_transactions`, enums, check constraints, indexes, and triggers.
 
 3. **Subledger GL Control 7 Audit Verification:**
-   - `CTRL_07_FAMILY_WALLET_LIABILITY`: Compares sum of active family wallet balances (`subledgerValue: 10000`) to net credit balance of Account `2050` (`glBalance: 10000`).
+   - `CTRL_07_FAMILY_WALLET_LIABILITY`: Compares sum of active family wallet balances (`subledgerValue: 20000`) to net credit balance of Account `2050` (`glBalance: 20000`).
    - **Variance:** `$0.00` (Status: `MATCHED`).
    - **Subledger Audit Overall Status:** `ALL_CONTROLS_VERIFIED` (all 7 financial controls matched with zero discrepancies).
 
 4. **Automated Verification Scorecard:**
    - Database Integrity Tests (`packages/database/test/finance-stage2d6.wallets.integrity.test.js`): **12 / 12 PASS (100%)**
-   - API Integration Tests (`apps/api/test/finance-stage2d6.wallets.test.js`): **16 / 16 PASS (100%)**
+   - API Integration Tests (`apps/api/test/finance-stage2d6.wallets.test.js`): **21 / 21 PASS (100%)**
    - Frontend Unit Tests (`apps/web/test/finance-wallets.frontend.test.mjs`): **10 / 10 PASS (100%)**
    - Headless Chrome CDP Acceptance (`scripts/execute-finance-stage2d6-browser-acceptance.js`): **5 / 5 PASS (100%)**
    - Full Database Regression (`packages/database/test/*.test.js`): **17 test suites, 100% PASS**
-   - Full Finance API Regression: **144 / 144 PASS (100%)**
+   - Full Finance API Regression: **149 / 149 PASS (100%)**
    - Full Finance Frontend Regression: **56 / 56 PASS (100%)**
-   - Grand Total Unique Finance Tests: **247 / 247 PASS (100%)**
+   - Grand Total Unique Finance Tests: **252 / 252 PASS (100%)**
 
 5. **Browser Acceptance Screenshot Artifacts:**
    - `TC_FIN_STAGE2D6_01_wallets_workspace_dark.png`: Family Wallets workspace with summary statistics, gold balance `#D2AD36`, and wallet card.

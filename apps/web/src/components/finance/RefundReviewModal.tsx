@@ -386,6 +386,7 @@ export function RefundReviewModal({
                       <option value="BANK_TRANSFER">Bank Transfer (1010)</option>
                       <option value="CASH">Cash Till (1020)</option>
                       <option value="CHEQUE">Cheque (1010)</option>
+                      <option value="WALLET">Family Wallet Credit (2050)</option>
                     </select>
                   </div>
                   <div>

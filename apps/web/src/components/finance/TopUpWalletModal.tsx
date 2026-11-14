@@ -161,7 +161,7 @@ export function TopUpWalletModal({ isOpen, wallet, onClose, onSuccess }: Props) 
                 }`}
               >
                 <Landmark size={14} />
-                Bank Transfer (1020)
+                Bank Transfer (1010)
               </button>
               <button
                 type="button"
@@ -173,7 +173,7 @@ export function TopUpWalletModal({ isOpen, wallet, onClose, onSuccess }: Props) 
                 }`}
               >
                 <Banknote size={14} />
-                Cash Deposit (1010)
+                Cash Deposit (1020)
               </button>
             </div>
             <select
@@ -227,7 +227,7 @@ export function TopUpWalletModal({ isOpen, wallet, onClose, onSuccess }: Props) 
               <CheckCircle2 size={12} className="text-emerald-400" /> Automated Double-Entry GL Posting:
             </div>
             <div className="flex justify-between pl-4 font-mono text-[10px]">
-              <span>Debit: {channel === 'CASH' ? '1010 Cash on Hand' : '1020 Operating Bank Account'}</span>
+              <span>Debit: {channel === 'CASH' ? '1020 Cash on Hand' : '1010 Operating Bank Account'}</span>
               <span className="text-emerald-400">+{formatCurrency(numAmount)}</span>
             </div>
             <div className="flex justify-between pl-4 font-mono text-[10px]">

@@ -92,3 +92,4 @@ export function WalletStatusBadge({ status }: Props) {
       );
   }
 }
+

@@ -264,3 +264,4 @@ export function CreateWalletModal({ isOpen, onClose, onSuccess, schoolId }: Prop
     </div>
   );
 }
+

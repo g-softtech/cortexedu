@@ -194,3 +194,4 @@ export function WalletCard({
     </div>
   );
 }
+

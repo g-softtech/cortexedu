@@ -212,10 +212,55 @@ export class WalletsService {
         throw new BadRequestException(`Cannot top up wallet in ${wallet.status} status.`);
       }
 
-      // 4. Ensure Chart of Accounts & Open Period
+      // 4. Validate Linked Payment & Duplicate Callback Protection
+      if (dto.paymentId) {
+        const payment = await tx.finPayment.findUnique({
+          where: { id: dto.paymentId },
+        });
+        if (!payment || payment.tenantId !== auth.tenantId || payment.schoolId !== auth.schoolId) {
+          throw new NotFoundException("Linked funding payment not found.");
+        }
+        if (payment.settlementStatus !== FinPaymentSettlementStatus.CONFIRMED) {
+          throw new BadRequestException(
+            `Cannot fund wallet from payment with settlement status ${payment.settlementStatus}. Only CONFIRMED payments can fund a wallet.`
+          );
+        }
+        const existingFundingTx = await tx.finWalletTransaction.findFirst({
+          where: {
+            schoolId: auth.schoolId,
+            paymentId: dto.paymentId,
+            type: FinWalletTransactionType.CREDIT_TOPUP,
+          },
+        });
+        if (existingFundingTx) {
+          throw new BadRequestException(
+            `Payment ${payment.paymentNumber} has already been used to fund a wallet (${existingFundingTx.transactionNumber}). Duplicate funding callbacks are rejected.`
+          );
+        }
+      }
+
+      if (dto.channel !== FinPaymentChannel.CASH && dto.reference) {
+        const existingRefTx = await tx.finWalletTransaction.findFirst({
+          where: {
+            schoolId: auth.schoolId,
+            reference: dto.reference.trim(),
+            type: FinWalletTransactionType.CREDIT_TOPUP,
+          },
+        });
+        if (existingRefTx) {
+          throw new BadRequestException(
+            `Duplicate funding callback rejected. A top-up with reference "${dto.reference.trim()}" already exists (${existingRefTx.transactionNumber}).`
+          );
+        }
+      }
+
+      // 5. Ensure Chart of Accounts & Open Period
       const walletLiabilityAcct = await this.ensureWalletLiabilityAccount(auth.tenantId, auth.schoolId, tx);
 
-      const liquidCode = dto.channel === FinPaymentChannel.CASH ? "1010" : "1020";
+      // Authoritative COA:
+      // 1010 — School Operating Bank Account
+      // 1020 — Cash-in-Hand / Cashier Till
+      const liquidCode = dto.channel === FinPaymentChannel.CASH ? "1020" : "1010";
       const liquidAcct = await tx.finAccount.findFirst({
         where: { tenantId: auth.tenantId, schoolId: auth.schoolId, code: liquidCode },
       });
@@ -231,9 +276,9 @@ export class WalletsService {
         throw new BadRequestException("No active OPEN accounting period found for GL posting.");
       }
 
-      // 5. Post Balanced GL Journal Entry
-      // Cash: Debit 1010 (Cash on Hand) / Credit 2050 (Wallet Liability)
-      // Bank: Debit 1020 (Operating Bank) / Credit 2050 (Wallet Liability)
+      // 6. Post Balanced GL Journal Entry
+      // Cash top-up: Debit 1020 (Cash on Hand) / Credit 2050 (Wallet Liability)
+      // Bank top-up: Debit 1010 (School Operating Bank) / Credit 2050 (Wallet Liability)
       const entryNumber = await this.sequenceService.nextSequenceNumber(
         auth.tenantId,
         auth.schoolId,
@@ -306,6 +351,7 @@ export class WalletsService {
           balanceAfter,
           channel: dto.channel,
           reference: dto.reference || null,
+          paymentId: dto.paymentId || null,
           idempotencyKey: dto.idempotencyKey || null,
           journalEntryId: journalEntry.id,
           notes: dto.notes || null,
@@ -668,7 +714,10 @@ export class WalletsService {
       }
 
       const walletLiabilityAcct = await this.ensureWalletLiabilityAccount(auth.tenantId, auth.schoolId, tx);
-      const liquidCode = dto.channel === FinPaymentChannel.CASH ? "1010" : "1020";
+      // Authoritative COA:
+      // 1010 — School Operating Bank Account
+      // 1020 — Cash-in-Hand / Cashier Till
+      const liquidCode = dto.channel === FinPaymentChannel.CASH ? "1020" : "1010";
       const liquidAcct = await tx.finAccount.findFirst({
         where: { tenantId: auth.tenantId, schoolId: auth.schoolId, code: liquidCode },
       });
@@ -684,7 +733,9 @@ export class WalletsService {
         throw new BadRequestException("No active OPEN accounting period found for GL posting.");
       }
 
-      // Post Balanced GL: Debit 2050 (Wallet Liability) / Credit 1010 or 1020 (Liquid Asset)
+      // Post Balanced GL:
+      // Cash withdrawal: Debit 2050 (Wallet Liability) / Credit 1020 (Cash-in-Hand / Till)
+      // Bank withdrawal: Debit 2050 (Wallet Liability) / Credit 1010 (School Operating Bank)
       const entryNumber = await this.sequenceService.nextSequenceNumber(
         auth.tenantId,
         auth.schoolId,
@@ -755,6 +806,7 @@ export class WalletsService {
           balanceAfter,
           channel: dto.channel,
           reference: dto.reference || null,
+          paymentId: dto.paymentId || null,
           idempotencyKey: dto.idempotencyKey || null,
           journalEntryId: journalEntry.id,
           notes: dto.notes || `Withdrawn by parent`,

@@ -11,6 +11,11 @@ import {
   FinRefundStatus,
   FinInvoiceStatus,
   FinJournalSourceType,
+  FinWalletStatus,
+  FinWalletTransactionType,
+  FinWalletTransactionDirection,
+  FinWalletTransactionStatus,
+  FinPaymentChannel,
 } from "@schoolos/database";
 import { GeneralLedgerService } from "./general-ledger.service.js";
 import { SequenceService } from "./sequence.service.js";
@@ -313,9 +318,64 @@ export class RefundsService {
         );
       }
 
-      // Disbursement asset: Cash account 1020 if CASH, else Bank account 1010
-      const disbursementAssetAccount =
-        dto.disbursementChannel === "CASH" ? acctCash : acctBank;
+      // Disbursement credit account:
+      // - If WALLET: Account 2050 (Family Wallet Stored-Value Liability)
+      // - If CASH: Account 1020 (Cash-in-Hand / Cashier Till)
+      // - If BANK_TRANSFER / CHEQUE: Account 1010 (School Operating Bank Account)
+      let disbursementCreditAccount: any;
+      let targetWallet: any = null;
+      let originalWalletTx: any = null;
+
+      if (dto.disbursementChannel === "WALLET") {
+        let acctWallet = coaMap.get("2050") || undefined;
+        if (!acctWallet) {
+          const found = await tx.finAccount.findFirst({
+            where: { tenantId: auth.tenantId, schoolId: auth.schoolId, code: "2050" },
+          });
+          if (found) acctWallet = found;
+        }
+        if (!acctWallet) {
+          throw new BadRequestException("Family Wallet Liability account 2050 not configured for school.");
+        }
+        disbursementCreditAccount = acctWallet;
+
+        // Resolve target wallet: check if payment has an associated wallet spend transaction
+        originalWalletTx = await tx.finWalletTransaction.findFirst({
+          where: { paymentId: payment.id, type: FinWalletTransactionType.DEBIT_INVOICE_PAYMENT },
+        });
+
+        let targetWalletId = originalWalletTx?.walletId;
+        if (!targetWalletId && payment.studentId) {
+          const studentGuardian = await tx.studentGuardian.findFirst({
+            where: { studentId: payment.studentId },
+          });
+          if (studentGuardian) {
+            const familyWallet = await tx.finFamilyWallet.findFirst({
+              where: { tenantId: auth.tenantId, schoolId: auth.schoolId, guardianId: studentGuardian.guardianId },
+            });
+            targetWalletId = familyWallet?.id;
+          }
+        }
+
+        if (!targetWalletId) {
+          throw new BadRequestException("No eligible family wallet found for wallet refund credit.");
+        }
+
+        const [lockedWallet] = await tx.$queryRaw<Array<{ id: string; status: FinWalletStatus; balance: string }>>`
+          SELECT id, status, balance FROM "fin_family_wallets"
+          WHERE id = ${targetWalletId} AND "tenantId" = ${auth.tenantId} AND "schoolId" = ${auth.schoolId}
+          FOR UPDATE;
+        `;
+        if (!lockedWallet) {
+          throw new NotFoundException("Family wallet not found for refund credit.");
+        }
+        if (lockedWallet.status !== FinWalletStatus.ACTIVE) {
+          throw new BadRequestException(`Cannot credit refund to wallet in ${lockedWallet.status} status.`);
+        }
+        targetWallet = lockedWallet;
+      } else {
+        disbursementCreditAccount = dto.disbursementChannel === "CASH" ? acctCash : acctBank;
+      }
 
       // 4. Resolve Active Accounting Period
       const now = new Date();
@@ -468,7 +528,7 @@ export class RefundsService {
               {
                 tenantId: auth.tenantId,
                 schoolId: auth.schoolId,
-                accountId: disbursementAssetAccount.id,
+                accountId: disbursementCreditAccount.id,
                 debit: 0.0,
                 credit: refundAmount,
                 description: `Refund disbursement credit line (${dto.disbursementChannel})`,
@@ -478,7 +538,52 @@ export class RefundsService {
         },
       });
 
-      // 7. Update Refund Record to DISBURSED
+      // 7. If disbursing to Family Wallet: update wallet balance & record immutable credit transaction
+      if (targetWallet) {
+        const balBefore = Number(targetWallet.balance);
+        const balAfter = Number((balBefore + refundAmount).toFixed(2));
+
+        await tx.finFamilyWallet.update({
+          where: { id: targetWallet.id },
+          data: { balance: balAfter },
+        });
+
+        const transactionNumber = await this.sequenceService.nextSequenceNumber(
+          auth.tenantId,
+          auth.schoolId,
+          "WTX",
+          currentYear,
+          tx
+        );
+
+        await tx.finWalletTransaction.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            walletId: targetWallet.id,
+            transactionNumber,
+            type: FinWalletTransactionType.CREDIT_INVOICE_REFUND,
+            direction: FinWalletTransactionDirection.CREDIT,
+            status: FinWalletTransactionStatus.COMPLETED,
+            amount: refundAmount,
+            balanceBefore: balBefore,
+            balanceAfter: balAfter,
+            channel: FinPaymentChannel.WALLET,
+            reference: refund.refundNumber,
+            refundId: refund.id,
+            paymentId: payment.id,
+            invoiceId: refund.invoiceId || null,
+            studentId: payment.studentId || null,
+            journalEntryId: journalEntry.id,
+            reversalOfTransactionId: originalWalletTx?.id || null,
+            notes: `Refund credited back to wallet [Refund: ${refund.refundNumber}]`,
+            initiatedById: userId,
+            verifiedById: userId,
+          },
+        });
+      }
+
+      // 8. Update Refund Record to DISBURSED
       return tx.finRefund.update({
         where: { id: refund.id },
         data: {

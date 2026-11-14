@@ -88,8 +88,8 @@ Every balance mutation generates an immutable `FinWalletTransaction` record:
 All wallet operations post balanced double-entry journal entries to the SchoolOS General Ledger via `GeneralLedgerService`.
 
 #### Canonical Chart of Accounts Mapping:
-- **`1010`**: Cash on Hand (Asset, Debit Normal)
-- **`1020`**: Operating Bank Account (Asset, Debit Normal)
+- **`1010`**: **School Operating Bank Account** (Asset, Debit Normal)
+- **`1020`**: **Cash-in-Hand / Cashier Till** (Asset, Debit Normal)
 - **`1200`**: Accounts Receivable (Asset, Debit Normal)
 - **`2020`**: Unapplied Payments Clearing (Liability, Credit Normal — Overpayments only, NOT wallets)
 - **`2040`**: Refund Payable/Clearing (Liability, Credit Normal)
@@ -100,12 +100,12 @@ sequenceDiagram
     autonumber
     actor Guardian as Guardian / Bursar
     participant Wallet as Family Wallet (2050)
-    participant Bank as Cash/Bank Asset (1010/1020)
+    participant Bank as School Bank / Cashier Till (1010/1020)
     participant AR as Accounts Receivable (1200)
 
-    Note over Guardian, Bank: Workflow 1: Wallet Top-Up (₦100,000)
-    Guardian->>Bank: Funds deposited externally
-    Bank->>Wallet: Debit 1010/1020 ₦100,000 | Credit 2050 ₦100,000
+    Note over Guardian, Bank: Workflow 1: Wallet Top-Up (₦100,000 via Bank)
+    Guardian->>Bank: Funds deposited to School Operating Bank
+    Bank->>Wallet: Debit 1010 ₦100,000 | Credit 2050 ₦100,000
     Note right of Wallet: Wallet balance = +₦100,000
 
     Note over Guardian, AR: Workflow 2: Settle Student Invoice (₦60,000)
@@ -116,17 +116,17 @@ sequenceDiagram
 
 #### Journal Entries by Operation:
 
-1. **Top-Up Confirmed (Cash):**
-   - **Debit:** `1010` Cash on Hand — ₦100,000.00
-   - **Credit:** `2050` Family Wallet Stored-Value Liability — ₦100,000.00
+1. **Top-Up Confirmed (Cash Deposit):**
+   - **Debit:** `1020` Cash-in-Hand / Cashier Till — ₦80,000.00
+   - **Credit:** `2050` Family Wallet Stored-Value Liability — ₦80,000.00
    - *Source Type:* `WALLET_TRANSACTION`
 
 2. **Top-Up Confirmed (Bank Transfer / Online Gateway):**
-   - **Debit:** `1020` Operating Bank Account — ₦100,000.00
+   - **Debit:** `1010` School Operating Bank Account — ₦100,000.00
    - **Credit:** `2050` Family Wallet Stored-Value Liability — ₦100,000.00
    - *Source Type:* `WALLET_TRANSACTION`
 
-3. **Invoice Payment via Wallet:**
+3. **Invoice Settlement via Wallet:**
    - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦60,000.00
    - **Credit:** `1200` Accounts Receivable — ₦60,000.00
    - *Sub-ledger:*
@@ -135,19 +135,25 @@ sequenceDiagram
      - Invoice `paidAmount` increases by ₦60,000.00, `balanceRemaining` decreases by ₦60,000.00.
      - An official `FinPaymentReceipt` is issued.
 
-4. **Wallet Withdrawal (Cashout to Parent):**
-   - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦20,000.00
-   - **Credit:** `1020` Operating Bank Account — ₦20,000.00
+4. **Cash Withdrawal (Cash Payout at Till):**
+   - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦10,000.00
+   - **Credit:** `1020` Cash-in-Hand / Cashier Till — ₦10,000.00
    - *Source Type:* `WALLET_TRANSACTION`
 
-5. **Invoice Refund Credited to Wallet:**
-   - **Debit:** `1200` Accounts Receivable (reopens invoice receivable balance) — ₦20,000.00
-   - **Credit:** `2050` Family Wallet Stored-Value Liability (restores wallet balance) — ₦20,000.00
+5. **Bank Withdrawal (Electronic Payout to Guardian Bank):**
+   - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦30,000.00
+   - **Credit:** `1010` School Operating Bank Account — ₦30,000.00
+   - *Source Type:* `WALLET_TRANSACTION`
+
+6. **Invoice Refund Credited to Wallet:**
+   - **Debit:** `1200` Accounts Receivable (reopens invoice receivable balance) — ₦15,000.00
+   - **Credit:** `2050` Family Wallet Stored-Value Liability (restores wallet balance) — ₦15,000.00
    - *Source Type:* `REFUND`
 
-6. **Compensating Reversal of Erroneous Top-Up:**
-   - **Debit:** `2050` Family Wallet Stored-Value Liability — ₦10,000.00
-   - **Credit:** `1020` Operating Bank Account — ₦10,000.00
+7. **External Refund of Wallet Payment:**
+   - **Debit:** `1200` Accounts Receivable — ₦15,000.00
+   - **Credit:** `1010` School Operating Bank Account — ₦15,000.00
+   - *Source Type:* `REFUND`
 
 ---
 

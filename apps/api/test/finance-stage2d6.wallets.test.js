@@ -237,7 +237,7 @@ async function runTests() {
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         code: '1010',
-        name: 'Cash on Hand',
+        name: 'School Operating Bank Account',
         category: FinAccountCategory.ASSET,
         normalBalance: FinNormalBalance.DEBIT,
       },
@@ -247,7 +247,7 @@ async function runTests() {
         tenantId: tenantA.id,
         schoolId: schoolA.id,
         code: '1020',
-        name: 'Operating Bank Account',
+        name: 'Cash-in-Hand / Cashier Till',
         category: FinAccountCategory.ASSET,
         normalBalance: FinNormalBalance.DEBIT,
       },
@@ -260,6 +260,26 @@ async function runTests() {
         name: 'Accounts Receivable',
         category: FinAccountCategory.ASSET,
         normalBalance: FinNormalBalance.DEBIT,
+      },
+    });
+    const acct2020 = await prisma.finAccount.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        code: '2020',
+        name: 'Unapplied Payments Clearing',
+        category: FinAccountCategory.LIABILITY,
+        normalBalance: FinNormalBalance.CREDIT,
+      },
+    });
+    const acct2040 = await prisma.finAccount.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        code: '2040',
+        name: 'Refund Payable / Clearing',
+        category: FinAccountCategory.LIABILITY,
+        normalBalance: FinNormalBalance.CREDIT,
       },
     });
     const acct4010 = await prisma.finAccount.create({
@@ -586,18 +606,18 @@ async function runTests() {
     assert.strictEqual(cashTopUpRes.data.data.newBalance, 80000.0);
     assert.strictEqual(cashTopUpRes.data.data.transaction.direction, 'CREDIT');
 
-    // Verify GL Posting: Debit 1010, Credit 2050
+    // Verify GL Posting: Debit 1020, Credit 2050
     const journalCash = await prisma.finJournalEntry.findUnique({
       where: { id: cashTopUpRes.data.data.transaction.journalEntryId },
       include: { lines: { include: { account: true } } },
     });
     const debitLine = journalCash.lines.find((l) => Number(l.debit) > 0);
     const creditLine = journalCash.lines.find((l) => Number(l.credit) > 0);
-    assert.strictEqual(debitLine.account.code, '1010', 'Cash top-up debits 1010 Cash on Hand');
+    assert.strictEqual(debitLine.account.code, '1020', 'Cash top-up debits 1020 Cash on Hand');
     assert.strictEqual(creditLine.account.code, '2050', 'Cash top-up credits 2050 Wallet Liability');
     assert.strictEqual(Number(debitLine.debit), 80000.0);
     assert.strictEqual(Number(creditLine.credit), 80000.0);
-    recordPass('TC03: Top-up via Cash updates wallet balance and posts balanced GL (Debit 1010 / Credit 2050)');
+    recordPass('TC03: Top-up via Cash updates wallet balance and posts balanced GL (Debit 1020 / Credit 2050)');
 
     // --- TEST 4: Wallet Top-Up (Bank Transfer with Mandatory Reference) ---
     const bankTopUpRes = await makeRequest(
@@ -621,9 +641,9 @@ async function runTests() {
     });
     const debitBank = journalBank.lines.find((l) => Number(l.debit) > 0);
     const creditBank = journalBank.lines.find((l) => Number(l.credit) > 0);
-    assert.strictEqual(debitBank.account.code, '1020', 'Bank top-up debits 1020 Operating Bank');
+    assert.strictEqual(debitBank.account.code, '1010', 'Bank top-up debits 1010 School Operating Bank');
     assert.strictEqual(creditBank.account.code, '2050', 'Bank top-up credits 2050 Wallet Liability');
-    recordPass('TC04: Top-up via Bank Transfer debits 1020 and credits 2050; balance = 180,000');
+    recordPass('TC04: Top-up via Bank Transfer debits 1010 and credits 2050; balance = 180,000');
 
     // --- TEST 5: Idempotent Top-Up Replay Protection ---
     const idemKey = `IDEM-TOPUP-${suffix}`;
@@ -780,7 +800,7 @@ async function runTests() {
     assert.strictEqual(withdrawRes.status, 200);
     assert.strictEqual(withdrawRes.data.data.newBalance, 10000.0);
 
-    // Verify GL: Debit 2050 (Wallet Liability) / Credit 1020 (Bank)
+    // Verify GL: Debit 2050 (Wallet Liability) / Credit 1010 (Operating Bank Account)
     const journalWithdraw = await prisma.finJournalEntry.findUnique({
       where: { id: withdrawRes.data.data.transaction.journalEntryId },
       include: { lines: { include: { account: true } } },
@@ -788,10 +808,10 @@ async function runTests() {
     const debitWd = journalWithdraw.lines.find((l) => Number(l.debit) > 0);
     const creditWd = journalWithdraw.lines.find((l) => Number(l.credit) > 0);
     assert.strictEqual(debitWd.account.code, '2050');
-    assert.strictEqual(creditWd.account.code, '1020');
+    assert.strictEqual(creditWd.account.code, '1010', 'Bank withdrawal credits 1010 Operating Bank');
     assert.strictEqual(Number(debitWd.debit), 30000.0);
     assert.strictEqual(Number(creditWd.credit), 30000.0);
-    recordPass('TC11: Withdrawal reduces wallet balance and posts balanced GL (Debit 2050 / Credit 1020)');
+    recordPass('TC11: Withdrawal reduces wallet balance and posts balanced GL (Debit 2050 / Credit 1010)');
 
     // --- TEST 12: Wallet Lifecycle Status Guards (Suspension & Re-activation) ---
     // A: Suspend Wallet
@@ -887,7 +907,350 @@ async function runTests() {
     assert.strictEqual(teacherRes.status, 403);
     recordPass('TC15: Teacher role strictly locked out from financial wallet operations (403 Forbidden)');
 
-    // --- TEST 16: Subledger GL Audit Control 7 Reconciliation ($0.00 Variance) ---
+    // --- TEST 16: Funding Verification - Confirmed Payment Enforced & Duplicate Rejected ---
+    const initPayment = await prisma.finPayment.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: ward1.id,
+        paymentNumber: `PMT-INIT-${suffix}`,
+        channel: 'BANK_TRANSFER',
+        settlementStatus: 'INITIATED',
+        verificationMethod: 'GATEWAY_SETTLED',
+        amount: 25000.0,
+        allocatedAmount: 0.0,
+        unallocatedAmount: 25000.0,
+        refundedAmount: 0.0,
+        currency: 'NGN',
+        payerName: 'Chief Femi Adeleke',
+        paymentDate: new Date(),
+        receivedById: bursarUser.id,
+        depositedAccountId: acct1010.id,
+      },
+    });
+
+    const fundFail = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/top-up`,
+      {
+        schoolId: schoolA.id,
+        amount: 25000.0,
+        channel: 'BANK_TRANSFER',
+        reference: `REF-INIT-${suffix}`,
+        paymentId: initPayment.id,
+      },
+      bursarToken
+    );
+    assert.strictEqual(fundFail.status, 400);
+    assert.match(fundFail.data.message, /Only CONFIRMED payments can fund a wallet/i);
+
+    // Update payment to CONFIRMED and post its confirmation journal (DR 1010 Bank / CR 2020 Unapplied)
+    await prisma.finPayment.update({
+      where: { id: initPayment.id },
+      data: { settlementStatus: 'CONFIRMED' },
+    });
+    const periodForInit = await prisma.finAccountingPeriod.findFirst({
+      where: { schoolId: schoolA.id, status: 'OPEN' },
+    });
+    await prisma.finJournalEntry.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        periodId: periodForInit.id,
+        entryNumber: `JRN-PMT-INIT-${suffix}`,
+        entryDate: new Date(),
+        sourceType: 'PAYMENT',
+        sourceId: initPayment.id,
+        description: `Confirmed payment deposit ${initPayment.paymentNumber}`,
+        postedByUserId: bursarUser.id,
+        isPosted: true,
+        lines: {
+          create: [
+            { tenantId: tenantA.id, schoolId: schoolA.id, accountId: acct1010.id, debit: 25000.0, credit: 0.0, description: 'Bank Deposit' },
+            { tenantId: tenantA.id, schoolId: schoolA.id, accountId: acct2020.id, debit: 0.0, credit: 25000.0, description: 'Unapplied Clearing' },
+          ],
+        },
+      },
+    });
+
+    const fundSuccess = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/top-up`,
+      {
+        schoolId: schoolA.id,
+        amount: 25000.0,
+        channel: 'BANK_TRANSFER',
+        reference: `REF-CONFIRMED-${suffix}`,
+        paymentId: initPayment.id,
+      },
+      bursarToken
+    );
+    assert.strictEqual(fundSuccess.status, 200);
+    assert.strictEqual(fundSuccess.data.success, true);
+    assert.strictEqual(fundSuccess.data.data.newBalance, 35000.0);
+
+    // Attempt funding AGAIN with same paymentId -> rejected (400)
+    const fundDuplicatePayment = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/top-up`,
+      {
+        schoolId: schoolA.id,
+        amount: 25000.0,
+        channel: 'BANK_TRANSFER',
+        reference: `REF-DIFF-${suffix}`,
+        paymentId: initPayment.id,
+      },
+      bursarToken
+    );
+    assert.strictEqual(fundDuplicatePayment.status, 400);
+    assert.match(fundDuplicatePayment.data.message, /already been used to fund a wallet/i);
+    recordPass('TC16: Funding Verification: Enforce CONFIRMED payment and reject unconfirmed / duplicate payment funding');
+
+    // --- TEST 17: Funding Verification - Duplicate Reference Callback Rejected ---
+    const duplicateRefRes = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/top-up`,
+      {
+        schoolId: schoolA.id,
+        amount: 10000.0,
+        channel: 'BANK_TRANSFER',
+        reference: `REF-CONFIRMED-${suffix}`,
+      },
+      bursarToken
+    );
+    assert.strictEqual(duplicateRefRes.status, 400);
+    assert.match(duplicateRefRes.data.message, /Duplicate funding callback rejected/i);
+    recordPass('TC17: Funding Verification: Duplicate callback transaction reference strictly rejected (400)');
+
+    // --- TEST 18: Refund Integration - Settle Invoice via Wallet & Refund Back to Wallet ---
+    const invoice3 = await prisma.finInvoice.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        studentId: ward1.id,
+        academicYearId: acadYear.id,
+        termId: acadTerm.id,
+        invoiceNumber: `INV-W-03-${suffix}`,
+        status: FinInvoiceStatus.DRAFT,
+        dueDate: new Date(Date.now() + 86400000 * 30),
+        subtotalAmount: 15000.0,
+        totalAmount: 15000.0,
+        paidAmount: 0.0,
+        balanceRemaining: 15000.0,
+        createdById: bursarUser.id,
+        items: {
+          create: [
+            {
+              category: FinFeeCategory.TUITION,
+              name: 'Coding Club Term Fee',
+              revenueAccountId: acct4010.id,
+              revenueAccountCode: '4010',
+              quantity: 1,
+              unitAmount: 15000.0,
+              subtotalAmount: 15000.0,
+            },
+          ],
+        },
+      },
+    });
+    await prisma.finInvoice.update({ where: { id: invoice3.id }, data: { status: FinInvoiceStatus.ISSUED } });
+
+    const openPeriodForInv = await prisma.finAccountingPeriod.findFirst({
+      where: { schoolId: schoolA.id, status: 'OPEN' },
+    });
+    await prisma.finJournalEntry.create({
+      data: {
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        periodId: openPeriodForInv.id,
+        entryNumber: `JRN-INV3-${suffix}`,
+        entryDate: new Date(),
+        sourceType: 'INVOICE',
+        sourceId: invoice3.id,
+        description: `AR for ${invoice3.invoiceNumber}`,
+        postedByUserId: bursarUser.id,
+        isPosted: true,
+        lines: {
+          create: [
+            { tenantId: tenantA.id, schoolId: schoolA.id, accountId: acct1200.id, debit: 15000.0, credit: 0.0, description: 'AR' },
+            { tenantId: tenantA.id, schoolId: schoolA.id, accountId: acct4010.id, debit: 0.0, credit: 15000.0, description: 'Revenue' },
+          ],
+        },
+      },
+    });
+
+    // Spend wallet to settle invoice 3 (Available: 35,000, spend 15,000 -> 20,000)
+    const spend3Res = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/spend`,
+      {
+        schoolId: schoolA.id,
+        invoiceId: invoice3.id,
+        amount: 15000.0,
+      },
+      bursarToken
+    );
+    assert.strictEqual(spend3Res.status, 200);
+    assert.strictEqual(spend3Res.data.data.newBalance, 20000.0);
+    const walletPaymentId = spend3Res.data.data.payment.id;
+
+    // Request refund
+    const rfdReq = await makeRequest(
+      'POST',
+      '/api/v1/finance/refunds',
+      {
+        schoolId: schoolA.id,
+        paymentId: walletPaymentId,
+        invoiceId: invoice3.id,
+        amount: 15000.0,
+        reason: 'Coding club cancelled, refunding back to family wallet',
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfdReq.status, 201);
+    const rfdId = rfdReq.data.data.id;
+
+    // Approve refund
+    const rfdApp = await makeRequest('POST', `/api/v1/finance/refunds/${rfdId}/approve`, {}, bursarToken);
+    assert.strictEqual(rfdApp.status, 200);
+
+    // Disburse refund to WALLET (Channel: WALLET)
+    const rfdDisburse = await makeRequest(
+      'POST',
+      `/api/v1/finance/refunds/${rfdId}/disburse`,
+      {
+        disbursementChannel: 'WALLET',
+        disbursementReference: `RFD-WAL-${suffix}-01`,
+        notes: 'Credited back to Family Wallet',
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfdDisburse.status, 200);
+
+    // Verify wallet balance restored to 35,000
+    const walletAfterRefund = await prisma.finFamilyWallet.findUnique({ where: { id: wallet1Id } });
+    assert.strictEqual(Number(walletAfterRefund.balance), 35000.0);
+
+    // Verify GL Posting: Debit 1200 (AR), Credit 2050 (Family Wallet Liability)
+    const journalRefund = await prisma.finJournalEntry.findUnique({
+      where: { id: rfdDisburse.data.data.journalEntryId },
+      include: { lines: { include: { account: true } } },
+    });
+    const debitRfd = journalRefund.lines.find((l) => Number(l.debit) > 0);
+    const creditRfd = journalRefund.lines.find((l) => Number(l.credit) > 0);
+    assert.strictEqual(debitRfd.account.code, '1200');
+    assert.strictEqual(creditRfd.account.code, '2050');
+    assert.strictEqual(Number(debitRfd.debit), 15000.0);
+    assert.strictEqual(Number(creditRfd.credit), 15000.0);
+
+    // Verify invoice balance remaining restored to 15,000
+    const inv3After = await prisma.finInvoice.findUnique({ where: { id: invoice3.id } });
+    assert.strictEqual(Number(inv3After.balanceRemaining), 15000.0);
+    recordPass('TC18: Refund Integration: Settle invoice via wallet, disburse refund to WALLET (DR 1200 / CR 2050) & restore balance');
+
+    // --- TEST 19: Refund Integration - External Disbursement of Wallet-Funded Payment ---
+    const spendAgain = await makeRequest(
+      'POST',
+      `/api/v1/finance/wallets/${wallet1Id}/spend`,
+      {
+        schoolId: schoolA.id,
+        invoiceId: invoice3.id,
+        amount: 15000.0,
+      },
+      bursarToken
+    );
+    assert.strictEqual(spendAgain.status, 200);
+    assert.strictEqual(spendAgain.data.data.newBalance, 20000.0);
+    const pmt2Id = spendAgain.data.data.payment.id;
+
+    const rfd2Req = await makeRequest(
+      'POST',
+      '/api/v1/finance/refunds',
+      {
+        schoolId: schoolA.id,
+        paymentId: pmt2Id,
+        invoiceId: invoice3.id,
+        amount: 15000.0,
+        reason: 'External payout refund to guardian bank account per policy',
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfd2Req.status, 201);
+    const rfd2Id = rfd2Req.data.data.id;
+    await makeRequest('POST', `/api/v1/finance/refunds/${rfd2Id}/approve`, {}, bursarToken);
+
+    // Disburse externally via BANK_TRANSFER
+    const rfd2Disburse = await makeRequest(
+      'POST',
+      `/api/v1/finance/refunds/${rfd2Id}/disburse`,
+      {
+        disbursementChannel: 'BANK_TRANSFER',
+        disbursementReference: `NIP-EXT-${suffix}`,
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfd2Disburse.status, 200);
+
+    // Verify wallet balance is UNCHANGED at 20,000 (disbursed externally)
+    const walletAfterExt = await prisma.finFamilyWallet.findUnique({ where: { id: wallet1Id } });
+    assert.strictEqual(Number(walletAfterExt.balance), 20000.0);
+
+    // Verify GL: Debit 1200 (AR), Credit 1010 (School Operating Bank)
+    const journalExt = await prisma.finJournalEntry.findUnique({
+      where: { id: rfd2Disburse.data.data.journalEntryId },
+      include: { lines: { include: { account: true } } },
+    });
+    const debitExt = journalExt.lines.find((l) => Number(l.debit) > 0);
+    const creditExt = journalExt.lines.find((l) => Number(l.credit) > 0);
+    assert.strictEqual(debitExt.account.code, '1200');
+    assert.strictEqual(creditExt.account.code, '1010', 'External refund credits 1010 Operating Bank');
+    recordPass('TC19: Refund Integration: External disbursement of wallet payment credits 1010 Bank and leaves wallet balance intact');
+
+    // --- TEST 20: Refund Integration - Disbursing to Suspended Wallet Blocked ---
+    await makeRequest(
+      'PATCH',
+      `/api/v1/finance/wallets/${wallet1Id}/status`,
+      { schoolId: schoolA.id, status: 'SUSPENDED', reason: 'Audit hold' },
+      bursarToken
+    );
+
+    const rfdSuspReq = await makeRequest(
+      'POST',
+      '/api/v1/finance/refunds',
+      {
+        schoolId: schoolA.id,
+        paymentId: initPayment.id,
+        amount: 5000.0,
+        reason: 'Overpayment refund',
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfdSuspReq.status, 201);
+    const rfdSuspId = rfdSuspReq.data.data.id;
+    await makeRequest('POST', `/api/v1/finance/refunds/${rfdSuspId}/approve`, {}, bursarToken);
+
+    const rfdSuspDis = await makeRequest(
+      'POST',
+      `/api/v1/finance/refunds/${rfdSuspId}/disburse`,
+      {
+        disbursementChannel: 'WALLET',
+        disbursementReference: `RFD-SUSP-${suffix}`,
+      },
+      bursarToken
+    );
+    assert.strictEqual(rfdSuspDis.status, 400);
+    assert.match(rfdSuspDis.data.message, /Cannot credit refund to wallet in SUSPENDED status/i);
+
+    // Reactivate wallet
+    await makeRequest(
+      'PATCH',
+      `/api/v1/finance/wallets/${wallet1Id}/status`,
+      { schoolId: schoolA.id, status: 'ACTIVE', reason: 'Audit hold cleared' },
+      bursarToken
+    );
+    recordPass('TC20: Refund Integration: Disbursing refund to SUSPENDED wallet is strictly blocked (400)');
+
+    // --- TEST 21: Subledger GL Audit Control 7 Reconciliation ($0.00 Variance) ---
     const auditRes = await makeRequest(
       'GET',
       `/api/v1/finance/reports/subledger-audit?schoolId=${schoolA.id}`,
@@ -903,9 +1266,9 @@ async function runTests() {
     assert.ok(ctrl07, 'Control 7 must be present in Subledger GL Audit');
     assert.strictEqual(ctrl07.status, 'MATCHED');
     assert.strictEqual(ctrl07.variance, 0);
-    assert.strictEqual(ctrl07.subledgerValue, 10000.0, 'Subledger wallet balance = ₦10,000');
-    assert.strictEqual(ctrl07.glBalance, 10000.0, 'GL Account 2050 net credit = ₦10,000');
-    recordPass('TC16: Subledger GL Audit Control 7 verifies 100% match between wallet balance & Account 2050 ($0.00 variance)');
+    assert.strictEqual(ctrl07.subledgerValue, 20000.0, 'Subledger wallet balance = ₦20,000');
+    assert.strictEqual(ctrl07.glBalance, 20000.0, 'GL Account 2050 net credit = ₦20,000');
+    recordPass('TC21: Subledger GL Audit Control 7 verifies 100% match between wallet balance & Account 2050 ($0.00 variance)');
 
     console.log(`\n=== TEST SUITE COMPLETED: ${passedTests}/${totalTests} TESTS PASSED ===\n`);
   } finally {

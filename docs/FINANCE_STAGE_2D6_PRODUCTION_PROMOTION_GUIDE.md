@@ -134,7 +134,7 @@ curl -I http://localhost:3002/dashboard/finance/wallets
 3. **Cash/Bank Top-Up:** Deposit ₦10,000 via `POST /api/v1/finance/wallets/:id/top-up`. Verify:
    - Wallet balance reflects ₦10,000.00.
    - Transaction `WTX-...` created with direction `CREDIT`.
-   - GL Journal posted with Debit 1020 / Credit 2050.
+   - GL Journal posted with Debit 1020 (Cash) or Debit 1010 (Bank) / Credit 2050.
 4. **Subledger Audit Check:** Query `GET /api/v1/finance/reports/subledger-audit?schoolId=...` and verify `CTRL_07_FAMILY_WALLET_LIABILITY` reports status `MATCHED` with `$0.00` variance.
 
 ---
@@ -153,3 +153,4 @@ If promotion must be rolled back:
    DROP TYPE IF EXISTS "FinWalletTransactionStatus";
    ```
    Mark migrations as rolled back in `_prisma_migrations`.
+

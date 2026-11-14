@@ -43,6 +43,10 @@ export class TopUpWalletDto {
 
   @IsString()
   @IsOptional()
+  paymentId?: string;
+
+  @IsString()
+  @IsOptional()
   idempotencyKey?: string;
 
   @IsString()
@@ -87,6 +91,10 @@ export class WithdrawWalletDto {
   @IsString()
   @IsOptional()
   reference?: string;
+
+  @IsString()
+  @IsOptional()
+  paymentId?: string;
 
   @IsString()
   @IsOptional()

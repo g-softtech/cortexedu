@@ -159,7 +159,7 @@ export function WithdrawWalletModal({ isOpen, wallet, onClose, onSuccess }: Prop
                 }`}
               >
                 <Landmark size={14} />
-                Bank Transfer (1020)
+                Bank Transfer (1010)
               </button>
               <button
                 type="button"
@@ -171,7 +171,7 @@ export function WithdrawWalletModal({ isOpen, wallet, onClose, onSuccess }: Prop
                 }`}
               >
                 <Banknote size={14} />
-                Cash Payout (1010)
+                Cash Payout (1020)
               </button>
             </div>
             <select
@@ -229,7 +229,7 @@ export function WithdrawWalletModal({ isOpen, wallet, onClose, onSuccess }: Prop
               <span className="text-amber-400">-{formatCurrency(numAmount)}</span>
             </div>
             <div className="flex justify-between pl-4 font-mono text-[10px]">
-              <span>Credit: {channel === 'CASH' ? '1010 Cash on Hand' : '1020 Operating Bank Account'}</span>
+              <span>Credit: {channel === 'CASH' ? '1020 Cash on Hand' : '1010 Operating Bank Account'}</span>
               <span className="text-rose-400">-{formatCurrency(numAmount)}</span>
             </div>
           </div>

@@ -43,7 +43,7 @@ test('3. CreateCreditNoteModal component exists on disk and validates parameters
   assert.strictEqual(fs.existsSync(full), true, `Missing required file: ${fileRel}`);
   const content = fs.readFileSync(full, 'utf-8');
   assert.match(content, /Issue Credit Note/, 'Must render title Issue Credit Note');
-  assert.match(content, /Target Invoice UUID/, 'Must require invoice UUID');
+  assert.match(content, /Target Invoice/, 'Must require invoice selection');
   assert.match(content, /parsedAmount <= 0/, 'Must validate positive credit amount');
   assert.match(content, /reason\.trim\(\)\.length < 5/, 'Must enforce reason minimum length');
 });

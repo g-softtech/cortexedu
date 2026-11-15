@@ -47,8 +47,8 @@ async function main() {
       where: { schoolId, firstName: 'Lisa' },
     });
     const academicYear = await prisma.academicYear.findFirst({ where: { schoolId } });
-    const term = await prisma.term.findFirst({ where: { academicYearId: academicYear.id } });
-    const revenueAccount = await prisma.finChartOfAccount.findFirst({
+    const term = await prisma.academicTerm.findFirst({ where: { academicYearId: academicYear.id } });
+    const revenueAccount = await prisma.finAccount.findFirst({
       where: { schoolId, category: 'REVENUE' },
     });
 

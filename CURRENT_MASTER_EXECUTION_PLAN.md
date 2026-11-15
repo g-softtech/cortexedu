@@ -5521,47 +5521,21 @@ During the audit, 4 specific defects were identified and resolved:
 
 ---
 
-### Step 5I.10: Next Milestone Preparation — Phase 2E (Online Gateways, Payment Webhooks & Parent Portal Integrations)
+### Step 5I.10: Next Milestone Preparation — Phase 2E (Automated Gateways, Self-Service, Notifications & PDF Engine)
 
-- **Status:** **PREPARED & HELD PENDING OWNER AUTHORIZATION**.
-- **Execution Rule:** Do not begin implementation, do not generate migrations, and do not deploy until the Project Owner explicitly authorizes Phase 2E.
-
-#### 1. Purpose & Business Objective
-Extend the audit-sealed SchoolOS v2 Finance Core into parent self-service and automated collections by integrating Nigerian payment gateways (Paystack / Monnify), dedicated virtual NUBAN collection accounts per family wallet, automated webhook ingestion with idempotency guards, and a responsive parent self-service billing portal.
-
-#### 2. Scope of Phase 2E
-1. **Direct Invoice Cashier Desk (Quick Settlement):**
-   - In-table / drawer quick "Pay Invoice" flow with multiple channel options (Cash, POS Terminal, Bank Transfer, Family Wallet).
-2. **Automated Payment Gateway & Virtual NUBANs:**
-   - Paystack and Monnify checkout initialization for invoices and wallet top-ups.
-   - Dedicated Dynamic/Static Virtual NUBAN bank account assignment per Family Wallet (auto-credit on parent transfer).
-   - Secure webhook receiver (`/api/v1/finance/webhooks/paystack`, `/api/v1/finance/webhooks/monnify`) with cryptographic HMAC signature verification, idempotency replay prevention, and atomic GL journal postings.
-3. **Parent Self-Service Portal (`/portal/finance`):**
-   - Mobile-responsive parent phone view: browse itemized student bills, view payment history, top-up family wallet, and execute one-click invoice settlements.
-4. **Instant Multi-Channel Notifications:**
-   - Automated WhatsApp / SMS / Email receipt dispatch upon payment confirmation.
-   - Automated fee reminder notices with secure payment links.
-5. **Official PDF Rendering Engine:**
-   - Server-side / client-side high-resolution PDF generation for official receipts, invoices, debtor statements, and credit notes.
-
-#### 3. Acceptance Criteria & Invariants
-- Zero duplicate transactions from webhook retries (idempotency enforced by provider transaction reference).
-- Webhook signature failure returns 401 Unauthorized with zero state mutation.
-- Every automated gateway payment produces balanced GL journal entries (Dr 1020 Bank / Cr 1200 AR or Cr 2050 Wallet).
-- All 7 Subledger-to-GL controls remain matched with ₦0.00 variance after online settlements.
-- Parent portal enforces strict guardian ward containment (parents can only see their own linked wards).
-
-#### 4. Dependencies
-- Formal Owner Acceptance of Finance Stage 2 (Completed & Sealed: 15 November 2026).
-- Gateway API credentials / test sandbox keys (Paystack Secret Key / Monnify API Key & Contract Code).
-- Notification service provider credentials (optional for sandbox testing).
-
-#### 5. Recommended Implementation Sequence
-1. **Phase 2E.1:** Database schema extensions (Payment gateway transaction logs, virtual NUBAN mappings, webhook idempotency store).
-2. **Phase 2E.2:** Gateway integration services & cryptographic webhook handlers with balanced GL journal creation.
-3. **Phase 2E.3:** Parent Self-Service billing portal (`/portal/finance`) with responsive mobile layout.
-4. **Phase 2E.4:** Notification & PDF export services.
-5. **Phase 2E.5:** Integrated end-to-end regression audit, subledger control re-verification, and Owner Acceptance Walkthrough.
+- **Status:** **PLANNING COMPLETE — PENDING OWNER AUTHORIZATION**.
+- **Execution Rule:** Do not mark active or in progress. Do not begin implementation, do not generate migrations, and do not deploy until the Project Owner explicitly authorizes Phase 2E.
+- **Target Test Database:** local PostgreSQL 16.15, database `schoolos_v2_test`
+- **Baseline Database:** `schoolos_v2_dev` (STRICTLY FROZEN at 21 tables)
+- **Approved Operating Model:** Initial School-Owned Gateway Accounts (Direct API Keys) with platform-managed sub-account compatibility.
+- **Six-Stage Implementation Sequence:**
+  1. **Phase 2E.1:** Direct Invoice Cashier Desk & Multi-Invoice Settlement (Extension of existing Stage 2 `RecordPaymentModal.tsx` foundation).
+  2. **Phase 2E.2:** Paystack & Monnify Gateways, Webhooks & Dedicated Virtual NUBANs.
+  3. **Phase 2E.3:** Guardian Finance Self-Service Portal (`/portal/finance`).
+  4. **Phase 2E.4:** Asynchronous Multi-Channel Notifications (WhatsApp, Email, SMS).
+  5. **Phase 2E.5:** Official Server-Side PDF Document Engine.
+  6. **Phase 2E.6:** Integrated E2E Regression, Subledger-to-GL Audit Verification & Owner Acceptance Walkthrough.
+- **Financial Controls Guarantee:** All 7 Subledger-to-GL controls preserved at ₦0.00 variance. Zero duplicate financial records, phantom revenue, or silent ledger modifications.
 
 
 

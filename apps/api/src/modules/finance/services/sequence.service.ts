@@ -9,6 +9,8 @@ const PREFIX_TABLE_MAP: Record<string, { table: string; column: string }> = {
   RFD: { table: "fin_refunds", column: "refundNumber" },
   CRN: { table: "fin_credit_notes", column: "creditNoteNumber" },
   RUN: { table: "fin_billing_runs", column: "runNumber" },
+  SFT: { table: "fin_cashier_shifts", column: "shiftNumber" },
+  WTX: { table: "fin_wallet_transactions", column: "transactionNumber" },
 };
 
 @Injectable()

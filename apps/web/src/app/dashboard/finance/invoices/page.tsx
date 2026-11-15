@@ -22,6 +22,7 @@ import { AdHocInvoiceModal } from '@/components/finance/AdHocInvoiceModal';
 import { InvoicePrintModal } from '@/components/finance/InvoicePrintModal';
 import { VoidInvoiceModal } from '@/components/finance/VoidInvoiceModal';
 import { RecordPaymentModal } from '@/components/finance/RecordPaymentModal';
+import { CashierShiftModal } from '@/components/finance/CashierShiftModal';
 import { ReceiptPrintModal, ReceiptData } from '@/components/finance/ReceiptPrintModal';
 import {
   FileText,
@@ -108,6 +109,8 @@ export default function FinanceInvoicesPage() {
   // Modal States
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [isAdHocOpen, setIsAdHocOpen] = useState(false);
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
   const [selectedInvoiceForDetails, setSelectedInvoiceForDetails] = useState<InvoiceRecord | null>(null);
   const [selectedInvoiceForPrint, setSelectedInvoiceForPrint] = useState<InvoiceRecord | null>(null);
   const [selectedInvoiceForPayment, setSelectedInvoiceForPayment] = useState<InvoiceRecord | null>(null);
@@ -572,6 +575,48 @@ export default function FinanceInvoicesPage() {
           </button>
 
           <button
+            id="btn-cashier-shift"
+            onClick={() => setIsShiftModalOpen(true)}
+            className="btn-secondary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.65rem 1rem',
+              fontSize: '0.85rem',
+              borderColor: 'rgba(245, 158, 11, 0.35)',
+              color: '#F59E0B',
+            }}
+          >
+            <Clock size={15} color="#F59E0B" />
+            <span>Cashier Till & Shift</span>
+          </button>
+
+          <button
+            id="btn-cashier-desk"
+            onClick={() => {
+              setSelectedInvoiceForPayment(null);
+              setIsPaymentModalOpen(true);
+            }}
+            className="btn-primary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.65rem 1.25rem',
+              fontSize: '0.85rem',
+              fontWeight: 700,
+              background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
+              borderColor: '#10B981',
+              color: '#FFFFFF',
+              boxShadow: '0 4px 14px rgba(16, 185, 129, 0.25)',
+            }}
+          >
+            <Receipt size={16} />
+            <span>Cashier Desk Settlement</span>
+          </button>
+
+          <button
             id="btn-create-adhoc-invoice"
             onClick={() => setIsAdHocOpen(true)}
             className="btn-secondary"
@@ -978,13 +1023,25 @@ export default function FinanceInvoicesPage() {
         submitting={voidingInProgress}
       />
 
+      <CashierShiftModal
+        isOpen={isShiftModalOpen}
+        onClose={() => setIsShiftModalOpen(false)}
+        schoolId={schoolId}
+        onShiftUpdated={() => fetchInvoices()}
+      />
+
       <RecordPaymentModal
-        isOpen={!!selectedInvoiceForPayment}
+        isOpen={isPaymentModalOpen || !!selectedInvoiceForPayment}
         invoice={selectedInvoiceForPayment}
         schoolId={schoolId}
-        onClose={() => setSelectedInvoiceForPayment(null)}
+        onClose={() => {
+          setIsPaymentModalOpen(false);
+          setSelectedInvoiceForPayment(null);
+        }}
         onSuccess={(receipt) => {
           fetchInvoices();
+          setIsPaymentModalOpen(false);
+          setSelectedInvoiceForPayment(null);
           if (receipt) {
             setSelectedReceiptForPrint(receipt);
           }

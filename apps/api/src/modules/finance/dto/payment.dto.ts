@@ -10,7 +10,7 @@ import {
   ValidateNested,
   Min,
 } from "class-validator";
-import { Type } from "class-transformer";
+import { Type, Transform } from "class-transformer";
 import {
   FinPaymentChannel,
   FinPaymentSettlementStatus,
@@ -208,5 +208,130 @@ export class QueryReceiptsDto {
   @Type(() => Number)
   limit?: number;
 }
+
+export class CashierTenderItemDto {
+  @IsEnum(FinPaymentChannel)
+  channel!: FinPaymentChannel;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  amount!: number;
+
+  @IsString()
+  @IsOptional()
+  transactionReference?: string;
+
+  @IsString()
+  @IsOptional()
+  depositedAccountId?: string;
+
+  @IsString()
+  @IsOptional()
+  walletId?: string;
+}
+
+export class CashierInvoiceAllocationDto {
+  @IsString()
+  @IsNotEmpty()
+  invoiceId!: string;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  amount!: number;
+}
+
+export class CashierSettlementDto {
+  @IsString()
+  @IsNotEmpty()
+  schoolId!: string;
+
+  @IsString()
+  @IsOptional()
+  campusId?: string;
+
+  @IsString()
+  @IsOptional()
+  studentId?: string;
+
+  @IsString()
+  @IsOptional()
+  guardianId?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  payerName!: string;
+
+  @IsString()
+  @IsOptional()
+  payerPhone?: string;
+
+  @IsString()
+  @IsOptional()
+  payerEmail?: string;
+
+  @IsString()
+  @IsOptional()
+  payerRelationship?: string;
+
+  @IsString()
+  @IsOptional()
+  paymentDate?: string;
+
+  @IsString()
+  @IsOptional()
+  cashierShiftId?: string;
+
+  @IsString()
+  @IsOptional()
+  idempotencyKey?: string;
+
+  @IsString()
+  @IsOptional()
+  notes?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CashierTenderItemDto)
+  tenders!: CashierTenderItemDto[];
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CashierInvoiceAllocationDto)
+  allocations!: CashierInvoiceAllocationDto[];
+}
+
+export class QueryEligibleInvoicesDto {
+  @IsString()
+  @IsNotEmpty()
+  schoolId!: string;
+
+  @IsString()
+  @IsOptional()
+  campusId?: string;
+
+  @IsString()
+  @IsOptional()
+  search?: string;
+
+  @IsString()
+  @IsOptional()
+  studentId?: string;
+
+  @IsString()
+  @IsOptional()
+  guardianId?: string;
+
+  @Transform(({ value }) => value === 'true' || value === true || value === '1' || value === 1)
+  @IsBoolean()
+  @IsOptional()
+  includeSiblings?: boolean;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(1)
+  @Type(() => Number)
+  limit?: number;
+}
+
 
 

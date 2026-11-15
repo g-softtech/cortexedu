@@ -16,6 +16,10 @@ import {
   FinJournalSourceType,
   FinAccountingPeriodStatus,
   FinAccountCategory,
+  FinCashierShiftStatus,
+  FinWalletTransactionType,
+  FinWalletTransactionDirection,
+  FinWalletTransactionStatus,
 } from "@schoolos/database";
 import { PaymentsRepository } from "../repositories/payments.repository.js";
 import { FinanceRepository } from "../repositories/finance.repository.js";
@@ -29,6 +33,8 @@ import {
   QueryPaymentsDto,
   IssueReceiptDto,
   QueryReceiptsDto,
+  CashierSettlementDto,
+  QueryEligibleInvoicesDto,
 } from "../dto/payment.dto.js";
 
 @Injectable()
@@ -972,6 +978,722 @@ export class PaymentsService {
       limit: dto.limit,
     });
   }
+
+  // =========================================================================
+  // CASHIER DESK & MULTI-INVOICE SETTLEMENT HUB (PHASE 2E.1)
+  // =========================================================================
+
+  /**
+   * Search and retrieve unpaid/partially-paid invoices eligible for cashier settlement.
+   * Scoped to cashier's authorized school/campus.
+   * Supports searching by invoice number, student name, admission number,
+   * or resolving sibling invoices sharing the same guardian.
+   */
+  async getEligibleInvoicesForSettlement(userId: string, dto: QueryEligibleInvoicesDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+
+    const effectiveCampusId = auth.isCampusRestricted
+      ? auth.authorizedCampusId
+      : dto.campusId || null;
+
+    let targetStudentIds: string[] = [];
+
+    if (dto.studentId) {
+      targetStudentIds.push(dto.studentId);
+      if (dto.includeSiblings) {
+        // Find guardians of this student
+        const studentGuardians = await db.studentGuardian.findMany({
+          where: { studentId: dto.studentId },
+          select: { guardianId: true },
+        });
+        const guardianIds = studentGuardians.map((sg) => sg.guardianId);
+        if (guardianIds.length > 0) {
+          // Find all students sharing these guardians in the same tenant/school
+          const siblingGuardians = await db.studentGuardian.findMany({
+            where: {
+              guardianId: { in: guardianIds },
+              student: { schoolId: auth.schoolId },
+            },
+            select: { studentId: true },
+          });
+          for (const sg of siblingGuardians) {
+            if (!targetStudentIds.includes(sg.studentId)) {
+              targetStudentIds.push(sg.studentId);
+            }
+          }
+        }
+      }
+    } else if (dto.guardianId) {
+      const wards = await db.studentGuardian.findMany({
+        where: {
+          guardianId: dto.guardianId,
+          student: { schoolId: auth.schoolId },
+        },
+        select: { studentId: true },
+      });
+      targetStudentIds = wards.map((w) => w.studentId);
+    }
+
+    const andFilters: Prisma.FinInvoiceWhereInput[] = [
+      { tenantId: auth.tenantId, schoolId: auth.schoolId },
+      { status: { in: [FinInvoiceStatus.ISSUED, FinInvoiceStatus.PARTIALLY_PAID] } },
+    ];
+
+    if (effectiveCampusId) {
+      andFilters.push({
+        OR: [{ campusId: effectiveCampusId }, { campusId: null }],
+      });
+    }
+
+    if (targetStudentIds.length > 0) {
+      andFilters.push({ studentId: { in: targetStudentIds } });
+    }
+
+    if (dto.search && dto.search.trim()) {
+      andFilters.push({
+        OR: [
+          { invoiceNumber: { contains: dto.search.trim(), mode: "insensitive" } },
+          { student: { firstName: { contains: dto.search.trim(), mode: "insensitive" } } },
+          { student: { lastName: { contains: dto.search.trim(), mode: "insensitive" } } },
+          { student: { studentNumber: { contains: dto.search.trim(), mode: "insensitive" } } },
+        ],
+      });
+    }
+
+    const invoices = await db.finInvoice.findMany({
+      where: { AND: andFilters },
+      include: {
+        student: {
+          include: {
+            guardians: {
+              include: {
+                guardian: true,
+              },
+            },
+          },
+        },
+        term: true,
+        campus: true,
+        items: true,
+      },
+      orderBy: [{ dueDate: "asc" }, { invoiceNumber: "asc" }],
+      take: dto.limit || 50,
+    });
+
+    return invoices.map((inv) => {
+      const guardians = (inv.student?.guardians || []).map((g) => ({
+        id: g.guardian.id,
+        firstName: g.guardian.firstName,
+        lastName: g.guardian.lastName,
+        phone: g.guardian.phone,
+        email: g.guardian.email,
+        relationship: g.relationship,
+        isPrimary: g.isPrimary,
+      }));
+
+      return {
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        totalAmount: Number(inv.totalAmount),
+        paidAmount: Number(inv.paidAmount),
+        balanceRemaining: Number(inv.balanceRemaining),
+        status: inv.status,
+        dueDate: inv.dueDate,
+        issueDate: inv.issueDate,
+        campusId: inv.campusId,
+        campusName: inv.campus?.name || null,
+        termName: inv.term?.name || null,
+        student: inv.student
+          ? {
+              id: inv.student.id,
+              firstName: inv.student.firstName,
+              lastName: inv.student.lastName,
+              studentNumber: inv.student.studentNumber,
+              currentCampusId: inv.student.currentCampusId,
+            }
+          : null,
+        guardians,
+        primaryGuardian: guardians.find((g) => g.isPrimary) || guardians[0] || null,
+      };
+    });
+  }
+
+  /**
+   * Cashier Desk Multi-Invoice Split-Tender Settlement.
+   * Executes atomic settlement inside a single database transaction:
+   * - Enforces payment conservation: Total Tenders >= Total Allocated.
+   * - Locks invoices with SELECT FOR UPDATE to prevent concurrency and over-allocation.
+   * - Supports split tenders (Cash + Bank Transfer + POS + Family Wallet).
+   * - Supports multi-invoice settlement including siblings under the same guardian.
+   * - Posts balanced double-entry GL journals (Debit liquid accounts / wallet liability, Credit AR 1200, Credit unapplied 2020).
+   * - Issues official receipt REC-YYYY-XXXXXX and links to active cashier shift.
+   */
+  async settleCashierInvoices(userId: string, dto: CashierSettlementDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, dto.schoolId);
+
+    const effectiveCampusId = auth.isCampusRestricted
+      ? auth.authorizedCampusId
+      : dto.campusId || null;
+
+    if (auth.isCampusRestricted && dto.campusId && dto.campusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized to settle payments for another campus."
+      );
+    }
+
+    // 1. Idempotency Check
+    if (dto.idempotencyKey) {
+      const existingPayment = await this.paymentsRepo.findPaymentByIdempotencyKey(
+        auth.schoolId,
+        dto.idempotencyKey
+      );
+      if (existingPayment) {
+        const existingReceipt = await this.paymentsRepo.findReceiptByPaymentId(
+          auth.schoolId,
+          existingPayment.id
+        );
+        return {
+          payment: existingPayment,
+          receipt: existingReceipt ? this.formatReceiptResponse(existingReceipt) : null,
+          isIdempotentReplay: true,
+        };
+      }
+    }
+
+    // 2. Validate Tenders & Allocations Presence
+    if (!dto.tenders || dto.tenders.length === 0) {
+      throw new BadRequestException("At least one payment tender must be provided.");
+    }
+    if (!dto.allocations || dto.allocations.length === 0) {
+      throw new BadRequestException("At least one invoice allocation must be specified.");
+    }
+
+    // 3. Payment Conservation Check
+    let totalTender = 0;
+    for (const tender of dto.tenders) {
+      const amt = Number(tender.amount);
+      if (amt <= 0) {
+        throw new BadRequestException("Each tender amount must be greater than zero.");
+      }
+      totalTender += amt;
+    }
+
+    let totalAllocated = 0;
+    for (const alloc of dto.allocations) {
+      const amt = Number(alloc.amount);
+      if (amt <= 0) {
+        throw new BadRequestException("Each invoice allocation amount must be greater than zero.");
+      }
+      totalAllocated += amt;
+    }
+
+    // Floating point rounding safety
+    totalTender = Math.round(totalTender * 100) / 100;
+    totalAllocated = Math.round(totalAllocated * 100) / 100;
+
+    if (totalTender < totalAllocated) {
+      throw new BadRequestException(
+        `Payment conservation violation: Total tender amount (₦${totalTender.toFixed(2)}) is less than total invoice allocations (₦${totalAllocated.toFixed(2)}).`
+      );
+    }
+
+    const unappliedExcess = Math.round((totalTender - totalAllocated) * 100) / 100;
+
+    // 4. Validate Cashier Shift (if provided)
+    if (dto.cashierShiftId) {
+      const shift = await db.finCashierShift.findFirst({
+        where: { id: dto.cashierShiftId, schoolId: auth.schoolId },
+      });
+      if (!shift) {
+        throw new NotFoundException("Cashier shift not found in this school.");
+      }
+      if (shift.status !== FinCashierShiftStatus.OPEN) {
+        throw new BadRequestException(
+          `Cannot associate payment with shift ${shift.shiftNumber} because it is ${shift.status}. Shift must be OPEN.`
+        );
+      }
+    }
+
+    // 5. Verify Core Accounts & Open Accounting Period
+    const arAccount = await this.financeRepo.findAccountByCode(auth.tenantId, auth.schoolId, "1200");
+    if (!arAccount) {
+      throw new BadRequestException("Accounts Receivable account (1200) not found in school chart of accounts.");
+    }
+
+    const unappliedAccount = await this.financeRepo.findAccountByCode(auth.tenantId, auth.schoolId, "2020");
+    if (!unappliedAccount && unappliedExcess > 0) {
+      throw new BadRequestException("Unapplied Payments Clearing account (2020) not found in school chart of accounts.");
+    }
+
+    const openPeriod = await db.finAccountingPeriod.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        status: FinAccountingPeriodStatus.OPEN,
+      },
+      orderBy: { startDate: "desc" },
+    });
+    if (!openPeriod) {
+      throw new BadRequestException("No active OPEN accounting period found. Cannot post financial settlement.");
+    }
+
+    const currentYear = new Date().getFullYear();
+    const paymentDate = dto.paymentDate ? new Date(dto.paymentDate) : new Date();
+
+    // 6. Execute Atomic Multi-Invoice Split-Tender Settlement inside Transaction
+    return db.$transaction(async (tx) => {
+      // Step A: Lock and validate target invoices
+      const lockedInvoices = [];
+      const studentIdsSet = new Set<string>();
+
+      for (const alloc of dto.allocations) {
+        await tx.$queryRawUnsafe(
+          `SELECT "id" FROM "fin_invoices" WHERE "id" = $1 FOR UPDATE`,
+          alloc.invoiceId
+        );
+
+        const invoice = await tx.finInvoice.findFirst({
+          where: { id: alloc.invoiceId, schoolId: auth.schoolId },
+          include: {
+            student: {
+              include: {
+                guardians: true,
+              },
+            },
+          },
+        });
+
+        if (!invoice) {
+          throw new NotFoundException(`Invoice ${alloc.invoiceId} not found in this school.`);
+        }
+        if (invoice.status === FinInvoiceStatus.VOIDED || invoice.status === FinInvoiceStatus.PAID) {
+          throw new BadRequestException(
+            `Invoice ${invoice.invoiceNumber} cannot be settled because it is already ${invoice.status}.`
+          );
+        }
+        if (auth.isCampusRestricted && invoice.campusId && invoice.campusId !== auth.authorizedCampusId) {
+          throw new ForbiddenException(
+            `Access denied: Invoice ${invoice.invoiceNumber} belongs to another campus.`
+          );
+        }
+
+        const remainingBal = Number(invoice.balanceRemaining);
+        if (Number(alloc.amount) > remainingBal) {
+          throw new BadRequestException(
+            `Allocation amount (₦${Number(alloc.amount).toFixed(2)}) exceeds invoice ${invoice.invoiceNumber} remaining balance (₦${remainingBal.toFixed(2)}).`
+          );
+        }
+
+        lockedInvoices.push({
+          invoice,
+          allocAmount: Number(alloc.amount),
+        });
+        studentIdsSet.add(invoice.studentId);
+      }
+
+      // Step B: Sibling / Debtor consistency check
+      const studentIds = Array.from(studentIdsSet);
+      if (studentIds.length > 1) {
+        const studentGuardians = await tx.studentGuardian.findMany({
+          where: { studentId: { in: studentIds } },
+          select: { studentId: true, guardianId: true },
+        });
+
+        const guardianMapByStudent = new Map<string, Set<string>>();
+        for (const sg of studentGuardians) {
+          if (!guardianMapByStudent.has(sg.studentId)) {
+            guardianMapByStudent.set(sg.studentId, new Set());
+          }
+          guardianMapByStudent.get(sg.studentId)!.add(sg.guardianId);
+        }
+
+        const firstGuardians = guardianMapByStudent.get(studentIds[0]) || new Set<string>();
+        let commonGuardians = Array.from(firstGuardians);
+        for (let i = 1; i < studentIds.length; i++) {
+          const currentGuardians = guardianMapByStudent.get(studentIds[i]) || new Set<string>();
+          commonGuardians = commonGuardians.filter((gid) => currentGuardians.has(gid));
+        }
+
+        if (commonGuardians.length === 0) {
+          throw new BadRequestException(
+            "Multi-invoice settlement error: Selected invoices belong to different students who do not share a common registered guardian."
+          );
+        }
+      }
+
+      const primaryStudentId = dto.studentId || studentIds[0];
+
+      // Step C: Validate and process each tender channel
+      const processedTenders = [];
+      for (const tender of dto.tenders) {
+        const tenderAmount = Number(tender.amount);
+
+        // Reference check for non-cash, non-wallet
+        if (tender.channel !== FinPaymentChannel.CASH && tender.channel !== FinPaymentChannel.WALLET) {
+          if (!tender.transactionReference || tender.transactionReference.trim().length === 0) {
+            throw new BadRequestException(
+              `Transaction reference is mandatory for ${tender.channel} tender.`
+            );
+          }
+          const existingRef = await tx.finPayment.findFirst({
+            where: { schoolId: auth.schoolId, transactionReference: tender.transactionReference.trim() },
+          });
+          if (existingRef) {
+            throw new ConflictException(
+              `Transaction reference ${tender.transactionReference} has already been recorded in this school.`
+            );
+          }
+        }
+
+        // Wallet tender processing
+        if (tender.channel === FinPaymentChannel.WALLET) {
+          if (!tender.walletId) {
+            throw new BadRequestException("Wallet ID is required for WALLET tender payments.");
+          }
+          await tx.$queryRawUnsafe(
+            `SELECT "id" FROM "fin_family_wallets" WHERE "id" = $1 FOR UPDATE`,
+            tender.walletId
+          );
+          const wallet = await tx.finFamilyWallet.findFirst({
+            where: { id: tender.walletId, schoolId: auth.schoolId },
+          });
+          if (!wallet) {
+            throw new NotFoundException("Family wallet not found in this school.");
+          }
+          if (wallet.status !== "ACTIVE") {
+            throw new BadRequestException(
+              `Family wallet is ${wallet.status}. Payments can only be made from ACTIVE wallets.`
+            );
+          }
+          const availableBal = Number(wallet.balance);
+          if (tenderAmount > availableBal) {
+            throw new BadRequestException(
+              `Insufficient wallet balance. Available: ₦${availableBal.toFixed(2)}, required tender: ₦${tenderAmount.toFixed(2)}.`
+            );
+          }
+
+          const newWalletBal = Number(wallet.balance) - tenderAmount;
+          await tx.finFamilyWallet.update({
+            where: { id: wallet.id },
+            data: { balance: newWalletBal },
+          });
+
+          const wtxNumber = await this.sequenceService.nextSequenceNumber(
+            auth.tenantId,
+            auth.schoolId,
+            "WTX",
+            currentYear,
+            tx
+          );
+
+          await tx.finWalletTransaction.create({
+            data: {
+              tenantId: auth.tenantId,
+              schoolId: auth.schoolId,
+              walletId: wallet.id,
+              transactionNumber: wtxNumber,
+              type: FinWalletTransactionType.DEBIT_INVOICE_PAYMENT,
+              direction: FinWalletTransactionDirection.DEBIT,
+              status: FinWalletTransactionStatus.COMPLETED,
+              amount: tenderAmount,
+              balanceBefore: Number(wallet.balance),
+              balanceAfter: newWalletBal,
+              notes: `Cashier desk multi-invoice settlement payment`,
+              initiatedById: auth.userId,
+            },
+          });
+        }
+
+        // Resolve deposited account
+        let depositedAccount;
+        if (tender.depositedAccountId) {
+          depositedAccount = await tx.finAccount.findFirst({
+            where: { id: tender.depositedAccountId, schoolId: auth.schoolId },
+          });
+          if (!depositedAccount) {
+            throw new NotFoundException("Deposited account not found in this school.");
+          }
+        } else {
+          let defaultCode = "1010"; // Default Bank
+          if (tender.channel === FinPaymentChannel.CASH) {
+            defaultCode = "1020"; // Cashier Till
+          } else if (tender.channel === FinPaymentChannel.WALLET) {
+            defaultCode = "2050"; // Family Wallet Stored-Value Liability
+          }
+          depositedAccount = await tx.finAccount.findFirst({
+            where: { code: defaultCode, schoolId: auth.schoolId },
+          });
+          if (!depositedAccount) {
+            throw new BadRequestException(
+              `Default account (${defaultCode}) not found in chart of accounts.`
+            );
+          }
+        }
+
+        processedTenders.push({
+          ...tender,
+          tenderAmount,
+          depositedAccount,
+        });
+      }
+
+      // Step D: Create Payments and distribute invoice allocations
+      // We partition allocations across tenders
+      const paymentsCreated = [];
+      const allAllocationsCreated = [];
+
+      let allocationQueue = lockedInvoices.map((item) => ({
+        invoiceId: item.invoice.id,
+        invoiceNumber: item.invoice.invoiceNumber,
+        remainingToFulfill: item.allocAmount,
+      }));
+
+      for (let tIdx = 0; tIdx < processedTenders.length; tIdx++) {
+        const tender = processedTenders[tIdx];
+        const isLastTender = tIdx === processedTenders.length - 1;
+
+        const paymentNumber = await this.sequenceService.nextSequenceNumber(
+          auth.tenantId,
+          auth.schoolId,
+          "PMT",
+          currentYear,
+          tx
+        );
+
+        // Fulfill allocations from this tender
+        let tenderCapacity = tender.tenderAmount;
+        let tenderAllocated = 0;
+        const tenderAllocations = [];
+
+        for (const target of allocationQueue) {
+          if (tenderCapacity <= 0) break;
+          if (target.remainingToFulfill <= 0) continue;
+
+          const allocSlice = Math.min(tenderCapacity, target.remainingToFulfill);
+          tenderAllocations.push({
+            invoiceId: target.invoiceId,
+            allocatedAmount: allocSlice,
+          });
+
+          tenderAllocated += allocSlice;
+          tenderCapacity -= allocSlice;
+          target.remainingToFulfill -= allocSlice;
+        }
+
+        const tenderUnallocated = Math.round((tender.tenderAmount - tenderAllocated) * 100) / 100;
+
+        // Create Payment record
+        const payment = await tx.finPayment.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            campusId: effectiveCampusId,
+            studentId: primaryStudentId,
+            paymentNumber,
+            channel: tender.channel,
+            settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+            verificationMethod: FinPaymentVerificationMethod.CASHIER_VERIFIED,
+            reconciliationStatus: FinPaymentReconciliationStatus.UNRECONCILED,
+            amount: tender.tenderAmount,
+            allocatedAmount: tenderAllocated,
+            unallocatedAmount: tenderUnallocated,
+            refundedAmount: 0,
+            walletFundedAmount: tender.channel === FinPaymentChannel.WALLET ? tender.tenderAmount : 0,
+            currency: "NGN",
+            depositedAccountId: tender.depositedAccount.id,
+            transactionReference: tender.transactionReference?.trim() || null,
+            idempotencyKey: isLastTender ? (dto.idempotencyKey || null) : null,
+            payerName: dto.payerName.trim(),
+            payerPhone: dto.payerPhone?.trim() || null,
+            payerEmail: dto.payerEmail?.trim() || null,
+            payerRelationship: dto.payerRelationship?.trim() || null,
+            paymentDate,
+            confirmedAt: new Date(),
+            confirmedById: auth.userId,
+            cashierShiftId: dto.cashierShiftId || null,
+            notes: dto.notes || `Cashier desk settlement (${paymentNumber})`,
+            receivedById: auth.userId,
+          },
+        });
+
+        // Insert Allocation records for this payment
+        for (const item of tenderAllocations) {
+          const allocation = await tx.finPaymentAllocation.create({
+            data: {
+              tenantId: auth.tenantId,
+              schoolId: auth.schoolId,
+              paymentId: payment.id,
+              invoiceId: item.invoiceId,
+              allocatedAmount: item.allocatedAmount,
+              allocatedById: auth.userId,
+              notes: `Cashier settlement allocation from ${paymentNumber}`,
+            },
+          });
+          allAllocationsCreated.push(allocation);
+        }
+
+        // Post balanced GL Journal Entry for this payment
+        const journalNumber = await this.sequenceService.nextSequenceNumber(
+          auth.tenantId,
+          auth.schoolId,
+          "JRN",
+          currentYear,
+          tx
+        );
+
+        const journalLines: Array<{
+          tenantId: string;
+          schoolId: string;
+          accountId: string;
+          debit: number;
+          credit: number;
+          description: string;
+        }> = [
+          // Debit liquid asset / wallet liability
+          {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            accountId: tender.depositedAccount.id,
+            debit: tender.tenderAmount,
+            credit: 0,
+            description: `Payment ${paymentNumber} deposit (${tender.depositedAccount.name})`,
+          },
+        ];
+
+        // Credit AR 1200 for allocated amount
+        if (tenderAllocated > 0) {
+          journalLines.push({
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            accountId: arAccount.id,
+            debit: 0,
+            credit: tenderAllocated,
+            description: `AR settlement - Payment ${paymentNumber}`,
+          });
+        }
+
+        // Credit Unapplied 2020 for unallocated amount
+        if (tenderUnallocated > 0) {
+          journalLines.push({
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            accountId: unappliedAccount!.id,
+            debit: 0,
+            credit: tenderUnallocated,
+            description: `Unapplied credit held - Payment ${paymentNumber}`,
+          });
+        }
+
+        const journalEntry = await this.financeRepo.createJournalEntryWithLines(
+          {
+            tenant: { connect: { id: auth.tenantId } },
+            school: { connect: { tenantId_id: { tenantId: auth.tenantId, id: auth.schoolId } } },
+            period: { connect: { id: openPeriod.id } },
+            ...(effectiveCampusId ? { campus: { connect: { id: effectiveCampusId } } } : {}),
+            entryNumber: journalNumber,
+            description: `Cashier payment received from ${dto.payerName} (${paymentNumber})`,
+            postedByUserId: auth.userId,
+            sourceType: FinJournalSourceType.PAYMENT,
+            sourceId: payment.id,
+            isPosted: true,
+          },
+          journalLines,
+          tx
+        );
+
+        await tx.finPayment.update({
+          where: { id: payment.id },
+          data: { journalEntryId: journalEntry.id },
+        });
+
+        paymentsCreated.push({
+          ...payment,
+          journalEntryId: journalEntry.id,
+        });
+      }
+
+      // Step E: Update Invoices balances and transition statuses
+      const settledInvoicesSummary = [];
+      for (const item of lockedInvoices) {
+        const newPaid = Number(item.invoice.paidAmount) + item.allocAmount;
+        const newBalance = Number(item.invoice.totalAmount) - newPaid;
+        const newStatus =
+          newBalance <= 0
+            ? FinInvoiceStatus.PAID
+            : FinInvoiceStatus.PARTIALLY_PAID;
+
+        const updatedInv = await tx.finInvoice.update({
+          where: { id: item.invoice.id },
+          data: {
+            paidAmount: newPaid,
+            balanceRemaining: newBalance,
+            status: newStatus,
+          },
+          select: {
+            id: true,
+            invoiceNumber: true,
+            totalAmount: true,
+            paidAmount: true,
+            balanceRemaining: true,
+            status: true,
+          },
+        });
+        settledInvoicesSummary.push({
+          ...updatedInv,
+          allocatedNow: item.allocAmount,
+        });
+      }
+
+      // Step F: Issue official receipt for each payment record created
+      const issuedReceipts = [];
+      for (const pmt of paymentsCreated) {
+        const receiptNumber = await this.sequenceService.nextSequenceNumber(
+          auth.tenantId,
+          auth.schoolId,
+          "REC",
+          currentYear,
+          tx
+        );
+
+        const receipt = await tx.finPaymentReceipt.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            campusId: effectiveCampusId,
+            paymentId: pmt.id,
+            receiptNumber,
+            receiptDate: new Date(),
+            totalAmount: pmt.amount,
+            currency: "NGN",
+            payerName: dto.payerName.trim(),
+            issuedById: auth.userId,
+            notes: dto.notes || `Cashier desk settlement receipt for payment ${pmt.paymentNumber}`,
+          },
+        });
+
+        const fullReceipt = await this.paymentsRepo.findReceiptById(auth.schoolId, receipt.id, tx);
+        if (fullReceipt) {
+          issuedReceipts.push(fullReceipt);
+        }
+      }
+
+      const primaryReceipt = issuedReceipts[0];
+
+      return {
+        receipt: this.formatReceiptResponse(primaryReceipt),
+        receipts: issuedReceipts.map((r) => this.formatReceiptResponse(r)),
+        receiptNumber: primaryReceipt.receiptNumber,
+        payments: paymentsCreated,
+        allocations: allAllocationsCreated,
+        invoicesSettled: settledInvoicesSummary,
+        totalTender,
+        totalAllocated,
+        unappliedExcess,
+        isIdempotentReplay: false,
+      };
+    });
+  }
+
 
   /**
    * Format comprehensive branded receipt response with breakdown.

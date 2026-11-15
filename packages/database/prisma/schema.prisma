@@ -350,6 +350,12 @@ enum FinCreditNoteStatus {
   VOIDED
 }
 
+enum FinCashierShiftStatus {
+  OPEN
+  CLOSED
+  RECONCILED
+}
+
 // -------------------------------------------------------------
 // IDENTITY & ACCOUNTS
 // -------------------------------------------------------------
@@ -459,6 +465,7 @@ model Tenant {
   finCreditNotes            FinCreditNote[]
   finFamilyWallets          FinFamilyWallet[]
   finWalletTransactions     FinWalletTransaction[]
+  finCashierShifts          FinCashierShift[]
 
   @@index([slug])
   @@index([status])
@@ -530,6 +537,7 @@ model School {
   finCreditNotes            FinCreditNote[]
   finFamilyWallets          FinFamilyWallet[]
   finWalletTransactions     FinWalletTransaction[]
+  finCashierShifts          FinCashierShift[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -565,6 +573,7 @@ model Campus {
   finPaymentReceipts     FinPaymentReceipt[]
   finRefunds             FinRefund[]
   finCreditNotes         FinCreditNote[]
+  finCashierShifts       FinCashierShift[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -2526,6 +2535,7 @@ model FinPayment {
   reconciliationNotes  String?
   notes                String?
   receivedById         String
+  cashierShiftId       String?
   createdAt            DateTime                        @default(now())
   updatedAt            DateTime                        @updatedAt
 
@@ -2535,6 +2545,7 @@ model FinPayment {
   student          Student                @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Restrict)
   depositedAccount FinAccount             @relation("DepositedPayments", fields: [tenantId, schoolId, depositedAccountId], references: [tenantId, schoolId, id], onDelete: Restrict)
   journalEntry     FinJournalEntry?       @relation("PaymentJournalEntry", fields: [tenantId, schoolId, journalEntryId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  cashierShift     FinCashierShift?       @relation(fields: [tenantId, schoolId, cashierShiftId], references: [tenantId, schoolId, id], onDelete: SetNull)
   allocations        FinPaymentAllocation[]
   receipts           FinPaymentReceipt[]
   refunds            FinRefund[]
@@ -2549,6 +2560,7 @@ model FinPayment {
   @@index([settlementStatus])
   @@index([reconciliationStatus])
   @@index([paymentDate])
+  @@index([cashierShiftId])
   @@map("fin_payments")
 }
 
@@ -2604,6 +2616,41 @@ model FinPaymentReceipt {
   @@index([paymentId])
   @@index([receiptDate])
   @@map("fin_payment_receipts")
+}
+
+model FinCashierShift {
+  id                 String                @id @default(uuid())
+  tenantId           String
+  schoolId           String
+  campusId           String?
+  shiftNumber        String                // e.g. "SFT-2026-000001"
+  cashierId          String
+  status             FinCashierShiftStatus @default(OPEN)
+  openedAt           DateTime              @default(now())
+  closedAt           DateTime?
+  openingFloat       Decimal               @default(0) @db.Decimal(12, 2)
+  closingCashActual  Decimal?              @db.Decimal(12, 2)
+  expectedCash       Decimal               @default(0) @db.Decimal(12, 2)
+  cashDifference     Decimal?              @db.Decimal(12, 2)
+  notes              String?
+  handoverToUserId   String?
+  handoverNotes      String?
+  reconciledById     String?
+  reconciledAt       DateTime?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school   School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus   Campus?      @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  payments FinPayment[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, shiftNumber])
+  @@index([tenantId, schoolId])
+  @@index([cashierId, status])
+  @@index([openedAt])
+  @@map("fin_cashier_shifts")
 }
 
 model FinRefund {

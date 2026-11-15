@@ -18,12 +18,30 @@ import {
   AllocatePaymentDto,
   QueryPaymentsDto,
   IssueReceiptDto,
+  CashierSettlementDto,
+  QueryEligibleInvoicesDto,
 } from "../dto/payment.dto.js";
 
 @Controller("api/v1/finance/payments")
 @UseGuards(JwtAuthGuard)
 export class FinancePaymentController {
   constructor(private readonly paymentsService: PaymentsService) {}
+
+  @Post("cashier-settlement")
+  @HttpCode(HttpStatus.CREATED)
+  async settleCashierInvoices(@Req() req: any, @Body() dto: CashierSettlementDto) {
+    const data = await this.paymentsService.settleCashierInvoices(req.user.sub, dto);
+    return { success: true, data };
+  }
+
+  @Get("eligible-invoices")
+  async getEligibleInvoices(
+    @Req() req: any,
+    @Query() query: QueryEligibleInvoicesDto
+  ) {
+    const data = await this.paymentsService.getEligibleInvoicesForSettlement(req.user.sub, query);
+    return { success: true, data };
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)

@@ -10,6 +10,7 @@ import { FinanceRefundController } from "./controllers/finance-refund.controller
 import { FinanceCreditNoteController } from "./controllers/finance-credit-note.controller.js";
 import { FinanceReconciliationReportController } from "./controllers/finance-reconciliation-report.controller.js";
 import { FinanceWalletController } from "./controllers/finance-wallet.controller.js";
+import { FinanceCashierShiftController } from "./controllers/finance-cashier-shift.controller.js";
 import { FinanceRepository } from "./repositories/finance.repository.js";
 import { BillingRunsRepository } from "./repositories/billing-runs.repository.js";
 import { InvoicesRepository } from "./repositories/invoices.repository.js";
@@ -18,6 +19,7 @@ import { RefundsRepository } from "./repositories/refunds.repository.js";
 import { CreditNotesRepository } from "./repositories/credit-notes.repository.js";
 import { ReconciliationReportsRepository } from "./repositories/reconciliation-reports.repository.js";
 import { WalletsRepository } from "./repositories/wallets.repository.js";
+import { CashierShiftsRepository } from "./repositories/cashier-shifts.repository.js";
 import { SequenceService } from "./services/sequence.service.js";
 import { GeneralLedgerService } from "./services/general-ledger.service.js";
 import { FeeStructureService } from "./services/fee-structure.service.js";
@@ -28,6 +30,7 @@ import { RefundsService } from "./services/refunds.service.js";
 import { CreditNotesService } from "./services/credit-notes.service.js";
 import { ReconciliationReportsService } from "./services/reconciliation-reports.service.js";
 import { WalletsService } from "./services/wallets.service.js";
+import { CashierShiftsService } from "./services/cashier-shifts.service.js";
 
 @Module({
   imports: [IdentityModule],
@@ -42,6 +45,7 @@ import { WalletsService } from "./services/wallets.service.js";
     FinanceCreditNoteController,
     FinanceReconciliationReportController,
     FinanceWalletController,
+    FinanceCashierShiftController,
   ],
   providers: [
     FinanceRepository,
@@ -52,6 +56,7 @@ import { WalletsService } from "./services/wallets.service.js";
     CreditNotesRepository,
     ReconciliationReportsRepository,
     WalletsRepository,
+    CashierShiftsRepository,
     SequenceService,
     GeneralLedgerService,
     FeeStructureService,
@@ -62,6 +67,7 @@ import { WalletsService } from "./services/wallets.service.js";
     CreditNotesService,
     ReconciliationReportsService,
     WalletsService,
+    CashierShiftsService,
   ],
   exports: [
     FinanceRepository,
@@ -72,6 +78,7 @@ import { WalletsService } from "./services/wallets.service.js";
     CreditNotesRepository,
     ReconciliationReportsRepository,
     WalletsRepository,
+    CashierShiftsRepository,
     SequenceService,
     GeneralLedgerService,
     FeeStructureService,
@@ -82,6 +89,7 @@ import { WalletsService } from "./services/wallets.service.js";
     CreditNotesService,
     ReconciliationReportsService,
     WalletsService,
+    CashierShiftsService,
   ],
 })
 export class FinanceModule {}

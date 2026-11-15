@@ -21,6 +21,8 @@ import { InvoiceDetailsDrawer } from '@/components/finance/InvoiceDetailsDrawer'
 import { AdHocInvoiceModal } from '@/components/finance/AdHocInvoiceModal';
 import { InvoicePrintModal } from '@/components/finance/InvoicePrintModal';
 import { VoidInvoiceModal } from '@/components/finance/VoidInvoiceModal';
+import { RecordPaymentModal } from '@/components/finance/RecordPaymentModal';
+import { ReceiptPrintModal, ReceiptData } from '@/components/finance/ReceiptPrintModal';
 import {
   FileText,
   CreditCard,
@@ -107,6 +109,8 @@ export default function FinanceInvoicesPage() {
   const [isAdHocOpen, setIsAdHocOpen] = useState(false);
   const [selectedInvoiceForDetails, setSelectedInvoiceForDetails] = useState<InvoiceRecord | null>(null);
   const [selectedInvoiceForPrint, setSelectedInvoiceForPrint] = useState<InvoiceRecord | null>(null);
+  const [selectedInvoiceForPayment, setSelectedInvoiceForPayment] = useState<InvoiceRecord | null>(null);
+  const [selectedReceiptForPrint, setSelectedReceiptForPrint] = useState<ReceiptData | null>(null);
   const [selectedInvoiceForVoid, setSelectedInvoiceForVoid] = useState<InvoiceRecord | null>(null);
   const [selectedRunForDetails, setSelectedRunForDetails] = useState<BillingRunRecord | null>(null);
   const [voidingInProgress, setVoidingInProgress] = useState(false);
@@ -862,6 +866,7 @@ export default function FinanceInvoicesPage() {
           onSelectInvoice={handleSelectInvoice}
           onPrintInvoice={(inv) => setSelectedInvoiceForPrint(inv)}
           onVoidInvoice={(inv) => setSelectedInvoiceForVoid(inv)}
+          onRecordPayment={(inv) => setSelectedInvoiceForPayment(inv)}
         />
       )}
 
@@ -919,6 +924,10 @@ export default function FinanceInvoicesPage() {
         onVoid={(inv) => {
           setSelectedInvoiceForVoid(inv);
         }}
+        onRecordPayment={(inv) => {
+          setSelectedInvoiceForDetails(null);
+          setSelectedInvoiceForPayment(inv);
+        }}
       />
 
       <AdHocInvoiceModal
@@ -948,6 +957,25 @@ export default function FinanceInvoicesPage() {
         onClose={() => setSelectedInvoiceForVoid(null)}
         onConfirmVoid={handleConfirmVoidInvoice}
         submitting={voidingInProgress}
+      />
+
+      <RecordPaymentModal
+        isOpen={!!selectedInvoiceForPayment}
+        invoice={selectedInvoiceForPayment}
+        schoolId={schoolId}
+        onClose={() => setSelectedInvoiceForPayment(null)}
+        onSuccess={(receipt) => {
+          fetchInvoices();
+          if (receipt) {
+            setSelectedReceiptForPrint(receipt);
+          }
+        }}
+      />
+
+      <ReceiptPrintModal
+        isOpen={!!selectedReceiptForPrint}
+        receipt={selectedReceiptForPrint}
+        onClose={() => setSelectedReceiptForPrint(null)}
       />
     </main>
   );

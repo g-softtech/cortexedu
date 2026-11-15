@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { apiFetch } from "@/lib/api-client";
 
 interface PaymentItem {
   id: string;
@@ -22,6 +23,7 @@ interface ReconcilePaymentModalProps {
   onClose: () => void;
   payment: PaymentItem | null;
   onSuccess: () => void;
+  schoolId?: string;
 }
 
 export const ReconcilePaymentModal: React.FC<ReconcilePaymentModalProps> = ({
@@ -29,6 +31,7 @@ export const ReconcilePaymentModal: React.FC<ReconcilePaymentModalProps> = ({
   onClose,
   payment,
   onSuccess,
+  schoolId,
 }) => {
   const [action, setAction] = useState<"RECONCILE" | "FLAG_DISCREPANCY" | "UNRECONCILE">("RECONCILE");
   const [statementRef, setStatementRef] = useState("");
@@ -55,30 +58,25 @@ export const ReconcilePaymentModal: React.FC<ReconcilePaymentModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      const token =
-        sessionStorage.getItem("schoolos_session_token") ||
-        localStorage.getItem("schoolos_session_token");
-      const userStr =
-        sessionStorage.getItem("schoolos_user") ||
-        localStorage.getItem("schoolos_user");
-      let schoolId = "";
-      if (userStr) {
-        try {
-          const parsed = JSON.parse(userStr);
-          schoolId = parsed.user?.schoolId || parsed.schoolId || "";
-        } catch {
-          // fallback
+      let effectiveSchoolId = schoolId || "";
+      if (!effectiveSchoolId) {
+        const userStr =
+          sessionStorage.getItem("schoolos_user") ||
+          localStorage.getItem("schoolos_user");
+        if (userStr) {
+          try {
+            const parsed = JSON.parse(userStr);
+            effectiveSchoolId = parsed.user?.schoolId || parsed.schoolId || parsed.user?.schoolAccess?.[0]?.schoolId || "";
+          } catch {
+            // fallback
+          }
         }
       }
 
-      const res = await fetch(
-        `http://localhost:3005/api/v1/finance/reconciliation/payments/${payment.id}?schoolId=${schoolId}`,
+      await apiFetch(
+        `/api/v1/finance/reconciliation/payments/${payment.id}?schoolId=${effectiveSchoolId}`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
           body: JSON.stringify({
             status,
             notes: notes.trim() || undefined,
@@ -86,11 +84,6 @@ export const ReconcilePaymentModal: React.FC<ReconcilePaymentModalProps> = ({
           }),
         }
       );
-
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.message || "Failed to update reconciliation status");
-      }
 
       onSuccess();
       onClose();

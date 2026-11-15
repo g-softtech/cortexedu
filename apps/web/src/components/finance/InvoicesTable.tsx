@@ -18,6 +18,7 @@ import {
   ChevronRight,
   RotateCcw,
   FileSpreadsheet,
+  CreditCard,
 } from 'lucide-react';
 
 interface InvoicesTableProps {
@@ -42,6 +43,7 @@ interface InvoicesTableProps {
   onSelectInvoice: (invoice: InvoiceRecord) => void;
   onPrintInvoice: (invoice: InvoiceRecord) => void;
   onVoidInvoice: (invoice: InvoiceRecord) => void;
+  onRecordPayment?: (invoice: InvoiceRecord) => void;
 }
 
 export function InvoicesTable({
@@ -66,6 +68,7 @@ export function InvoicesTable({
   onSelectInvoice,
   onPrintInvoice,
   onVoidInvoice,
+  onRecordPayment,
 }: InvoicesTableProps) {
   const totalPages = Math.ceil(totalCount / limit) || 1;
   const startItem = totalCount === 0 ? 0 : (page - 1) * limit + 1;
@@ -345,6 +348,28 @@ export function InvoicesTable({
                       {/* Actions */}
                       <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
+                          {!isVoided && !isPaidInFull && onRecordPayment && (
+                            <button
+                              data-testid={`btn-pay-${inv.id}`}
+                              onClick={() => onRecordPayment(inv)}
+                              className="btn-primary"
+                              style={{
+                                padding: '0.4rem 0.6rem',
+                                fontSize: '0.75rem',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.25rem',
+                                background: '#059669',
+                                borderColor: '#10B981',
+                                color: '#FFFFFF',
+                                fontWeight: 600,
+                              }}
+                              title="Record payment at Cashier desk"
+                            >
+                              <CreditCard size={13} />
+                              <span>Pay</span>
+                            </button>
+                          )}
                           <button
                             data-testid={`btn-view-${inv.id}`}
                             onClick={() => onSelectInvoice(inv)}

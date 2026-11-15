@@ -652,7 +652,7 @@ export class ReconciliationReportsService {
     // 5. Invoice Subtotal vs Items Integrity Check
     let invoiceItemViolations = 0;
     for (const inv of invoices) {
-      const subtotal = Number(inv.totalAmount);
+      const subtotal = Number((inv as any).subtotalAmount ?? inv.totalAmount);
       const itemsSum = (inv as any).items.reduce((acc: number, it: any) => acc + Number(it.subtotalAmount), 0);
       if (Math.abs(subtotal - itemsSum) > 0.01) {
         invoiceItemViolations += 1;
@@ -670,6 +670,24 @@ export class ReconciliationReportsService {
     }
 
     // 7. Audit Family Wallet Stored-Value Liability Sub-ledger (Wallets vs Account 2050)
+    // Wallets are an institutional school-level liability. When a campus filter is active,
+    // evaluate Account 2050 at the school level to preserve institutional parity without duplicating across campuses.
+    if (campusId) {
+      glWalletDebit = 0;
+      glWalletCredit = 0;
+      const schoolLines = await this.repo.findPostedJournalLines(
+        auth.tenantId,
+        auth.schoolId,
+        { periodId: query.periodId }
+      );
+      for (const l of schoolLines) {
+        if (l.account.code === "2050") {
+          glWalletDebit += Number(l.debit);
+          glWalletCredit += Number(l.credit);
+        }
+      }
+    }
+
     const activeWallets = await db.finFamilyWallet.findMany({
       where: {
         tenantId: auth.tenantId,

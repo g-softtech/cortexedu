@@ -40,7 +40,9 @@ export function SpendWalletModal({ isOpen, wallet, onClose, onSuccess }: Props) 
         setAllInvoices(invs);
 
         if (wards.length > 0) {
-          setSelectedStudentId(wards[0].id);
+          // Intelligently select the first ward that has open unpaid invoices, or fallback to first ward
+          const wardWithInvoices = wards.find((w: any) => invs.some((i: any) => i.studentId === w.id));
+          setSelectedStudentId(wardWithInvoices ? wardWithInvoices.id : wards[0].id);
         }
       })
       .catch((err: any) => {
@@ -107,6 +109,12 @@ export function SpendWalletModal({ isOpen, wallet, onClose, onSuccess }: Props) 
     }
     if (finalNum > currentWalletBalance) {
       setErrorMessage(`Spend amount (${formatCurrency(finalNum)}) exceeds available wallet balance (${formatCurrency(currentWalletBalance)})`);
+      return;
+    }
+    if (finalNum > invoiceRemaining) {
+      setErrorMessage(
+        `Spend amount (${formatCurrency(finalNum)}) cannot exceed invoice outstanding balance (${formatCurrency(invoiceRemaining)})`
+      );
       return;
     }
 
@@ -203,11 +211,14 @@ export function SpendWalletModal({ isOpen, wallet, onClose, onSuccess }: Props) 
               onChange={(e) => setSelectedStudentId(e.target.value)}
               className="w-full rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
             >
-              {eligibleWards.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.firstName} {w.lastName} ({w.studentNumber})
-                </option>
-              ))}
+              {eligibleWards.map((w) => {
+                const openCount = allInvoices.filter((i) => i.studentId === w.id).length;
+                return (
+                  <option key={w.id} value={w.id}>
+                    {w.firstName} {w.lastName} ({w.studentNumber}) — {openCount} open {openCount === 1 ? 'invoice' : 'invoices'}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -267,9 +278,20 @@ export function SpendWalletModal({ isOpen, wallet, onClose, onSuccess }: Props) 
 
           {/* Spend Amount */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Payment Amount to Deduct (₦) *
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-semibold text-slate-300">
+                Payment Amount to Deduct (₦) *
+              </label>
+              {invoiceRemaining > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSpendAmount(String(Math.min(currentWalletBalance, invoiceRemaining)))}
+                  className="text-[10px] text-amber-400 hover:underline"
+                >
+                  Pay Full Outstanding ({formatCurrency(Math.min(currentWalletBalance, invoiceRemaining))})
+                </button>
+              )}
+            </div>
             <input
               data-testid="input-spend-amount"
               id="input-spend-amount"
@@ -332,7 +354,7 @@ export function SpendWalletModal({ isOpen, wallet, onClose, onSuccess }: Props) 
               type="submit"
               data-testid="btn-confirm-spend"
               id="btn-confirm-spend"
-              disabled={submitting}
+              disabled={submitting || !selectedInvoiceId || numSpend <= 0 || numSpend > invoiceRemaining}
               className="inline-flex items-center gap-2 rounded-lg px-5 py-2 text-xs font-bold transition shadow-sm bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {submitting ? (

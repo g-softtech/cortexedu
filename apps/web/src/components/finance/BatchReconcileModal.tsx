@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { apiFetch } from "@/lib/api-client";
 
 interface BatchReconcileModalProps {
   isOpen: boolean;
@@ -36,10 +37,6 @@ export const BatchReconcileModal: React.FC<BatchReconcileModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      const token =
-        sessionStorage.getItem("schoolos_session_token") ||
-        localStorage.getItem("schoolos_session_token");
-
       const form = e.currentTarget as HTMLFormElement;
       const refInput = form.querySelector("#input-batch-statement-ref") as HTMLInputElement | null;
       const notesInput = form.querySelector("#input-batch-notes") as HTMLTextAreaElement | null;
@@ -54,7 +51,7 @@ export const BatchReconcileModal: React.FC<BatchReconcileModalProps> = ({
         if (userStr) {
           try {
             const parsed = JSON.parse(userStr);
-            activeSchoolId = parsed.user?.schoolId || parsed.schoolId || "";
+            activeSchoolId = parsed.user?.schoolId || parsed.schoolId || parsed.user?.schoolAccess?.[0]?.schoolId || "";
           } catch {}
         }
       }
@@ -66,14 +63,10 @@ export const BatchReconcileModal: React.FC<BatchReconcileModalProps> = ({
           : `[Batch Statement Ref: ${effectiveStatementRef}]`;
       }
 
-      const res = await fetch(
-        `http://localhost:3005/api/v1/finance/reconciliation/payments/batch?schoolId=${activeSchoolId}`,
+      const res: any = await apiFetch(
+        `/api/v1/finance/reconciliation/payments/batch?schoolId=${activeSchoolId}`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
           body: JSON.stringify({
             paymentIds,
             status: action,
@@ -82,14 +75,9 @@ export const BatchReconcileModal: React.FC<BatchReconcileModalProps> = ({
         }
       );
 
-      const json = await res.json();
-      if (!res.ok) {
-        console.error("[BATCH MODAL ERROR]", json);
-        throw new Error(json.message || "Failed to process batch reconciliation.");
-      }
-
-      const submitted = json.data?.submittedCount || paymentIds.length;
-      const reconciled = json.data?.reconciledCount || json.data?.count || paymentIds.length;
+      const json = res.data || res;
+      const submitted = json?.submittedCount || paymentIds.length;
+      const reconciled = json?.reconciledCount || json?.count || paymentIds.length;
 
       onSuccess(submitted, reconciled);
       onClose();

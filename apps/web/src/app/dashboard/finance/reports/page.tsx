@@ -992,6 +992,7 @@ export default function FinanceReportsPage() {
       {/* Reconciliation Modal */}
       <ReconcilePaymentModal
         isOpen={isReconcileModalOpen}
+        schoolId={schoolId}
         onClose={() => {
           setIsReconcileModalOpen(false);
           setSelectedPayment(null);

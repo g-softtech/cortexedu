@@ -344,7 +344,7 @@ export class ReconciliationReportsRepository {
         journalEntry: {
           isPosted: true,
           ...(filters?.periodId ? { periodId: filters.periodId } : {}),
-          ...(filters?.campusId ? { OR: [{ campusId: filters.campusId }, { campusId: null }] } : {}),
+          ...(filters?.campusId ? { campusId: filters.campusId } : {}),
         },
       },
       select: {
@@ -418,6 +418,7 @@ export class ReconciliationReportsRepository {
         id: true,
         invoiceNumber: true,
         status: true,
+        subtotalAmount: true,
         totalAmount: true,
         paidAmount: true,
         balanceRemaining: true,

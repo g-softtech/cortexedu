@@ -20,6 +20,7 @@ import {
   AlertCircle,
   FileCheck2,
   Scale,
+  CreditCard,
 } from 'lucide-react';
 
 interface InvoiceDetailsDrawerProps {
@@ -28,6 +29,7 @@ interface InvoiceDetailsDrawerProps {
   onClose: () => void;
   onPrint: (invoice: InvoiceRecord) => void;
   onVoid: (invoice: InvoiceRecord) => void;
+  onRecordPayment?: (invoice: InvoiceRecord) => void;
 }
 
 export function InvoiceDetailsDrawer({
@@ -36,6 +38,7 @@ export function InvoiceDetailsDrawer({
   onClose,
   onPrint,
   onVoid,
+  onRecordPayment,
 }: InvoiceDetailsDrawerProps) {
   if (!isOpen || !invoice) return null;
 
@@ -43,6 +46,7 @@ export function InvoiceDetailsDrawer({
   const isVoided = invoice.status === 'VOIDED';
   const isPaidInFull = invoice.status === 'PAID' || Number(invoice.balanceRemaining) <= 0;
   const canVoid = !isVoided && !isPaidInFull;
+  const canPay = !isVoided && !isPaidInFull;
 
   const items = invoice.items || [];
   const journal = invoice.journalEntry;
@@ -118,6 +122,30 @@ export function InvoiceDetailsDrawer({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {canPay && onRecordPayment && (
+              <button
+                data-testid="btn-drawer-record-payment"
+                onClick={() => onRecordPayment(invoice)}
+                className="btn-primary"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  padding: '0.5rem 0.85rem',
+                  fontSize: '0.8rem',
+                  background: '#059669',
+                  borderColor: '#10B981',
+                  color: '#FFFFFF',
+                  fontWeight: 600,
+                  borderRadius: '6px',
+                }}
+                title="Record cashier payment against invoice"
+              >
+                <CreditCard size={15} />
+                <span>Record Payment</span>
+              </button>
+            )}
+
             <button
               onClick={() => onPrint(invoice)}
               className="btn-secondary"

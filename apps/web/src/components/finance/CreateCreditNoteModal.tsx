@@ -291,7 +291,7 @@ export function CreateCreditNoteModal({
               </div>
             ) : (
               /* Search Input and Results Dropdown */
-              <div className="relative" ref={dropdownRef}>
+              <div className={`relative ${isDropdownOpen ? 'z-50' : 'z-10'}`} ref={dropdownRef}>
                 <div className="relative">
                   <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                   <input
@@ -325,9 +325,15 @@ export function CreateCreditNoteModal({
 
                 {/* Dropdown Menu */}
                 {isDropdownOpen && (
-                  <div className="absolute z-20 left-0 right-0 mt-1 max-h-72 overflow-y-auto rounded-xl border border-border bg-card shadow-2xl divide-y divide-border/40 scrollbar-thin">
+                  <div
+                    className="absolute z-50 left-0 right-0 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 shadow-2xl divide-y divide-slate-800 scrollbar-thin"
+                    style={{ backgroundColor: '#0f172a' }}
+                  >
                     {/* Header bar with counter & settled toggle */}
-                    <div className="sticky top-0 bg-card/95 backdrop-blur-md z-10 px-3 py-2 border-b border-border/60 flex items-center justify-between text-xs">
+                    <div
+                      className="sticky top-0 z-10 px-3 py-2 border-b border-slate-800 flex items-center justify-between text-xs"
+                      style={{ backgroundColor: '#0f172a' }}
+                    >
                       <div className="flex items-center gap-1.5 text-muted-foreground font-medium text-[11px]">
                         <span className="inline-block w-2 h-2 rounded-full bg-amber-400" />
                         <span>{invoices.filter(isInvoiceEligible).length} eligible with open balance</span>
@@ -342,7 +348,7 @@ export function CreateCreditNoteModal({
                           className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border transition-all ${
                             showSettled
                               ? 'bg-amber-500/15 border-amber-500/50 text-amber-300'
-                              : 'bg-muted/40 border-border text-muted-foreground hover:text-foreground hover:bg-muted'
+                              : 'bg-slate-800 border-slate-700 text-muted-foreground hover:text-foreground hover:bg-slate-700'
                           }`}
                         >
                           {showSettled
@@ -395,8 +401,8 @@ export function CreateCreditNoteModal({
                             }}
                             className={`p-3 transition-colors ${
                               eligible
-                                ? 'hover:bg-primary/10 cursor-pointer'
-                                : 'opacity-40 cursor-not-allowed bg-muted/20'
+                                ? 'hover:bg-slate-800/90 cursor-pointer'
+                                : 'opacity-40 cursor-not-allowed bg-slate-950/40'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">

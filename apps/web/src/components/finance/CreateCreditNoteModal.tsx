@@ -1,8 +1,38 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { apiFetch } from '@/lib/api-client';
-import { X, FileText, AlertCircle, RefreshCw, Hash, FileMinus } from 'lucide-react';
+import {
+  X,
+  FileMinus,
+  AlertCircle,
+  RefreshCw,
+  Search,
+  CheckCircle2,
+  ChevronDown,
+  User,
+} from 'lucide-react';
+import { formatCurrency, formatDate } from './finance-types';
+import { InvoiceStatusBadge } from './InvoiceStatusBadge';
+
+interface InvoiceSearchResult {
+  id: string;
+  invoiceNumber: string;
+  status: any;
+  totalAmount: number | string;
+  paidAmount: number | string;
+  balanceRemaining: number | string;
+  dueDate?: string;
+  student?: {
+    id: string;
+    studentNumber: string;
+    firstName: string;
+    lastName: string;
+  };
+  campus?: { id: string; name: string };
+  academicYear?: { id: string; name: string };
+  term?: { id: string; name: string };
+}
 
 interface CreateCreditNoteModalProps {
   isOpen: boolean;
@@ -19,18 +49,103 @@ export function CreateCreditNoteModal({
   schoolId,
   campusId,
 }: CreateCreditNoteModalProps) {
-  const [invoiceId, setInvoiceId] = useState('');
+  const [selectedInvoice, setSelectedInvoice] = useState<InvoiceSearchResult | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [invoices, setInvoices] = useState<InvoiceSearchResult[]>([]);
+  const [loadingInvoices, setLoadingInvoices] = useState(false);
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Reset or load initial invoices when modal opens/closes
+  useEffect(() => {
+    if (!isOpen) {
+      setSelectedInvoice(null);
+      setSearchTerm('');
+      setInvoices([]);
+      setAmount('');
+      setReason('');
+      setNotes('');
+      setErrorMessage(null);
+      setIsDropdownOpen(false);
+      return;
+    }
+
+    fetchInvoices('');
+  }, [isOpen, schoolId, campusId]);
+
+  // Debounced search when user types in search box
+  useEffect(() => {
+    if (!isOpen || selectedInvoice) return;
+    const timer = setTimeout(() => {
+      fetchInvoices(searchTerm);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchTerm, isOpen, selectedInvoice]);
+
+  const fetchInvoices = async (query: string) => {
+    setLoadingInvoices(true);
+    try {
+      let url = `/api/v1/finance/invoices?schoolId=${schoolId}&limit=20`;
+      if (campusId) url += `&campusId=${campusId}`;
+      if (query.trim()) url += `&search=${encodeURIComponent(query.trim())}`;
+
+      const res: any = await apiFetch<any>(url);
+      const list = res?.data?.invoices || res?.invoices || [];
+      setInvoices(list);
+    } catch (err) {
+      console.error('Failed to search invoices', err);
+    } finally {
+      setLoadingInvoices(false);
+    }
+  };
+
+  const isInvoiceEligible = (inv: InvoiceSearchResult) => {
+    const isNotVoidOrDraft = inv.status !== 'VOIDED' && inv.status !== 'DRAFT';
+    const hasBalance = Number(inv.balanceRemaining || 0) > 0;
+    return isNotVoidOrDraft && hasBalance;
+  };
+
+  const getIneligibilityReason = (inv: InvoiceSearchResult) => {
+    if (inv.status === 'VOIDED') return 'Voided';
+    if (inv.status === 'DRAFT') return 'Draft';
+    if (Number(inv.balanceRemaining || 0) <= 0) return 'Fully Settled (₦0.00)';
+    return 'Ineligible';
+  };
+
+  const handleSelectInvoice = (inv: InvoiceSearchResult) => {
+    if (!isInvoiceEligible(inv)) return;
+    setSelectedInvoice(inv);
+    setIsDropdownOpen(false);
+    setSearchTerm('');
+    setErrorMessage(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+
+    if (!selectedInvoice) {
+      setErrorMessage('Please search and select an eligible invoice.');
+      return;
+    }
 
     const parsedAmount = parseFloat(amount);
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
@@ -38,8 +153,11 @@ export function CreateCreditNoteModal({
       return;
     }
 
-    if (!invoiceId.trim()) {
-      setErrorMessage('Target Invoice UUID is required.');
+    const balanceRemaining = Number(selectedInvoice.balanceRemaining || 0);
+    if (parsedAmount > balanceRemaining) {
+      setErrorMessage(
+        `Credit note amount (${formatCurrency(parsedAmount)}) cannot exceed invoice remaining balance (${formatCurrency(balanceRemaining)}).`
+      );
       return;
     }
 
@@ -55,14 +173,15 @@ export function CreateCreditNoteModal({
         body: JSON.stringify({
           schoolId,
           campusId: campusId || undefined,
-          invoiceId: invoiceId.trim(),
+          invoiceId: selectedInvoice.id,
           amount: parsedAmount,
           reason: reason.trim(),
           notes: notes.trim() ? notes.trim() : undefined,
         }),
       });
 
-      setInvoiceId('');
+      setSelectedInvoice(null);
+      setSearchTerm('');
       setAmount('');
       setReason('');
       setNotes('');
@@ -78,6 +197,8 @@ export function CreateCreditNoteModal({
       setSubmitting(false);
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
@@ -111,36 +232,190 @@ export function CreateCreditNoteModal({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Searchable Target Invoice Selector */}
           <div>
             <label className="block text-xs font-medium text-foreground mb-1">
-              Target Invoice UUID <span className="text-destructive">*</span>
+              Target Invoice <span className="text-destructive">*</span>
             </label>
-            <div className="relative">
-              <FileText className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <input
-                type="text"
-                required
-                value={invoiceId}
-                onChange={(e) => setInvoiceId(e.target.value)}
-                placeholder="e.g. 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"
-                className="w-full rounded-md border border-input bg-background pl-9 pr-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
-              />
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              The issued invoice against which the credit is being applied.
-            </p>
+
+            {selectedInvoice ? (
+              /* Selected Invoice Display Card */
+              <div className="rounded-lg border border-primary/40 bg-primary/5 p-3.5 transition-all">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-semibold text-sm text-foreground">
+                        {selectedInvoice.invoiceNumber}
+                      </span>
+                      <InvoiceStatusBadge status={selectedInvoice.status} />
+                    </div>
+                    <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+                      <User className="h-3.5 w-3.5 text-primary shrink-0" />
+                      <span className="font-medium text-foreground">
+                        {selectedInvoice.student
+                          ? `${selectedInvoice.student.firstName} ${selectedInvoice.student.lastName}`
+                          : 'General Debtor'}
+                      </span>
+                      {selectedInvoice.student?.studentNumber && (
+                        <span className="text-[11px] text-muted-foreground">
+                          ({selectedInvoice.student.studentNumber})
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-4 text-xs pt-1">
+                      <div>
+                        <span className="text-muted-foreground">Total: </span>
+                        <span className="font-medium text-foreground">
+                          {formatCurrency(selectedInvoice.totalAmount)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Outstanding: </span>
+                        <span className="font-bold text-amber-400">
+                          {formatCurrency(selectedInvoice.balanceRemaining)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedInvoice(null)}
+                    disabled={submitting}
+                    className="text-xs px-2.5 py-1 rounded border border-border bg-background hover:bg-accent text-foreground transition-colors shrink-0"
+                  >
+                    Change Invoice
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Search Input and Results Dropdown */
+              <div className="relative" ref={dropdownRef}>
+                <div className="relative">
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => {
+                      setSearchTerm(e.target.value);
+                      setIsDropdownOpen(true);
+                    }}
+                    onFocus={() => setIsDropdownOpen(true)}
+                    placeholder="Search by invoice # (e.g. INV-2026), student name, or ID..."
+                    className="w-full rounded-md border border-input bg-background pl-9 pr-8 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                  {loadingInvoices ? (
+                    <RefreshCw className="absolute right-3 top-2.5 h-4 w-4 animate-spin text-muted-foreground" />
+                  ) : searchTerm ? (
+                    <button
+                      type="button"
+                      onClick={() => setSearchTerm('')}
+                      className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <ChevronDown className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
+                  )}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Search by invoice number or debtor name. Only invoices with outstanding balances are eligible.
+                </p>
+
+                {/* Dropdown Menu */}
+                {isDropdownOpen && (
+                  <div className="absolute z-20 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-lg border border-border bg-card shadow-xl divide-y divide-border/50">
+                    {invoices.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-muted-foreground">
+                        {loadingInvoices
+                          ? 'Searching invoices...'
+                          : searchTerm
+                          ? `No invoices found matching "${searchTerm}"`
+                          : 'No invoices found.'}
+                      </div>
+                    ) : (
+                      invoices.map((inv) => {
+                        const eligible = isInvoiceEligible(inv);
+                        return (
+                          <div
+                            key={inv.id}
+                            onClick={() => {
+                              if (eligible) handleSelectInvoice(inv);
+                            }}
+                            className={`p-3 transition-colors ${
+                              eligible
+                                ? 'hover:bg-accent/60 cursor-pointer'
+                                : 'opacity-50 cursor-not-allowed bg-muted/20'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-semibold text-xs text-foreground">
+                                  {inv.invoiceNumber}
+                                </span>
+                                <InvoiceStatusBadge status={inv.status} />
+                              </div>
+                              {!eligible && (
+                                <span className="text-[10px] uppercase font-semibold tracking-wider text-muted-foreground px-1.5 py-0.5 rounded bg-muted/50 border border-border">
+                                  {getIneligibilityReason(inv)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center justify-between text-xs mt-1 text-muted-foreground">
+                              <span>
+                                {inv.student
+                                  ? `${inv.student.firstName} ${inv.student.lastName} (${inv.student.studentNumber})`
+                                  : 'General Debtor'}
+                              </span>
+                              <span className="text-foreground font-medium">
+                                Total: {formatCurrency(inv.totalAmount)}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] mt-0.5">
+                              <span className="text-muted-foreground">
+                                {inv.term?.name || ''} {inv.academicYear?.name ? `• ${inv.academicYear.name}` : ''}
+                              </span>
+                              <span
+                                className={
+                                  eligible
+                                    ? 'text-amber-400 font-semibold'
+                                    : 'text-muted-foreground'
+                                }
+                              >
+                                Remaining: {formatCurrency(inv.balanceRemaining)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-foreground mb-1">
-              Credit Amount (NGN) <span className="text-destructive">*</span>
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-medium text-foreground">
+                Credit Amount (NGN) <span className="text-destructive">*</span>
+              </label>
+              {selectedInvoice && Number(selectedInvoice.balanceRemaining) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setAmount(String(selectedInvoice.balanceRemaining))}
+                  className="text-[11px] font-medium text-primary hover:underline"
+                >
+                  Apply Full Remaining ({formatCurrency(selectedInvoice.balanceRemaining)})
+                </button>
+              )}
+            </div>
             <div className="relative">
               <span className="absolute left-3 top-2 text-sm font-semibold text-muted-foreground">₦</span>
               <input
                 type="number"
                 step="0.01"
                 min="0.01"
+                max={selectedInvoice ? Number(selectedInvoice.balanceRemaining) : undefined}
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -149,7 +424,9 @@ export function CreateCreditNoteModal({
               />
             </div>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              Cannot exceed the invoice outstanding balance or invoice total.
+              {selectedInvoice
+                ? `Maximum credit allowed: ${formatCurrency(selectedInvoice.balanceRemaining)}`
+                : 'Cannot exceed the invoice outstanding balance or invoice total.'}
             </p>
           </div>
 
@@ -192,8 +469,8 @@ export function CreateCreditNoteModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="px-4 py-2 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors flex items-center gap-1.5 shadow-sm"
+              disabled={submitting || !selectedInvoice}
+              className="px-4 py-2 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors flex items-center gap-1.5 shadow-sm disabled:opacity-50"
             >
               {submitting ? (
                 <>
@@ -210,4 +487,3 @@ export function CreateCreditNoteModal({
     </div>
   );
 }
-

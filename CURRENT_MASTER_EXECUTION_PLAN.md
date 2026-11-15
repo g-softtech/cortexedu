@@ -5321,6 +5321,40 @@ During the audit, 4 specific defects were identified and resolved:
   - **Phase 2E / Stage 3:** Online Payment Gateways, Payment Webhooks & Parent Portal Integrations (BLOCKED until Stage 2 is formally accepted by Owner).
 - **Environment Boundary:** Zero Git remote configured (`git remote -v` empty). No push attempted or claimed. `schoolos_v2_dev` strictly preserved at 21 tables. Untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact.
 
+---
+
+### Usability Correction — Issue Credit Note: Searchable Invoice Selector (15 November 2026)
+
+- **Context & Requirement:**
+  - In `SchoolOS v2 → Finance → Credit Notes → Issue Credit Note modal` (`apps/web/src/components/finance/CreateCreditNoteModal.tsx`), the raw `Target Invoice UUID` text input has been completely replaced with a dual-mode searchable invoice selector.
+- **Implementation Highlights:**
+  1. **Searchable Invoice Selector:**
+     - Allows finance officers to search by invoice number (e.g. `INV-2026-000003`), student name (`Lisa`, `Simpson`), or student ID number (`SPFD-2026-002`).
+     - Includes debounced live search (`GET /api/v1/finance/invoices?schoolId=...&search=...`), initial load of recent invoices on modal open, loading spinner, and empty state feedback.
+  2. **Rich Dropdown Item Details:**
+     - Each result displays: Invoice Number, Student Name & ID, Original Invoice Total, Outstanding Balance (highlighted), and Status Badge (`ISSUED`, `PARTIALLY_PAID`, `PAID`, `VOIDED`).
+  3. **Eligibility Enforcement:**
+     - Checks backend business rules (`status !== 'VOIDED' && status !== 'DRAFT' && balanceRemaining > 0`). Ineligible invoices are clearly badged (`Fully Settled (₦0.00)`, `Voided`, etc.) and disabled from selection.
+  4. **Selected Invoice Summary Card:**
+     - Once chosen, collapses into a clean card displaying invoice number, student, total amount, outstanding balance, and a "Change Invoice" button.
+     - Provides a one-click quick action: `"Apply Full Remaining (₦X.XX)"` to automatically populate the Credit Amount.
+     - Passes `selectedInvoice.id` to `POST /api/v1/finance/credit-notes`. Finance officers never need to know, type, or see internal UUIDs.
+  5. **Preserved Fields & Safety:**
+     - Credit Amount (NGN), Reason for Credit, Internal Notes / Minute Ref, Cancel, and Issue Credit Note buttons are strictly preserved.
+     - Backend independent authorization, tenant/campus scoping, balance limit enforcement, sequential credit note numbering (`CRN`), immutable financial auditing, and double-entry General Ledger balancing are 100% preserved.
+- **Verification & Regression Results:**
+  - `apps/api/test/credit-note-selector.test.js`: **7 / 7 PASS (100%)**
+    - Search by invoice number: PASS
+    - Search by student name: PASS
+    - Empty search results handling: PASS
+    - Excessive credit amount rejection (400): PASS
+    - Invalid/unauthorized UUID rejection (404): PASS
+    - Successful credit note issuance & balance deduction: PASS
+    - Balanced General Ledger journal entry posting & printable credit note retrieval: PASS
+  - `@schoolos/database test`: **21 / 21 test suites PASS (100%)**
+  - `@schoolos/web build`: **28 / 28 routes compiled cleanly (`next build`, Exit 0)**
+
+
 
 
 

@@ -97,7 +97,7 @@ export function AdHocInvoiceModal({
 
   // Items State
   const revenueAccounts = useMemo(() => {
-    return accounts.filter((a) => a.category === 'REVENUE' || a.category === undefined);
+    return accounts.filter((a) => a.category === 'REVENUE' || a.code.startsWith('4') || a.code === '2030');
   }, [accounts]);
 
   const defaultAccountId = revenueAccounts[0]?.id || accounts[0]?.id || '';
@@ -673,7 +673,7 @@ export function AdHocInvoiceModal({
                     style={{ padding: '0.45rem 0.5rem', fontSize: '0.75rem' }}
                     required
                   >
-                    {accounts.map((acc) => (
+                    {revenueAccounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
                         {acc.code} - {acc.name}
                       </option>

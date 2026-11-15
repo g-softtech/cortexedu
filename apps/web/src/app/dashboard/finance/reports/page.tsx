@@ -2,10 +2,13 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { useAuth } from "@/context/auth-context";
+import { getAccessToken } from "@/lib/api-client";
 import { ReconcilePaymentModal } from "../../../../components/finance/ReconcilePaymentModal";
 import { BatchReconcileModal } from "../../../../components/finance/BatchReconcileModal";
 
 export default function FinanceReportsPage() {
+  const { user: authUser, activeWorkspace, workspaces } = useAuth();
   const [activeTab, setActiveTab] = useState<
     "cashbook" | "debtor-aging" | "subledger-audit" | "fee-realization"
   >("cashbook");
@@ -43,12 +46,18 @@ export default function FinanceReportsPage() {
       const userStr =
         sessionStorage.getItem("schoolos_user") ||
         localStorage.getItem("schoolos_user");
+      let parsedUser = null;
       if (userStr) {
         const parsed = JSON.parse(userStr);
-        const user = parsed.user || parsed;
+        parsedUser = parsed.user || parsed;
+      }
+      const user = authUser || parsedUser;
+      if (user) {
         setCurrentUser(user);
 
-        const roles = user.roles || (user.role ? [user.role] : []);
+        const roles = (user.roles || (user.role ? [user.role] : [])).map(
+          (r: any) => (typeof r === 'string' ? r : r.code)
+        );
         const permitted = [
           "SUPER_ADMIN",
           "TENANT_ADMIN",
@@ -56,28 +65,34 @@ export default function FinanceReportsPage() {
           "BURSAR",
           "ACCOUNTANT",
         ];
-        const hasAccess = roles.some((r: string) => permitted.includes(r));
+        const hasAccess = user.platformRole === 'SUPER_ADMIN' || roles.some((r: string) => permitted.includes(r));
         setIsAuthorized(hasAccess);
-      } else {
+      } else if (authUser === null && !userStr) {
         setIsAuthorized(false);
       }
     } catch {
       setIsAuthorized(false);
     }
-  }, []);
+  }, [authUser]);
 
   const schoolId =
+    activeWorkspace?.schoolId ||
+    authUser?.schoolId ||
     currentUser?.schoolId ||
+    (workspaces?.find((w: any) => w.type === 'TENANT') as any)?.schools?.[0]?.schoolId ||
     (currentUser?.schools && currentUser.schools[0]?.id) ||
     "";
+
+  const getToken = () =>
+    getAccessToken() ||
+    sessionStorage.getItem("schoolos_session_token") ||
+    localStorage.getItem("schoolos_session_token");
 
   const fetchCashbook = async () => {
     if (!schoolId) return;
     setIsLoading(true);
     try {
-      const token =
-        sessionStorage.getItem("schoolos_session_token") ||
-        localStorage.getItem("schoolos_session_token");
+      const token = getToken();
       let url = `http://localhost:3005/api/v1/finance/reports/daily-cashbook?schoolId=${schoolId}`;
       if (selectedChannel) url += `&channel=${selectedChannel}`;
       if (startDate) url += `&startDate=${startDate}`;
@@ -103,9 +118,7 @@ export default function FinanceReportsPage() {
     if (!schoolId) return;
     setIsLoading(true);
     try {
-      const token =
-        sessionStorage.getItem("schoolos_session_token") ||
-        localStorage.getItem("schoolos_session_token");
+      const token = getToken();
       let url = `http://localhost:3005/api/v1/finance/reports/debtor-aging?schoolId=${schoolId}`;
       if (debtorSearch) url += `&search=${encodeURIComponent(debtorSearch)}`;
 
@@ -129,9 +142,7 @@ export default function FinanceReportsPage() {
     if (!schoolId) return;
     setIsLoading(true);
     try {
-      const token =
-        sessionStorage.getItem("schoolos_session_token") ||
-        localStorage.getItem("schoolos_session_token");
+      const token = getToken();
       const url = `http://localhost:3005/api/v1/finance/reports/subledger-audit?schoolId=${schoolId}`;
 
       const res = await fetch(url, {
@@ -154,9 +165,7 @@ export default function FinanceReportsPage() {
     if (!schoolId) return;
     setIsLoading(true);
     try {
-      const token =
-        sessionStorage.getItem("schoolos_session_token") ||
-        localStorage.getItem("schoolos_session_token");
+      const token = getToken();
       const url = `http://localhost:3005/api/v1/finance/reports/fee-collection-summary?schoolId=${schoolId}`;
 
       const res = await fetch(url, {

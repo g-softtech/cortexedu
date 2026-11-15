@@ -91,22 +91,53 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<UserContext | null>(null);
+  const [user, setUser] = useState<UserContext | null>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = sessionStorage.getItem('schoolos_user') || localStorage.getItem('schoolos_user');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          return parsed.user || parsed;
+        }
+      } catch {}
+    }
+    return null;
+  });
   const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspace | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const token = sessionStorage.getItem('schoolos_session_token') || localStorage.getItem('schoolos_session_token');
+      const stored = sessionStorage.getItem('schoolos_user') || localStorage.getItem('schoolos_user');
+      if (token && stored) return false;
+      if (!token) return false;
+    }
+    return true;
+  });
 
   const fetchIdentity = useCallback(async (): Promise<UserContext | null> => {
     try {
       const res = await apiFetch<UserContext>('api/v1/auth/me');
       if (res.data) {
         setUser(res.data);
+        if (typeof window !== 'undefined') {
+          try {
+            sessionStorage.setItem('schoolos_user', JSON.stringify(res.data));
+            localStorage.setItem('schoolos_user', JSON.stringify(res.data));
+          } catch {}
+        }
         return res.data;
       }
       return null;
     } catch {
       setUser(null);
       setAccessToken(null);
+      if (typeof window !== 'undefined') {
+        try {
+          sessionStorage.removeItem('schoolos_user');
+          localStorage.removeItem('schoolos_user');
+        } catch {}
+      }
       return null;
     }
   }, []);
@@ -174,6 +205,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setActiveWorkspace(null);
       setWorkspaces([]);
+      if (typeof window !== 'undefined') {
+        try {
+          sessionStorage.removeItem('schoolos_user');
+          localStorage.removeItem('schoolos_user');
+        } catch {}
+      }
     }
   };
 

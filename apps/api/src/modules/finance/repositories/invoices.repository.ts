@@ -15,7 +15,7 @@ export class InvoicesRepository {
     tx?: Prisma.TransactionClient
   ) {
     const client = tx || db;
-    return client.finInvoice.findFirst({
+    const invoice = await client.finInvoice.findFirst({
       where: { tenantId, schoolId, id },
       include: {
         student: {
@@ -61,6 +61,41 @@ export class InvoicesRepository {
         },
       },
     });
+
+    if (!invoice) return null;
+
+    if (invoice.auditLogs && invoice.auditLogs.length > 0) {
+      const userIds: string[] = Array.from(
+        new Set(invoice.auditLogs.map((l: any) => l.performedById).filter(Boolean) as string[])
+      );
+      if (invoice.createdById) userIds.push(invoice.createdById);
+      if (invoice.voidedById) userIds.push(invoice.voidedById);
+
+      const users = await client.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, firstName: true, lastName: true, email: true },
+      });
+      const userMap = new Map(
+        users.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim() || u.email])
+      );
+
+      const enrichedLogs = invoice.auditLogs.map((log: any) => ({
+        ...log,
+        performedBy: userMap.get(log.performedById) || "Bursar",
+      }));
+
+      const createdByName = invoice.createdById ? userMap.get(invoice.createdById) || "Bursar" : null;
+      const voidedByName = invoice.voidedById ? userMap.get(invoice.voidedById) || "Bursar" : null;
+
+      return {
+        ...invoice,
+        auditLogs: enrichedLogs,
+        createdByName,
+        voidedByName,
+      };
+    }
+
+    return invoice;
   }
 
   async findInvoiceByIdForUpdate(

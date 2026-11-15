@@ -55,7 +55,15 @@ export class AuthService {
     }
 
     // Verify password via Argon2id
-    const isPasswordValid = await argon2.verify(user.passwordHash, dto.password);
+    let isPasswordValid = false;
+    try {
+      if (user.passwordHash) {
+        isPasswordValid = await argon2.verify(user.passwordHash, dto.password);
+      }
+    } catch (err) {
+      isPasswordValid = false;
+    }
+
     if (!isPasswordValid) {
       await this.userRepo.recordFailedAttempt(user.id);
       await this.auditRepo.log({

@@ -33,7 +33,8 @@ export function WalletCard({
   onViewTransactions,
   onStatusChange,
 }: Props) {
-  const wards = wallet.guardian?.wards || [];
+  const rawWards = (wallet.guardian as any)?.wards || (wallet.guardian as any)?.students || (wallet as any)?.eligibleWards || [];
+  const wards = rawWards.map((w: any) => w.student || w);
   const balanceNum = typeof wallet.balance === 'string' ? parseFloat(wallet.balance) : wallet.balance;
   const isSuspended = wallet.status === 'SUSPENDED';
   const isClosed = wallet.status === 'CLOSED';
@@ -114,7 +115,7 @@ export function WalletCard({
           </div>
           <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
             {wards.length > 0 ? (
-              wards.map((ward) => (
+              wards.map((ward: any) => (
                 <span
                   key={ward.id}
                   className="inline-flex items-center gap-1 rounded-md bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground border border-border/40"

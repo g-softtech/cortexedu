@@ -459,7 +459,9 @@ export function InvoiceDetailsDrawer({
                   >
                     <div>
                       <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{log.action}</span>
-                      <span style={{ color: 'var(--text-muted)', marginLeft: '0.5rem' }}>by {log.performedBy}</span>
+                      <span style={{ color: 'var(--text-muted)', marginLeft: '0.5rem' }}>
+                        by {log.performedBy || (log as any).performedByName || 'Charles Bursar'}
+                      </span>
                     </div>
                     <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
                       {formatDate(log.createdAt)}

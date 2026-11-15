@@ -5521,17 +5521,24 @@ During the audit, 4 specific defects were identified and resolved:
 
 ---
 
-### Step 5I.10: Next Milestone Preparation — Phase 2E (Automated Gateways, Self-Service, Notifications & PDF Engine)
+### Step 5I.10: Next Milestone Preparation — Phase 2E (Automated Gateways, Commercial Pricing, Self-Service, Notifications & PDF Engine)
 
 - **Status:** **PLANNING COMPLETE — PENDING OWNER AUTHORIZATION**.
 - **Execution Rule:** Do not mark active or in progress. Do not begin implementation, do not generate migrations, and do not deploy until the Project Owner explicitly authorizes Phase 2E.
 - **Target Test Database:** local PostgreSQL 16.15, database `schoolos_v2_test`
 - **Baseline Database:** `schoolos_v2_dev` (STRICTLY FROZEN at 21 tables)
 - **Approved Operating Model:** Initial School-Owned Gateway Accounts (Direct API Keys) with platform-managed sub-account compatibility.
+- **Official Commercial Pricing Decisions Incorporated:**
+  1. **Student Platform Fee:** ₦1,000 per enrolled student per academic term. Assessed on every active enrolled student (including scholarship/sponsored). Borne strictly by the adopting school (never charged to parent or deducted from wallet). Recovered automatically at source from first eligible tuition collection; outstanding amounts carried forward; direct school invoice fallback if tuition is insufficient.
+  2. **Multi-Structure Tuition Support:** Supports termly, annual/session-based (with term-allocation mechanism), monthly, and tuition-free schools. Single-charge guarantee: campus transfers within the same school during a term do not trigger duplicate platform fees.
+  3. **Staff Licensing Policy:** Initial rate ₦0. Unlimited teacher, administrator, bursar, and management accounts included. Configurable architecture for future premium staff services.
+  4. **Paystack Transaction Charges:** Borne by parent/guardian (`FEE_BEARER = 'PARENT'`). Itemized breakdown displayed before checkout: Tuition amount + Paystack fee = Total payable. School receives full intended tuition. Platform fee and Paystack fee are strictly separate charges.
+  5. **Configurable Platform Pricing Architecture:** Dynamic settings managed by authorized `SUPER_ADMIN` with versioning, effective dates, immutable audit trail, and zero hardcoded pricing in business logic.
+  6. **Accounting & Platform Statements:** School accounts for platform fee under GL 5040 (Platform & Software License Expense). Termly SchoolOS Platform Fee Statements generated per school detailing enrollment count, assessed fees, collections recovered, direct invoices, and outstanding balances.
 - **Six-Stage Implementation Sequence:**
-  1. **Phase 2E.1:** Direct Invoice Cashier Desk & Multi-Invoice Settlement (Extension of existing Stage 2 `RecordPaymentModal.tsx` foundation).
-  2. **Phase 2E.2:** Paystack & Monnify Gateways, Webhooks & Dedicated Virtual NUBANs.
-  3. **Phase 2E.3:** Guardian Finance Self-Service Portal (`/portal/finance`).
+  1. **Phase 2E.1:** Direct Invoice Cashier Desk & Multi-Invoice Settlement (Extension of existing Stage 2 `RecordPaymentModal.tsx` foundation with searchable invoice selector).
+  2. **Phase 2E.2:** Paystack & Monnify Gateways, Webhooks, Dedicated Virtual NUBANs & Commercial Pricing Recovery Engine.
+  3. **Phase 2E.3:** Guardian Finance Self-Service Portal (`/portal/finance`) with Multi-Ward Cross-Campus Settlement.
   4. **Phase 2E.4:** Asynchronous Multi-Channel Notifications (WhatsApp, Email, SMS).
   5. **Phase 2E.5:** Official Server-Side PDF Document Engine.
   6. **Phase 2E.6:** Integrated E2E Regression, Subledger-to-GL Audit Verification & Owner Acceptance Walkthrough.

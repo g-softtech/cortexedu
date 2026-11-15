@@ -54,6 +54,7 @@ export function CreateCreditNoteModal({
   const [invoices, setInvoices] = useState<InvoiceSearchResult[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [showSettled, setShowSettled] = useState(false);
 
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -80,6 +81,7 @@ export function CreateCreditNoteModal({
       setSelectedInvoice(null);
       setSearchTerm('');
       setInvoices([]);
+      setShowSettled(false);
       setAmount('');
       setReason('');
       setNotes('');
@@ -323,17 +325,67 @@ export function CreateCreditNoteModal({
 
                 {/* Dropdown Menu */}
                 {isDropdownOpen && (
-                  <div className="absolute z-20 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-lg border border-border bg-card shadow-xl divide-y divide-border/50">
-                    {invoices.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-muted-foreground">
-                        {loadingInvoices
-                          ? 'Searching invoices...'
-                          : searchTerm
-                          ? `No invoices found matching "${searchTerm}"`
-                          : 'No invoices found.'}
+                  <div className="absolute z-20 left-0 right-0 mt-1 max-h-72 overflow-y-auto rounded-xl border border-border bg-card shadow-2xl divide-y divide-border/40 scrollbar-thin">
+                    {/* Header bar with counter & settled toggle */}
+                    <div className="sticky top-0 bg-card/95 backdrop-blur-md z-10 px-3 py-2 border-b border-border/60 flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-1.5 text-muted-foreground font-medium text-[11px]">
+                        <span className="inline-block w-2 h-2 rounded-full bg-amber-400" />
+                        <span>{invoices.filter(isInvoiceEligible).length} eligible with open balance</span>
+                      </div>
+                      {invoices.length - invoices.filter(isInvoiceEligible).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowSettled(!showSettled);
+                          }}
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border transition-all ${
+                            showSettled
+                              ? 'bg-amber-500/15 border-amber-500/50 text-amber-300'
+                              : 'bg-muted/40 border-border text-muted-foreground hover:text-foreground hover:bg-muted'
+                          }`}
+                        >
+                          {showSettled
+                            ? 'Hide Settled (₦0)'
+                            : `+ Show ${invoices.length - invoices.filter(isInvoiceEligible).length} Settled (₦0)`}
+                        </button>
+                      )}
+                    </div>
+
+                    {((showSettled ? invoices : invoices.filter(isInvoiceEligible)).length === 0) ? (
+                      <div className="p-5 text-center text-xs space-y-1.5">
+                        {loadingInvoices ? (
+                          <div className="flex items-center justify-center gap-2 text-muted-foreground py-2">
+                            <RefreshCw className="h-4 w-4 animate-spin text-primary" />
+                            <span>Searching invoices...</span>
+                          </div>
+                        ) : invoices.filter(isInvoiceEligible).length === 0 && !showSettled && invoices.length > 0 ? (
+                          <div className="space-y-2 py-2">
+                            <div className="inline-flex p-2 rounded-full bg-emerald-500/10 text-emerald-400">
+                              <CheckCircle2 className="h-5 w-5" />
+                            </div>
+                            <div className="font-medium text-foreground">
+                              {searchTerm ? `No open invoices match "${searchTerm}"` : 'All invoices are fully settled'}
+                            </div>
+                            <p className="text-[11px] text-muted-foreground max-w-xs mx-auto">
+                              Credit notes can only be applied to invoices with an outstanding balance.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setShowSettled(true)}
+                              className="text-[11px] font-medium text-primary hover:underline block mx-auto pt-1"
+                            >
+                              View {invoices.length} settled invoice(s)
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="text-muted-foreground py-3">
+                            {searchTerm ? `No invoices found matching "${searchTerm}"` : 'No invoices found.'}
+                          </div>
+                        )}
                       </div>
                     ) : (
-                      invoices.map((inv) => {
+                      (showSettled ? invoices : invoices.filter(isInvoiceEligible)).map((inv) => {
                         const eligible = isInvoiceEligible(inv);
                         return (
                           <div
@@ -343,46 +395,50 @@ export function CreateCreditNoteModal({
                             }}
                             className={`p-3 transition-colors ${
                               eligible
-                                ? 'hover:bg-accent/60 cursor-pointer'
-                                : 'opacity-50 cursor-not-allowed bg-muted/20'
+                                ? 'hover:bg-primary/10 cursor-pointer'
+                                : 'opacity-40 cursor-not-allowed bg-muted/20'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono font-semibold text-xs text-foreground">
-                                  {inv.invoiceNumber}
-                                </span>
-                                <InvoiceStatusBadge status={inv.status} />
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono font-bold text-xs text-foreground bg-muted/40 px-1.5 py-0.5 rounded border border-border/60">
+                                    {inv.invoiceNumber}
+                                  </span>
+                                  <InvoiceStatusBadge status={inv.status} />
+                                </div>
+                                <div className="text-xs text-foreground font-medium flex items-center gap-1.5">
+                                  <User className="h-3 w-3 text-primary shrink-0" />
+                                  <span>
+                                    {inv.student
+                                      ? `${inv.student.firstName} ${inv.student.lastName}`
+                                      : 'General Debtor'}
+                                  </span>
+                                  {inv.student?.studentNumber && (
+                                    <span className="text-[11px] text-muted-foreground font-normal">
+                                      ({inv.student.studentNumber})
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground">
+                                  {inv.term?.name || ''} {inv.academicYear?.name ? `• ${inv.academicYear.name}` : ''}
+                                </div>
                               </div>
-                              {!eligible && (
-                                <span className="text-[10px] uppercase font-semibold tracking-wider text-muted-foreground px-1.5 py-0.5 rounded bg-muted/50 border border-border">
-                                  {getIneligibilityReason(inv)}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center justify-between text-xs mt-1 text-muted-foreground">
-                              <span>
-                                {inv.student
-                                  ? `${inv.student.firstName} ${inv.student.lastName} (${inv.student.studentNumber})`
-                                  : 'General Debtor'}
-                              </span>
-                              <span className="text-foreground font-medium">
-                                Total: {formatCurrency(inv.totalAmount)}
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between text-[11px] mt-0.5">
-                              <span className="text-muted-foreground">
-                                {inv.term?.name || ''} {inv.academicYear?.name ? `• ${inv.academicYear.name}` : ''}
-                              </span>
-                              <span
-                                className={
-                                  eligible
-                                    ? 'text-amber-400 font-semibold'
-                                    : 'text-muted-foreground'
-                                }
-                              >
-                                Remaining: {formatCurrency(inv.balanceRemaining)}
-                              </span>
+
+                              <div className="text-right space-y-1 shrink-0">
+                                {eligible ? (
+                                  <div className="inline-block px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-400 font-bold text-xs font-mono">
+                                    {formatCurrency(inv.balanceRemaining)} Due
+                                  </div>
+                                ) : (
+                                  <div className="inline-block px-1.5 py-0.5 rounded bg-muted/60 border border-border text-muted-foreground font-semibold text-[10px] uppercase tracking-wider">
+                                    {getIneligibilityReason(inv)}
+                                  </div>
+                                )}
+                                <div className="text-[11px] text-muted-foreground">
+                                  Billed: {formatCurrency(inv.totalAmount)}
+                                </div>
+                              </div>
                             </div>
                           </div>
                         );

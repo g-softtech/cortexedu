@@ -255,6 +255,13 @@ export default function FinanceReportsPage() {
               Receipts
             </Link>
             <Link
+              href="/dashboard/finance/credit-notes"
+              id="btn-goto-credit-notes"
+              className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              Credit Notes
+            </Link>
+            <Link
               href="/dashboard/finance/refunds"
               id="btn-goto-refunds"
               className="px-3 py-1.5 text-xs font-medium border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"

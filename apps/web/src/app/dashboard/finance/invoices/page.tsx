@@ -40,6 +40,7 @@ import {
   Receipt,
   FileMinus,
   Wallet,
+  Scale,
 } from 'lucide-react';
 
 export default function FinanceInvoicesPage() {
@@ -550,6 +551,24 @@ export default function FinanceInvoicesPage() {
           >
             <Wallet size={15} color="#D2AD36" />
             <span>Family Wallets</span>
+          </button>
+
+          <button
+            id="btn-goto-reports"
+            onClick={() => router.push('/dashboard/finance/reports')}
+            className="btn-secondary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.65rem 1rem',
+              fontSize: '0.85rem',
+              borderColor: 'rgba(99, 102, 241, 0.3)',
+              color: '#818CF8',
+            }}
+          >
+            <Scale size={15} color="#818CF8" />
+            <span>Reconciliation</span>
           </button>
 
           <button

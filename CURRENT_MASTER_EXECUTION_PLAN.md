@@ -5524,28 +5524,287 @@ During the audit, 4 specific defects were identified and resolved:
 ### Step 5I.10: Next Milestone Preparation — Phase 2E (Automated Gateways, Commercial Pricing, Self-Service, Notifications & PDF Engine)
 
 - **Status:** **PLANNING COMPLETE — PENDING OWNER AUTHORIZATION**.
-- **Execution Rule:** Do not mark active or in progress. Do not begin implementation, do not generate migrations, and do not deploy until the Project Owner explicitly authorizes Phase 2E.
-- **Target Test Database:** local PostgreSQL 16.15, database `schoolos_v2_test`
-- **Baseline Database:** `schoolos_v2_dev` (STRICTLY FROZEN at 21 tables)
-- **Approved Operating & Remittance Models:**
-  1. **Model A (Paystack Split / Subaccount Settlement at Source):** Paystack settles ₦1,000 platform fee to SchoolOS bank account and net tuition (e.g. ₦19,000) to school bank account (`GL 1010`) on payout schedule (T+1).
-  2. **Model B (Direct School Invoicing & Remittance):** School collects 100% of fees; SchoolOS assesses ₦1,000/student/term and generates termly Platform Statements & Invoices billed to the school, settled via direct transfer or online checkout.
-- **Official Commercial Pricing Decisions Incorporated:**
-  1. **Student Platform Fee:** ₦1,000 per enrolled student per academic term. Assessed on every active enrolled student (including scholarship/sponsored). Borne strictly by adopting school (never charged to parent or deducted from wallet). Recovered automatically at source from first tuition installment; balances carried forward; direct school invoice fallback if tuition is insufficient.
-  2. **Multi-Structure Tuition Support:** Supports termly, annual/session-based (3-term upfront recovery with platform deferred revenue allocation across terms), monthly (recovered on first month of term), and tuition-free schools. Single-charge guarantee: campus transfers within the same school during a term do not trigger duplicate platform fees.
-  3. **Configurable Enrolment & Withdrawal Governance:** Configurable cutoff days and withdrawal refund rules per school policy; admissions during term assessed; withdrawals before cutoff adjusted via credit on platform statement.
-  4. **Staff Licensing Policy:** Initial rate ₦0. Unlimited teacher, administrator, bursar, and management accounts included. Configurable architecture for future premium staff services.
-  5. **Paystack Gateway Integration & Pricing:** Parent/guardian bears transaction fees (`FEE_BEARER = 'PARENT'`). Itemized breakdown displayed before checkout: Tuition amount + Paystack fee = Total payable. School receives full intended tuition. Accounting uses authoritative provider-reported settlement amounts (distinguishing standard pricing from verified education-sector pricing of 0.7% cap ₦1,500 / ₦300 transfers upon provider confirmation).
-  6. **Chart of Accounts Reconciliation:** Formally proposes additive standard accounts: GL 5040 (Platform & Software License Expense) and GL 2060 (SchoolOS Platform Fee Payable), preserving existing GL 1010 (Bank), GL 1020 (Cash Till), GL 1200 (AR), GL 2020 (Unapplied), and GL 2050 (Family Wallet).
-  7. **Family Wallet Access Governance:** Shared family wallet owned by primary guardian; secondary guardians have read-only view by default; spending requires explicit delegation; multi-campus ward resolution within the same school.
-- **Six-Stage Implementation Sequence:**
-  1. **Phase 2E.1:** Direct Invoice Cashier Desk & Multi-Invoice Settlement (Extension of existing Stage 2 `RecordPaymentModal.tsx` foundation with searchable invoice combobox replacing Target Invoice UUID).
-  2. **Phase 2E.2:** Paystack & Monnify Gateways, Webhooks, Dedicated Virtual NUBANs & Commercial Pricing Recovery Engine.
-  3. **Phase 2E.3:** Guardian Finance Self-Service Portal (`/portal/finance`) with Multi-Ward Cross-Campus Settlement.
-  4. **Phase 2E.4:** Asynchronous Multi-Channel Notifications (WhatsApp, Email, SMS).
-  5. **Phase 2E.5:** Official Server-Side PDF Document Engine.
-  6. **Phase 2E.6:** Integrated E2E Regression, Subledger-to-GL Audit Verification & Owner Acceptance Walkthrough.
-- **Financial Controls Guarantee:** All 7 Subledger-to-GL controls preserved at ₦0.00 variance. Zero duplicate financial records, phantom revenue, or silent ledger modifications.
+- **Execution Boundary & Guardrails:**
+  - Strict planning and technical-validation checkpoint only.
+  - Do NOT mark active or in progress.
+  - Do NOT begin implementation of Phase 2E.1 or any subsequent Phase 2E stage until the Project Owner explicitly provides written authorization.
+  - Zero application code changes, zero Prisma schema changes, zero database migrations, zero test suite modifications, and zero deployments are permitted during this planning phase.
+  - Finance Stage 2 formal acceptance is preserved: 9/9 owner acceptance workflows PASSED (Commit `26701e3`).
+  - Target Test Database: local PostgreSQL 16.15, database `schoolos_v2_test` (70 tables, 35 migrations).
+  - Baseline Database: `schoolos_v2_dev` (STRICTLY FROZEN at 21 tables).
+  - Preserved untracked artifact: `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+
+#### 1. Official Commercial Pricing Decisions (Owner-Approved Policy)
+1. **Student Platform Fee Structure:**
+   - **Rate:** ₦1,000 per enrolled student per academic term.
+   - **Applicability:** Assessed on every active enrolled student in the term, including full scholarship and sponsored students.
+   - **Payer:** Borne strictly by the adopting school (operational software overhead). It is **NEVER** billed to parents, itemized as a surcharge on student fee schedules, or deducted from family stored-value wallets.
+   - **Recovery Priority:** Recovered automatically from tuition collections at source; unpaid balances carry forward across terms; direct school invoice fallback is triggered if tuition collections are insufficient.
+2. **Staff Licensing Policy:**
+   - Rate is ₦0 per staff member. Unlimited teacher, administrator, bursar, and management user accounts are included.
+   - Platform pricing engine supports modular future extensions for optional premium staff add-ons without breaking core zero-cost staff invariants.
+3. **Multi-Structure Tuition Architecture:**
+   - **Termly Tuition (Default):** ₦1,000 assessed and recovered once per student per academic term.
+   - **Annual / Session-Based Tuition (Options Defined Below):** Supports both term-by-term assessment and upfront multi-term recovery with deferred revenue allocation.
+   - **Monthly Tuition:** Platform fee assessed once per term, recovered from the first monthly invoice collection of that term.
+   - **Tuition-Free / Low-Fee Schools:** Platform fees accrue on the school account and are settled via direct periodic SchoolOS platform invoices (Model B).
+   - **Multi-Campus Transfer Guarantee:** Assessments are keyed to `schoolId` (organization) + `academicTermId` + `studentId`. Intra-school student transfers across campuses/branches within the same academic term are guaranteed single-charge (zero duplicate platform fee).
+4. **Configurable Withdrawal & Enrollment Governance:**
+   - Cutoff windows are **school-configurable** via `AcademicTermFinanceConfig.withdrawalCutoffDays` (e.g. 14, 21, 30 days or term-specific calendar dates). No hardcoded universal 14-day rule.
+   - Students admitted during an active term are assessed upon enrollment.
+   - Students officially withdrawn before the configurable cutoff are adjusted via platform statement credit (see Refund Decision Matrix below).
+
+---
+
+#### 2. End-to-End Accounting Settlement Lifecycle & In-Transit Clearing
+A strict separation is enforced between **Payment Confirmation (Authorization)** and **Bank Settlement (Payout)** across both school and platform ledgers, eliminating phantom cash and duplicate postings:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Parent as Parent / Guardian
+    participant Gateway as Paystack Gateway
+    participant Webhook as SchoolOS Webhook Worker
+    participant SchoolLedger as School Subledger & GL
+    participant PlatformLedger as SchoolOS Platform Ledger
+    participant BankAPI as Settlement Reconciler (GET /settlement)
+
+    Parent->>Gateway: Authorizes payment (Tuition + Paystack Fee)
+    Gateway-->>Webhook: charge.success (Gross, Paystack Fee, Split Net)
+    Note over Webhook,SchoolLedger: Event 1: Payment Confirmation (T+0)
+    Webhook->>SchoolLedger: Dr 1015 Gateway Clearing (School Net)<br/>Dr 2060 Platform Fee Payable (₦1,000)<br/>Cr 1200 Student AR (Gross Invoice Settled)
+    Webhook->>PlatformLedger: Dr 1015 Gateway Clearing (Platform Net ₦1,000)<br/>Cr 1200 School AR / Revenue (₦1,000)
+    Note over Gateway: Automated Settlement Batch (T+1 Business Day)
+    Gateway->>BankAPI: GET /settlement (Payout Processed)
+    BankAPI->>SchoolLedger: Event 2: School Bank Settlement<br/>Dr 1010 School Operating Bank<br/>Cr 1015 Gateway Clearing (School Net)
+    BankAPI->>PlatformLedger: Event 2: Platform Bank Settlement<br/>Dr 1010 Platform Operating Bank<br/>Cr 1015 Gateway Clearing (Platform Net)
+```
+
+##### Detailed Double-Entry Accounting Lifecycle (Balanced Journal Entries):
+- **Step 1: Term Enrollment Assessment (Accrual Phase)**
+  - *School Books:*
+    - `Dr 5040 Platform & Software License Expense`: ₦1,000.00
+    - `Cr 2060 SchoolOS Platform Fee Payable`: ₦1,000.00
+  - *SchoolOS Books:*
+    - `Dr 1200 Accounts Receivable (School Receivables)`: ₦1,000.00
+    - `Cr 4010 Platform Software Revenue`: ₦1,000.00
+  - *Equation Check:* Debits = ₦1,000, Credits = ₦1,000 (Balanced).
+
+- **Step 2: Parent Payment Confirmation (`charge.success` Webhook / T+0)**
+  - *Transaction Details:* Tuition invoice ₦20,000.00 settled online. Parent bears Paystack transaction charges.
+  - *School Books (Invoice Settlement & Clearing Recognition):*
+    - `Dr 1015 Payment Gateway Clearing / In-Transit (School Share)`: ₦19,000.00
+    - `Dr 2060 SchoolOS Platform Fee Payable (Obligation Cleared)`: ₦1,000.00
+    - `Cr 1200 Accounts Receivable - Student Debtors`: ₦20,000.00
+    - *Equation Check:* ₦19,000 (Dr) + ₦1,000 (Dr) = ₦20,000 (Cr) (Balanced).
+  - *SchoolOS Books (Platform Collection Recognition):*
+    - `Dr 1015 Payment Gateway Clearing / In-Transit (Platform Share)`: ₦1,000.00
+    - `Cr 1200 Accounts Receivable (School Receivables)`: ₦1,000.00
+    - *Equation Check:* ₦1,000 (Dr) = ₦1,000 (Cr) (Balanced).
+
+- **Step 3: Actual Bank Payout (`GET /settlement` Reconciliation / T+1)**
+  - *School Books (Funds Land in School Bank Account):*
+    - `Dr 1010 School Operating Bank Account`: ₦19,000.00
+    - `Cr 1015 Payment Gateway Clearing / In-Transit (School Share)`: ₦19,000.00
+    - *Equation Check:* ₦19,000 (Dr) = ₦19,000 (Cr) (Balanced). Subledger clearing account `GL 1015` zeroes out.
+  - *SchoolOS Books (Funds Land in SchoolOS Platform Bank Account):*
+    - `Dr 1010 Platform Operating Bank Account`: ₦1,000.00
+    - `Cr 1015 Payment Gateway Clearing / In-Transit (Platform Share)`: ₦1,000.00
+    - *Equation Check:* ₦1,000 (Dr) = ₦1,000 (Cr) (Balanced).
+
+- **Settlement Reconciliation & Anti-Duplication Controls:**
+  - Automated reconciliation is driven by the Paystack Settlement API (`GET /settlement`), querying payouts by subaccount ID.
+  - `transfer.success` is **NOT** used for merchant settlement reconciliation (it is restricted to the Transfers/Payouts product).
+  - Idempotency key `payout_reference` prevents duplicate settlement journal creation.
+
+---
+
+#### 3. Platform Fee Refunds & Credit Notes Decision Matrix (By Recovery State)
+Platform fee refunds and adjustments must reflect the exact recovery state of the student's platform fee to prevent invalid debiting of already-cleared payables:
+
+| Recovery State | Criteria & Balances | Accounting Treatment & Journal Entries | Cash / Settlement Impact |
+| :--- | :--- | :--- | :--- |
+| **State 1: Unrecovered** | Student withdraws before cutoff. Fee was assessed but ₦0 recovered (GL 2060 balance = ₦1,000). | Reverse unremitted payable on School books:<br/>`Dr 2060 Platform Fee Payable ₦1,000`<br/>`Cr 5040 Platform License Expense ₦1,000`<br/>On SchoolOS books: Reverse uncollected AR:<br/>`Dr 4010 Platform Revenue ₦1,000`<br/>`Cr 1200 School AR ₦1,000`. | Zero cash impact. Obligation canceled prior to collection. |
+| **State 2: Partially Recovered** | Student withdraws before cutoff. Partial tuition settled (e.g. ₦600 platform fee withheld, ₦400 remains in GL 2060). | Step A (Cancel unrecovered portion ₦400):<br/>`Dr 2060 Platform Fee Payable ₦400`<br/>`Cr 5040 Platform License Expense ₦400`<br/>Step B (Adjust recovered portion ₦600):<br/>Do NOT debit GL 2060! SchoolOS issues Platform Credit Note crediting School Statement:<br/>`Dr 4010 Platform Revenue ₦600`<br/>`Cr 2065 School Credit Liability ₦600`. | ₦600 credit applied to school's future statement. Zero cash reversal required. |
+| **State 3: Fully Recovered** | Student withdraws before cutoff. Full ₦1,000 was already recovered and remitted (GL 2060 balance = ₦0). | Do **NOT** debit GL 2060 (would cause invalid negative liability)!<br/>SchoolOS issues Platform Credit Note:<br/>*SchoolOS books:* `Dr 4010 Revenue ₦1,000` / `Cr 2065 School Credit Liability ₦1,000`<br/>*School books:* `Dr 1210 Due from SchoolOS ₦1,000` / `Cr 5040 Platform Expense ₦1,000`. | ₦1,000 credit carried forward to offset next term's school statement. |
+| **State 4: Future-Term Credit** | Withdrawal occurs after cutoff, or school grants concession for upcoming term. | Assessment for future term is suppressed or offset by credit balance without modifying historical settled journals. | Statement balance offset in subsequent academic term. |
+| **State 5: Actual Parent Refund** | Parent requests tuition refund following withdrawal. | Processed strictly through Stage 2 Credit Note & Refund Disbursal workflow (`GL 2040 Refund Payable` $\rightarrow$ `GL 1010 Bank`). Completely decoupled from platform fee remittance. | Disbursed from school operating bank account to parent. |
+
+---
+
+#### 4. Annual & Session-Based Tuition Accounting Framework
+Schools billing tuition annually/session-based (e.g. ₦60,000/year upfront) are supported under two explicit accounting models:
+
+- **Option 1 (Termly Default — Recommended for Simplicity):**
+  - School assesses student platform fee ₦1,000 per term as each term begins.
+  - If annual tuition was collected upfront into `GL 2030 (Deferred Revenue)`, the school ledger releases tuition termly: `Dr 2030 / Cr 4010 ₦20,000`.
+  - Platform fee is assessed and remitted termly (₦1,000 in Term 1, ₦1,000 in Term 2, ₦1,000 in Term 3) via Model B direct statement or Model A split.
+  - Aligns exactly with standard termly enrollment lifecycle.
+
+- **Option 2 (Upfront Multi-Term Recovery with Deferred Revenue Allocation):**
+  - When full annual tuition is collected online in Term 1, SchoolOS assesses the full session platform fee (₦3,000 for 3 terms).
+  - *Platform Books upon Collection:*
+    - `Dr 1015 Gateway Clearing`: ₦3,000.00
+    - `Cr 4010 Platform Software Revenue (Term 1 Earned)`: ₦1,000.00
+    - `Cr 2030 Deferred Platform Revenue (Terms 2 & 3 Unearned)`: ₦2,000.00
+  - *School Books upon Collection:*
+    - `Dr 5040 Platform License Expense (Term 1)`: ₦1,000.00
+    - `Dr 1310 Prepaid Software & Platform Expense (Terms 2 & 3 Asset)`: ₦2,000.00
+    - `Cr 1015 Gateway Clearing (Split Deduction)`: ₦3,000.00
+  - *Term Roll Amortization (Terms 2 & 3):*
+    - *Platform Books:* `Dr 2030 Deferred Revenue ₦1,000` / `Cr 4010 Earned Revenue ₦1,000`.
+    - *School Books:* `Dr 5040 Platform Expense ₦1,000` / `Cr 1310 Prepaid Software Expense ₦1,000`.
+
+---
+
+#### 5. Paystack Technical Evidence & API Verification
+Rigorous validation against official Paystack API specifications and published documentation:
+
+##### A. Single-Subaccount Split API (`POST /transaction/initialize`)
+- **Official Parameters:**
+  - `subaccount`: Subaccount code string (`ACCT_xxxxxxxxx`).
+  - `transaction_charge`: Fixed integer amount in kobo withheld for the main account (e.g. `100000` for ₦1,000.00).
+  - `bearer`: Specifies who pays Paystack's transaction fee. Valid values per official Paystack documentation are strictly:
+    - `"account"`: Main merchant account (SchoolOS) bears Paystack transaction charges.
+    - `"subaccount"`: Subaccount (School) bears Paystack transaction charges.
+    - **CRITICAL:** There is **NO** `"bearer": "customer"` or `"bearer": "all"` parameter on a single subaccount transaction in the official Paystack API.
+- **Customer Fee-Passing Mechanism:**
+  - *Primary Verified Method:* Configure subaccount fee-bearer preferences in the Paystack Dashboard: *Settings $\rightarrow$ Preferences $\rightarrow$ "Who bears transaction charges?" $\rightarrow$ "Customer"*.
+  - *Multi-Split Group API Alternative:* Use `/split` group endpoint where `bearer_type: "all"` is officially supported.
+  - *Candidate Application Gross-Up Fallback:* If subaccount dashboard preference is inactive, application dynamically computes gross amount before initialization:
+    $$\text{Gross} = \frac{\text{Net} + \text{Flat Fee}}{1 - \text{Percentage Charge}}$$
+    ensuring that after Paystack deducts its fee, the exact net amount remains for settlement.
+
+##### B. Actual Webhook Verification & Response Fields (`charge.success`)
+- Official response structure parsed by webhook worker:
+  - `event`: `"charge.success"`
+  - `data.status`: `"success"`
+  - `data.reference`: Transaction reference string
+  - `data.amount`: Gross amount paid in kobo (integer)
+  - `data.fees`: Paystack fee deducted in kobo (integer)
+  - `data.fees_split.subaccount`: Fee deducted from subaccount
+  - `data.fees_split.account`: Fee deducted from main account
+  - `data.fees_split.params.subaccount`: Subaccount code
+  - `data.fees_split.params.transaction_charge`: Platform fee withheld
+  - `data.subaccount.subaccount_code`: Subaccount code string
+  - `data.subaccount.settlement_bank`: Destination bank name
+  - `data.paid_at`: ISO 8601 timestamp string
+
+##### C. Settlement Reporting API (`GET /settlement`)
+- Payout reconciliation queries `https://api.paystack.co/settlement?subaccount=ACCT_xxxxxxxxx`.
+- Returns settlement batches:
+  - `id`: Settlement batch integer ID
+  - `status`: `"processed"` | `"pending"`
+  - `total_amount`: Gross settlement amount in kobo
+  - `total_fees`: Deducted charges
+  - `net_amount`: Net amount disbursed to bank in kobo
+  - `settlement_date`: Date payout was released to NIBSS/Clearing house
+
+##### D. Published Pricing & VAT Structure
+- **Education-Sector Published Pricing (Official Paystack):**
+  - Local Cards: **0.7%**, capped at **₦1,500.00** per transaction.
+  - Bank Transfers / USSD / Virtual Accounts: Flat **₦300.00** per transaction.
+- **Standard Merchant Pricing:**
+  - Local Transactions: **1.5% + ₦100.00** (₦100 flat fee waived for transactions $< ₦2,500$), capped at **₦2,000.00**.
+- **Statutory VAT:**
+  - 7.5% VAT applies **strictly to Paystack's fee**, collected on behalf of the Federal Inland Revenue Service (FIRS). VAT is **NEVER** calculated on the school's underlying tuition principal.
+
+##### E. Separation of Verified Facts vs Unresolved Items Requiring Written Paystack Confirmation
+- **Verified Facts (Confirmed via Official Specs):**
+  1. `transaction_charge` in kobo directs funds to main account on split initialization.
+  2. `bearer` parameter accepts `"account"` and `"subaccount"` only.
+  3. `charge.success` is authorization; bank settlement is T+1 via Settlement API.
+  4. Standard vs Education published rate structures.
+  5. 7.5% VAT applies strictly to gateway service fee.
+- **Unresolved Items Requiring Written Paystack Confirmation (Pre-Implementation Action):**
+  1. *Subaccount Tier Inheritance:* Written confirmation from Paystack Partner Ops on whether subaccounts created under an educational parent account automatically inherit 0.7%/₦300 pricing without individual CAC/accreditation resubmission.
+  2. *Dedicated NUBAN Split Support:* Confirmation of programmatic split settlement rules when payments are received via Paystack Dedicated Virtual Accounts (NUBAN).
+
+---
+
+#### 6. Chart of Accounts (COA) Reconciliation & Integrity
+Rigorous audit against the approved canonical COA in `finance.repository.ts`:
+
+- **Canonical Accounts Verified Existing in Codebase:**
+  - `1010`: School Operating Bank Account (Asset, Debit)
+  - `1020`: Cash-in-Hand / Cashier Till (Asset, Debit)
+  - `1200`: Accounts Receivable (Student Debtors) (Asset, Debit)
+  - `2010`: Stored-Value Wallet Liability (Liability, Credit)
+  - `2020`: Unapplied Payments Clearing (Liability, Credit)
+  - `2030`: Deferred Revenue (Unearned Term Fees) (Liability, Credit) — *Already exists in canonical COA!*
+  - `2040`: Refund Payable / Pending Disbursal (Liability, Credit)
+  - `2050`: Family Wallet Stored-Value Liability (Liability, Credit)
+  - `3010`: Opening Balance Equity (Equity, Credit)
+  - `4010`: Earned Tuition Fee Revenue (Revenue, Credit)
+  - `4020`: Earned Levies & Facility Revenue (Revenue, Credit)
+  - `4090`: Earned Point-of-Sale / Direct Revenue (Revenue, Credit)
+  - `5010`: Approved Scholarships & Concessions (Expense, Debit)
+  - `5020`: Bad Debt & Write-Off Expense (Expense, Debit)
+- **Additive Proposed Standard Accounts for Phase 2E:**
+  - `1015`: Payment Gateway Clearing / In-Transit (Asset, Debit) — Holds unsettled gateway funds.
+  - `1310`: Prepaid Software & Platform Expense (Asset, Debit) — Multi-term upfront licenses.
+  - `2060`: SchoolOS Platform Fee Payable (Liability, Credit) — Accrued platform fee obligation.
+  - `2065`: Platform Fee Credit / Due to School (Liability, Credit — SchoolOS platform books).
+  - `5030`: Payment Gateway & Bank Processing Charges (Expense, Debit) — Gateway merchant costs.
+  - `5040`: Platform & Software License Expense (Expense, Debit) — School software licensing cost.
+
+---
+
+#### 7. Database Concurrency & Commercial Policy Safeguards
+- **Termly Assessment Idempotency Constraint:**
+  ```prisma
+  model StudentPlatformFeeAssessment {
+    id              String        @id @default(uuid())
+    schoolId        String        @map("school_id")
+    academicTermId  String        @map("academic_term_id")
+    studentId       String        @map("student_id")
+    assessedAmount  Decimal       @map("assessed_amount") @db.Decimal(12, 2)
+    recoveredAmount Decimal       @default(0.00) @map("recovered_amount") @db.Decimal(12, 2)
+    status          String        @default("PENDING") // PENDING, PARTIALLY_RECOVERED, FULLY_RECOVERED, CANCELLED
+    // ...
+    @@unique([schoolId, academicTermId, studentId], name: "uq_student_platform_fee_term")
+    @@index([schoolId, academicTermId, status])
+  }
+  ```
+- **Row Mutex Concurrency:**
+  - Fee deduction executes inside an atomic Prisma interactive transaction using `SELECT FOR UPDATE` on `StudentPlatformFeeAssessment` row.
+  - Prevents race conditions or double-recovery under concurrent incoming webhooks or simultaneous cashier payments.
+- **Multi-Campus Transfer Single-Charge Invariant:**
+  - Constraint keys across `schoolId` (organization) + `academicTermId` + `studentId`. Intra-school branch transfers keep the same `schoolId`, guaranteeing that no second assessment row can be inserted.
+
+---
+
+#### 8. Retention of All Six Stages & Five Mandatory Enhancements
+All six implementation stages and all five mandatory Finance enhancements are fully retained in the architecture roadmap:
+
+1. **Phase 2E.1: Direct Invoice Cashier Desk & Multi-Invoice Settlement**
+   - Extends existing Stage 2 `RecordPaymentModal.tsx` foundation.
+   - Replaces manual Target Invoice UUID text input with a searchable, auto-filtered invoice combobox (filtering to unpaid/partially-paid invoices with student name, invoice number, balance).
+   - Multi-invoice bulk settlement with atomic GL postings.
+   - Split-payment channel allocation (e.g. Cash + Bank Transfer in one transaction) preserving the Payment Conservation Invariant ($\sum \text{allocated} = \text{amount}$).
+   - Cashier shift reconciliation and till handover reporting.
+2. **Phase 2E.2: Paystack & Monnify Gateways, Webhooks & Automated Platform-Fee Recovery**
+   - Model A (Paystack subaccount split settlement at source).
+   - Model B (Direct school invoicing & remittance fallback).
+   - Dedicated Virtual NUBAN dynamic routing.
+   - Dual-event accounting settlement lifecycle (`GL 1015` in-transit clearing).
+   - Refund & Credit Notes adjustment matrix by recovery state.
+3. **Phase 2E.3: Guardian Finance Self-Service Portal (`/portal/finance`)**
+   - Multi-ward settlement across campuses for primary and delegated guardians.
+   - Itemized fee breakdown displaying tuition principal, gateway transaction fee, and total payable before authorization.
+   - Direct family wallet funding and wallet settlement.
+4. **Phase 2E.4: Asynchronous Multi-Channel Notifications**
+   - WhatsApp, Email, and SMS payment receipts and instant alerts.
+   - Configurable channel preferences and retry queues.
+5. **Phase 2E.5: Official Server-Side PDF Document Engine**
+   - Server-side headless receipt, invoice, and statement generation.
+   - Embedded QR verification codes and school crests.
+6. **Phase 2E.6: Integrated E2E Regression, Audit Scorecard & Acceptance**
+   - Full automated regression across 7 Subledger-to-GL controls at ₦0.00 variance.
+   - Manual acceptance walkthrough scripts across all Phase 2E capabilities.
+
+---
+
 
 
 

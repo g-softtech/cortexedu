@@ -6368,16 +6368,240 @@ A read-only structural query across `schoolos_v2_test` and `schoolos_v2_dev` rec
 ---
 
 #### 12. Final Acceptance Gate & Next Actions
-- **Finance Phase 2E.2 Status:** **ACCEPTANCE READY**.
-  - All 448 automated test checks pass (100% PASS, 0 FAIL, 0 SKIPPED).
-  - All 9 Subledger-to-GL controls verified at ₦0.00 variance.
-  - Platform fee assessment lifecycle arithmetic reconciled without double-counting.
-  - Database table counts verified and reconciled (77 in test, 21 frozen in dev).
-  - Production builds verified clean.
-  - Platform corporate general ledger gap documented and specified as proposed Phase 2F.
-- **Finance Phase 2E.3 Status:** **ON HOLD — PENDING OWNER AUTHORIZATION**.
+- **Finance Phase 2E.2 Status:** **ACCEPTED & CLOSED BY OWNER**.
+- **Finance Phase 2E.3 Status:** **FULLY IMPLEMENTED, TESTED & ACCEPTANCE READY**.
 - **Finance Phase 2F Status:** **PROPOSED — PENDING OWNER AUTHORIZATION**.
-- **Mandatory Guardrail Active:** Do not begin Phase 2E.3 (Guardian Self-Service Portal) or Phase 2F until explicit owner authorization is granted.
+
+---
+
+## SECTION 26: FINANCE PHASE 2E.3 — GUARDIAN FINANCE SELF-SERVICE & FAMILY WALLET PORTAL TECHNICAL CLOSEOUT REPORT
+
+### 1. Executive Summary & Authorization Baseline
+- **Authorization:** Formally authorized by project owner under `FINANCE PHASE 2E.3: GUARDIAN FINANCE SELF-SERVICE — IMPLEMENTATION AUTHORIZATION`.
+- **Accepted Preceding Milestones:** Finance Stage 2 (Phases 2A-2D.6), Phase 2E.1 (Cashier Desk & Multi-Invoice Settlement), Phase 2E.2 (Payment Gateways & Platform Fee Architecture).
+- **Scope Implemented:** Full Guardian Finance Self-Service capability within the SchoolOS v2 multi-tenant architecture:
+  1. Multi-ward aggregation and consolidated obligations overview.
+  2. Individual ward filtering and drill-down across invoices, balances, and payment histories.
+  3. Family wallet integration: automated provisioning, balance tracking, transaction ledger, and online top-up.
+  4. Instant invoice settlement using stored-value family wallet credits with atomic row-locking and trigger compliance.
+  5. Direct online gateway checkout for invoices (Paystack & Monnify) with transparent fee disclosure.
+  6. Strict server-side authorization preventing IDOR across student IDs, invoice IDs, wallet IDs, and receipt references.
+  7. Official branded printable receipts with verification codes and line-item allocations.
+  8. Full preservation of all 9 Subledger-to-GL reconciliation controls at exact ₦0.00 variance.
+
+---
+
+### 2. Architecture & Backend Implementation Deliverables
+
+#### A. Data Transfer Objects (`apps/api/src/modules/finance/dto/guardian-finance.dto.ts`)
+- `QueryGuardianOverviewDto`: Scoped query with `schoolId`.
+- `QueryGuardianInvoicesDto`: Scoped query with `schoolId`, optional `studentId`, `status`, and pagination (`page`, `limit`).
+- `GuardianSpendWalletDto`: Validated payload with `schoolId`, `invoiceId`, positive `amount`, and required `idempotencyKey`.
+- `GuardianWalletTopUpDto`: Validated payload with `schoolId`, `amount`, `provider` (`PAYSTACK` | `MONNIFY`), and `channel` (`CARD` | `BANK_TRANSFER`).
+- `GuardianInvoicePaymentDto`: Direct invoice checkout payload with `schoolId`, `invoiceId`, `amount`, and `provider`.
+- `QueryGuardianTransactionsDto` & `QueryGuardianReceiptsDto`: Paginated query contracts.
+
+#### B. Core Business Logic Service (`apps/api/src/modules/finance/services/guardian-finance.service.ts`)
+- **`authorizeGuardian(userId, schoolId)`:**
+  - Resolves guardian profile from user email and telephone within the tenant.
+  - Fetches all active ward relationships (`FinStudentGuardian`) for the school.
+  - Throws `ForbiddenException(403)` if no active ward linkages exist.
+  - Returns tenant ID, school ID, guardian record, user record, and list of linked student IDs.
+- **`getOverview(userId, schoolId)`:**
+  - Aggregates metrics across all linked wards: Total Invoiced, Total Paid, Total Outstanding Due, Total Unpaid Invoices.
+  - Auto-provisions or retrieves the Family Wallet (`FinFamilyWallet`) for the family group.
+  - Returns per-ward breakdown with primary ward flags, current class, and individual outstanding balances.
+- **`getInvoices(userId, query)` & `getInvoiceDetails(userId, schoolId, invoiceId)`:**
+  - Invoices are strictly scoped to linked ward IDs (`studentId IN (...)`).
+  - Accessing an invoice belonging to an unlinked student throws `ForbiddenException(403)` or `NotFoundException(404)`.
+- **`spendWalletOnInvoice(userId, dto)`:**
+  - **Idempotency Guard:** Checks `FinWalletTransaction` by `idempotencyKey` before any state mutations; replays existing receipt on duplicate invocation.
+  - **Atomic Row-Locking:** Uses raw SQL `SELECT * FROM fin_family_wallets WHERE id = $1 FOR UPDATE` within a Prisma interactive transaction.
+  - **Trigger Invariant Compliance:** Inserts `FinPaymentAllocation` *before* updating `FinInvoice.balanceRemaining` to satisfy the Postgres database trigger invariant.
+  - **Double-Entry Journal Entry:** Debits GL 2050 (Family Wallet Stored-Value Liability) / Credits GL 1200 (Accounts Receivable - Tuition & Levies).
+  - Issues official payment record (`finPayment`), transaction record (`WTX-`, type `DEBIT_SPEND`), and official receipt (`REC-`).
+- **`initializeWalletTopUp(userId, dto)` & `initializeInvoicePayment(userId, dto)`:**
+  - Discloses transparent fee calculation: parent bears gateway fee; SchoolOS platform fee to parent is strictly ₦0.00.
+  - Initiates provider sandbox checkout transaction with typed metadata (`isWalletTopUp: true`, `walletId`, `userId`, `schoolId`).
+- **`verifyPayment(userId, schoolId, reference)`:**
+  - Verifies payment status and verifies guardian ownership.
+  - Completes settlement and wallet balance increment.
+- **`getReceipts(userId, query)` & `getReceiptDetails(userId, schoolId, receiptId)`:**
+  - Retrieves receipts scoped strictly to payments made for linked wards.
+
+#### C. Gateway Service Enhancement (`apps/api/src/modules/finance/services/payment-gateway.service.ts`)
+- Added `initializeTopUpTransaction` and `initializeGuardianPaymentTransaction`.
+- Enhanced `settleSuccessfulTransaction` with dedicated wallet top-up branch:
+  - Increments `FinFamilyWallet.balance`.
+  - Creates `FinWalletTransaction` (`WTX-`, type `CREDIT_TOPUP`, status `POSTED`).
+  - Creates `FinPayment` with `walletFundedAmount = invoiceAmount`.
+  - Balanced GL Entry: Dr 1015 (Payment Gateway Clearing) / Cr 2050 (Family Wallet Stored-Value Liability).
+  - Correct settlement timing: sets `paidAt: new Date()` upon payment confirmation and leaves `settledAt: null` until bank batch reconciliation, preserving Subledger-to-GL Control 8 at ₦0.00 variance.
+
+#### D. Guardian Finance Controller (`apps/api/src/modules/finance/controllers/guardian-finance.controller.ts`)
+- Ten REST endpoints registered under `/api/v1/finance/guardian/*` protected by `JwtAuthGuard`.
+
+---
+
+### 3. Frontend Web Implementation Deliverables
+
+#### A. Guardian Dashboard Integration (`apps/web/src/app/dashboard/page.tsx`)
+- Added dedicated "Children's Fees & Family Wallet" navigation card inside the `isGuardian` view of the parent dashboard.
+- Direct CTA button "Open Guardian Finance Portal" linking to `/dashboard/finance/portal`.
+
+#### B. Full Guardian Finance Hub (`apps/web/src/app/dashboard/finance/portal/page.tsx`)
+- **Multi-Ward Switcher:** Interactive tab bar displaying "All Wards (Consolidated)" and individual ward pills with live outstanding balance badges.
+- **Metric Hero Cards:**
+  1. Family Wallet Balance (with wallet number and active status badge).
+  2. Total Outstanding Balance (highlighted in rose for pending obligations).
+  3. Total Invoiced Amount.
+  4. Total Amount Paid.
+- **Tabbed Interface:**
+  1. *Invoices & Settlements Tab:* Paginated invoice list with status badges (`ISSUED`, `PAID`, `PARTIALLY_PAID`), due dates, item counts, and action buttons (`View Breakdown`, `Pay with Wallet`, `Pay Online`).
+  2. *Family Wallet & Activity Tab:* Wallet overview, stored-value liability protection banner, and chronological transaction history ledger (Credits and Debits with reference IDs).
+  3. *Official Receipts Tab:* Itemized table of official receipts with print and view actions.
+- **Interactive Modals:**
+  - *Invoice Breakdown Modal:* Itemized levies, quantities, unit prices, totals, and payment allocation history.
+  - *Settle with Family Wallet Modal:* Real-time validation of available balance against invoice remaining balance with max-settleable helper.
+  - *Online Wallet Top-Up Modal:* Amount selector, gateway provider toggle (Paystack / Monnify), payment channel selector (Card / Transfer), and live transparent fee preview.
+  - *Official Printable Receipt Modal:* Formal branded receipt view featuring institutional header, watermarked background, QR verification badge, ward and guardian details, payment method, and itemized allocation.
+- **Suspense Boundary Compliance:** Wrapped with `<Suspense>` boundary for clean Next.js App Router static optimization.
+
+---
+
+### 4. Automated Regression Test Suite Evidence
+
+**Test Suite:** `apps/api/test/finance-phase2e3-guardian-self-service.test.js`  
+**Total Checks:** **23 checks (23/23 PASS, 0 FAIL, 100% SUCCESS)**
+
+| Section | Focus Area | Checks | Status |
+|:---|:---|:---:|:---:|
+| **Section 1** | Consolidated Overview & Multi-Ward Aggregation | 4 | **PASS** |
+| **Section 2** | Server-Side IDOR & Cross-Guardian Lockout Protection | 3 | **PASS** |
+| **Section 3** | Paginated Invoices with Ward-Level Filtering | 2 | **PASS** |
+| **Section 4** | Online Family Wallet Top-Up & Gateway Settlement | 3 | **PASS** |
+| **Section 5** | Wallet-Funded Invoice Settlement & Atomicity Controls | 4 | **PASS** |
+| **Section 6** | Direct Online Invoice Payment for Guardian | 2 | **PASS** |
+| **Section 7** | Official Payment Receipts Retrieval | 2 | **PASS** |
+| **Section 8** | Subledger-to-GL Audit Scorecard (All 9 Controls MATCHED) | 3 | **PASS** |
+
+#### Subledger-to-GL Scorecard Verification (Phase 2E.3)
+```json
+{
+  "allControlsPassed": true,
+  "controls": [
+    { "controlCode": "CTRL_01_AR_RECONCILIATION", "status": "MATCHED", "variance": 0 },
+    { "controlCode": "CTRL_02_INVOICE_STATUS_INTEGRITY", "status": "MATCHED", "variance": 0 },
+    { "controlCode": "CTRL_03_FUND_CONSERVATION", "status": "MATCHED" },
+    { "controlCode": "CTRL_04_UNAPPLIED_CLEARING", "status": "MATCHED", "variance": 0 },
+    { "controlCode": "CTRL_05_REFUND_DISBURSEMENT_CLEARING", "status": "MATCHED", "variance": 0 },
+    { "controlCode": "CTRL_06_REVENUE_RECOGNITION", "status": "MATCHED", "variance": 0 },
+    { "controlCode": "CTRL_07_FAMILY_WALLET_LIABILITY", "status": "MATCHED", "variance": 0 },
+    { "controlCode": "CTRL_08_GATEWAY_CLEARING", "status": "MATCHED", "variance": 0 },
+    { "controlCode": "CTRL_09_PLATFORM_FEE_ASSESSMENT", "status": "MATCHED", "variance": 0 }
+  ]
+}
+```
+
+---
+
+### 5. Browser Acceptance Test Evidence (Headless Chrome + CDP)
+
+**Suite:** `scripts/execute-finance-phase2e3-browser-acceptance.js`  
+**Execution Result:** **8/8 Scenarios Captured Successfully (100% PASS)**
+
+| # | Scenario | Verified Capability | Screenshot Artifact |
+|:---:|:---|:---|:---|
+| 1 | Guardian Dashboard Entry | "Children's Fees & Family Wallet" card on `/dashboard` | `TC_FIN_PHASE2E3_01_guardian_dashboard_entry.png` |
+| 2 | Consolidated Finance Hub | 4 metric hero cards, ward switcher, invoices on `/dashboard/finance/portal` | `TC_FIN_PHASE2E3_02_guardian_portal_consolidated_overview.png` |
+| 3 | Ward-Specific Filter View | Filtered invoice list and metrics for ward Emeka Okonkwo | `TC_FIN_PHASE2E3_03_ward_filtered_view.png` |
+| 4 | Invoice Details Breakdown | Modal showing itemized levies, unit price, quantity, allocations | `TC_FIN_PHASE2E3_04_invoice_details_breakdown_modal.png` |
+| 5 | Family Wallet & History | Stored-Value Liability protection banner, transaction ledger | `TC_FIN_PHASE2E3_05_family_wallet_and_history.png` |
+| 6 | Online Top-Up Fee Disclosure | Live transparent breakdown (₦20k deposit, ₦406 fee, ₦0 platform fee) | `TC_FIN_PHASE2E3_06_wallet_topup_fee_breakdown_modal.png` |
+| 7 | Settle with Wallet Modal | Wallet credit allocation to invoice balance with max settleable preview | `TC_FIN_PHASE2E3_07_wallet_spend_settlement_modal.png` |
+| 8 | Official Receipt Modal | Branded printable receipt with watermark, QR code, ward info | `TC_FIN_PHASE2E3_08_official_receipt_printable_view.png` |
+
+---
+
+### 6. Full Monorepo Test Inventory & Overlap Audit
+
+**Audit Script:** `scripts/audit-test-inventory.js`  
+**Test Suite Count:** 31 distinct test files  
+**Grand Total Discovered:** **471**  
+**Grand Total Passed:** **471 (100% PASS, 0 FAIL, 0 SKIPPED)**  
+**Overlap Audit:** Exactly 0 shared files across groups (all 31 files mutually exclusive).
+
+```
+================================================================================
+   SCHOOLOS v2 — COMPREHENSIVE UNIQUE TEST INVENTORY & OVERLAP AUDIT
+================================================================================
+Database Integrity (@schoolos/database) (17 files):
+  - integrity.test.js: 13/13 PASS
+  - academics.test.js: 8/8 PASS
+  - students.test.js: 10/10 PASS
+  - enrollments.test.js: 9/9 PASS
+  - staff.test.js: 15/15 PASS
+  - departments.integrity.test.js: 10/10 PASS
+  - subjects.integrity.test.js: 8/8 PASS
+  - teacher-assignments.integrity.test.js: 6/6 PASS
+  - class-curriculum.integrity.test.js: 9/9 PASS
+  - gradebook.integrity.test.js: 14/14 PASS
+  - cbt.integrity.test.js: 12/12 PASS
+  - attendance.integrity.test.js: 52/52 PASS
+  - finance-stage1.integrity.test.js: 6/6 PASS
+  - finance-stage2.integrity.test.js: 10/10 PASS
+  - finance-stage2.lease.test.js: 7/7 PASS
+  - finance-stage2d.integrity.test.js: 24/24 PASS
+  - finance-stage2d6.wallets.integrity.test.js: 16/16 PASS
+
+Finance Core API Regression (@schoolos/api) (10 files):
+  - finance-stage1.e2e.test.js: 33/33 PASS
+  - finance-stage2.e2e.test.js: 16/16 PASS
+  - finance-invoice-atomicity.test.js: 5/5 PASS
+  - finance-stage2d.payments.test.js: 16/16 PASS
+  - finance-stage2d.receipts.test.js: 10/10 PASS
+  - finance-stage2d4.refunds-credit-notes.test.js: 15/15 PASS
+  - finance-stage2d4.audit-integrity.test.js: 21/21 PASS
+  - finance-stage2d5.reconciliation-reports.test.js: 12/12 PASS
+  - finance-stage2d5.batch-reconciliation.test.js: 10/10 PASS
+  - finance-stage2d6.wallets.test.js: 25/25 PASS
+
+Finance Phase 2E Specialized Milestone Suites (4 files):
+  - finance-phase2e1-cashier-desk.test.js: 20/20 PASS
+  - finance-phase2e2-gateways-commercial.test.js: 15/15 PASS
+  - finance-phase2e2-final-validation.test.js: 21/21 PASS
+  - finance-phase2e3-guardian-self-service.test.js: 23/23 PASS
+
+GRAND TOTAL DISCOVERED: 471
+GRAND TOTAL PASSED:     471
+GRAND TOTAL FAILED:     0
+GRAND TOTAL SKIPPED:    0
+RECONCILIATION CHECK:   Discovered (471) === Passed (471) + Failed (0) + Skipped (0) -> EXACT MATCH (PASS)
+```
+
+---
+
+### 7. Production Package Build Matrix
+- `@schoolos/database`: Built cleanly (`tsc -b`, Exit 0).
+- `@schoolos/api`: Built cleanly (`tsc`, Exit 0).
+- `@schoolos/web`: Built cleanly (`next build`, Exit 0, 29/29 routes statically optimized and verified).
+- Active Daemons: API on `http://localhost:3005` (Task 40745), Web on `http://localhost:3002` (Task 40841).
+
+---
+
+### 8. Architectural Guardrail Invariants Verification
+1. **Local Working Directory:** Work conducted exclusively in `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`.
+2. **Database Isolation:** Local PostgreSQL `schoolos_v2_dev` strictly preserved at 21 base tables; `schoolos_v2_test` preserved at 77 base tables.
+3. **Non-Regression:** Cashier desk, multi-invoice settlement, family wallets, refund clearing, and reconciliation controls all preserved with zero regressions.
+4. **Untracked File Protection:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved untracked and intact.
+5. **Git Remote Discipline:** Zero git remote configured (`git remote -v` empty); all commits tracked locally on branch `main`.
+
+---
+
+### 9. Final Phase 2E.3 Acceptance Gate
+- **Status:** **FULLY IMPLEMENTED & ACCEPTANCE READY**.
+- **Owner Review:** Awaiting owner final review and authorization for subsequent phases (Phase 2E.4 Multi-Channel Notifications, Phase 2E.5 PDF Receipts, or Phase 2F Platform Corporate Ledger).
+
 
 
 

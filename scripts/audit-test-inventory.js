@@ -41,6 +41,9 @@ const testSuites = [
 
   // GROUP 5: Finance Phase 2E.2 Final Acceptance & Validation Suite
   { group: "Finance Phase 2E.2 Final Validation", file: "apps/api/test/finance-phase2e2-final-validation.test.js" },
+
+  // GROUP 6: Finance Phase 2E.3 Guardian Self-Service Suite
+  { group: "Finance Phase 2E.3 Guardian Self-Service", file: "apps/api/test/finance-phase2e3-guardian-self-service.test.js" },
 ];
 
 console.log("================================================================================");

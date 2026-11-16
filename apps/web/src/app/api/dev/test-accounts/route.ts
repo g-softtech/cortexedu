@@ -61,6 +61,15 @@ export async function GET() {
       password: process.env.DEV_TEST_STUDENT_PASSWORD || 'AdaTestPass2026!',
       isDefault: false,
     },
+    {
+      id: 'guardian-ngozi',
+      label: 'Guardian',
+      roleBadge: 'Parent / Self-Service',
+      roleDescription: 'Springfield Academy • Chief Ngozi Okonkwo (Wards: Emeka & Amara)',
+      email: 'ngozi.okonkwo@family.test',
+      password: process.env.DEV_TEST_GUARDIAN_PASSWORD || 'Password123!',
+      isDefault: false,
+    },
   ];
 
   return NextResponse.json(

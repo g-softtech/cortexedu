@@ -29,6 +29,7 @@ import {
   Calendar,
   CreditCard,
   FileText,
+  Wallet,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -446,6 +447,54 @@ export default function DashboardPage() {
               >
                 <Calendar size={16} />
                 <span>View Ward Attendance Breakdown</span>
+                <ArrowRight size={16} />
+              </button>
+            </div>
+
+            {/* Guardian Card 2: Fees, Invoices & Family Wallet */}
+            <div className="glass-panel" style={{
+              padding: '1.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1.25rem',
+              background: 'linear-gradient(135deg, rgba(15, 39, 68, 0.7) 0%, rgba(217, 119, 6, 0.15) 100%)',
+              border: '1px solid rgba(217, 119, 6, 0.4)',
+              borderRadius: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+                <div style={{
+                  width: '46px',
+                  height: '46px',
+                  borderRadius: '10px',
+                  background: 'rgba(217, 119, 6, 0.2)',
+                  border: '1px solid rgba(245, 158, 11, 0.5)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#F59E0B',
+                  flexShrink: 0
+                }}>
+                  <CreditCard size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    Children's Fees & Family Wallet
+                  </h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                    View consolidated fee statements across all your wards, top up your Family Wallet via Paystack/Monnify, settle outstanding invoices, and download receipts.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                id="nav-guardian-finance-btn"
+                onClick={() => router.push('/dashboard/finance/portal')}
+                className="btn-primary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%', background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)', color: '#090D16', fontWeight: 700 }}
+              >
+                <Wallet size={16} />
+                <span>Open Guardian Finance Portal</span>
                 <ArrowRight size={16} />
               </button>
             </div>

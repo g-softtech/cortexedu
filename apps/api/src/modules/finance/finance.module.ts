@@ -13,6 +13,7 @@ import { FinanceWalletController } from "./controllers/finance-wallet.controller
 import { FinanceCashierShiftController } from "./controllers/finance-cashier-shift.controller.js";
 import { FinanceGatewayController } from "./controllers/finance-gateway.controller.js";
 import { FinanceCommercialController } from "./controllers/finance-commercial.controller.js";
+import { GuardianFinanceController } from "./controllers/guardian-finance.controller.js";
 import { FinanceRepository } from "./repositories/finance.repository.js";
 import { BillingRunsRepository } from "./repositories/billing-runs.repository.js";
 import { InvoicesRepository } from "./repositories/invoices.repository.js";
@@ -35,6 +36,7 @@ import { WalletsService } from "./services/wallets.service.js";
 import { CashierShiftsService } from "./services/cashier-shifts.service.js";
 import { PaymentGatewayService } from "./services/payment-gateway.service.js";
 import { PlatformCommercialService } from "./services/platform-commercial.service.js";
+import { GuardianFinanceService } from "./services/guardian-finance.service.js";
 
 @Module({
   imports: [IdentityModule],
@@ -52,6 +54,7 @@ import { PlatformCommercialService } from "./services/platform-commercial.servic
     FinanceCashierShiftController,
     FinanceGatewayController,
     FinanceCommercialController,
+    GuardianFinanceController,
   ],
   providers: [
     FinanceRepository,
@@ -76,6 +79,7 @@ import { PlatformCommercialService } from "./services/platform-commercial.servic
     CashierShiftsService,
     PaymentGatewayService,
     PlatformCommercialService,
+    GuardianFinanceService,
   ],
   exports: [
     FinanceRepository,
@@ -100,6 +104,7 @@ import { PlatformCommercialService } from "./services/platform-commercial.servic
     CashierShiftsService,
     PaymentGatewayService,
     PlatformCommercialService,
+    GuardianFinanceService,
   ],
 })
 export class FinanceModule {}

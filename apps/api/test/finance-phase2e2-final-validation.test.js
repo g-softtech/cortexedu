@@ -327,8 +327,10 @@ async function main() {
     where: { reference: pstRef },
   });
   assert.ok(pstTx, 'Paystack transaction record must exist');
-  const pstSplitPayload = pstTx.rawWebhookPayload?.splitPayload;
-  assert.ok(pstSplitPayload, 'Paystack split payload must be captured in metadata');
+  const pstPricingSnapshot = pstTx.metadata?.pricingSnapshot;
+  assert.ok(pstPricingSnapshot, 'Dedicated pricing snapshot must be stored in metadata.pricingSnapshot');
+  const pstSplitPayload = pstPricingSnapshot?.splitPayload;
+  assert.ok(pstSplitPayload, 'Paystack split payload must be captured in metadata.pricingSnapshot');
   assert.strictEqual(pstSplitPayload.subaccount, 'ACCT_springfield_paystack');
   assert.strictEqual(pstSplitPayload.bearer, 'subaccount', 'Paystack bearer MUST be subaccount so processing fee is deducted from gross subaccount share');
   assert.strictEqual(pstSplitPayload.transaction_charge, 100000, 'transaction_charge must be exactly 100,000 kobo (₦1,000.00 platform fee)');
@@ -341,6 +343,9 @@ async function main() {
 
   assert.strictEqual(schoolNetKobo, 4900000, 'School net settlement must equal exactly ₦49,000.00');
   assert.strictEqual(parentGrossKobo, schoolNetKobo + platformFeeKobo + paystackFeeKobo, 'Exact fund conservation: Parent gross = School + Platform + Paystack fee');
+  // Provider Webhook Data vs Commercial Pricing Snapshot Separation Proof:
+  assert.strictEqual(pstTx.rawWebhookPayload?.event, 'charge.success', 'rawWebhookPayload must store provider webhook event');
+  assert.strictEqual(pstPricingSnapshot.pricingRulesApplied?.vatRate, 0.075, 'metadata must store immutable pricing snapshot');
   console.log('[PASS] 1.5 Paystack split arithmetic & subaccount semantics verified (School: ₦49k, Platform: ₦1k, Provider: ₦862.94)');
 
   // 1.6 Prove Monnify Income Split Configuration (Official Monnify Spec)
@@ -348,7 +353,9 @@ async function main() {
     where: { reference: mnfRef },
   });
   assert.ok(mnfTx, 'Monnify transaction record must exist');
-  const mnfSplitPayload = mnfTx.rawWebhookPayload?.splitPayload;
+  const mnfPricingSnapshot = mnfTx.metadata?.pricingSnapshot;
+  assert.ok(mnfPricingSnapshot, 'Dedicated Monnify pricing snapshot must be stored in metadata.pricingSnapshot');
+  const mnfSplitPayload = mnfPricingSnapshot?.splitPayload;
   assert.ok(mnfSplitPayload, 'Monnify split payload must be captured in metadata');
   const splitConfigs = mnfSplitPayload.incomeSplitConfig;
   assert.ok(Array.isArray(splitConfigs) && splitConfigs.length === 2, 'Monnify incomeSplitConfig must define exactly 2 recipients');
@@ -407,6 +414,28 @@ async function main() {
   assert.strictEqual(customFee.data.invoiceAmount, 50000);
   assert.strictEqual(customFee.data.gatewayFee, 657.89);
   assert.strictEqual(customFee.data.totalPayable, 50657.89);
+
+  // Statutory VAT-Exclusive Gross-Up Mode (VAT is additional on top of base fee)
+  const vatExclusiveFeeRes = await fetch(`${API_URL}/api/v1/finance/gateway/calculate-fee`, {
+    method: 'POST',
+    headers: bursarHeaders,
+    body: JSON.stringify({
+      provider: 'PAYSTACK',
+      netAmount: 50000,
+      pricingRules: {
+        feeRate: 0.015,
+        flatFee: 100,
+        vatRate: 0.075,
+        vatIncludedInFee: false, // VAT is additional on top
+      },
+    }),
+  });
+  const vatExclusiveFee = await vatExclusiveFeeRes.json();
+  assert.strictEqual(vatExclusiveFee.data.invoiceAmount, 50000);
+  assert.strictEqual(vatExclusiveFee.data.totalPayable, 50928.73, 'Gross with VAT additional must be ₦50,928.73');
+  assert.strictEqual(vatExclusiveFee.data.gatewayFee, 928.73, 'Gateway total fee with VAT additional must be ₦928.73');
+  assert.strictEqual(vatExclusiveFee.data.baseFee, 863.93, 'Base fee must be ₦863.93');
+  assert.strictEqual(vatExclusiveFee.data.vatAmount, 64.80, 'VAT component must be ₦64.80');
   console.log('[PASS] 2.2 Configurable pricing rules verified: Negotiated merchant rate (1.2% + ₦50) dynamically evaluated');
 
   // 2.3 Verify Configurable Pricing Security, Typed Validation & RBAC Lockout
@@ -462,7 +491,7 @@ async function main() {
   assert.strictEqual(getConfigData.data.hasSecretKey, true, 'hasSecretKey boolean flag must be present');
   assert.strictEqual(getConfigData.data.secretKeyEncrypted, undefined, 'Encrypted secret key must NEVER be exposed in API responses');
   assert.strictEqual(getConfigData.data.secretKey, undefined, 'Plaintext secret key must NEVER be exposed in API responses');
-  assert.ok(pstTx.rawWebhookPayload?.feeBreakdown, 'Historical transaction pricing snapshot must be stored permanently');
+  assert.ok(pstTx.metadata?.pricingSnapshot?.feeBreakdown, 'Historical transaction pricing snapshot must be stored permanently in metadata.pricingSnapshot');
   console.log('[PASS] 2.3 Gateway pricing security validated: Bursar 403 lockout, typed validation, secrets masked & audit snapshots verified');
 
 
@@ -803,7 +832,12 @@ async function main() {
   assert.strictEqual(remitRes.status, 200, 'Remittance recording must succeed');
   assert.strictEqual(remitData.data.status, 'SETTLED_REMITTED');
   assert.strictEqual(remitData.data.remainingOutstanding, 0);
-  assert.ok(remitData.data.journalNumber.startsWith('JRN-'), 'Remittance journal entry must be posted');
+  assert.ok(remitData.data.schoolAccounting.journalNumber.startsWith('JRN-'), 'School remittance journal entry must be posted');
+  assert.strictEqual(remitData.data.schoolAccounting.debitAccount, '2060 - SchoolOS Platform Fee Payable');
+  assert.strictEqual(remitData.data.schoolAccounting.creditAccount, '1010 - School Operating Bank');
+  assert.ok(remitData.data.platformAccounting.platformReceiptReference.startsWith('PFR-'), 'Platform receipt reference must be generated');
+  assert.strictEqual(remitData.data.platformAccounting.debitAccount, '1010-PLATFORM - Platform Corporate Operating Bank');
+  assert.strictEqual(remitData.data.platformAccounting.creditAccount, '2030-PLATFORM - Deferred Software Platform Revenue (IFRS 15)');
 
   // Duplicate Remittance Prevention Check: Attempt to remit again -> HTTP 400
   const dupRemitRes = await fetch(`${API_URL}/api/v1/finance/commercial/statement/remit?schoolId=${schoolId}`, {

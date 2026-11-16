@@ -871,6 +871,14 @@ export class PlatformCommercialService {
           remainingRemittedPool -= applyAmount;
         }
 
+        const platformReceiptRef = await this.sequenceService.nextSequenceNumber(
+          auth.tenantId,
+          schoolId,
+          "PFR",
+          currentYear,
+          tx
+        );
+
         return {
           success: true,
           statementId: updatedStatement.id,
@@ -878,11 +886,32 @@ export class PlatformCommercialService {
           amountRemitted: amountToRemit,
           remainingOutstanding: newTotalOutstanding,
           status: newStatus,
-          journalEntryId: journalEntry.id,
-          journalNumber: journalEntry.entryNumber,
+          platformReceiptReference: platformReceiptRef,
           remittanceReference: dto.remittanceReference,
-          platformReceiptReference: `PFR-${Date.now()}`,
-          message: `Platform fee remittance of ₦${amountToRemit} successfully recorded and reconciled.`,
+          schoolAccounting: {
+            entity: `Adopting School (${schoolId})`,
+            journalEntryId: journalEntry.id,
+            journalNumber: journalEntry.entryNumber,
+            debitAccount: "2060 - SchoolOS Platform Fee Payable",
+            creditAccount: "1010 - School Operating Bank",
+            amount: amountToRemit,
+            schoolLiabilityBefore: outstanding,
+            schoolLiabilityAfter: newTotalOutstanding,
+            description: `Settle platform fee obligation for statement ${statement.statementNumber}`,
+          },
+          platformAccounting: {
+            entity: "SchoolOS Platform Operator (Platform Corporate Ledger)",
+            platformReceiptReference: platformReceiptRef,
+            remittanceReference: dto.remittanceReference,
+            payerSchoolId: schoolId,
+            currency: "NGN",
+            amountReceived: amountToRemit,
+            debitAccount: "1010-PLATFORM - Platform Corporate Operating Bank",
+            creditAccount: "2030-PLATFORM - Deferred Software Platform Revenue (IFRS 15)",
+            revenueRecognitionTerm: statement.academicTermId,
+            revenueRecognitionPolicy: "Ratable service delivery over 90-day academic term",
+          },
+          message: `Platform fee remittance of ₦${amountToRemit} successfully recorded and reconciled across School and Platform ledgers.`,
         };
       },
       { maxWait: 15000, timeout: 30000 }

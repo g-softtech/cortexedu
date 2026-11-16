@@ -37,6 +37,10 @@ export class GatewayPricingRulesDto {
   @IsOptional()
   vatRate?: number; // e.g. 0.075 for 7.5%
 
+  @IsBoolean()
+  @IsOptional()
+  vatIncludedInFee?: boolean; // false: VAT is additional on top of base fee; true: VAT is included in fee
+
   @IsNumber()
   @Min(0)
   @Max(500000) // Maximum ₦500,000 waiver threshold

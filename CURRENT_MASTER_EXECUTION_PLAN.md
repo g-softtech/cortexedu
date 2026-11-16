@@ -6103,7 +6103,7 @@ The owner identified a discrepancy between a summary figure of 254 and the arith
 **Explanation of the Discrepancy:**
 The 254 figure in the previous preliminary summary excluded the 10 batch-reconciliation tests (`finance-stage2d5.batch-reconciliation.test.js`) which were previously grouped into the reports suite (264 - 10 = 254). Furthermore, the database integrity suite actually contains **184** individual unit/constraint tests across 17 test files (176 was a preliminary subtotal prior to counting the full wallet database test suite which contains 15 database tests).
 
-**Authoritative, Reconciled Test Inventory (Total: 290 Automated Tests + 5 Browser Scenarios):**
+**Authoritative, Reconciled Test Inventory (Total: 292 Automated Tests + 5 Browser Scenarios):**
 1. **Database Integrity Suites (`@schoolos/database`): 184 tests (100% PASS)**
    - `integrity.test.js` (Schema & Hierarchy): 13 tests
    - `academics.test.js` (Academic Structure): 8 tests
@@ -6133,10 +6133,10 @@ The 254 figure in the previous preliminary summary excluded the 10 batch-reconci
    - `finance-phase2e1-cashier-desk.test.js`: 11 checks (Shift lifecycle, sibling discovery, split tender, under-tender rejection, overpayment unapplied clearing, 7/7 reconciliation controls)
 
 4. **Finance Phase 2E.2 Gateways & Commercial E2E Suite: 15 checks (100% PASS)**
-   - `finance-phase2e2-gateways-commercial.test.js`: 15 checks (Policy management v16, Bursar RBAC lockout 403, masked secrets, fee calculation, initialization, Paystack HMAC, Monnify SHA-512, student assessment, recovery, withdrawal State 3, T+1 payout, statement PFS, 9/9 reconciliation controls)
+   - `finance-phase2e2-gateways-commercial.test.js`: 15 checks (Policy management v20, Bursar RBAC lockout 403, masked secrets, fee calculation, initialization, Paystack HMAC, Monnify SHA-512, student assessment, recovery, withdrawal State 3, T+1 payout, statement PFS, 9/9 reconciliation controls)
 
-5. **Finance Phase 2E.2 Final Acceptance & Validation Suite: 18 checks (100% PASS)**
-   - `finance-phase2e2-final-validation.test.js`: 18 comprehensive checks (Tampered HMAC rejection 401, customer abandonment cancellation, authentic Paystack webhook & idempotency replay guard, Monnify SHA-512 webhook settlement, Paystack split arithmetic & subaccount semantics, Monnify incomeSplitConfig verification, fee gross-up distribution, configurable pricing rules verification with negotiated merchant rate, gateway pricing security & RBAC lockout, multi-category assessment ₦1000 across regular/scholarship/sponsored/free-education, zero exemption policy, campus transfer invariant, partial fee recovery ₦400/₦600, subsequent recovery ₦1000/₦0, parent wallet ₦0 debit protection, State 1 withdrawal cancellation, State 3 withdrawal software asset GL 1310, Fallback settlement statement remittance workflow, T+1 settlement batches & All 9 Subledger-to-GL controls verified at ₦0.00 variance)
+5. **Finance Phase 2E.2 Final Acceptance & Validation Suite: 20 checks (100% PASS)**
+   - `finance-phase2e2-final-validation.test.js`: 20 comprehensive checks (1.1 tampered Paystack HMAC rejection 401, 1.2 customer abandonment cancellation, 1.3 authentic Paystack webhook & idempotency replay guard, 1.4 Monnify SHA-512 webhook settlement, 1.5 Paystack split arithmetic & subaccount semantics, 1.6 Monnify incomeSplitConfig verification, 2.1 fee gross-up distribution, 2.2 configurable pricing rules verification including statutory VAT-exclusive gross-up mode, 2.3 gateway pricing security, Super Admin RBAC lockout & dedicated immutable metadata pricing snapshot, 3.1 multi-category assessment ₦1000 across regular/scholarship/sponsored/free-education, 3.2 zero exemption policy, 3.3 campus transfer invariant, 3.4 partial fee recovery ₦400/₦600, 3.5 subsequent recovery ₦1000/₦0, 3.6 parent wallet ₦0 debit protection, 3.7 State 1 withdrawal cancellation, 3.8 State 3 withdrawal software asset GL 1310, 3.9 Fallback settlement statement remittance workflow with dual School-side and Platform-side accounting proof & duplicate prevention, 4.1 T+1 settlement batches & 4.2 All 9 Subledger-to-GL controls verified at ₦0.00 variance)
 
 6. **Browser Acceptance Verification (CDP): 5 Scenarios Captured (100% PASS)**
    - `TC_FIN_PHASE2E2_01_subledger_audit_scorecard_all_matched.png`: Full 9-control audit scorecard showing `ALL_CONTROLS_VERIFIED`
@@ -6149,8 +6149,8 @@ The 254 figure in the previous preliminary summary excluded the 10 batch-reconci
 
 | Control ID | Control Description | Canonical GL Account | Subledger Balance | GL Net Balance | Variance | Verification Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `CTRL_01_AR_SUBLEDGER` | Accounts Receivable Control | `1200` | ₦1,101,490.00 | ₦1,101,490.00 | ₦0.00 | `MATCHED` |
-| `CTRL_02_UNAPPLIED_CLEARING` | Unapplied Payments Clearing | `2020` | ₦798,000.00 | ₦798,000.00 | ₦0.00 | `MATCHED` |
+| `CTRL_01_AR_SUBLEDGER` | Accounts Receivable Control | `1200` | ₦1,133,490.00 | ₦1,133,490.00 | ₦0.00 | `MATCHED` |
+| `CTRL_02_UNAPPLIED_CLEARING` | Unapplied Payments Clearing | `2020` | ₦2,168,000.00 | ₦2,168,000.00 | ₦0.00 | `MATCHED` |
 | `CTRL_03_FUND_CONSERVATION` | Payment Conservation Invariant | `All Payments` | 100% Compliant | 100% Compliant | ₦0.00 | `MATCHED` |
 | `CTRL_04_TRIAL_BALANCE` | GL Trial Balance Equality | `All Accounts` | Dr = Cr Balanced | Dr = Cr Balanced | ₦0.00 | `MATCHED` |
 | `CTRL_05_INVOICE_ITEMIZATION` | Invoice Itemization Integrity | `All Invoices` | 100% Compliant | 100% Compliant | ₦0.00 | `MATCHED` |

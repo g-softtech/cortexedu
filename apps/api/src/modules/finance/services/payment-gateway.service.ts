@@ -185,18 +185,26 @@ export class PaymentGatewayService {
       flatFeeWaiverThreshold?: number;
       feeCap?: number;
       vatRate?: number;
+      vatIncludedInFee?: boolean;
     };
   }): {
     invoiceAmount: number;
+    baseFee: number;
+    vatAmount: number;
     gatewayFee: number;
     totalPayable: number;
-    vatAmount: number;
     netSchoolAmount: number;
+    vatIncludedInFee: boolean;
   } {
     const net = params.netAmount;
     const rules = params.pricingRules;
     const vatRate = rules?.vatRate ?? 0.075;
-    let fee = 0;
+    const vatIncludedInFee = rules?.vatIncludedInFee ?? true; // Configurable: true for inclusive/exempt, false for statutory VAT on top
+
+    let gross = net;
+    let baseFee = 0;
+    let vatAmount = 0;
+    let totalFee = 0;
 
     if (params.provider === FinGatewayProvider.PAYSTACK) {
       // Configurable or standard local pricing: 1.5% + ₦100 (₦100 waived for < ₦2500), cap ₦2,000
@@ -204,34 +212,86 @@ export class PaymentGatewayService {
       const flat = rules?.flatFee ?? 100;
       const waiverThreshold = rules?.flatFeeWaiverThreshold ?? 2500;
       const cap = rules?.feeCap ?? 2000;
-
       const flatFee = net >= waiverThreshold ? flat : 0;
-      const gross = (net + flatFee) / (1 - rate);
-      let calculatedFee = gross - net;
-      if (calculatedFee > cap) {
-        calculatedFee = cap;
+
+      if (vatIncludedInFee) {
+        // Mode A: VAT is inclusive within the stated provider fee
+        // Gross = (Net + Flat) / (1 - Rate)
+        const uncappedGross = (net + flatFee) / (1 - rate);
+        const calcFee = uncappedGross - net;
+        if (calcFee > cap) {
+          gross = Math.round((net + cap) * 100) / 100;
+        } else {
+          gross = Math.round(uncappedGross * 100) / 100;
+        }
+        totalFee = Math.round((gross - net) * 100) / 100;
+        baseFee = Math.round((totalFee / (1 + vatRate)) * 100) / 100;
+        vatAmount = Math.round((totalFee - baseFee) * 100) / 100;
+      } else {
+        // Mode B: VAT is additional on top of base fee (Statutory FIRS VAT on Financial Services)
+        // Gross = (Net + Flat * (1 + VAT)) / (1 - Rate * (1 + VAT))
+        const effectiveRate = rate * (1 + vatRate);
+        const effectiveFlat = flatFee * (1 + vatRate);
+        const uncappedGross = (net + effectiveFlat) / (1 - effectiveRate);
+        const uncappedBaseFee = (uncappedGross * rate) + flatFee;
+
+        if (uncappedBaseFee > cap) {
+          baseFee = cap;
+          vatAmount = Math.round(cap * vatRate * 100) / 100;
+          totalFee = Math.round((baseFee + vatAmount) * 100) / 100;
+          gross = Math.round((net + totalFee) * 100) / 100;
+        } else {
+          gross = Math.round(uncappedGross * 100) / 100;
+          totalFee = Math.round((gross - net) * 100) / 100;
+          baseFee = Math.round((totalFee / (1 + vatRate)) * 100) / 100;
+          vatAmount = Math.round((totalFee - baseFee) * 100) / 100;
+        }
       }
-      fee = Math.round(calculatedFee * 100) / 100;
     } else {
       // Configurable or standard Monnify pricing: 1.5% cap ₦2,000
       const rate = rules?.feeRate ?? 0.015;
       const flat = rules?.flatFee ?? 0;
       const cap = rules?.feeCap ?? 2000;
 
-      const calculatedFee = Math.min(net * rate + flat, cap);
-      fee = Math.round(calculatedFee * 100) / 100;
-    }
+      if (vatIncludedInFee) {
+        const uncappedGross = (net + flat) / (1 - rate);
+        const calcFee = uncappedGross - net;
+        if (calcFee > cap) {
+          gross = Math.round((net + cap) * 100) / 100;
+        } else {
+          gross = Math.round(uncappedGross * 100) / 100;
+        }
+        totalFee = Math.round((gross - net) * 100) / 100;
+        baseFee = Math.round((totalFee / (1 + vatRate)) * 100) / 100;
+        vatAmount = Math.round((totalFee - baseFee) * 100) / 100;
+      } else {
+        const effectiveRate = rate * (1 + vatRate);
+        const effectiveFlat = flat * (1 + vatRate);
+        const uncappedGross = (net + effectiveFlat) / (1 - effectiveRate);
+        const uncappedBaseFee = (uncappedGross * rate) + flat;
 
-    // 7.5% VAT (or configured rate) is strictly part of provider charge
-    const vat = Math.round((fee * (vatRate / (1 + vatRate))) * 100) / 100;
-    const total = Math.round((net + fee) * 100) / 100;
+        if (uncappedBaseFee > cap) {
+          baseFee = cap;
+          vatAmount = Math.round(cap * vatRate * 100) / 100;
+          totalFee = Math.round((baseFee + vatAmount) * 100) / 100;
+          gross = Math.round((net + totalFee) * 100) / 100;
+        } else {
+          gross = Math.round(uncappedGross * 100) / 100;
+          totalFee = Math.round((gross - net) * 100) / 100;
+          baseFee = Math.round((totalFee / (1 + vatRate)) * 100) / 100;
+          vatAmount = Math.round((totalFee - baseFee) * 100) / 100;
+        }
+      }
+    }
 
     return {
       invoiceAmount: net,
-      gatewayFee: fee,
-      totalPayable: total,
-      vatAmount: vat,
+      baseFee,
+      vatAmount,
+      gatewayFee: totalFee,
+      totalPayable: gross,
       netSchoolAmount: net,
+      vatIncludedInFee,
     };
   }
 
@@ -423,9 +483,8 @@ export class PaymentGatewayService {
       recoverablePlatformFee,
       pricingRulesApplied: configMetadata.pricingRules || null,
       splitPayload: dto.provider === FinGatewayProvider.PAYSTACK ? pstPayload : mnfPayload,
-      timestamp: new Date().toISOString(),
+      capturedAt: new Date().toISOString(),
     };
-    providerMetadata = { ...providerMetadata, ...pricingSnapshot };
 
     const txRecord = await db.finGatewayTransaction.create({
       data: {
@@ -447,7 +506,10 @@ export class PaymentGatewayService {
         currency: "NGN",
         status: FinGatewayTransactionStatus.INITIALIZED,
         checkoutUrl,
-        rawWebhookPayload: providerMetadata,
+        metadata: {
+          pricingSnapshot,
+          providerInitializationResponse: providerMetadata,
+        },
       },
     });
 
@@ -496,6 +558,7 @@ export class PaymentGatewayService {
         gatewayFee: Number(txRecord.gatewayFee),
         platformFee: Number(txRecord.platformFee),
         netSchoolAmount: Number(txRecord.netSchoolAmount),
+        pricingSnapshot: (txRecord.metadata as any)?.pricingSnapshot || null,
         payment: txRecord.payment,
       };
     }
@@ -1019,11 +1082,7 @@ export class PaymentGatewayService {
           platformFee: platformFeeRecovered,
           netSchoolAmount,
           paidAt: new Date(),
-          rawWebhookPayload: {
-            ...((gatewayTx.rawWebhookPayload as any) || {}),
-            webhookEvent: params.rawPayload,
-            settledAt: new Date().toISOString(),
-          },
+          rawWebhookPayload: params.rawPayload,
         },
       });
 
@@ -1108,7 +1167,12 @@ export class PaymentGatewayService {
         where: { schoolId, status: "OPEN" },
       });
 
-      if (openPeriod) {
+      const settledAmount = Number(
+        unsettledTxs.reduce((sum, t) => sum + Number(t.netSchoolAmount), 0).toFixed(2)
+      );
+
+      // Only post balancing journal if there are actual collected funds to disburse from 1015 Clearing to 1010 Bank
+      if (settledAmount > 0 && openPeriod) {
         const jrnNumber = await this.sequenceService.nextSequenceNumber(
           auth.tenantId,
           schoolId,
@@ -1133,11 +1197,6 @@ export class PaymentGatewayService {
           },
         });
 
-        const settledAmount = Number(
-          unsettledTxs.reduce((sum, t) => sum + Number(t.netSchoolAmount), 0).toFixed(2)
-        );
-        const payoutAmount = settledAmount > 0 ? settledAmount : dto.netAmount;
-
         await tx.finJournalLine.createMany({
           data: [
             {
@@ -1145,7 +1204,7 @@ export class PaymentGatewayService {
               schoolId,
               journalEntryId: journal.id,
               accountId: acct1010.id,
-              debit: payoutAmount,
+              debit: settledAmount,
               credit: 0,
               description: `Payout funds landed in school bank account`,
             },
@@ -1155,7 +1214,7 @@ export class PaymentGatewayService {
               journalEntryId: journal.id,
               accountId: acct1015.id,
               debit: 0,
-              credit: payoutAmount,
+              credit: settledAmount,
               description: `Zero out gateway clearing balance`,
             },
           ],

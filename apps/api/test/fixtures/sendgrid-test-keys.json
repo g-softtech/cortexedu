@@ -1,0 +1,5 @@
+{
+  "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZZjBbL9ejTlpZz3bbXFhtdqX8X6x\nBNpw+Zoa3wr0svUlwcd8W6Z9kiUcqRi8EW1zYnrO5QsnTGqVAIjGjMc2dA==\n-----END PUBLIC KEY-----\n",
+  "publicKeyBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZZjBbL9ejTlpZz3bbXFhtdqX8X6xBNpw+Zoa3wr0svUlwcd8W6Z9kiUcqRi8EW1zYnrO5QsnTGqVAIjGjMc2dA==",
+  "privateKeyPem": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgW0gu9DuXN2SIaDtB\nC62vbFbbP6SS7nOc+5JYd+akOPWhRANCAARlmMFsv16NOWlnPdttcWG12pfxfrEE\n2nD5mhrfCvSy9SXBx3xbpn2SJRypGLwRbXNies7lCydMapUAiMaMxzZ0\n-----END PRIVATE KEY-----\n"
+}

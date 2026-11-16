@@ -323,7 +323,9 @@ async function main() {
   assert.strictEqual(afterDelayed.status, FinNotificationStatus.DELIVERED, 'Out-of-order callback must NOT regress DELIVERED back to SENT');
   console.log('  [PASS] Audit 3D: Webhook replay protection and out-of-order regression protection verified.');
 
-  // 3E: SendGrid Event Webhook Delivery Callback Verification (Batch Array & Signature)
+  // 3E: SendGrid Event Webhook Delivery Callback Verification (ECDSA NIST P-256 Signature)
+  const sgKeys = require('./fixtures/sendgrid-test-keys.json');
+
   const sgNotif = await prisma.finNotification.create({
     data: {
       tenantId: school.tenantId,
@@ -343,7 +345,6 @@ async function main() {
     },
   });
 
-  const emailWebhookSecret = 'default-email-webhook-secret';
   const sgTimestamp = `${Math.floor(Date.now() / 1000)}`;
   const sgPayload = JSON.stringify([
     {
@@ -355,7 +356,12 @@ async function main() {
       sg_event_id: `sge-${Date.now()}`,
     },
   ]);
-  const sgSignature = crypto.createHmac('sha256', emailWebhookSecret).update(`${sgTimestamp}${sgPayload}`).digest('hex');
+
+  // Sign using genuine ECDSA private key (P-256 / SHA-256) over timestamp + raw body bytes
+  const sgSigner = crypto.createSign('SHA256');
+  sgSigner.update(Buffer.concat([Buffer.from(sgTimestamp, 'utf8'), Buffer.from(sgPayload, 'utf8')]));
+  sgSigner.end();
+  const sgSignature = sgSigner.sign(sgKeys.privateKeyPem, 'base64');
 
   const sgWebhookRes = await fetch(`${API_URL}/api/v1/finance/notifications/webhook/sendgrid`, {
     method: 'POST',
@@ -373,9 +379,9 @@ async function main() {
   const afterSgDelivered = await prisma.finNotification.findUnique({ where: { id: sgNotif.id } });
   assert.strictEqual(afterSgDelivered.status, FinNotificationStatus.DELIVERED, 'SendGrid event delivered must progress status to DELIVERED');
   assert.ok(afterSgDelivered.deliveredAt, 'deliveredAt timestamp must be recorded');
-  console.log('  [PASS] Audit 3E: SendGrid authenticated event callback progressed notification from SENT to DELIVERED.');
+  console.log('  [PASS] Audit 3E: SendGrid authenticated ECDSA event callback progressed notification from SENT to DELIVERED.');
 
-  // 3F: SendGrid Delivery Failure (Bounce/Dropped) and Replay Protection
+  // 3F: SendGrid Delivery Failure (Bounce/Dropped) Handling
   const sgFailNotif = await prisma.finNotification.create({
     data: {
       tenantId: school.tenantId,
@@ -405,7 +411,11 @@ async function main() {
       sg_event_id: `sge-fail-${Date.now()}`,
     },
   ]);
-  const sgBounceSig = crypto.createHmac('sha256', emailWebhookSecret).update(`${sgTimestamp}${sgBouncePayload}`).digest('hex');
+
+  const sgBounceSigner = crypto.createSign('SHA256');
+  sgBounceSigner.update(Buffer.concat([Buffer.from(sgTimestamp, 'utf8'), Buffer.from(sgBouncePayload, 'utf8')]));
+  sgBounceSigner.end();
+  const sgBounceSig = sgBounceSigner.sign(sgKeys.privateKeyPem, 'base64');
 
   await fetch(`${API_URL}/api/v1/finance/notifications/webhook/sendgrid`, {
     method: 'POST',
@@ -422,6 +432,94 @@ async function main() {
   assert.ok(afterSgBounce.failedAt, 'failedAt timestamp must be recorded');
   assert.ok(afterSgBounce.failureReason.includes('550'), 'Failure reason must be captured from SendGrid');
   console.log('  [PASS] Audit 3F: SendGrid bounce/failure event callback handled with failureReason recording.');
+
+  // 3G: SendGrid ECDSA Security Verification (Tampered Payload, Altered Timestamp, Missing Headers, Replay)
+  // 3G.1: Invalid signature rejection
+  const invalidSigRes = await fetch(`${API_URL}/api/v1/finance/notifications/webhook/sendgrid`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-twilio-email-event-webhook-signature': 'MEQCIFooK2d6zG6yO3y/invalidSignatureThatFailsECDSA==',
+      'x-twilio-email-event-webhook-timestamp': sgTimestamp,
+    },
+    body: sgPayload,
+  });
+  assert.strictEqual(invalidSigRes.status, 403, 'Invalid SendGrid ECDSA signature must be rejected with 403');
+
+  // 3G.2: Tampered payload rejection
+  const tamperedPayloadRes = await fetch(`${API_URL}/api/v1/finance/notifications/webhook/sendgrid`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-twilio-email-event-webhook-signature': sgSignature,
+      'x-twilio-email-event-webhook-timestamp': sgTimestamp,
+    },
+    body: sgPayload.replace('ngozi.sendgrid', 'tampered.hacker'),
+  });
+  assert.strictEqual(tamperedPayloadRes.status, 403, 'Tampered SendGrid payload must be rejected with 403');
+
+  // 3G.3: Altered timestamp rejection
+  const alteredTimestampRes = await fetch(`${API_URL}/api/v1/finance/notifications/webhook/sendgrid`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-twilio-email-event-webhook-signature': sgSignature,
+      'x-twilio-email-event-webhook-timestamp': (parseInt(sgTimestamp) + 1).toString(),
+    },
+    body: sgPayload,
+  });
+  assert.strictEqual(alteredTimestampRes.status, 403, 'Altered SendGrid timestamp must be rejected with 403');
+
+  // 3G.4: Missing signature headers rejection
+  const missingHeaderRes = await fetch(`${API_URL}/api/v1/finance/notifications/webhook/sendgrid`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: sgPayload,
+  });
+  assert.strictEqual(missingHeaderRes.status, 403, 'Missing SendGrid signature headers must be rejected with 403');
+
+  // 3G.5: Webhook Replay Protection on SendGrid
+  const sgReplayRes = await fetch(`${API_URL}/api/v1/finance/notifications/webhook/sendgrid`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-twilio-email-event-webhook-signature': sgSignature,
+      'x-twilio-email-event-webhook-timestamp': sgTimestamp,
+    },
+    body: sgPayload,
+  });
+  const sgReplayData = await sgReplayRes.json();
+  assert.strictEqual(sgReplayData.duplicate, true, 'Replayed SendGrid webhook must acknowledge duplicate without re-updating');
+
+  // 3G.6: Out-of-order protection on SendGrid
+  const sgDelayedPayload = JSON.stringify([
+    {
+      email: 'ngozi.sendgrid@family.test',
+      timestamp: Number(sgTimestamp),
+      event: 'processed',
+      sg_message_id: sgNotif.providerMessageId,
+      sg_event_id: `sge-proc-${Date.now()}`,
+    },
+  ]);
+  const sgDelayedSigner = crypto.createSign('SHA256');
+  sgDelayedSigner.update(Buffer.concat([Buffer.from(sgTimestamp, 'utf8'), Buffer.from(sgDelayedPayload, 'utf8')]));
+  sgDelayedSigner.end();
+  const sgDelayedSig = sgDelayedSigner.sign(sgKeys.privateKeyPem, 'base64');
+
+  await fetch(`${API_URL}/api/v1/finance/notifications/webhook/sendgrid`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-twilio-email-event-webhook-signature': sgDelayedSig,
+      'x-twilio-email-event-webhook-timestamp': sgTimestamp,
+    },
+    body: sgDelayedPayload,
+  });
+  const afterDelayedSg = await prisma.finNotification.findUnique({ where: { id: sgNotif.id } });
+  assert.strictEqual(afterDelayedSg.status, FinNotificationStatus.DELIVERED, 'Out-of-order SendGrid event must NOT regress DELIVERED back to intermediate status');
+  console.log('  [PASS] Audit 3G: SendGrid ECDSA security verification passed (invalid sig, altered payload, altered timestamp, missing headers, replay, out-of-order).');
 
   // ===========================================================================
   // AUDIT AREA 4: Asynchronous Bounded Retries & Exponential Backoff
@@ -578,7 +676,7 @@ async function main() {
   console.log('  [PASS] Audit 7A: All 9 Subledger-to-GL reconciliation controls verified at ₦0.00 variance.');
 
   console.log('\n================================================================');
-  console.log('  ALL FINANCE PHASE 2E.4 AUDIT CHECKS PASSED (20/20)            ');
+  console.log('  ALL FINANCE PHASE 2E.4 AUDIT CHECKS PASSED (21/21)            ');
   console.log('================================================================\n');
 
   await prisma.$disconnect();

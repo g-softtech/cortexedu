@@ -164,6 +164,7 @@ export class FinanceNotificationsController {
   @HttpCode(HttpStatus.OK)
   async handleDeliveryWebhook(
     @Param('provider') provider: string,
+    @Req() req: any,
     @Body() body: any,
     @Headers('x-webhook-signature') signature?: string,
     @Headers('x-hub-signature-256') metaSignature?: string,
@@ -171,12 +172,15 @@ export class FinanceNotificationsController {
     @Headers('x-twilio-email-event-webhook-timestamp') sendGridTimestamp?: string
   ) {
     const sig = signature || metaSignature || sendGridSignature;
-    const payloadRaw = typeof body === 'string' ? body : JSON.stringify(body);
+    // Capture unmodified raw body buffer directly from Express/NestJS rawBody to preserve exact byte sequence
+    const rawBody: Buffer = req.rawBody
+      ? (Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(req.rawBody))
+      : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8');
 
     const result = await this.notificationsService.handleDeliveryWebhook(
       provider,
       body,
-      payloadRaw,
+      rawBody,
       sig,
       sendGridTimestamp
     );

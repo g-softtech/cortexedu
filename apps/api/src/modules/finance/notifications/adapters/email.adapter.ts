@@ -136,12 +136,89 @@ export class EmailAdapter implements ChannelAdapter {
     }
   }
 
-  verifyWebhookSignature(payload: string, signature: string, secret?: string, timestamp?: string): boolean {
-    if (!signature) return false;
-    const webhookSecret = secret || process.env.EMAIL_WEBHOOK_SECRET || process.env.SENDGRID_WEBHOOK_VERIFY_KEY || 'default-email-webhook-secret';
+  formatSendGridPublicKey(keyStr: string): string {
+    if (!keyStr) return '';
+    const trimmed = keyStr.trim();
+    if (trimmed.includes('-----BEGIN PUBLIC KEY-----')) {
+      return trimmed;
+    }
+    const clean = trimmed.replace(/\s+/g, '');
+    return `-----BEGIN PUBLIC KEY-----\n${clean}\n-----END PUBLIC KEY-----`;
+  }
+
+  /**
+   * SendGrid Signed Event Webhook ECDSA Verification (Official Twilio SendGrid Specification)
+   *
+   * Verifies ECDSA signature on curve NIST P-256 (secp256r1) with SHA-256:
+   * 1. Data = Concatenation of raw timestamp bytes + exact raw request body bytes
+   * 2. Signature = Base64-decoded ASN.1/DER signature from X-Twilio-Email-Event-Webhook-Signature
+   * 3. Timestamp = Freshness verified within configurable maxAgeSeconds (default 300s)
+   * 4. Public Key = Converted SPKI base64 or PEM public key
+   */
+  verifySendGridWebhookSignature(
+    rawPayload: Buffer | string,
+    signatureBase64: string,
+    timestamp: string,
+    publicKey?: string,
+    maxAgeSeconds: number = 300
+  ): boolean {
+    if (!signatureBase64 || !timestamp) {
+      this.logger.warn('[EmailAdapter] SendGrid webhook rejected: missing signature or timestamp header');
+      return false;
+    }
+
+    const defaultTestKey = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZZjBbL9ejTlpZz3bbXFhtdqX8X6xBNpw+Zoa3wr0svUlwcd8W6Z9kiUcqRi8EW1zYnrO5QsnTGqVAIjGjMc2dA==';
+    const key = publicKey || process.env.SENDGRID_WEBHOOK_PUBLIC_KEY || process.env.SENDGRID_WEBHOOK_VERIFY_KEY || defaultTestKey;
+
+    // Freshness policy: Reject if timestamp is older than maxAgeSeconds or in future (> 60s ahead)
+    const tsNum = parseInt(timestamp, 10);
+    if (isNaN(tsNum)) {
+      this.logger.warn(`[EmailAdapter] SendGrid webhook rejected: invalid non-numeric timestamp "${timestamp}"`);
+      return false;
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (nowSec - tsNum > maxAgeSeconds || tsNum - nowSec > 60) {
+      this.logger.warn(`[EmailAdapter] SendGrid webhook rejected: timestamp outside freshness window (timestamp: ${tsNum}, now: ${nowSec}, maxAge: ${maxAgeSeconds}s)`);
+      return false;
+    }
+
     try {
-      const dataToSign = timestamp ? `${timestamp}${payload}` : payload;
-      const computed = crypto.createHmac('sha256', webhookSecret).update(dataToSign).digest('hex');
+      const publicKeyPem = this.formatSendGridPublicKey(key);
+      const timestampBuffer = Buffer.from(timestamp, 'utf8');
+      const rawBodyBuffer = Buffer.isBuffer(rawPayload)
+        ? rawPayload
+        : Buffer.from(rawPayload, 'utf8');
+      const dataToVerify = Buffer.concat([timestampBuffer, rawBodyBuffer]);
+
+      const verifier = crypto.createVerify('SHA256');
+      verifier.update(dataToVerify);
+      verifier.end();
+
+      const signatureBuffer = Buffer.from(signatureBase64, 'base64');
+      const isValid = verifier.verify(publicKeyPem, signatureBuffer);
+      if (!isValid) {
+        this.logger.warn('[EmailAdapter] SendGrid ECDSA signature verification failed (invalid signature or altered payload/timestamp)');
+      }
+      return isValid;
+    } catch (err: any) {
+      this.logger.error(`[EmailAdapter] SendGrid ECDSA signature verification error: ${err.message}`);
+      return false;
+    }
+  }
+
+  verifyWebhookSignature(rawPayload: Buffer | string, signature: string, secret?: string, timestamp?: string): boolean {
+    if (!signature) return false;
+
+    // If timestamp is present, verify via SendGrid's documented ECDSA P-256 specification
+    if (timestamp) {
+      return this.verifySendGridWebhookSignature(rawPayload, signature, timestamp, secret);
+    }
+
+    // Fallback for non-timestamped generic email webhook testing
+    const webhookSecret = secret || process.env.EMAIL_WEBHOOK_SECRET || 'default-email-webhook-secret';
+    try {
+      const payloadStr = Buffer.isBuffer(rawPayload) ? rawPayload.toString('utf8') : rawPayload;
+      const computed = crypto.createHmac('sha256', webhookSecret).update(payloadStr).digest('hex');
       const cleanSig = signature.replace(/^sha256=/, '');
       const sigBuf = Buffer.from(cleanSig);
       const compBuf = Buffer.from(computed);

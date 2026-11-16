@@ -596,13 +596,13 @@ export class FinanceNotificationsService {
   async handleDeliveryWebhook(
     provider: string,
     bodyOrMessageId: any,
-    payloadRawOrStatus?: string,
-    signatureOrPayloadRaw?: string,
+    payloadRawOrStatus?: string | Buffer,
+    signatureOrPayloadRaw?: string | Buffer,
     sigOrTimestamp?: string,
     optionalTimestamp?: string
   ) {
     let events: any[] = [];
-    let payloadRaw = '';
+    let payloadRaw: string | Buffer = '';
     let signature = '';
     let timestamp = '';
 
@@ -617,19 +617,36 @@ export class FinanceNotificationsService {
       // Modern signature: (provider, body, payloadRaw, signature, timestamp)
       const body = bodyOrMessageId;
       payloadRaw = payloadRawOrStatus || '';
-      signature = signatureOrPayloadRaw || '';
+      signature = typeof signatureOrPayloadRaw === 'string' ? signatureOrPayloadRaw : '';
       timestamp = sigOrTimestamp || optionalTimestamp || '';
       events = Array.isArray(body) ? body : [body];
     }
 
     // 1. Authenticate Provider Signature
     if (provider.toLowerCase().includes('whatsapp')) {
-      if (signature && !this.whatsAppAdapter.verifyWebhookSignature(payloadRaw, signature)) {
+      const payloadStr = Buffer.isBuffer(payloadRaw) ? payloadRaw.toString('utf8') : payloadRaw;
+      if (signature && !this.whatsAppAdapter.verifyWebhookSignature(payloadStr, signature)) {
         throw new ForbiddenException('Invalid WhatsApp webhook signature');
       }
     } else if (provider.toLowerCase().includes('email') || provider.toLowerCase().includes('sendgrid')) {
-      if (signature && !this.emailAdapter.verifyWebhookSignature(payloadRaw, signature, undefined, timestamp)) {
-        throw new ForbiddenException('Invalid Email/SendGrid webhook signature');
+      const isSendGrid = provider.toLowerCase().includes('sendgrid') || !!timestamp;
+      const sendGridKeyConfigured = !!(process.env.SENDGRID_WEBHOOK_PUBLIC_KEY || process.env.SENDGRID_WEBHOOK_VERIFY_KEY);
+
+      if (isSendGrid) {
+        // SendGrid ECDSA Verification: Enforce mandatory signature and timestamp when key is configured or signature is presented
+        if (sendGridKeyConfigured || signature || timestamp) {
+          if (!signature || !timestamp) {
+            throw new ForbiddenException('Missing required SendGrid webhook signature or timestamp');
+          }
+          const isValid = this.emailAdapter.verifySendGridWebhookSignature(payloadRaw, signature, timestamp);
+          if (!isValid) {
+            throw new ForbiddenException('Invalid Email/SendGrid webhook signature');
+          }
+        }
+      } else if (signature) {
+        if (!this.emailAdapter.verifyWebhookSignature(payloadRaw, signature)) {
+          throw new ForbiddenException('Invalid Email webhook signature');
+        }
       }
     }
 

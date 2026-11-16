@@ -25,7 +25,7 @@ export class PlatformCommercialService {
   constructor(
     private readonly sequenceService: SequenceService,
     private readonly glService: GeneralLedgerService
-  ) {}
+  ) { }
 
   // ---------------------------------------------------------------------------
   // 1. COMMERCIAL POLICY CONFIGURATION (SUPER_ADMIN / PLATFORM_OPERATOR ONLY)

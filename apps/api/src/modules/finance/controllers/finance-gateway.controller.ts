@@ -66,11 +66,13 @@ export class FinanceGatewayController {
       provider: FinGatewayProvider;
       amount?: number;
       netAmount?: number;
+      pricingRules?: any;
     }
   ) {
     const data = this.gatewayService.calculateFeeBreakdown({
       provider: body.provider || FinGatewayProvider.PAYSTACK,
       netAmount: Number(body.amount ?? body.netAmount ?? 0),
+      pricingRules: body.pricingRules,
     });
     return { success: true, data };
   }

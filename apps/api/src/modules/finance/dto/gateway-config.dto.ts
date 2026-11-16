@@ -47,5 +47,8 @@ export class SaveGatewayConfigDto {
   @IsBoolean()
   @IsOptional()
   virtualAccountEnabled?: boolean;
+
+  @IsOptional()
+  metadata?: any;
 }
 

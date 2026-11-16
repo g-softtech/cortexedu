@@ -267,6 +267,28 @@ async function main() {
   console.log(`  - School Net Share:          ₦49,000.00 (Dr 1015 Gateway Clearing)`);
   console.log('[PASS] 2.1 Complete commercial fee distribution matches approved policy and provider pricing');
 
+  // 2.2 Verify Configurable Pricing Rules (Merchant Custom Agreement)
+  const customFeeRes = await fetch(`${API_URL}/api/v1/finance/gateway/calculate-fee`, {
+    method: 'POST',
+    headers: bursarHeaders,
+    body: JSON.stringify({
+      provider: 'PAYSTACK',
+      netAmount: 50000,
+      pricingRules: {
+        feeRate: 0.012,
+        flatFee: 50,
+        flatFeeWaiverThreshold: 5000,
+        feeCap: 1500,
+        vatRate: 0.075,
+      },
+    }),
+  });
+  const customFee = await customFeeRes.json();
+  assert.strictEqual(customFee.data.invoiceAmount, 50000);
+  assert.strictEqual(customFee.data.gatewayFee, 657.89);
+  assert.strictEqual(customFee.data.totalPayable, 50657.89);
+  console.log('[PASS] 2.2 Configurable pricing rules verified: Negotiated merchant rate (1.2% + ₦50) dynamically evaluated');
+
   // ---------------------------------------------------------------------------
   // SECTION 3: PLATFORM FEE ASSESSMENT, RECOVERY & WITHDRAWAL ACCOUNTING
   // ---------------------------------------------------------------------------

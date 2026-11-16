@@ -66,6 +66,7 @@ export class PaymentGatewayService {
         feeBearer: dto.feeBearer || "CUSTOMER",
         splitType: dto.splitType || "SINGLE_SUBACCOUNT",
         virtualAccountEnabled: dto.virtualAccountEnabled ?? false,
+        ...(dto.metadata !== undefined ? { metadata: dto.metadata } : {}),
       },
       create: {
         tenantId: auth.tenantId,
@@ -80,6 +81,7 @@ export class PaymentGatewayService {
         feeBearer: dto.feeBearer || "CUSTOMER",
         splitType: dto.splitType || "SINGLE_SUBACCOUNT",
         virtualAccountEnabled: dto.virtualAccountEnabled ?? false,
+        ...(dto.metadata !== undefined ? { metadata: dto.metadata } : {}),
       },
     });
 
@@ -136,6 +138,13 @@ export class PaymentGatewayService {
     provider: FinGatewayProvider;
     netAmount: number;
     channel?: "CARD" | "BANK_TRANSFER" | "USSD";
+    pricingRules?: {
+      feeRate?: number;
+      flatFee?: number;
+      flatFeeWaiverThreshold?: number;
+      feeCap?: number;
+      vatRate?: number;
+    };
   }): {
     invoiceAmount: number;
     gatewayFee: number;
@@ -144,26 +153,36 @@ export class PaymentGatewayService {
     netSchoolAmount: number;
   } {
     const net = params.netAmount;
+    const rules = params.pricingRules;
+    const vatRate = rules?.vatRate ?? 0.075;
     let fee = 0;
 
     if (params.provider === FinGatewayProvider.PAYSTACK) {
-      // Standard local pricing: 1.5% + ₦100 (₦100 waived for < ₦2500), cap ₦2,000
-      const flatFee = net >= 2500 ? 100 : 0;
-      const rate = 0.015;
+      // Configurable or standard local pricing: 1.5% + ₦100 (₦100 waived for < ₦2500), cap ₦2,000
+      const rate = rules?.feeRate ?? 0.015;
+      const flat = rules?.flatFee ?? 100;
+      const waiverThreshold = rules?.flatFeeWaiverThreshold ?? 2500;
+      const cap = rules?.feeCap ?? 2000;
+
+      const flatFee = net >= waiverThreshold ? flat : 0;
       const gross = (net + flatFee) / (1 - rate);
       let calculatedFee = gross - net;
-      if (calculatedFee > 2000) {
-        calculatedFee = 2000;
+      if (calculatedFee > cap) {
+        calculatedFee = cap;
       }
       fee = Math.round(calculatedFee * 100) / 100;
     } else {
-      // Monnify: 1.5% cap ₦2,000
-      const calculatedFee = Math.min(net * 0.015, 2000);
+      // Configurable or standard Monnify pricing: 1.5% cap ₦2,000
+      const rate = rules?.feeRate ?? 0.015;
+      const flat = rules?.flatFee ?? 0;
+      const cap = rules?.feeCap ?? 2000;
+
+      const calculatedFee = Math.min(net * rate + flat, cap);
       fee = Math.round(calculatedFee * 100) / 100;
     }
 
-    // 7.5% VAT is strictly part of provider charge
-    const vat = Math.round((fee * (7.5 / 107.5)) * 100) / 100;
+    // 7.5% VAT (or configured rate) is strictly part of provider charge
+    const vat = Math.round((fee * (vatRate / (1 + vatRate))) * 100) / 100;
     const total = Math.round((net + fee) * 100) / 100;
 
     return {
@@ -210,11 +229,49 @@ export class PaymentGatewayService {
       throw new NotFoundException("Student not found for this school.");
     }
 
-    // Calculate fee breakdown: Parent bears gateway charges
+    // 1. Fetch gateway configuration if active
+    const config = await db.finGatewayConfig.findUnique({
+      where: {
+        schoolId_provider: {
+          schoolId,
+          provider: dto.provider,
+        },
+      },
+    });
+
+    const pricingRules = (config?.metadata as any)?.pricingRules;
+
+    // 2. Calculate fee breakdown: Parent bears gateway charges (configurable or default standard)
     const feeBreakdown = this.calculateFeeBreakdown({
       provider: dto.provider,
       netAmount: dto.amount,
+      pricingRules,
     });
+
+    // 3. Resolve active academic term and check platform fee recovery
+    let targetTermId = invoice?.termId;
+    if (!targetTermId) {
+      const activeTerm = await db.academicTerm.findFirst({
+        where: { schoolId, status: "ACTIVE" },
+      });
+      targetTermId = activeTerm?.id;
+    }
+
+    let recoverablePlatformFee = 0;
+    if (targetTermId && (dto.studentId || invoice?.studentId)) {
+      const assessment = await db.finPlatformFeeAssessment.findUnique({
+        where: {
+          uq_student_platform_fee_term: {
+            schoolId,
+            academicTermId: targetTermId,
+            studentId: dto.studentId || invoice?.studentId,
+          },
+        },
+      });
+      if (assessment && Number(assessment.outstandingAmount) > 0) {
+        recoverablePlatformFee = Math.min(Number(assessment.outstandingAmount), dto.amount);
+      }
+    }
 
     const currentYear = new Date().getFullYear();
     const prefix = dto.provider === FinGatewayProvider.PAYSTACK ? "PST" : "MNF";
@@ -225,16 +282,6 @@ export class PaymentGatewayService {
       currentYear
     );
 
-    // Fetch gateway configuration if active
-    const config = await db.finGatewayConfig.findUnique({
-      where: {
-        schoolId_provider: {
-          schoolId,
-          provider: dto.provider,
-        },
-      },
-    });
-
     let checkoutUrl = `https://checkout.${dto.provider.toLowerCase()}.com/pay/${reference}`;
     let providerMetadata: any = null;
 
@@ -243,6 +290,20 @@ export class PaymentGatewayService {
       const secretKey = Buffer.from(config.secretKeyEncrypted, "base64").toString("utf-8");
       if (dto.provider === FinGatewayProvider.PAYSTACK && (secretKey.startsWith("sk_test_") || secretKey.startsWith("sk_live_"))) {
         try {
+          const pstPayload: any = {
+            email: dto.payerEmail,
+            amount: Math.round(feeBreakdown.totalPayable * 100),
+            reference,
+            callback_url: `${process.env.FRONTEND_URL || "http://localhost:3002"}/dashboard/finance/invoices?reference=${reference}`,
+          };
+          if (config.subaccountCode) {
+            pstPayload.subaccount = config.subaccountCode;
+            pstPayload.bearer = config.feeBearer === "MERCHANT" ? "subaccount" : "account";
+            if (recoverablePlatformFee > 0) {
+              // Pass transaction_charge in kobo to route the platform fee to SchoolOS main account
+              pstPayload.transaction_charge = Math.round(recoverablePlatformFee * 100);
+            }
+          }
           const apiRes = await fetch("https://api.paystack.co/transaction/initialize", {
             method: "POST",
             headers: {
@@ -250,14 +311,7 @@ export class PaymentGatewayService {
               "Content-Type": "application/json",
             },
             signal: AbortSignal.timeout(3000),
-            body: JSON.stringify({
-              email: dto.payerEmail,
-              amount: Math.round(feeBreakdown.totalPayable * 100),
-              reference,
-              subaccount: config.subaccountCode || undefined,
-              bearer: config.feeBearer === "MERCHANT" ? "subaccount" : "account",
-              callback_url: `${process.env.FRONTEND_URL || "http://localhost:3002"}/dashboard/finance/invoices?reference=${reference}`,
-            }),
+            body: JSON.stringify(pstPayload),
           });
           if (apiRes.ok) {
             const apiData = await apiRes.json();

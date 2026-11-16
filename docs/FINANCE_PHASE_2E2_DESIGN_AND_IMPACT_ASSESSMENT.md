@@ -115,3 +115,4 @@ The chart of accounts strictly isolates school tenant accounting from SchoolOS p
 - Gateway secrets are never exposed in responses or frontend code.
 - Multi-campus transfer invariant guarantees 1 assessment per student per term across campuses of the same school.
 - Zero parent wallet debit: Platform fees are recovered strictly from tuition collections or invoiced directly to the school.
+

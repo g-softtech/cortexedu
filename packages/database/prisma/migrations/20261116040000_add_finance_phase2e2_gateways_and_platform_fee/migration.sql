@@ -216,3 +216,4 @@ ALTER TABLE "fin_platform_fee_statements" ADD CONSTRAINT "fin_platform_fee_state
 ALTER TABLE "fin_platform_fee_statements" ADD CONSTRAINT "fin_platform_fee_statements_tenantId_schoolId_fkey" FOREIGN KEY ("tenantId", "schoolId") REFERENCES "schools"("tenantId", "id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "fin_platform_fee_statements" ADD CONSTRAINT "fin_platform_fee_statements_tenantId_schoolId_academicTermId_fkey" FOREIGN KEY ("tenantId", "schoolId", "academicTermId") REFERENCES "academic_terms"("tenantId", "schoolId", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "fin_platform_fee_statements" ADD CONSTRAINT "fin_platform_fee_statements_generatedById_fkey" FOREIGN KEY ("generatedById") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+

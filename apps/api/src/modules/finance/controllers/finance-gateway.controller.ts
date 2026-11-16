@@ -64,12 +64,13 @@ export class FinanceGatewayController {
     @Body()
     body: {
       provider: FinGatewayProvider;
-      amount: number;
+      amount?: number;
+      netAmount?: number;
     }
   ) {
     const data = this.gatewayService.calculateFeeBreakdown({
       provider: body.provider || FinGatewayProvider.PAYSTACK,
-      netAmount: body.amount,
+      netAmount: Number(body.amount ?? body.netAmount ?? 0),
     });
     return { success: true, data };
   }

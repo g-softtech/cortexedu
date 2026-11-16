@@ -77,3 +77,4 @@ export class GatewaySettlementReconciliationDto {
   @IsOptional()
   settlementDate?: string;
 }
+

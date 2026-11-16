@@ -226,9 +226,10 @@ export class PlatformCommercialService {
         // Determine student category (regular, scholarship, sponsored, free-education)
         let category = "REGULAR";
         const studentAny = enr.student as any;
-        if (studentAny.isScholarship) category = "SCHOLARSHIP";
-        else if (studentAny.isSponsored) category = "SPONSORED";
-        else if (studentAny.isFreeEducation) category = "FREE_EDUCATION";
+        const notes = (enr.notes || "").toUpperCase();
+        if (studentAny.isScholarship || notes.includes("SCHOLARSHIP")) category = "SCHOLARSHIP";
+        else if (studentAny.isSponsored || notes.includes("SPONSORED")) category = "SPONSORED";
+        else if (studentAny.isFreeEducation || notes.includes("FREE_EDUCATION") || notes.includes("FREE-EDUCATION")) category = "FREE_EDUCATION";
 
         await tx.finPlatformFeeAssessment.create({
           data: {

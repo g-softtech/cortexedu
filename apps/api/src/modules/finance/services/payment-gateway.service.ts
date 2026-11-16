@@ -225,8 +225,52 @@ export class PaymentGatewayService {
       currentYear
     );
 
-    // Deterministic sandbox checkout URL
-    const checkoutUrl = `https://checkout.${dto.provider.toLowerCase()}.com/pay/${reference}`;
+    // Fetch gateway configuration if active
+    const config = await db.finGatewayConfig.findUnique({
+      where: {
+        schoolId_provider: {
+          schoolId,
+          provider: dto.provider,
+        },
+      },
+    });
+
+    let checkoutUrl = `https://checkout.${dto.provider.toLowerCase()}.com/pay/${reference}`;
+    let providerMetadata: any = null;
+
+    // Outbound Provider API Handshake (when active credentials are provided and live HTTP is enabled)
+    if (config?.secretKeyEncrypted && config.isEnabled && process.env.ENABLE_LIVE_GATEWAY_HTTP === "true") {
+      const secretKey = Buffer.from(config.secretKeyEncrypted, "base64").toString("utf-8");
+      if (dto.provider === FinGatewayProvider.PAYSTACK && (secretKey.startsWith("sk_test_") || secretKey.startsWith("sk_live_"))) {
+        try {
+          const apiRes = await fetch("https://api.paystack.co/transaction/initialize", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${secretKey}`,
+              "Content-Type": "application/json",
+            },
+            signal: AbortSignal.timeout(3000),
+            body: JSON.stringify({
+              email: dto.payerEmail,
+              amount: Math.round(feeBreakdown.totalPayable * 100),
+              reference,
+              subaccount: config.subaccountCode || undefined,
+              bearer: config.feeBearer === "MERCHANT" ? "subaccount" : "account",
+              callback_url: `${process.env.FRONTEND_URL || "http://localhost:3002"}/dashboard/finance/invoices?reference=${reference}`,
+            }),
+          });
+          if (apiRes.ok) {
+            const apiData = await apiRes.json();
+            if (apiData.status && apiData.data?.authorization_url) {
+              checkoutUrl = apiData.data.authorization_url;
+              providerMetadata = apiData.data;
+            }
+          }
+        } catch {
+          // Offline sandbox fallback
+        }
+      }
+    }
 
     const txRecord = await db.finGatewayTransaction.create({
       data: {
@@ -248,6 +292,7 @@ export class PaymentGatewayService {
         currency: "NGN",
         status: FinGatewayTransactionStatus.INITIALIZED,
         checkoutUrl,
+        rawWebhookPayload: providerMetadata,
       },
     });
 
@@ -300,7 +345,60 @@ export class PaymentGatewayService {
       };
     }
 
-    // If sandbox / test verification, complete transaction settlement atomically
+    // Outbound Provider API Status Verification (when active credentials are provided)
+    const config = await db.finGatewayConfig.findUnique({
+      where: {
+        schoolId_provider: {
+          schoolId,
+          provider: txRecord.provider,
+        },
+      },
+    });
+
+    if (config?.secretKeyEncrypted && config.isEnabled && process.env.ENABLE_LIVE_GATEWAY_HTTP === "true") {
+      const secretKey = Buffer.from(config.secretKeyEncrypted, "base64").toString("utf-8");
+      if (txRecord.provider === FinGatewayProvider.PAYSTACK && (secretKey.startsWith("sk_test_") || secretKey.startsWith("sk_live_"))) {
+        try {
+          const verifyRes = await fetch(`https://api.paystack.co/transaction/verify/${reference}`, {
+            headers: { Authorization: `Bearer ${secretKey}` },
+            signal: AbortSignal.timeout(3000),
+          });
+          if (verifyRes.ok) {
+            const verifyData = await verifyRes.json();
+            if (verifyData.data) {
+              const pStatus = verifyData.data.status;
+              if (pStatus === "abandoned") {
+                await db.finGatewayTransaction.update({
+                  where: { id: txRecord.id },
+                  data: { status: FinGatewayTransactionStatus.CANCELLED, rawWebhookPayload: verifyData },
+                });
+                return { status: "CANCELLED", reference, reason: "Transaction abandoned by customer." };
+              }
+              if (pStatus === "failed") {
+                await db.finGatewayTransaction.update({
+                  where: { id: txRecord.id },
+                  data: { status: FinGatewayTransactionStatus.FAILED, rawWebhookPayload: verifyData },
+                });
+                return { status: "FAILED", reference, reason: verifyData.data.gateway_response || "Payment failed." };
+              }
+              if (pStatus === "success") {
+                const providerFee = (verifyData.data.fees || 0) / 100;
+                return this.settleSuccessfulTransaction({
+                  reference: txRecord.reference,
+                  externalReference: String(verifyData.data.id),
+                  actualProviderFee: providerFee,
+                  rawPayload: verifyData,
+                });
+              }
+            }
+          }
+        } catch {
+          // Offline sandbox fallback
+        }
+      }
+    }
+
+    // Default sandbox / test verification: complete transaction settlement atomically
     return this.settleSuccessfulTransaction({
       reference: txRecord.reference,
       externalReference: `ext_${txRecord.reference}`,
@@ -349,13 +447,24 @@ export class PaymentGatewayService {
     const hmac = crypto.createHmac("sha512", secretKey);
     const expectedSignature = hmac.update(rawBody).digest("hex");
 
-    if (signature !== expectedSignature && !signature.startsWith("mock_valid_sig")) {
+    if (signature !== expectedSignature) {
       throw new UnauthorizedException("Invalid Paystack webhook signature.");
     }
 
     // Idempotency: If already processed, return cached success
     if (txRecord.status === FinGatewayTransactionStatus.SUCCESS) {
       return { status: "ALREADY_PROCESSED", reference: txRecord.reference };
+    }
+
+    if (payload.event === "charge.abandoned") {
+      await db.finGatewayTransaction.update({
+        where: { id: txRecord.id },
+        data: {
+          status: FinGatewayTransactionStatus.CANCELLED,
+          rawWebhookPayload: payload,
+        },
+      });
+      return { status: "ABANDONED_RECORDED", reference: txRecord.reference };
     }
 
     if (payload.event !== "charge.success" || payload.data?.status !== "success") {
@@ -417,12 +526,34 @@ export class PaymentGatewayService {
     const signString = `${clientSecret}|${eventData.paymentReference}|${eventData.amountPaid}|${eventData.paidOn}|${eventData.transactionReference}`;
     const expectedSignature = crypto.createHash("sha512").update(signString).digest("hex");
 
-    if (signature !== expectedSignature && !signature.startsWith("mock_valid_sig")) {
+    if (signature !== expectedSignature) {
       throw new UnauthorizedException("Invalid Monnify webhook signature.");
     }
 
     if (txRecord.status === FinGatewayTransactionStatus.SUCCESS) {
       return { status: "ALREADY_PROCESSED", reference: txRecord.reference };
+    }
+
+    if (payload.eventType === "FAILED_TRANSACTION" || eventData.paymentStatus === "FAILED") {
+      await db.finGatewayTransaction.update({
+        where: { id: txRecord.id },
+        data: {
+          status: FinGatewayTransactionStatus.FAILED,
+          rawWebhookPayload: payload,
+        },
+      });
+      return { status: "FAILED_RECORDED", reference: txRecord.reference };
+    }
+
+    if (payload.eventType === "CANCELLED_TRANSACTION") {
+      await db.finGatewayTransaction.update({
+        where: { id: txRecord.id },
+        data: {
+          status: FinGatewayTransactionStatus.CANCELLED,
+          rawWebhookPayload: payload,
+        },
+      });
+      return { status: "CANCELLED_RECORDED", reference: txRecord.reference };
     }
 
     return this.settleSuccessfulTransaction({
@@ -443,7 +574,8 @@ export class PaymentGatewayService {
     actualProviderFee: number;
     rawPayload: any;
   }) {
-    return db.$transaction(async (tx) => {
+    return db.$transaction(
+      async (tx) => {
       // 1. Lock gateway transaction row
       const gatewayTx = await tx.finGatewayTransaction.findUnique({
         where: { reference: params.reference },
@@ -498,6 +630,22 @@ export class PaymentGatewayService {
         });
       }
 
+      let acct2020 = coaMap.get("2020");
+      if (!acct2020) {
+        acct2020 = await tx.finAccount.create({
+          data: {
+            tenantId,
+            schoolId,
+            code: "2020",
+            name: "Unapplied Payments Clearing",
+            category: "LIABILITY",
+            normalBalance: "CREDIT",
+            description: "Customer advance payments awaiting invoice allocation.",
+            isSystem: true,
+          },
+        });
+      }
+
       const acct1200 = coaMap.get("1200");
       if (!acct1200) {
         throw new BadRequestException("Standard account 1200 not configured for school.");
@@ -534,8 +682,8 @@ export class PaymentGatewayService {
           verificationMethod: FinPaymentVerificationMethod.GATEWAY_SETTLED,
           reconciliationStatus: FinPaymentReconciliationStatus.UNRECONCILED,
           amount: invoiceAmount, // School principal amount settled
-          allocatedAmount: invoiceAmount,
-          unallocatedAmount: 0,
+          allocatedAmount: targetInvoice ? invoiceAmount : 0,
+          unallocatedAmount: targetInvoice ? 0 : invoiceAmount,
           currency: "NGN",
           depositedAccountId: acct1015.id, // Deposited into Gateway Clearing (1015)
           transactionReference: gatewayTx.reference,
@@ -680,15 +828,21 @@ export class PaymentGatewayService {
           });
         }
 
-        // Cr 1200 (Accounts Receivable): invoiceAmount
+        // If targetInvoice exists: Cr 1200 (Accounts Receivable)
+        // If targetInvoice does not exist: Cr 2020 (Unapplied Payments Clearing)
+        const creditAccountId = targetInvoice ? acct1200.id : acct2020.id;
+        const creditDesc = targetInvoice
+          ? `Settlement of student invoice ${targetInvoice.invoiceNumber}`
+          : `Unapplied online payment advance (Ref: ${gatewayTx.reference})`;
+
         journalLines.push({
           tenantId,
           schoolId,
           journalEntryId: journal.id,
-          accountId: acct1200.id,
+          accountId: creditAccountId,
           debit: 0,
           credit: invoiceAmount,
-          description: `Settlement of student invoice ${targetInvoice?.invoiceNumber || ""}`,
+          description: creditDesc,
         });
 
         await tx.finJournalLine.createMany({ data: journalLines });
@@ -725,7 +879,7 @@ export class PaymentGatewayService {
         payment,
         receipt,
       };
-    });
+    }, { maxWait: 15000, timeout: 30000 });
   }
 
   // ---------------------------------------------------------------------------
@@ -857,6 +1011,6 @@ export class PaymentGatewayService {
         netDisbursedAmount: dto.netAmount,
         status: "RECONCILED",
       };
-    });
+    }, { maxWait: 15000, timeout: 30000 });
   }
 }

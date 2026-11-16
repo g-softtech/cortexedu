@@ -423,22 +423,28 @@ async function runTests() {
       assert.strictEqual(res.status, 200);
       assert.strictEqual(res.data.success, true);
       assert.ok(Array.isArray(res.data.data));
-      assert.strictEqual(res.data.data.length, 13); // Exactly 13 approved standard accounts
+      assert.strictEqual(res.data.data.length, 19); // Exactly 19 approved canonical standard accounts
 
       const canonicalMap = {
         '1010': { name: 'School Operating Bank Account', category: 'ASSET', normalBalance: 'DEBIT' },
+        '1015': { name: 'Payment Gateway Clearing / In-Transit', category: 'ASSET', normalBalance: 'DEBIT' },
         '1020': { name: 'Cash-in-Hand / Cashier Till', category: 'ASSET', normalBalance: 'DEBIT' },
         '1200': { name: 'Accounts Receivable (Student Debtors)', category: 'ASSET', normalBalance: 'DEBIT' },
-        '2010': { name: 'Stored-Value Wallet Liability', category: 'LIABILITY', normalBalance: 'CREDIT' },
+        '1310': { name: 'Prepaid Software & Platform Expense', category: 'ASSET', normalBalance: 'DEBIT' },
+        '2010': { name: 'Stored-Value Wallet Liability (Legacy)', category: 'LIABILITY', normalBalance: 'CREDIT' },
         '2020': { name: 'Unapplied Payments Clearing', category: 'LIABILITY', normalBalance: 'CREDIT' },
         '2030': { name: 'Deferred Revenue (Unearned Term Fees)', category: 'LIABILITY', normalBalance: 'CREDIT' },
         '2040': { name: 'Refund Payable / Pending Disbursal', category: 'LIABILITY', normalBalance: 'CREDIT' },
+        '2050': { name: 'Family Wallet Stored-Value Liability', category: 'LIABILITY', normalBalance: 'CREDIT' },
+        '2060': { name: 'SchoolOS Platform Fee Payable', category: 'LIABILITY', normalBalance: 'CREDIT' },
         '3010': { name: 'Opening Balance Equity', category: 'EQUITY', normalBalance: 'CREDIT' },
         '4010': { name: 'Earned Tuition Fee Revenue', category: 'REVENUE', normalBalance: 'CREDIT' },
         '4020': { name: 'Earned Levies & Facility Revenue', category: 'REVENUE', normalBalance: 'CREDIT' },
         '4090': { name: 'Earned Point-of-Sale / Direct Revenue', category: 'REVENUE', normalBalance: 'CREDIT' },
         '5010': { name: 'Approved Scholarships & Concessions', category: 'EXPENSE', normalBalance: 'DEBIT' },
         '5020': { name: 'Bad Debt & Write-Off Expense', category: 'EXPENSE', normalBalance: 'DEBIT' },
+        '5030': { name: 'Payment Gateway & Processing Expense', category: 'EXPENSE', normalBalance: 'DEBIT' },
+        '5040': { name: 'Platform & Software License Expense', category: 'EXPENSE', normalBalance: 'DEBIT' },
       };
 
       for (const [code, expected] of Object.entries(canonicalMap)) {

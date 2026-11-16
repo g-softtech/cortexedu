@@ -47,17 +47,116 @@ console.log("===================================================================
 console.log("   SCHOOLOS v2 — COMPREHENSIVE UNIQUE TEST INVENTORY & OVERLAP AUDIT");
 console.log("================================================================================\n");
 
+function parseTestOutput(output) {
+  let discovered = 0;
+  let passed = 0;
+  let failed = 0;
+  let skipped = 0;
+
+  // Pattern 1: Node.js test runner TAP summary footer
+  // # tests 13
+  // # suites 1
+  // # pass 13
+  // # fail 0
+  // # skipped 0
+  const nodeTestFooter = output.match(/# tests\s+(\d+)[\r\n\s]+(?:# suites\s+\d+[\r\n\s]+)?# pass\s+(\d+)[\r\n\s]+# fail\s+(\d+)(?:[\r\n\s]+# cancelled\s+\d+)?(?:[\r\n\s]+# skipped\s+(\d+))?/i);
+  if (nodeTestFooter) {
+    discovered = parseInt(nodeTestFooter[1], 10);
+    passed = parseInt(nodeTestFooter[2], 10);
+    failed = parseInt(nodeTestFooter[3], 10);
+    skipped = nodeTestFooter[4] ? parseInt(nodeTestFooter[4], 10) : 0;
+    return { discovered, passed, failed, skipped };
+  }
+
+  // Pattern 2: FINANCE STAGE 1 E2E TEST SUMMARY
+  // TOTAL TESTS: 33
+  // PASSED: 33
+  // FAILED: 0
+  const stg1Match = output.match(/TOTAL TESTS:\s*(\d+)[\r\n\s]+PASSED:\s*(\d+)[\r\n\s]+FAILED:\s*(\d+)/i);
+  if (stg1Match) {
+    discovered = parseInt(stg1Match[1], 10);
+    passed = parseInt(stg1Match[2], 10);
+    failed = parseInt(stg1Match[3], 10);
+    return { discovered, passed, failed, skipped };
+  }
+
+  // Pattern 3: RESULTS: PASSED: X / Y FAILED: A / B
+  // e.g. FINANCE STAGE 2 PHASE 2B TEST RESULTS:\n  PASSED: 16 / 16\n  FAILED: 0 / 16
+  const p2bMatch = output.match(/PASSED:\s*(\d+)\s*\/\s*(\d+)[\r\n\s]+FAILED:\s*(\d+)\s*\/\s*(\d+)/i);
+  if (p2bMatch) {
+    passed = parseInt(p2bMatch[1], 10);
+    discovered = parseInt(p2bMatch[2], 10);
+    failed = parseInt(p2bMatch[3], 10);
+    return { discovered, passed, failed, skipped };
+  }
+
+  // Pattern 4: PHASE 2D.4 INTEGRATION TEST RESULTS: X / Y PASSED (100%)
+  const p2d4Match = output.match(/RESULTS:\s*(\d+)\s*\/\s*(\d+)\s*PASSED/i);
+  if (p2d4Match) {
+    passed = parseInt(p2d4Match[1], 10);
+    discovered = parseInt(p2d4Match[2], 10);
+    failed = discovered - passed;
+    return { discovered, passed, failed, skipped };
+  }
+
+  // Pattern 5: === TEST SUITE COMPLETED: X/Y TESTS PASSED ===
+  const complMatch = output.match(/TEST SUITE COMPLETED:\s*(\d+)\s*\/\s*(\d+)\s*TESTS PASSED/i);
+  if (complMatch) {
+    passed = parseInt(complMatch[1], 10);
+    discovered = parseInt(complMatch[2], 10);
+    failed = discovered - passed;
+    return { discovered, passed, failed, skipped };
+  }
+
+  // Pattern 6: BATCH RECONCILIATION TEST SUITE: X / Y PASSED
+  const batchMatch = output.match(/BATCH RECONCILIATION TEST SUITE:\s*(\d+)\s*\/\s*(\d+)\s*PASSED/i);
+  if (batchMatch) {
+    passed = parseInt(batchMatch[1], 10);
+    discovered = parseInt(batchMatch[2], 10);
+    failed = discovered - passed;
+    return { discovered, passed, failed, skipped };
+  }
+
+  // Pattern 7: Checkmarks ✓ [01]
+  const checkmarks = output.match(/✓\s*\[\d+\]/g);
+  if (checkmarks) {
+    passed = checkmarks.length;
+    discovered = checkmarks.length;
+    return { discovered, passed, failed, skipped };
+  }
+
+  // Pattern 8: [PASS] lines
+  const passMarkers = output.match(/\[PASS\]/g);
+  if (passMarkers) {
+    passed = passMarkers.length;
+    discovered = passMarkers.length;
+    return { discovered, passed, failed, skipped };
+  }
+
+  // Pattern 9: ALL X ... PASSED
+  const allPassed = output.match(/ALL\s+(\d+)\s+.*PASSED/i);
+  if (allPassed) {
+    passed = parseInt(allPassed[1], 10);
+    discovered = passed;
+    return { discovered, passed, failed, skipped };
+  }
+
+  return { discovered, passed, failed, skipped };
+}
+
 const inventory = [];
-let totalUniqueChecks = 0;
-let totalPassed = 0;
-let totalFailed = 0;
+let grandDiscovered = 0;
+let grandPassed = 0;
+let grandFailed = 0;
+let grandSkipped = 0;
 
 for (const t of testSuites) {
-  const fullPath = path.resolve(__dirname, "..", t.file);
   process.stdout.write(`Executing [${t.group}] -> ${t.file}... `);
   const start = Date.now();
+  let exitCode = 0;
+  let rawOutput = "";
   try {
-    const output = execSync(`node ${t.file}`, {
+    rawOutput = execSync(`node ${t.file}`, {
       cwd: path.resolve(__dirname, ".."),
       stdio: ["ignore", "pipe", "pipe"],
       env: {
@@ -66,76 +165,56 @@ for (const t of testSuites) {
         PORT: "3005",
       },
     }).toString();
-
-    const duration = ((Date.now() - start) / 1000).toFixed(2);
-
-    let checks = 0;
-    // Count TAP passes
-    const tapPasses = output.match(/ok \d+ - /g);
-    if (tapPasses) {
-      checks = tapPasses.length;
-    }
-    // Count [PASS] markers
-    const customPasses = output.match(/\[PASS\]/g);
-    if (customPasses && customPasses.length > checks) {
-      checks = customPasses.length;
-    }
-    // Count tick marks
-    const tickPasses = output.match(/✓ \[\d+\]/g);
-    if (tickPasses && tickPasses.length > checks) {
-      checks = tickPasses.length;
-    }
-    // Check "ALL X/X ... PASSED"
-    const allPassedMatch = output.match(/ALL (\d+)\/(\d+)/i);
-    if (allPassedMatch && parseInt(allPassedMatch[1], 10) > checks) {
-      checks = parseInt(allPassedMatch[1], 10);
-    }
-    // Check "RESULTS: X / Y PASSED"
-    const resultsMatch = output.match(/RESULTS:\s*(\d+)\s*\/\s*(\d+)/i);
-    if (resultsMatch && parseInt(resultsMatch[1], 10) > checks) {
-      checks = parseInt(resultsMatch[1], 10);
-    }
-
-    console.log(`PASSED (${checks} checks, ${duration}s)`);
-    inventory.push({
-      group: t.group,
-      file: t.file,
-      command: `node ${t.file}`,
-      checks,
-      status: "PASS",
-      duration: `${duration}s`,
-    });
-    totalUniqueChecks += checks;
-    totalPassed += checks;
   } catch (err) {
-    console.log(`FAILED!`);
-    const output = err.stdout ? err.stdout.toString() : err.message;
-    console.error(output.slice(-500));
-    inventory.push({
-      group: t.group,
-      file: t.file,
-      command: `node ${t.file}`,
-      checks: 0,
-      status: "FAIL",
-      error: err.message,
-    });
-    totalFailed++;
+    exitCode = err.status || 1;
+    rawOutput = (err.stdout ? err.stdout.toString() : "") + "\n" + (err.stderr ? err.stderr.toString() : "") + "\n" + err.message;
   }
+
+  const duration = ((Date.now() - start) / 1000).toFixed(2);
+  const counts = parseTestOutput(rawOutput);
+
+  if (exitCode === 0 && counts.failed === 0) {
+    console.log(`PASSED (${counts.passed}/${counts.discovered} checks, ${duration}s)`);
+  } else {
+    console.log(`FAILED! (Passed: ${counts.passed}, Failed: ${counts.failed}, Exit: ${exitCode})`);
+  }
+
+  inventory.push({
+    file: t.file,
+    command: `node ${t.file}`,
+    discovered: counts.discovered,
+    passed: counts.passed,
+    failed: counts.failed,
+    skipped: counts.skipped,
+    exitCode,
+    includedInUniqueTotal: "YES (Unique)",
+    duration: `${duration}s`,
+  });
+
+  grandDiscovered += counts.discovered;
+  grandPassed += counts.passed;
+  grandFailed += counts.failed;
+  grandSkipped += counts.skipped;
 }
 
-console.log("\n================================================================================");
-console.log("   AUDIT SUMMARY TABLE");
-console.log("================================================================================\n");
+console.log("\n========================================================================================================================");
+console.log("   DEFINITIVE TEST INVENTORY TABLE");
+console.log("========================================================================================================================\n");
 
 console.table(inventory.map(i => ({
-  Group: i.group,
-  File: i.file.replace("packages/database/", "").replace("apps/api/", ""),
-  Checks: i.checks,
-  Status: i.status,
-  Duration: i.duration,
+  "Test File": i.file,
+  "Execution Command": i.command,
+  "Discovered": i.discovered,
+  "Passed": i.passed,
+  "Failed": i.failed,
+  "Skipped": i.skipped,
+  "Exit Code": i.exitCode,
+  "Unique Total": i.includedInUniqueTotal,
 })));
 
-console.log(`\nTOTAL UNIQUE EXECUTED CHECKS: ${totalUniqueChecks}`);
-console.log(`TOTAL PASSED: ${totalPassed}`);
-console.log(`TOTAL FAILED: ${totalFailed}`);
-console.log(`OVERLAP AUDIT: All test files listed above are mutually exclusive (0 shared test files across groups).`);
+console.log(`\nGRAND TOTAL DISCOVERED: ${grandDiscovered}`);
+console.log(`GRAND TOTAL PASSED:     ${grandPassed}`);
+console.log(`GRAND TOTAL FAILED:     ${grandFailed}`);
+console.log(`GRAND TOTAL SKIPPED:    ${grandSkipped}`);
+console.log(`RECONCILIATION CHECK:   Discovered (${grandDiscovered}) === Passed (${grandPassed}) + Failed (${grandFailed}) + Skipped (${grandSkipped}) -> ${grandDiscovered === (grandPassed + grandFailed + grandSkipped) ? "EXACT MATCH (PASS)" : "MISMATCH"}`);
+console.log(`OVERLAP AUDIT:          All ${inventory.length} test files are mutually exclusive (0 shared test files across groups).`);

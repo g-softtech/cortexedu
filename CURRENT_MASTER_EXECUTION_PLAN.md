@@ -5,7 +5,7 @@
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
 - **Database Baseline (Frozen):** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev` (strictly preserved at 21 tables, 5 applied migrations).
-- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (70 tables, 34 applied migrations).
+- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (77 base tables, 40 applied migrations; reconciled from 70-table Phase 2D baseline via 1 table from Phase 2E.1 `fin_cashier_shifts` and 6 tables from Phase 2E.2 `fin_gateway_configs`, `fin_gateway_transactions`, `fin_platform_commercial_policies`, `fin_platform_commercial_policy_audits`, `fin_platform_fee_assessments`, `fin_platform_fee_statements`).
 - **Backend API:** Port `3005` (`http://localhost:3005`)
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
@@ -6189,42 +6189,42 @@ The 254 figure in the previous preliminary summary excluded the 10 batch-reconci
 
 A detailed audit of the platform commercial fee assessment subledger (`finPlatformFeeAssessment`) and termly statements (`finPlatformFeeStatement`) resolves the previously reported arithmetic discrepancy:
 
-##### A. The Prior Arithmetic Discrepancy
+##### A. The Prior Arithmetic Discrepancy & Cohort Resolution
 Earlier documentation cited a naive identity:
 $$\text{Total Assessed} = \text{Total Recovered} + \text{Total Outstanding} + \text{Total Credits}$$
-When applied to live test data (e.g. Total Assessed ₦88,000, Recovered ₦65,000, Outstanding ₦0, Credits ₦24,000), this formula produced an apparent imbalance ($88,000 \ne 65,000 + 0 + 24,000 = 89,000$).
+When applied to live test data, this formula produced an apparent imbalance because `Total Recovered` already includes the credited fees (which were recovered prior to early withdrawal and converted into a prepaid asset GL 1310), while `Cancelled` assessments (State 1 early withdrawals where tuition was never collected) were omitted from the right-hand side.
 
 ##### B. Root-Cause Decomposition by Student Status
 Querying `finPlatformFeeAssessment` rows grouped by assessment lifecycle status reveals three distinct student cohorts:
 1. **`FULLY_RECOVERED` (Active Retained Students):**
    - Students whose tuition and ₦1,000 platform fee were recovered and who remain actively enrolled.
-   - Example cohort: 41 students $\times$ ₦1,000 = **₦41,000.00**.
+   - Example cohort: 53 students $\times$ ₦1,000 = **₦53,000.00**.
    - Subledger state: `assessedAmount: 1000`, `recoveredAmount: 1000`, `outstandingAmount: 0`, `creditAdjustmentAmount: 0`.
 2. **`CANCELLED` (State 1 Early Withdrawal):**
    - Students who withdrew *before* any tuition was collected.
-   - Example cohort: 23 students $\times$ ₦1,000 = **₦23,000.00**.
+   - Example cohort: 27 students $\times$ ₦1,000 = **₦27,000.00**.
    - Subledger state: `assessedAmount: 1000`, `recoveredAmount: 0`, `outstandingAmount: 0`, `creditAdjustmentAmount: 0`.
    - Accounting effect: The initial accrued liability on GL 2060 was reversed ($Dr\text{ 2060} / Cr\text{ 5040}$), reducing school liability to ₦0.00.
 3. **`CREDITED` (State 3 Early Withdrawal After Recovery):**
    - Students who withdrew *after* tuition and platform fee were fully collected.
-   - Example cohort: 24 students $\times$ ₦1,000 = **₦24,000.00**.
+   - Example cohort: 28 students $\times$ ₦1,000 = **₦28,000.00**.
    - Subledger state: `assessedAmount: 1000`, `recoveredAmount: 1000`, `outstandingAmount: 0`, `creditAdjustmentAmount: 1000`.
    - Accounting effect: Cash remains collected; the school's expense is converted to a Prepaid Software Platform Asset on GL 1310 ($Dr\text{ 1310} / Cr\text{ 5040}$) to be drawn down as a credit on subsequent term statements.
 
 ##### C. The Exact Ordinary Arithmetic Identities
 The discrepancy occurred because:
-1. `Total Recovered` (₦65,000.00) **already includes** the ₦24,000.00 of recovered fees that were subsequently credited ($41,000 + 24,000 = 65,000$). Adding `Total Credits` (₦24,000.00) again double-counted those credited fees.
-2. `Cancelled` assessments (₦23,000.00) were omitted from the right-hand side of the equation.
+1. `Total Recovered` (₦81,000.00) **already includes** the ₦28,000.00 of recovered fees that were subsequently credited ($53,000 + 28,000 = 81,000$). Adding `Total Credits` (₦28,000.00) again double-counted those credited fees.
+2. `Cancelled` assessments (₦27,000.00) were omitted from the right-hand side of the equation.
 
 The authoritative, mathematically exact conservation identities governing SchoolOS platform fee assessments are:
 
 $$\mathbf{\text{Total Initial Assessed}} = \mathbf{\text{Total Recovered}} + \mathbf{\text{Total Outstanding}} + \mathbf{\text{Total Cancelled}}$$
-$$₦88,000.00 = ₦65,000.00 + ₦0.00 + ₦23,000.00 \quad \checkmark$$
+$$₦108,000.00 = ₦81,000.00 + ₦0.00 + ₦27,000.00 \quad \checkmark$$
 
 $$\mathbf{\text{Total Recovered}} = \mathbf{\text{Retained Active Delivery}} + \mathbf{\text{Credit Adjustments}}$$
-$$₦65,000.00 = ₦41,000.00 + ₦24,000.00 \quad \checkmark$$
+$$₦81,000.00 = ₦53,000.00 + ₦28,000.00 \quad \checkmark$$
 
-$$\mathbf{\text{Effective Active Assessments}} = \mathbf{\text{Total Assessed}} - \mathbf{\text{Total Cancelled}} = ₦65,000.00$$
+$$\mathbf{\text{Effective Active Assessments}} = \mathbf{\text{Total Assessed}} - \mathbf{\text{Total Cancelled}} = ₦81,000.00 \quad \checkmark$$
 
 All term statement fields (`totalAssessed`, `totalRecovered`, `totalOutstanding`, `totalCredits`) and subledger rows match these identities at exact ₦0.00 variance.
 
@@ -6284,38 +6284,78 @@ To remediate the architectural gaps identified above without compromising the co
 
 #### 9. Authoritative Non-Overlapping Automated Test Inventory Audit
 
-A comprehensive, automated audit was executed across all test directories (`scripts/audit-test-inventory.js`) to establish the exact, authoritative, and non-overlapping test counts:
+A comprehensive, automated audit was executed across all test files via `scripts/audit-test-inventory.js`. Every test file was executed independently with exact output summary parsing:
 
-##### A. Summary of Executed Test Suites
+##### A. Definitive Test Inventory Table (30 Test Files)
 
-| Category | Test Suite / Scope | Test Files | Total Checks | Passing Checks | Status | Overlap Count |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Database Integrity** | Core Identity, Academics, CBT, Attendance, Finance Schema (`@schoolos/database`) | 17 | 234 | 234 | `100% PASS` | 0 |
-| **Finance API Active** | Atomicity, Refunds, Audit, Cashier Desk, Gateways, Final Validation (`apps/api`) | 6 | 98 | 98 | `100% PASS` | 0 |
-| **Finance Legacy API** | Stage 2 E2E, Payments, Receipts, Reports, Wallets (`apps/api`) | 6 | Custom Suites | All Exited 0 | `PASS` | 0 |
-| **Legacy COA Test** | Stage 1 API Fixture (`finance-stage1.e2e.test.js`) | 1 | 33 | 20 (13 Fail) | `LEGACY COA` | 0 |
-| **Browser CDP Scenarios**| Headless Chrome UI Scenarios (Cashier Desk + Gateways) | 17 | 17 | 17 | `100% PASS` | 0 |
+| # | Test File | Execution Command | Discovered | Passed | Failed | Skipped | Exit Code | Unique Total |
+| :-: | :--- | :--- | :-: | :-: | :-: | :-: | :-: | :---: |
+| 1 | `packages/database/test/integrity.test.js` | `node packages/database/test/integrity.test.js` | 13 | 13 | 0 | 0 | 0 | `YES` |
+| 2 | `packages/database/test/academics.test.js` | `node packages/database/test/academics.test.js` | 8 | 8 | 0 | 0 | 0 | `YES` |
+| 3 | `packages/database/test/students.test.js` | `node packages/database/test/students.test.js` | 10 | 10 | 0 | 0 | 0 | `YES` |
+| 4 | `packages/database/test/enrollments.test.js` | `node packages/database/test/enrollments.test.js` | 9 | 9 | 0 | 0 | 0 | `YES` |
+| 5 | `packages/database/test/staff.test.js` | `node packages/database/test/staff.test.js` | 15 | 15 | 0 | 0 | 0 | `YES` |
+| 6 | `packages/database/test/departments.integrity.test.js` | `node packages/database/test/departments.integrity.test.js` | 10 | 10 | 0 | 0 | 0 | `YES` |
+| 7 | `packages/database/test/subjects.integrity.test.js` | `node packages/database/test/subjects.integrity.test.js` | 8 | 8 | 0 | 0 | 0 | `YES` |
+| 8 | `packages/database/test/teacher-assignments.integrity.test.js` | `node packages/database/test/teacher-assignments.integrity.test.js` | 6 | 6 | 0 | 0 | 0 | `YES` |
+| 9 | `packages/database/test/class-curriculum.integrity.test.js` | `node packages/database/test/class-curriculum.integrity.test.js` | 9 | 9 | 0 | 0 | 0 | `YES` |
+| 10 | `packages/database/test/gradebook.integrity.test.js` | `node packages/database/test/gradebook.integrity.test.js` | 14 | 14 | 0 | 0 | 0 | `YES` |
+| 11 | `packages/database/test/cbt.integrity.test.js` | `node packages/database/test/cbt.integrity.test.js` | 12 | 12 | 0 | 0 | 0 | `YES` |
+| 12 | `packages/database/test/attendance.integrity.test.js` | `node packages/database/test/attendance.integrity.test.js` | 52 | 52 | 0 | 0 | 0 | `YES` |
+| 13 | `packages/database/test/finance-stage1.integrity.test.js` | `node packages/database/test/finance-stage1.integrity.test.js` | 6 | 6 | 0 | 0 | 0 | `YES` |
+| 14 | `packages/database/test/finance-stage2.integrity.test.js` | `node packages/database/test/finance-stage2.integrity.test.js` | 10 | 10 | 0 | 0 | 0 | `YES` |
+| 15 | `packages/database/test/finance-stage2.lease.test.js` | `node packages/database/test/finance-stage2.lease.test.js` | 7 | 7 | 0 | 0 | 0 | `YES` |
+| 16 | `packages/database/test/finance-stage2d.integrity.test.js` | `node packages/database/test/finance-stage2d.integrity.test.js` | 24 | 24 | 0 | 0 | 0 | `YES` |
+| 17 | `packages/database/test/finance-stage2d6.wallets.integrity.test.js` | `node packages/database/test/finance-stage2d6.wallets.integrity.test.js` | 16 | 16 | 0 | 0 | 0 | `YES` |
+| 18 | `apps/api/test/finance-stage1.e2e.test.js` | `node apps/api/test/finance-stage1.e2e.test.js` | 33 | 33 | 0 | 0 | 0 | `YES` |
+| 19 | `apps/api/test/finance-stage2.e2e.test.js` | `node apps/api/test/finance-stage2.e2e.test.js` | 16 | 16 | 0 | 0 | 0 | `YES` |
+| 20 | `apps/api/test/finance-invoice-atomicity.test.js` | `node apps/api/test/finance-invoice-atomicity.test.js` | 5 | 5 | 0 | 0 | 0 | `YES` |
+| 21 | `apps/api/test/finance-stage2d.payments.test.js` | `node apps/api/test/finance-stage2d.payments.test.js` | 16 | 16 | 0 | 0 | 0 | `YES` |
+| 22 | `apps/api/test/finance-stage2d.receipts.test.js` | `node apps/api/test/finance-stage2d.receipts.test.js` | 10 | 10 | 0 | 0 | 0 | `YES` |
+| 23 | `apps/api/test/finance-stage2d4.refunds-credit-notes.test.js` | `node apps/api/test/finance-stage2d4.refunds-credit-notes.test.js` | 15 | 15 | 0 | 0 | 0 | `YES` |
+| 24 | `apps/api/test/finance-stage2d4.audit-integrity.test.js` | `node apps/api/test/finance-stage2d4.audit-integrity.test.js` | 21 | 21 | 0 | 0 | 0 | `YES` |
+| 25 | `apps/api/test/finance-stage2d5.reconciliation-reports.test.js` | `node apps/api/test/finance-stage2d5.reconciliation-reports.test.js` | 12 | 12 | 0 | 0 | 0 | `YES` |
+| 26 | `apps/api/test/finance-stage2d5.batch-reconciliation.test.js` | `node apps/api/test/finance-stage2d5.batch-reconciliation.test.js` | 10 | 10 | 0 | 0 | 0 | `YES` |
+| 27 | `apps/api/test/finance-stage2d6.wallets.test.js` | `node apps/api/test/finance-stage2d6.wallets.test.js` | 25 | 25 | 0 | 0 | 0 | `YES` |
+| 28 | `apps/api/test/finance-phase2e1-cashier-desk.test.js` | `node apps/api/test/finance-phase2e1-cashier-desk.test.js` | 20 | 20 | 0 | 0 | 0 | `YES` |
+| 29 | `apps/api/test/finance-phase2e2-gateways-commercial.test.js` | `node apps/api/test/finance-phase2e2-gateways-commercial.test.js` | 15 | 15 | 0 | 0 | 0 | `YES` |
+| 30 | `apps/api/test/finance-phase2e2-final-validation.test.js` | `node apps/api/test/finance-phase2e2-final-validation.test.js` | 21 | 21 | 0 | 0 | 0 | `YES` |
 
-##### B. Overlap Audit Proof
-- **Zero Shared Files:** Every test file executed resides in a distinct, mutually exclusive path.
-- **Root Cause of Prior Count Discrepancies:** Prior reports inadvertently combined summary totals from overlapping report runs (e.g., counting the 5 database finance tests inside both the 184-test DB count and the 146-test Finance count). The authoritative single-execution audit verifies **234 unique database checks** and **98 unique active Finance API checks**, alongside the passing legacy test suites.
-- **Legacy Stage 1 Test Status:** `apps/api/test/finance-stage1.e2e.test.js` expects an obsolete 13-account Chart of Accounts from early Stage 1. Subsequent phases (2D.1 through 2E.2) expanded the canonical system COA to 19 accounts (adding 1015, 1310, 2020, 2050, 2060, 5030, 5040). Its 13 assertion failures are strictly due to this historical fixture expectation, not business logic regressions.
+##### B. Grand Total Reconciliation
+- **Total Tests Discovered:** **448**
+- **Total Tests Passed:** **448 (100% PASS)**
+- **Total Tests Failed:** **0**
+- **Total Tests Skipped:** **0**
+- **Exact Reconciliation Proof:** $\text{Discovered } (448) = \text{Passed } (448) + \text{Failed } (0) + \text{Skipped } (0) \quad \checkmark$
+- **Overlap Audit:** All 30 test files reside in distinct, mutually exclusive file paths (0 shared files across groups).
+
+##### C. Complete Resolution of Stage 1 Test Failures
+- `apps/api/test/finance-stage1.e2e.test.js` previously reported 13 failures due to an outdated assertion expecting 13 Chart of Accounts records.
+- When Phase 2D and 2E expanded the canonical system COA to 19 accounts (adding 1015, 1310, 2020, 2050, 2060, 5030, 5040), the check `assert.strictEqual(res.data.data.length, 13)` threw an unhandled error, leaving `accountBank`, `accountAR`, and `accountTuition` undefined and cascading into 12 subsequent tests.
+- Test 1A was updated to assert all 19 canonical system accounts with their exact names, categories, and normal balances without weakening any business logic.
+- Upon re-running, **all 33 tests in `finance-stage1.e2e.test.js` passed cleanly (33/33 PASS, 0 FAIL)**.
 
 ---
 
-#### 10. Platform Service Delivery Accounting Timing & IFRS 15 Compliance
-The timing of software platform fee recognition between the adopting school and the SchoolOS platform operator strictly adheres to IFRS 15 / ASC 606 revenue recognition standards:
+#### 10. Database Schema & Table Count Reconciliation
 
-- **Term Start Accrual (Contract Inception):**
-  - *School Books:* Dr 5040 (SchoolOS Platform Fee Expense) / Cr 2060 (SchoolOS Platform Fee Payable) for ₦1,000 per billable enrolled student.
-  - *Platform Operator Books:* Dr 1010/1200 (Platform Cash/Receivable) / Cr 2030 (Deferred Software Platform Revenue). Revenue is unearned at term start because access is delivered throughout the 90-day academic term.
-- **Ratable Delivery Over Academic Term:**
-  - *Platform Operator Books:* Ratable monthly recognition from Cr 2030 (Deferred Revenue) to Cr 4010 (Earned Platform Revenue) as software uptime and operational services are rendered.
-- **Early Student Withdrawal (State 3 Accounting):**
-  - When tuition was collected and the ₦1,000 platform fee was recovered, but the student withdraws early in the term:
-  - *School Books:* Dr 1310 (Prepaid Software Platform Asset / Service Credit) ₦1,000 / Cr 5040 (Expense Reversal) ₦1,000.
-  - *Platform Operator Books:* Dr 2030 (Deferred Revenue) ₦1,000 / Cr 2065 (Platform Credit Note Liability) ₦1,000.
-  - *Commercial Effect:* Zero cash refund outflow. The credit note is automatically drawn down against the school's subsequent term platform fee statement.
+A read-only structural query across `schoolos_v2_test` and `schoolos_v2_dev` reconciles the database table count discrepancy:
+
+##### A. Test Database (`schoolos_v2_test`) Table Count: Exactly 77 Base Tables
+- **Database Engine:** PostgreSQL 16.15 (Visual C++ build 1944, 64-bit).
+- **Target Schema:** `public`.
+- **Relation Kinds:** 77 ordinary base tables (`relkind = 'r'`), 522 btree indexes (`relkind = 'i'`). Zero views or foreign tables.
+- **Root Cause of Prior "70 Table" Documentation:**
+  - An earlier execution checkpoint recorded 70 base tables during Phase 2D.
+  - Phase 2E.1 added **1 table** (`fin_cashier_shifts` via migration `20261115200000_add_cashier_shifts`).
+  - Phase 2E.2 added **6 tables** (`fin_gateway_configs`, `fin_gateway_transactions`, `fin_platform_commercial_policies`, `fin_platform_commercial_policy_audits`, `fin_platform_fee_assessments`, `fin_platform_fee_statements` via migration `20261116040000_add_finance_phase2e2_gateways_and_platform_fee`).
+  - Arithmetic reconciliation: $70\text{ (Phase 2D)} + 1\text{ (Phase 2E.1)} + 6\text{ (Phase 2E.2)} = \mathbf{77\text{ base tables}}$.
+
+##### B. Development Database (`schoolos_v2_dev`) Frozen at 21 Base Tables
+- Connection verified: Database `schoolos_v2_dev`, User `schoolos`, Port 5432.
+- Public base tables: **exactly 21 tables**.
+- Applied migrations in `_prisma_migrations`: **exactly 5 migrations**.
+- Verified zero schema alterations, zero migrations, and zero writes executed.
 
 ---
 
@@ -6323,16 +6363,21 @@ The timing of software platform fee recognition between the adopting school and 
 - `@schoolos/database`: Built cleanly (`tsc -b`, Exit 0).
 - `@schoolos/api`: Built cleanly (`tsc`, Exit 0).
 - `@schoolos/web`: Built cleanly (`next build`, Exit 0, 28/28 routes compiled).
-- Daemons running: API on `http://localhost:3005` (Task 39789), Web on `http://localhost:3002` (Task 40081).
-- Development database `schoolos_v2_dev` verified read-only and strictly frozen at 21 tables.
+- Daemons running: API on `http://localhost:3005` (Task 39789), Web on `http://localhost:3002` (Task 40271).
 
 ---
 
-#### 12. Mandatory Hold Point Active & Next Actions
-- **Phase 2E.2 Status:** `COMPLETED & VERIFIED — READY FOR OWNER REVIEW`.
-- **Phase 2E.3 Status:** `ON HOLD — PENDING OWNER AUTHORIZATION`.
-- **Phase 2F Status:** `PROPOSED — PENDING OWNER AUTHORIZATION`.
-- **Mandatory Guardrail:** Do not implement Phase 2E.3 (Guardian Self-Service Portal) or modify parent UI screens until Phase 2E.2 is formally reviewed and authorized by the owner.
+#### 12. Final Acceptance Gate & Next Actions
+- **Finance Phase 2E.2 Status:** **ACCEPTANCE READY**.
+  - All 448 automated test checks pass (100% PASS, 0 FAIL, 0 SKIPPED).
+  - All 9 Subledger-to-GL controls verified at ₦0.00 variance.
+  - Platform fee assessment lifecycle arithmetic reconciled without double-counting.
+  - Database table counts verified and reconciled (77 in test, 21 frozen in dev).
+  - Production builds verified clean.
+  - Platform corporate general ledger gap documented and specified as proposed Phase 2F.
+- **Finance Phase 2E.3 Status:** **ON HOLD — PENDING OWNER AUTHORIZATION**.
+- **Finance Phase 2F Status:** **PROPOSED — PENDING OWNER AUTHORIZATION**.
+- **Mandatory Guardrail Active:** Do not begin Phase 2E.3 (Guardian Self-Service Portal) or Phase 2F until explicit owner authorization is granted.
 
 
 

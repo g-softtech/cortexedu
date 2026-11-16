@@ -6135,8 +6135,32 @@ The 254 figure in the previous preliminary summary excluded the 10 batch-reconci
 4. **Finance Phase 2E.2 Gateways & Commercial E2E Suite: 15 checks (100% PASS)**
    - `finance-phase2e2-gateways-commercial.test.js`: 15 checks (Policy management v20, Bursar RBAC lockout 403, masked secrets, fee calculation, initialization, Paystack HMAC, Monnify SHA-512, student assessment, recovery, withdrawal State 3, T+1 payout, statement PFS, 9/9 reconciliation controls)
 
-5. **Finance Phase 2E.2 Final Acceptance & Validation Suite: 20 checks (100% PASS)**
-   - `finance-phase2e2-final-validation.test.js`: 20 comprehensive checks (1.1 tampered Paystack HMAC rejection 401, 1.2 customer abandonment cancellation, 1.3 authentic Paystack webhook & idempotency replay guard, 1.4 Monnify SHA-512 webhook settlement, 1.5 Paystack split arithmetic & subaccount semantics, 1.6 Monnify incomeSplitConfig verification, 2.1 fee gross-up distribution, 2.2 configurable pricing rules verification including statutory VAT-exclusive gross-up mode, 2.3 gateway pricing security, Super Admin RBAC lockout & dedicated immutable metadata pricing snapshot, 3.1 multi-category assessment ₦1000 across regular/scholarship/sponsored/free-education, 3.2 zero exemption policy, 3.3 campus transfer invariant, 3.4 partial fee recovery ₦400/₦600, 3.5 subsequent recovery ₦1000/₦0, 3.6 parent wallet ₦0 debit protection, 3.7 State 1 withdrawal cancellation, 3.8 State 3 withdrawal software asset GL 1310, 3.9 Fallback settlement statement remittance workflow with dual School-side and Platform-side accounting proof & duplicate prevention, 4.1 T+1 settlement batches & 4.2 All 9 Subledger-to-GL controls verified at ₦0.00 variance)
+5. **Finance Phase 2E.2 Final Acceptance & Validation Suite: 21 checks (100% PASS)**
+   - `finance-phase2e2-final-validation.test.js`: 21 comprehensive checks:
+     - `1.1` Tampered Paystack HMAC-SHA512 signature rejection (HTTP 401)
+     - `1.2` Customer abandonment transaction transition to CANCELLED without financial side-effects
+     - `1.3` Authentic Paystack webhook delivery & idempotency replay guard
+     - `1.4` Authentic Monnify SHA-512 webhook signature verification & settlement
+     - `1.5` Paystack split arithmetic & subaccount semantics (School: ₦49,000, Platform: ₦1,000, Provider: ₦862.94)
+     - `1.6` Monnify official multi-recipient `incomeSplitConfig` verification (Gross: ₦50,819.46, Platform: ₦1,000, School Net: ₦49,000, Monnify Fee: ₦819.46)
+     - `2.1` Complete commercial fee distribution matches approved policy, official provider rates & payment-method rules:
+       - Paystack (Mode A: VAT-inclusive negotiated pricing): Parent gross ₦50,862.94, Provider fee ₦862.94
+       - Monnify Card (Mode B: VAT-exclusive pricing with separately calculated VAT): Parent gross ₦50,819.46, Base fee ₦762.29 (1.5%), Provider VAT ₦57.17 (7.5%), Total fee ₦819.46, Net recipient settlement ₦50,000.00 (School Net ₦49,000.00, Platform ₦1,000.00)
+       - Monnify Bank Transfer (Method-specific flat fee option): ₦500 flat + 7.5% VAT (₦37.50) = ₦537.50 fee, Parent gross ₦50,537.50
+     - `2.2` Configurable pricing rules verification: Negotiated merchant rate (1.2% + ₦50) & Statutory VAT-exclusive gross-up mode for Paystack (₦50,928.73)
+     - `2.3` Gateway pricing security: Bursar 403 lockout, negative rate 400 validation, encrypted secrets masked & audit snapshots
+     - `3.1` Multi-category assessment: ₦1,000 per student across Regular, Scholarship, Sponsored, and Free-Education categories
+     - `3.2` Zero exemption policy: Scholarship student assessed identically at ₦1,000.00
+     - `3.3` Multi-campus transfer invariant: 0 duplicate assessments on re-run
+     - `3.4` Partial fee recovery: ₦400 recovered, ₦600 outstanding (Status: `PARTIALLY_RECOVERED`)
+     - `3.5` Subsequent fee recovery: remaining ₦600 cleared to ₦0 outstanding (Status: `FULLY_RECOVERED`)
+     - `3.6` Parent wallet protection invariant: ₦0 debited for platform fees across all family wallets
+     - `3.7` State 1 withdrawal: Unrecovered assessment cancelled & GL 2060 payable reversed (₦1,000)
+     - `3.8` State 3 withdrawal: Fully recovered fee converted to Prepaid Software Asset (GL 1310) for future term credit
+     - `3.9` Fallback settlement: Statement remittance workflow recorded (Dr 2060 / Cr 1010) & duplicate prevention enforced
+     - `4.1` T+1 bank settlement batches reconciled; Gateway Clearing GL 1015 cleared to bank
+     - `4.2` All 9 Subledger-to-GL controls verified with exact ₦0.00 variance
+     - `4.3` Independent SchoolOS Platform Operator Ledger & Statement Reconciliation: Platform assessment subledger perfectly matches GL 2060 balance sheet liability at exact ₦0.00 variance
 
 6. **Browser Acceptance Verification (CDP): 5 Scenarios Captured (100% PASS)**
    - `TC_FIN_PHASE2E2_01_subledger_audit_scorecard_all_matched.png`: Full 9-control audit scorecard showing `ALL_CONTROLS_VERIFIED`

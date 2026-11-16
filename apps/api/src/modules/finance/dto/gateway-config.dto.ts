@@ -12,6 +12,42 @@ import {
 import { Type } from "class-transformer";
 import { FinGatewayProvider } from "@schoolos/database";
 
+export class ChannelPricingRuleDto {
+  @IsNumber()
+  @Min(0)
+  @Max(0.15)
+  @IsOptional()
+  feeRate?: number; // e.g. 0.015 for 1.5%
+
+  @IsNumber()
+  @Min(0)
+  @Max(50000)
+  @IsOptional()
+  flatFee?: number; // e.g. 100 for ₦100 or 500 for ₦500
+
+  @IsNumber()
+  @Min(0)
+  @Max(100000)
+  @IsOptional()
+  feeCap?: number; // e.g. 2000 for ₦2,000
+
+  @IsNumber()
+  @Min(0)
+  @Max(0.25)
+  @IsOptional()
+  vatRate?: number; // e.g. 0.075 for 7.5%
+
+  @IsBoolean()
+  @IsOptional()
+  vatIncludedInFee?: boolean; // false: VAT is additional on top; true: VAT is included in fee
+
+  @IsNumber()
+  @Min(0)
+  @Max(500000)
+  @IsOptional()
+  flatFeeWaiverThreshold?: number; // e.g. 2500 for ₦2,500
+}
+
 export class GatewayPricingRulesDto {
   @IsNumber()
   @Min(0)
@@ -46,6 +82,9 @@ export class GatewayPricingRulesDto {
   @Max(500000) // Maximum ₦500,000 waiver threshold
   @IsOptional()
   flatFeeWaiverThreshold?: number; // e.g. 2500 for ₦2,500
+
+  @IsOptional()
+  channelPricing?: Record<string, ChannelPricingRuleDto>;
 }
 
 export class SaveGatewayConfigDto {

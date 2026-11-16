@@ -41,6 +41,10 @@ export class InitializeGatewayPaymentDto {
   @IsString()
   @IsOptional()
   callbackUrl?: string;
+
+  @IsString()
+  @IsOptional()
+  channel?: "CARD" | "BANK_TRANSFER" | "USSD";
 }
 
 export class VerifyGatewayPaymentDto {

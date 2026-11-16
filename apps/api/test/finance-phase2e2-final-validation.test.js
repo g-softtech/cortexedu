@@ -288,7 +288,7 @@ async function main() {
     body: JSON.stringify({
       provider: 'MONNIFY',
       studentId: splitStudent2.id,
-      amount: 25000,
+      amount: 50000,
       payerName: 'Homer Simpson',
       payerEmail: 'homer@simpson.family',
     }),
@@ -367,13 +367,30 @@ async function main() {
   assert.strictEqual(platformRecipient.feePercentage, 0, 'Platform must bear 0% of Monnify fee');
   assert.strictEqual(schoolRecipient.feePercentage, 100, 'School gross share must bear 100% of provider transaction charge');
   assert.strictEqual(platformRecipient.splitAmount, 1000, 'Platform split amount must be exactly ₦1,000.00');
-  console.log('[PASS] 1.6 Monnify incomeSplitConfig verified per official multi-recipient specification');
+  assert.strictEqual(schoolRecipient.splitAmount, 49819.46, 'School gross allocation must be exactly ₦49,819.46');
+
+  // Mathematical proof of exact Monnify split distribution:
+  // Parent pays Gross ₦50,819.46
+  // Recipient 1 (Platform): ₦1,000.00 net
+  // Recipient 2 (School): ₦49,819.46 - ₦819.46 provider fee = ₦49,000.00 net
+  // Total allocations: ₦1,000.00 + ₦49,819.46 = ₦50,819.46 (Parent gross payment)
+  assert.strictEqual(
+    Math.round((platformRecipient.splitAmount + schoolRecipient.splitAmount) * 100) / 100,
+    50819.46,
+    'Sum of recipient allocations must equal Parent gross payment'
+  );
+  assert.strictEqual(
+    Math.round((schoolRecipient.splitAmount - Number(mnfTx.gatewayFee)) * 100) / 100,
+    49000,
+    'School net received must equal exactly ₦49,000.00'
+  );
+  console.log('[PASS] 1.6 Monnify incomeSplitConfig verified (Platform: ₦1k, School Net: ₦49k, Fee: ₦819.46, Gross: ₦50,819.46)');
 
   // ---------------------------------------------------------------------------
   // SECTION 2: SETTLEMENT & COMMERCIAL FEE DISTRIBUTION
   // ---------------------------------------------------------------------------
   console.log('\n--- SECTION 2: Verified Settlement & Commercial Fee Distribution ---');
-  // Fee Breakdown for ₦50,000 Tuition:
+  // Paystack Fee Breakdown for ₦50,000 Tuition (Mode A: VAT-inclusive negotiated pricing):
   const feeCalcRes = await fetch(`${API_URL}/api/v1/finance/gateway/calculate-fee`, {
     method: 'POST',
     headers: bursarHeaders,
@@ -386,13 +403,71 @@ async function main() {
   assert.strictEqual(feeCalc.data.invoiceAmount, 50000);
   assert.strictEqual(feeCalc.data.gatewayFee, 862.94);
   assert.strictEqual(feeCalc.data.totalPayable, 50862.94);
-  console.log('Verified Fee Gross-Up Distribution:');
+  assert.strictEqual(feeCalc.data.vatIncludedInFee, true);
+  assert.strictEqual(feeCalc.data.vatPricingMode, 'VAT-inclusive negotiated pricing, where applicable');
+  console.log('Verified Paystack Fee Gross-Up Distribution:');
   console.log(`  - Parent Pays (Gross):       ₦${feeCalc.data.totalPayable}`);
   console.log(`  - Provider Charge (Fee+VAT): ₦${feeCalc.data.gatewayFee}`);
   console.log(`  - Net Gateway Settlement:    ₦${feeCalc.data.invoiceAmount}`);
   console.log(`  - SchoolOS Platform Fee:     ₦1,000.00`);
   console.log(`  - School Net Share:          ₦49,000.00 (Dr 1015 Gateway Clearing)`);
-  console.log('[PASS] 2.1 Complete commercial fee distribution matches approved policy and provider pricing');
+
+  // Monnify Official Published Pricing for ₦50,000 Tuition (Mode B: VAT-exclusive pricing with separately calculated VAT):
+  const mnfFeeCalcRes = await fetch(`${API_URL}/api/v1/finance/gateway/calculate-fee`, {
+    method: 'POST',
+    headers: bursarHeaders,
+    body: JSON.stringify({
+      provider: 'MONNIFY',
+      netAmount: 50000,
+      channel: 'CARD',
+    }),
+  });
+  const mnfFeeCalc = await mnfFeeCalcRes.json();
+  assert.strictEqual(mnfFeeCalc.data.invoiceAmount, 50000);
+  assert.strictEqual(mnfFeeCalc.data.totalPayable, 50819.46, 'Monnify card gross must be exactly ₦50,819.46');
+  assert.strictEqual(mnfFeeCalc.data.gatewayFee, 819.46, 'Monnify card total fee must be exactly ₦819.46');
+  assert.strictEqual(mnfFeeCalc.data.baseFee, 762.29, 'Monnify base fee (1.5%) must be exactly ₦762.29');
+  assert.strictEqual(mnfFeeCalc.data.vatAmount, 57.17, 'Monnify VAT (7.5% on fee) must be exactly ₦57.17');
+  assert.strictEqual(mnfFeeCalc.data.vatIncludedInFee, false);
+  assert.strictEqual(mnfFeeCalc.data.vatPricingMode, 'VAT-exclusive pricing with separately calculated VAT');
+  console.log('Verified Monnify Card Fee Gross-Up Distribution (Official Published Rates):');
+  console.log(`  - Parent Pays (Gross):       ₦${mnfFeeCalc.data.totalPayable}`);
+  console.log(`  - Base Provider Fee (1.5%):  ₦${mnfFeeCalc.data.baseFee}`);
+  console.log(`  - Provider VAT (7.5%):       ₦${mnfFeeCalc.data.vatAmount}`);
+  console.log(`  - Total Monnify Fee:         ₦${mnfFeeCalc.data.gatewayFee}`);
+  console.log(`  - Net Recipient Settlement:  ₦${mnfFeeCalc.data.invoiceAmount}`);
+  console.log(`  - SchoolOS Platform Fee:     ₦1,000.00`);
+  console.log(`  - School Net Tuition:        ₦49,000.00`);
+
+  // Monnify Bank Transfer Pricing Rule (Method-specific flat fee option: ₦500 flat + VAT):
+  const mnfTransferCalcRes = await fetch(`${API_URL}/api/v1/finance/gateway/calculate-fee`, {
+    method: 'POST',
+    headers: bursarHeaders,
+    body: JSON.stringify({
+      provider: 'MONNIFY',
+      netAmount: 50000,
+      channel: 'BANK_TRANSFER',
+      pricingRules: {
+        channelPricing: {
+          BANK_TRANSFER: {
+            flatFee: 500,
+            feeRate: 0,
+            vatRate: 0.075,
+            vatIncludedInFee: false,
+          },
+        },
+      },
+    }),
+  });
+  const mnfTransferCalc = await mnfTransferCalcRes.json();
+  assert.strictEqual(mnfTransferCalc.data.invoiceAmount, 50000);
+  assert.strictEqual(mnfTransferCalc.data.totalPayable, 50537.5, 'Monnify transfer flat gross must be ₦50,537.50');
+  assert.strictEqual(mnfTransferCalc.data.gatewayFee, 537.5, 'Monnify transfer total fee must be ₦537.50');
+  assert.strictEqual(mnfTransferCalc.data.baseFee, 500, 'Monnify transfer base fee must be ₦500.00');
+  assert.strictEqual(mnfTransferCalc.data.vatAmount, 37.5, 'Monnify transfer VAT must be ₦37.50');
+  assert.strictEqual(mnfTransferCalc.data.vatIncludedInFee, false);
+
+  console.log('[PASS] 2.1 Complete commercial fee distribution matches approved policy, official provider rates & payment-method rules');
 
   // 2.2 Verify Configurable Pricing Rules (Merchant Custom Agreement)
   const customFeeRes = await fetch(`${API_URL}/api/v1/finance/gateway/calculate-fee`, {
@@ -878,9 +953,9 @@ async function main() {
       provider: 'MONNIFY',
       payoutReference: `MNF_BATCH_FINAL_${Date.now()}`,
       subaccountCode: 'ACCT_springfield_monnify',
-      totalAmount: 25000,
-      totalFees: 375,
-      netAmount: 25000,
+      totalAmount: 50000,
+      totalFees: 819.46,
+      netAmount: 50000,
     }),
   });
   console.log('[PASS] 4.1 T+1 Gateway Settlement batches reconciled; Gateway Clearing GL 1015 cleared to bank');
@@ -901,6 +976,77 @@ async function main() {
   }
   assert.strictEqual(scorecard.allControlsPassed, true, 'All 9 Controls must pass without variance');
   console.log('[PASS] 4.2 All 9 Subledger-to-GL controls verified with ₦0.00 variance!');
+
+  // 4.3 Independent SchoolOS Platform-Side Commercial Ledger Reconciliation
+  console.log('\n--- Independent Platform Operator Ledger & Statement Reconciliation ---');
+  const termStatement = await prisma.finPlatformFeeStatement.findFirst({
+    where: { schoolId, academicTermId: term.id },
+  });
+  assert.ok(termStatement, 'Platform commercial statement must exist for the term');
+
+  const assessmentAgg = await prisma.finPlatformFeeAssessment.aggregate({
+    where: { schoolId, academicTermId: term.id },
+    _sum: {
+      assessedAmount: true,
+      recoveredAmount: true,
+      outstandingAmount: true,
+      creditAdjustmentAmount: true,
+    },
+    _count: { id: true },
+  });
+
+  const sumAssessed = Number(assessmentAgg._sum.assessedAmount || 0);
+  const sumRecovered = Number(assessmentAgg._sum.recoveredAmount || 0);
+  const sumOutstanding = Number(assessmentAgg._sum.outstandingAmount || 0);
+  const sumCredits = Number(assessmentAgg._sum.creditAdjustmentAmount || 0);
+
+  console.log(`Platform Operator Assessment Aggregates:`);
+  console.log(`  - Total Billable Students: ${assessmentAgg._count.id}`);
+  console.log(`  - Total Platform Assessed:  ₦${sumAssessed}`);
+  console.log(`  - Total Platform Recovered: ₦${sumRecovered}`);
+  console.log(`  - Total Platform Outstand.: ₦${sumOutstanding}`);
+  console.log(`  - Total Platform Credits:   ₦${sumCredits}`);
+
+  // Verify Statement matches assessment aggregates exactly
+  assert.strictEqual(
+    Number(termStatement.totalAssessed),
+    sumAssessed,
+    'Statement totalAssessed must equal sum of individual student assessments'
+  );
+  assert.strictEqual(
+    Number(termStatement.totalRecovered),
+    sumRecovered,
+    'Statement totalRecovered must equal sum of recovered platform fees'
+  );
+  assert.strictEqual(
+    Number(termStatement.totalOutstanding),
+    sumOutstanding,
+    'Statement totalOutstanding must equal sum of outstanding platform obligations'
+  );
+  assert.strictEqual(
+    Number(termStatement.totalCredits),
+    sumCredits,
+    'Statement totalCredits must equal sum of credit adjustments'
+  );
+
+  // Compare with GL 2060 (SchoolOS Platform Fee Payable)
+  const gl2060 = await prisma.finAccount.findFirst({ where: { schoolId, code: '2060' } });
+  const gl2060Lines = await prisma.finJournalLine.findMany({
+    where: { schoolId, accountId: gl2060.id, journalEntry: { isPosted: true } },
+  });
+  const gl2060CreditBalance = gl2060Lines.reduce(
+    (bal, line) => bal + Number(line.credit) - Number(line.debit),
+    0
+  );
+  console.log(`  - GL 2060 School Payable Credit Balance: ₦${gl2060CreditBalance.toFixed(2)}`);
+  console.log(`  - Platform Statement Outstanding Balance: ₦${sumOutstanding.toFixed(2)}`);
+
+  assert.strictEqual(
+    Math.round(gl2060CreditBalance * 100) / 100,
+    Math.round(sumOutstanding * 100) / 100,
+    'Platform subledger outstanding balance must match GL 2060 balance sheet liability exactly'
+  );
+  console.log('[PASS] 4.3 Independent Platform Operator Ledger reconciled: Assessment Subledger perfectly matches GL 2060 with ₦0.00 variance!');
 
   console.log('\n================================================================');
   console.log('   ALL PHASE 2E.2 FINAL ACCEPTANCE VALIDATION CHECKS PASSED!');

@@ -66,12 +66,14 @@ export class FinanceGatewayController {
       provider: FinGatewayProvider;
       amount?: number;
       netAmount?: number;
+      channel?: "CARD" | "BANK_TRANSFER" | "USSD";
       pricingRules?: any;
     }
   ) {
     const data = this.gatewayService.calculateFeeBreakdown({
       provider: body.provider || FinGatewayProvider.PAYSTACK,
       netAmount: Number(body.amount ?? body.netAmount ?? 0),
+      channel: body.channel,
       pricingRules: body.pricingRules,
     });
     return { success: true, data };

@@ -173,7 +173,16 @@ export class PaymentGatewayService {
   /**
    * Transparent fee calculation per approved commercial policy:
    * Parents bear Paystack/Monnify gateway charges.
-   * Uses verified provider gross-up formula: Gross = (Net + Flat) / (1 - Rate)
+   *
+   * Pricing Modes (determined by applicable merchant/provider agreement):
+   * - Mode A: "VAT-inclusive negotiated pricing, where applicable"
+   *   The stated merchant rate already includes statutory VAT within the fee.
+   *   Gross = (Net + Flat) / (1 - Rate)
+   *
+   * - Mode B: "VAT-exclusive pricing with separately calculated VAT"
+   *   Official published standard (e.g. Monnify published 1.5% capped at ₦2,000 + 7.5% VAT on fee).
+   *   Effective Rate = Rate * (1 + VAT_Rate)
+   *   Gross = (Net + Flat * (1 + VAT_Rate)) / (1 - Effective_Rate)
    */
   calculateFeeBreakdown(params: {
     provider: FinGatewayProvider;
@@ -186,6 +195,11 @@ export class PaymentGatewayService {
       feeCap?: number;
       vatRate?: number;
       vatIncludedInFee?: boolean;
+      channelPricing?: {
+        CARD?: { feeRate?: number; flatFee?: number; feeCap?: number; vatRate?: number; vatIncludedInFee?: boolean; flatFeeWaiverThreshold?: number };
+        BANK_TRANSFER?: { feeRate?: number; flatFee?: number; feeCap?: number; vatRate?: number; vatIncludedInFee?: boolean; flatFeeWaiverThreshold?: number };
+        USSD?: { feeRate?: number; flatFee?: number; feeCap?: number; vatRate?: number; vatIncludedInFee?: boolean; flatFeeWaiverThreshold?: number };
+      };
     };
   }): {
     invoiceAmount: number;
@@ -195,94 +209,86 @@ export class PaymentGatewayService {
     totalPayable: number;
     netSchoolAmount: number;
     vatIncludedInFee: boolean;
+    vatPricingMode: string;
+    channel: string;
   } {
     const net = params.netAmount;
     const rules = params.pricingRules;
-    const vatRate = rules?.vatRate ?? 0.075;
-    const vatIncludedInFee = rules?.vatIncludedInFee ?? true; // Configurable: true for inclusive/exempt, false for statutory VAT on top
+    const channel = params.channel || "CARD";
+    const channelRule = (rules?.channelPricing as any)?.[channel];
+
+    // Resolve rates and options: channel override -> provider-level rule -> provider default
+    let rate: number;
+    let flat: number;
+    let cap: number;
+    let waiverThreshold: number;
+    let vatRate: number = channelRule?.vatRate ?? rules?.vatRate ?? 0.075;
+    let vatIncludedInFee: boolean;
+
+    if (params.provider === FinGatewayProvider.PAYSTACK) {
+      // Paystack default: 1.5% + ₦100 (waived < ₦2,500), cap ₦2,000
+      rate = channelRule?.feeRate ?? rules?.feeRate ?? 0.015;
+      flat = channelRule?.flatFee ?? rules?.flatFee ?? 100;
+      waiverThreshold = channelRule?.flatFeeWaiverThreshold ?? rules?.flatFeeWaiverThreshold ?? 2500;
+      cap = channelRule?.feeCap ?? rules?.feeCap ?? 2000;
+      // Paystack merchant agreement: defaults to Mode A (VAT-inclusive negotiated), or Mode B if configured
+      vatIncludedInFee = channelRule?.vatIncludedInFee ?? rules?.vatIncludedInFee ?? true;
+    } else {
+      // Monnify published official pricing: Local card 1.5% capped at ₦2,000; published rates are VAT-exclusive
+      // Monnify bank transfer: 1.5% capped at ₦2,000 (or flat ₦500 depending on option); VAT-exclusive
+      rate = channelRule?.feeRate ?? rules?.feeRate ?? 0.015;
+      flat = channelRule?.flatFee ?? rules?.flatFee ?? 0;
+      waiverThreshold = 0;
+      cap = channelRule?.feeCap ?? rules?.feeCap ?? 2000;
+      // Monnify official pricing is published as VAT-exclusive (Mode B default)
+      vatIncludedInFee = channelRule?.vatIncludedInFee ?? rules?.vatIncludedInFee ?? false;
+    }
+
+    const flatFee = net >= waiverThreshold ? flat : 0;
 
     let gross = net;
     let baseFee = 0;
     let vatAmount = 0;
     let totalFee = 0;
 
-    if (params.provider === FinGatewayProvider.PAYSTACK) {
-      // Configurable or standard local pricing: 1.5% + ₦100 (₦100 waived for < ₦2500), cap ₦2,000
-      const rate = rules?.feeRate ?? 0.015;
-      const flat = rules?.flatFee ?? 100;
-      const waiverThreshold = rules?.flatFeeWaiverThreshold ?? 2500;
-      const cap = rules?.feeCap ?? 2000;
-      const flatFee = net >= waiverThreshold ? flat : 0;
-
-      if (vatIncludedInFee) {
-        // Mode A: VAT is inclusive within the stated provider fee
-        // Gross = (Net + Flat) / (1 - Rate)
-        const uncappedGross = (net + flatFee) / (1 - rate);
-        const calcFee = uncappedGross - net;
-        if (calcFee > cap) {
-          gross = Math.round((net + cap) * 100) / 100;
-        } else {
-          gross = Math.round(uncappedGross * 100) / 100;
-        }
-        totalFee = Math.round((gross - net) * 100) / 100;
-        baseFee = Math.round((totalFee / (1 + vatRate)) * 100) / 100;
-        vatAmount = Math.round((totalFee - baseFee) * 100) / 100;
+    if (vatIncludedInFee) {
+      // Mode A: VAT-inclusive negotiated pricing, where applicable
+      // Gross = (Net + Flat) / (1 - Rate)
+      const uncappedGross = (net + flatFee) / (1 - rate);
+      const calcFee = uncappedGross - net;
+      if (calcFee > cap) {
+        gross = Math.round((net + cap) * 100) / 100;
       } else {
-        // Mode B: VAT is additional on top of base fee (Statutory FIRS VAT on Financial Services)
-        // Gross = (Net + Flat * (1 + VAT)) / (1 - Rate * (1 + VAT))
-        const effectiveRate = rate * (1 + vatRate);
-        const effectiveFlat = flatFee * (1 + vatRate);
-        const uncappedGross = (net + effectiveFlat) / (1 - effectiveRate);
-        const uncappedBaseFee = (uncappedGross * rate) + flatFee;
-
-        if (uncappedBaseFee > cap) {
-          baseFee = cap;
-          vatAmount = Math.round(cap * vatRate * 100) / 100;
-          totalFee = Math.round((baseFee + vatAmount) * 100) / 100;
-          gross = Math.round((net + totalFee) * 100) / 100;
-        } else {
-          gross = Math.round(uncappedGross * 100) / 100;
-          totalFee = Math.round((gross - net) * 100) / 100;
-          baseFee = Math.round((totalFee / (1 + vatRate)) * 100) / 100;
-          vatAmount = Math.round((totalFee - baseFee) * 100) / 100;
-        }
+        gross = Math.round(uncappedGross * 100) / 100;
       }
+      totalFee = Math.round((gross - net) * 100) / 100;
+      baseFee = Math.round((totalFee / (1 + vatRate)) * 100) / 100;
+      vatAmount = Math.round((totalFee - baseFee) * 100) / 100;
     } else {
-      // Configurable or standard Monnify pricing: 1.5% cap ₦2,000
-      const rate = rules?.feeRate ?? 0.015;
-      const flat = rules?.flatFee ?? 0;
-      const cap = rules?.feeCap ?? 2000;
+      // Mode B: VAT-exclusive pricing with separately calculated VAT
+      // Effective Rate = Rate * (1 + VAT)
+      // Gross = (Net + Flat * (1 + VAT)) / (1 - Effective Rate)
+      const effectiveRate = rate * (1 + vatRate);
+      const effectiveFlat = flatFee * (1 + vatRate);
+      const uncappedGross = (net + effectiveFlat) / (1 - effectiveRate);
+      const uncappedBaseFee = (uncappedGross * rate) + flatFee;
 
-      if (vatIncludedInFee) {
-        const uncappedGross = (net + flat) / (1 - rate);
-        const calcFee = uncappedGross - net;
-        if (calcFee > cap) {
-          gross = Math.round((net + cap) * 100) / 100;
-        } else {
-          gross = Math.round(uncappedGross * 100) / 100;
-        }
+      if (uncappedBaseFee > cap) {
+        baseFee = cap;
+        vatAmount = Math.round(cap * vatRate * 100) / 100;
+        totalFee = Math.round((baseFee + vatAmount) * 100) / 100;
+        gross = Math.round((net + totalFee) * 100) / 100;
+      } else {
+        gross = Math.round(uncappedGross * 100) / 100;
         totalFee = Math.round((gross - net) * 100) / 100;
         baseFee = Math.round((totalFee / (1 + vatRate)) * 100) / 100;
         vatAmount = Math.round((totalFee - baseFee) * 100) / 100;
-      } else {
-        const effectiveRate = rate * (1 + vatRate);
-        const effectiveFlat = flat * (1 + vatRate);
-        const uncappedGross = (net + effectiveFlat) / (1 - effectiveRate);
-        const uncappedBaseFee = (uncappedGross * rate) + flat;
-
-        if (uncappedBaseFee > cap) {
-          baseFee = cap;
-          vatAmount = Math.round(cap * vatRate * 100) / 100;
-          totalFee = Math.round((baseFee + vatAmount) * 100) / 100;
-          gross = Math.round((net + totalFee) * 100) / 100;
-        } else {
-          gross = Math.round(uncappedGross * 100) / 100;
-          totalFee = Math.round((gross - net) * 100) / 100;
-          baseFee = Math.round((totalFee / (1 + vatRate)) * 100) / 100;
-          vatAmount = Math.round((totalFee - baseFee) * 100) / 100;
-        }
       }
     }
+
+    const vatPricingMode = vatIncludedInFee
+      ? "VAT-inclusive negotiated pricing, where applicable"
+      : "VAT-exclusive pricing with separately calculated VAT";
 
     return {
       invoiceAmount: net,
@@ -292,6 +298,8 @@ export class PaymentGatewayService {
       totalPayable: gross,
       netSchoolAmount: net,
       vatIncludedInFee,
+      vatPricingMode,
+      channel,
     };
   }
 
@@ -346,6 +354,7 @@ export class PaymentGatewayService {
     const feeBreakdown = this.calculateFeeBreakdown({
       provider: dto.provider,
       netAmount: dto.amount,
+      channel: dto.channel || "CARD",
       pricingRules,
     });
 
@@ -433,20 +442,31 @@ export class PaymentGatewayService {
         // Recipient 2 (School): splitAmount = totalPayable - platform fee, feePercentage = 100, feeBearer = true
         // Monnify deducts its transaction fee from Recipient 2, leaving the school with exact net tuition (₦49,000)
         // and platform with exact platform fee (₦1,000).
-        mnfPayload.incomeSplitConfig = [
-          {
-            subAccountCode: platformSubaccount,
-            feePercentage: 0,
-            splitAmount: recoverablePlatformFee,
-            feeBearer: false,
-          },
-          {
-            subAccountCode: schoolSubaccount,
-            feePercentage: 100,
-            splitAmount: Math.round((feeBreakdown.totalPayable - recoverablePlatformFee) * 100) / 100,
-            feeBearer: true,
-          },
-        ];
+        if (recoverablePlatformFee > 0) {
+          mnfPayload.incomeSplitConfig = [
+            {
+              subAccountCode: platformSubaccount,
+              feePercentage: 0,
+              splitAmount: recoverablePlatformFee,
+              feeBearer: false,
+            },
+            {
+              subAccountCode: schoolSubaccount,
+              feePercentage: 100,
+              splitAmount: Math.round((feeBreakdown.totalPayable - recoverablePlatformFee) * 100) / 100,
+              feeBearer: true,
+            },
+          ];
+        } else {
+          mnfPayload.incomeSplitConfig = [
+            {
+              subAccountCode: schoolSubaccount,
+              feePercentage: 100,
+              splitAmount: feeBreakdown.totalPayable,
+              feeBearer: true,
+            },
+          ];
+        }
       }
     }
 

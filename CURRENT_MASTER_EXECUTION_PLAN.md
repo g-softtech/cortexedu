@@ -5774,10 +5774,10 @@ Rigorous audit against the approved canonical COA in `finance.repository.ts`:
 
 ---
 
-### Phase 2E.1: Direct Invoice Cashier Desk & Multi-Invoice Settlement Hub (COMPLETED & VERIFIED — READY FOR OWNER ACCEPTANCE — 15 November 2026)
+### Phase 2E.1: Direct Invoice Cashier Desk & Multi-Invoice Settlement Hub (COMPLETED AND CLOSED — 16 November 2026)
 
-**Milestone Status:** `COMPLETED & VERIFIED — READY FOR OWNER ACCEPTANCE`  
-**Owner Authorization:** Formally authorized by owner on 15 November 2026 following Finance Stage 2 formal closeout (9/9 PASS).  
+**Milestone Status:** `COMPLETED AND CLOSED`  
+**Owner Authorization:** Formally authorized by owner on 15 November 2026 following Finance Stage 2 formal closeout (9/9 PASS); verified and closed on 16 November 2026.  
 **Target Database:** `schoolos_v2_test` (71 tables, 36 applied migrations)  
 **Baseline Database:** `schoolos_v2_dev` (21 tables — FROZEN & UNTOUCHED)  
 **Ports:** API `3005`, Web `3002`, Legacy `3000` (untouched)  
@@ -5798,17 +5798,18 @@ Rigorous audit against the approved canonical COA in `finance.repository.ts`:
      $$\sum \text{Tenders} = \sum \text{Allocated to Invoices} + \text{Unapplied Surplus}$$
    - Under-tender rejection: Blocks submission when total tenders are less than total invoice allocations (`"Payment conservation violation: Total tender amount is less than total invoice allocations."`).
    - Overpayment treatment: Any surplus tender amount ($T > A$) is automatically allocated to `GL 2020 Unapplied Payments Clearing` with balanced double-entry accounting.
-4. **Cashier Shift Reconciliation & Till Handover Management:**
-   - Data model: `FinCashierShift` with statuses `OPEN`, `CLOSED`, `RECONCILED`.
+4. **Cashier Shift Lifecycle & Till Handover Management:**
+   - Data model: `FinCashierShift` with strict 3-state lifecycle (`OPEN` $\rightarrow$ `CLOSED` $\rightarrow$ `RECONCILED`).
+     - **`OPEN` State:** Cashier initializes desk with recorded starting float (`openingFloat`, e.g. ₦5,000.00). Payments processed at this till automatically tag `cashierShiftId`. Real-time metrics compute running totals across all 5 payment channels.
+     - **`CLOSED` State:** Cashier performs end-of-shift till count and submits `closingCashActual`. System calculates `expectedCash` ($\text{Opening Float} + \text{Cash Collected}$) and discrepancy (`cashDifference`). Cashier records physical handover recipient (`handoverToUserId`), safe keys/cash tray notes (`handoverNotes`), and shift remarks. Desk transitions to `CLOSED` (`closedAt = now()`), blocking further till transactions.
+     - **`RECONCILED` State (Supervisor Sign-Off Required):** A closed shift cannot be reconciled without explicit supervisor/bursar audit sign-off via `POST /api/v1/finance/cashier-shifts/:id/reconcile`. The service validates `shift.status === 'CLOSED'`, records `reconciledById = auth.userId` and `reconciledAt = now()`, certifying that physical cash matches the subledger and GL before final accounting close.
    - Sequenced numbering: `SFT-YYYY-XXXXXX` generated via `SequenceService`.
-   - Running metrics: Real-time calculation of cashier collections by channel (Cash, Bank Transfer, POS, Wallet).
-   - Till closing & reconciliation: Cashiers submit physical cash count; system automatically computes `expectedCash` ($\text{Opening Float} + \text{Cash Collected}$) and flags discrepancies (`cashDifference = closingCashActual - expectedCash`).
-   - Handover tracking: Records `handoverToUserId`, `handoverNotes`, and supervisor reconciliation timestamps.
    - Dedicated UI: `CashierShiftModal.tsx` accessible directly from the Invoices header and Payment Modal.
-5. **Atomic Financial Processing & Subledger-to-GL Integration:**
+5. **Atomic Financial Processing, Server-Side Authorization & Subledger-to-GL Integration:**
    - Row-level mutex locks (`SELECT FOR UPDATE`) on invoices and wallets prevent concurrency races and double-allocation.
    - Single atomic transaction (`db.$transaction`) creates payments, allocations, status transitions (`ISSUED` $\rightarrow$ `PAID` / `PARTIALLY_PAID`), balanced GL journals, wallet debits (`WTX-YYYY-XXXXXX`), and official receipts (`REC-YYYY-XXXXXX`).
-   - Database trigger enhancement (`20261115210000_update_payment_allocation_guard_for_sibling_settlement`): Allows cross-student payment allocations exclusively for verified siblings sharing a guardian while strictly preserving prohibition for unrelated students.
+   - **Multi-Tenant & Campus Authorization:** Server-side guard `this.glService.authorizeFinanceAccess` enforces tenant/school scope on all invoice queries, sibling discovery, settlement, and shift operations. Campus-restricted bursars cannot query, settle, or close shifts belonging to other campuses (`403 Forbidden`).
+   - **PostgreSQL Allocation Guard Trigger:** `20261115210000_update_payment_allocation_guard_for_sibling_settlement` enforces verified common guardian in `student_guardians` for multi-student allocations, while strictly blocking unrelated students, cross-school allocations, and preserving Stage 2D.4 refund capacity limits.
 
 #### 2. Applied Database Migrations
 - `20261115200000_add_cashier_shift_and_till_management`:

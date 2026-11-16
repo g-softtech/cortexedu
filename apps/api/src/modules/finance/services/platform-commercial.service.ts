@@ -16,7 +16,8 @@ import {
 import {
   UpdatePlatformCommercialPolicyDto,
   StudentWithdrawalAdjustmentDto,
-} from "../dto/platform-commercial.dto";
+  RemitPlatformStatementDto,
+} from "../dto/platform-commercial.dto.js";
 import { SequenceService } from "./sequence.service";
 import { GeneralLedgerService } from "./general-ledger.service";
 
@@ -699,6 +700,193 @@ export class PlatformCommercialService {
     });
 
     return statement;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. RECORD PLATFORM FEE REMITTANCE (SCHOOL-DIRECT FALLBACK SETTLEMENT)
+  // ---------------------------------------------------------------------------
+
+  async recordPlatformFeeRemittance(
+    userId: string,
+    schoolId: string,
+    dto: RemitPlatformStatementDto
+  ) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, schoolId);
+
+    const statement = await db.finPlatformFeeStatement.findFirst({
+      where: { id: dto.statementId, schoolId, tenantId: auth.tenantId },
+      include: {
+        academicTerm: { select: { id: true, name: true, code: true } },
+      },
+    });
+
+    if (!statement) {
+      throw new NotFoundException("Platform fee statement not found.");
+    }
+
+    if (statement.reconciliationStatus === "SETTLED_REMITTED") {
+      throw new BadRequestException(
+        `Platform fee statement '${statement.statementNumber}' has already been fully remitted and settled.`
+      );
+    }
+
+    const outstanding = Number(statement.totalOutstanding);
+    if (outstanding <= 0) {
+      throw new BadRequestException(
+        `Platform fee statement '${statement.statementNumber}' has no outstanding balance to remit.`
+      );
+    }
+
+    const amountToRemit = dto.amountRemitted !== undefined ? dto.amountRemitted : outstanding;
+    if (amountToRemit <= 0 || amountToRemit > outstanding) {
+      throw new BadRequestException(
+        `Invalid remittance amount ₦${amountToRemit}. Must be between ₦0.01 and outstanding balance ₦${outstanding}.`
+      );
+    }
+
+    // Check for duplicate remittance reference to prevent double-processing
+    const duplicateJournal = await db.finJournalEntry.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId,
+        description: { contains: dto.remittanceReference },
+      },
+    });
+    if (duplicateJournal) {
+      throw new BadRequestException(
+        `A remittance with reference '${dto.remittanceReference}' has already been recorded.`
+      );
+    }
+
+    const currentYear = new Date().getFullYear();
+    const openPeriod = await db.finAccountingPeriod.findFirst({
+      where: { schoolId, status: "OPEN" },
+    });
+    if (!openPeriod) {
+      throw new BadRequestException("No open accounting period found for platform remittance.");
+    }
+
+    return await db.$transaction(
+      async (tx) => {
+        await this.ensurePlatformAccounts(auth.tenantId, schoolId, tx);
+
+        // Fetch School Bank (1010) and Platform Payable (2060)
+        const bankAccount = await tx.finAccount.findFirst({
+          where: { tenantId: auth.tenantId, schoolId, code: "1010" },
+        });
+        const payableAccount = await tx.finAccount.findFirst({
+          where: { tenantId: auth.tenantId, schoolId, code: "2060" },
+        });
+
+        if (!bankAccount || !payableAccount) {
+          throw new BadRequestException("Required accounts 1010 (Bank) or 2060 (Platform Fee Payable) not found.");
+        }
+
+        const journalNumber = await this.sequenceService.nextSequenceNumber(
+          auth.tenantId,
+          schoolId,
+          "JRN",
+          currentYear,
+          tx
+        );
+
+        // 1. Post balancing journal in School Ledger: Dr 2060 (Payable) / Cr 1010 (Bank)
+        const journalEntry = await tx.finJournalEntry.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId,
+            campusId: auth.authorizedCampusId || null,
+            entryNumber: journalNumber,
+            periodId: openPeriod.id,
+            sourceType: FinJournalSourceType.MANUAL,
+            description: `Remittance of SchoolOS Platform Statement ${statement.statementNumber} (${dto.remittanceReference})`,
+            postedByUserId: userId,
+            isPosted: true,
+            postedAt: new Date(),
+          },
+        });
+
+        await tx.finJournalLine.createMany({
+          data: [
+            {
+              tenantId: auth.tenantId,
+              schoolId,
+              journalEntryId: journalEntry.id,
+              accountId: payableAccount.id,
+              debit: amountToRemit,
+              credit: 0,
+              description: `Settle platform fee obligation for statement ${statement.statementNumber}`,
+            },
+            {
+              tenantId: auth.tenantId,
+              schoolId,
+              journalEntryId: journalEntry.id,
+              accountId: bankAccount.id,
+              debit: 0,
+              credit: amountToRemit,
+              description: `Bank disbursement for statement ${statement.statementNumber}`,
+            },
+          ],
+        });
+
+        // 2. Update Statement balances
+        const newTotalRecovered = Number(statement.totalRecovered) + amountToRemit;
+        const newTotalOutstanding = outstanding - amountToRemit;
+        const newStatus = newTotalOutstanding === 0 ? "SETTLED_REMITTED" : "PARTIALLY_REMITTED";
+
+        const updatedStatement = await tx.finPlatformFeeStatement.update({
+          where: { id: statement.id },
+          data: {
+            totalRecovered: newTotalRecovered,
+            totalOutstanding: newTotalOutstanding,
+            reconciliationStatus: newStatus,
+          },
+        });
+
+        // 3. Mark individual student assessments as recovered if applicable
+        const pendingAssessments = await tx.finPlatformFeeAssessment.findMany({
+          where: {
+            tenantId: auth.tenantId,
+            schoolId,
+            academicTermId: statement.academicTermId,
+            status: { in: [FinPlatformFeeStatus.ASSESSED, FinPlatformFeeStatus.PARTIALLY_RECOVERED] },
+          },
+        });
+
+        let remainingRemittedPool = amountToRemit;
+        for (const ass of pendingAssessments) {
+          if (remainingRemittedPool <= 0) break;
+          const assOutstanding = Number(ass.outstandingAmount);
+          const applyAmount = Math.min(assOutstanding, remainingRemittedPool);
+          const assRecovered = Number(ass.recoveredAmount) + applyAmount;
+          const assNewOutstanding = assOutstanding - applyAmount;
+          await tx.finPlatformFeeAssessment.update({
+            where: { id: ass.id },
+            data: {
+              recoveredAmount: assRecovered,
+              outstandingAmount: assNewOutstanding,
+              status: assNewOutstanding === 0 ? FinPlatformFeeStatus.FULLY_RECOVERED : FinPlatformFeeStatus.PARTIALLY_RECOVERED,
+            },
+          });
+          remainingRemittedPool -= applyAmount;
+        }
+
+        return {
+          success: true,
+          statementId: updatedStatement.id,
+          statementNumber: updatedStatement.statementNumber,
+          amountRemitted: amountToRemit,
+          remainingOutstanding: newTotalOutstanding,
+          status: newStatus,
+          journalEntryId: journalEntry.id,
+          journalNumber: journalEntry.entryNumber,
+          remittanceReference: dto.remittanceReference,
+          platformReceiptReference: `PFR-${Date.now()}`,
+          message: `Platform fee remittance of ₦${amountToRemit} successfully recorded and reconciled.`,
+        };
+      },
+      { maxWait: 15000, timeout: 30000 }
+    );
   }
 
   // ---------------------------------------------------------------------------

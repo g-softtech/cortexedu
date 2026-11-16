@@ -44,10 +44,42 @@ export class PaymentGatewayService {
   async saveConfig(userId: string, schoolId: string, dto: SaveGatewayConfigDto) {
     const auth = await this.glService.authorizeFinanceAccess(userId, schoolId);
 
+    // Strict RBAC: Only Platform Super Admins can configure custom gateway pricing rules.
+    // School administrators or bursars are strictly forbidden from overriding provider rates.
+    if (dto.pricingRules !== undefined) {
+      if (auth.role !== "SUPER_ADMIN") {
+        throw new ForbiddenException(
+          "Access denied: Only platform super administrators can configure custom gateway pricing rules."
+        );
+      }
+    }
+
     // Encrypt or secure secret key
     const secretKeyEncrypted = dto.secretKey
       ? Buffer.from(dto.secretKey, "utf-8").toString("base64")
       : undefined;
+
+    // Load existing config to preserve metadata or other settings
+    const existing = await db.finGatewayConfig.findUnique({
+      where: {
+        schoolId_provider: {
+          schoolId,
+          provider: dto.provider,
+        },
+      },
+    });
+
+    const currentMetadata = (existing?.metadata as any) || {};
+    const updatedMetadata = {
+      ...currentMetadata,
+      ...(dto.pricingRules !== undefined
+        ? {
+            pricingRules: dto.pricingRules,
+            pricingUpdatedBy: userId,
+            pricingUpdatedAt: new Date().toISOString(),
+          }
+        : {}),
+    };
 
     const config = await db.finGatewayConfig.upsert({
       where: {
@@ -66,7 +98,7 @@ export class PaymentGatewayService {
         feeBearer: dto.feeBearer || "CUSTOMER",
         splitType: dto.splitType || "SINGLE_SUBACCOUNT",
         virtualAccountEnabled: dto.virtualAccountEnabled ?? false,
-        ...(dto.metadata !== undefined ? { metadata: dto.metadata } : {}),
+        metadata: updatedMetadata,
       },
       create: {
         tenantId: auth.tenantId,
@@ -81,14 +113,17 @@ export class PaymentGatewayService {
         feeBearer: dto.feeBearer || "CUSTOMER",
         splitType: dto.splitType || "SINGLE_SUBACCOUNT",
         virtualAccountEnabled: dto.virtualAccountEnabled ?? false,
-        ...(dto.metadata !== undefined ? { metadata: dto.metadata } : {}),
+        metadata: updatedMetadata,
       },
     });
 
     return {
       ...config,
       secretKeyEncrypted: undefined, // Never expose secret key
+      webhookSecret: undefined, // Never expose webhook secret
       hasSecretKey: !!config.secretKeyEncrypted,
+      hasWebhookSecret: !!config.webhookSecret,
+      pricingRules: (config.metadata as any)?.pricingRules || null,
     };
   }
 
@@ -107,9 +142,13 @@ export class PaymentGatewayService {
         isEnabled: false,
         isTestMode: true,
         hasSecretKey: false,
+        hasWebhookSecret: false,
         feeBearer: "CUSTOMER",
+        pricingRules: null,
       };
     }
+
+    const metadata = (config.metadata as any) || {};
 
     return {
       id: config.id,
@@ -122,6 +161,8 @@ export class PaymentGatewayService {
       splitType: config.splitType,
       virtualAccountEnabled: config.virtualAccountEnabled,
       hasSecretKey: !!config.secretKeyEncrypted,
+      hasWebhookSecret: !!config.webhookSecret,
+      pricingRules: metadata.pricingRules || null,
     };
   }
 
@@ -285,25 +326,75 @@ export class PaymentGatewayService {
     let checkoutUrl = `https://checkout.${dto.provider.toLowerCase()}.com/pay/${reference}`;
     let providerMetadata: any = null;
 
+    const configMetadata = (config?.metadata as any) || {};
+
+    // 1. Paystack Payload Construction
+    let pstPayload: any = null;
+    if (dto.provider === FinGatewayProvider.PAYSTACK) {
+      pstPayload = {
+        email: dto.payerEmail,
+        amount: Math.round(feeBreakdown.totalPayable * 100),
+        reference,
+        callback_url: `${process.env.FRONTEND_URL || "http://localhost:3002"}/dashboard/finance/invoices?reference=${reference}`,
+      };
+      if (config?.subaccountCode) {
+        pstPayload.subaccount = config.subaccountCode;
+        // Paystack Split Payments Semantics:
+        // Under Paystack API rules, when a transaction is grossed-up so the customer bears processing fees,
+        // the fee is embedded in the gross amount. If bearer is 'account', Paystack deducts its fee from the main account.
+        // Therefore, bearer MUST be set to 'subaccount' so the fee is deducted from the subaccount's gross allocation,
+        // ensuring the main account receives the exact flat platform fee (transaction_charge) intact (₦1,000)
+        // and the subaccount receives the net tuition proceeds (₦49,000).
+        pstPayload.bearer = "subaccount";
+        if (recoverablePlatformFee > 0) {
+          pstPayload.transaction_charge = Math.round(recoverablePlatformFee * 100);
+        }
+      }
+    }
+
+    // 2. Monnify Payload Construction
+    let mnfPayload: any = null;
+    if (dto.provider === FinGatewayProvider.MONNIFY) {
+      mnfPayload = {
+        amount: feeBreakdown.totalPayable,
+        customerName: dto.payerName || "Parent Payer",
+        customerEmail: dto.payerEmail,
+        paymentReference: reference,
+        paymentDescription: `School Tuition Settlement - ${invoice?.invoiceNumber || reference}`,
+        currencyCode: "NGN",
+        contractCode: config?.publicKey || "test_contract_code",
+        redirectUrl: `${process.env.FRONTEND_URL || "http://localhost:3002"}/dashboard/finance/invoices?reference=${reference}`,
+      };
+      if (config?.subaccountCode) {
+        const schoolSubaccount = config.subaccountCode;
+        const platformSubaccount = configMetadata.platformSubaccountCode || "MFY_SUB_SCHOOLOS_PLATFORM";
+        // Monnify Income Split Config (Official Monnify Spec):
+        // Recipient 1 (Platform): splitAmount = platform fee, feePercentage = 0, feeBearer = false
+        // Recipient 2 (School): splitAmount = totalPayable - platform fee, feePercentage = 100, feeBearer = true
+        // Monnify deducts its transaction fee from Recipient 2, leaving the school with exact net tuition (₦49,000)
+        // and platform with exact platform fee (₦1,000).
+        mnfPayload.incomeSplitConfig = [
+          {
+            subAccountCode: platformSubaccount,
+            feePercentage: 0,
+            splitAmount: recoverablePlatformFee,
+            feeBearer: false,
+          },
+          {
+            subAccountCode: schoolSubaccount,
+            feePercentage: 100,
+            splitAmount: Math.round((feeBreakdown.totalPayable - recoverablePlatformFee) * 100) / 100,
+            feeBearer: true,
+          },
+        ];
+      }
+    }
+
     // Outbound Provider API Handshake (when active credentials are provided and live HTTP is enabled)
     if (config?.secretKeyEncrypted && config.isEnabled && process.env.ENABLE_LIVE_GATEWAY_HTTP === "true") {
       const secretKey = Buffer.from(config.secretKeyEncrypted, "base64").toString("utf-8");
       if (dto.provider === FinGatewayProvider.PAYSTACK && (secretKey.startsWith("sk_test_") || secretKey.startsWith("sk_live_"))) {
         try {
-          const pstPayload: any = {
-            email: dto.payerEmail,
-            amount: Math.round(feeBreakdown.totalPayable * 100),
-            reference,
-            callback_url: `${process.env.FRONTEND_URL || "http://localhost:3002"}/dashboard/finance/invoices?reference=${reference}`,
-          };
-          if (config.subaccountCode) {
-            pstPayload.subaccount = config.subaccountCode;
-            pstPayload.bearer = config.feeBearer === "MERCHANT" ? "subaccount" : "account";
-            if (recoverablePlatformFee > 0) {
-              // Pass transaction_charge in kobo to route the platform fee to SchoolOS main account
-              pstPayload.transaction_charge = Math.round(recoverablePlatformFee * 100);
-            }
-          }
           const apiRes = await fetch("https://api.paystack.co/transaction/initialize", {
             method: "POST",
             headers: {
@@ -325,6 +416,16 @@ export class PaymentGatewayService {
         }
       }
     }
+
+    // Build audit pricing snapshot to ensure historical transaction pricing is immutable
+    const pricingSnapshot = {
+      feeBreakdown,
+      recoverablePlatformFee,
+      pricingRulesApplied: configMetadata.pricingRules || null,
+      splitPayload: dto.provider === FinGatewayProvider.PAYSTACK ? pstPayload : mnfPayload,
+      timestamp: new Date().toISOString(),
+    };
+    providerMetadata = { ...providerMetadata, ...pricingSnapshot };
 
     const txRecord = await db.finGatewayTransaction.create({
       data: {
@@ -918,7 +1019,11 @@ export class PaymentGatewayService {
           platformFee: platformFeeRecovered,
           netSchoolAmount,
           paidAt: new Date(),
-          rawWebhookPayload: params.rawPayload,
+          rawWebhookPayload: {
+            ...((gatewayTx.rawWebhookPayload as any) || {}),
+            webhookEvent: params.rawPayload,
+            settledAt: new Date().toISOString(),
+          },
         },
       });
 

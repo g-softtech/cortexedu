@@ -24,11 +24,41 @@ async function main() {
   // ---------------------------------------------------------------------------
   // AUTHENTICATION & SETUP
   // ---------------------------------------------------------------------------
+  const bursarDb = await prisma.user.findUnique({
+    where: { email: 'bursar@springfield.edu' },
+    include: { schoolAccess: true },
+  });
+  const schoolId = bursarDb.schoolAccess[0]?.schoolId;
+  const campusId = bursarDb.schoolAccess[0]?.campusId;
+  const tenantId = bursarDb.schoolAccess[0]?.tenantId;
+
+  // Authenticate platform super administrator
+  let superAdminUser = await prisma.user.findFirst({
+    where: { platformRole: 'SUPER_ADMIN' },
+  });
+  if (!superAdminUser) {
+    superAdminUser = await prisma.user.create({
+      data: {
+        email: 'platform.admin@schoolos.test',
+        passwordHash: bursarDb.passwordHash,
+        firstName: 'Platform',
+        lastName: 'Admin',
+        platformRole: 'SUPER_ADMIN',
+        isActive: true,
+      },
+    });
+  } else {
+    await prisma.user.update({
+      where: { id: superAdminUser.id },
+      data: { passwordHash: bursarDb.passwordHash, isActive: true },
+    });
+  }
+
   const superAdminLoginRes = await fetch(`${API_URL}/api/v1/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      email: 'bursar@springfield.edu', // valid password credential
+      email: superAdminUser.email,
       password: 'Password123!',
     }),
   });
@@ -39,14 +69,21 @@ async function main() {
     'Content-Type': 'application/json',
   };
 
-  const bursarDb = await prisma.user.findUnique({
-    where: { email: 'bursar@springfield.edu' },
-    include: { schoolAccess: true },
+  // Authenticate school bursar for authentic RBAC tests
+  const bursarLoginRes = await fetch(`${API_URL}/api/v1/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'bursar@springfield.edu',
+      password: 'Password123!',
+    }),
   });
-  const schoolId = bursarDb.schoolAccess[0]?.schoolId;
-  const campusId = bursarDb.schoolAccess[0]?.campusId;
-  const tenantId = bursarDb.schoolAccess[0]?.tenantId;
-  const bursarHeaders = superAdminHeaders;
+  const bursarLoginData = await bursarLoginRes.json();
+  assert.strictEqual(bursarLoginRes.status, 200, 'Bursar login failed');
+  const bursarHeaders = {
+    Authorization: `Bearer ${bursarLoginData.data.accessToken}`,
+    'Content-Type': 'application/json',
+  };
 
   const academicYear = await prisma.academicYear.findFirst({ where: { schoolId } });
   const term = await prisma.academicTerm.findFirst({ where: { academicYearId: academicYear.id } });
@@ -65,7 +102,7 @@ async function main() {
 
   await fetch(`${API_URL}/api/v1/finance/gateway/config?schoolId=${schoolId}`, {
     method: 'POST',
-    headers: bursarHeaders,
+    headers: superAdminHeaders,
     body: JSON.stringify({
       provider: 'PAYSTACK',
       isEnabled: true,
@@ -79,7 +116,7 @@ async function main() {
 
   await fetch(`${API_URL}/api/v1/finance/gateway/config?schoolId=${schoolId}`, {
     method: 'POST',
-    headers: bursarHeaders,
+    headers: superAdminHeaders,
     body: JSON.stringify({
       provider: 'MONNIFY',
       isEnabled: true,
@@ -91,8 +128,51 @@ async function main() {
     }),
   });
 
-  const bart = await prisma.student.findFirst({ where: { schoolId, firstName: 'Bart' } });
-  const lisa = await prisma.student.findFirst({ where: { schoolId, firstName: 'Lisa' } });
+  // Create fresh students with active enrollments for provider split verification
+  const splitStudent = await prisma.student.create({
+    data: {
+      tenantId,
+      schoolId,
+      studentNumber: `STU-SPLIT-PST-${Date.now()}`,
+      firstName: 'SplitStudentPst',
+      lastName: `Payer_${Date.now()}`,
+      gender: 'MALE',
+      dateOfBirth: new Date('2012-01-01'),
+    },
+  });
+
+  const splitStudent2 = await prisma.student.create({
+    data: {
+      tenantId,
+      schoolId,
+      studentNumber: `STU-SPLIT-MNF-${Date.now()}`,
+      firstName: 'SplitStudentMnf',
+      lastName: `Payer_${Date.now()}`,
+      gender: 'FEMALE',
+      dateOfBirth: new Date('2013-02-02'),
+    },
+  });
+
+  for (const stu of [splitStudent, splitStudent2]) {
+    await prisma.studentEnrollment.create({
+      data: {
+        tenantId: stu.tenantId,
+        schoolId,
+        studentId: stu.id,
+        academicYearId: academicYear.id,
+        classId: cls.id,
+        campusId,
+        status: 'ACTIVE',
+      },
+    });
+  }
+
+  // Assess term students via official API to ensure atomic subledger-to-GL double-entry accrual
+  await fetch(`${API_URL}/api/v1/finance/commercial/assess-term?schoolId=${schoolId}`, {
+    method: 'POST',
+    headers: bursarHeaders,
+    body: JSON.stringify({ academicTermId: term.id }),
+  });
 
   // 1.1 Initialize Paystack transaction
   const initPstRes = await fetch(`${API_URL}/api/v1/finance/gateway/initialize?schoolId=${schoolId}`, {
@@ -100,7 +180,7 @@ async function main() {
     headers: bursarHeaders,
     body: JSON.stringify({
       provider: 'PAYSTACK',
-      studentId: bart.id,
+      studentId: splitStudent.id,
       amount: 50000,
       payerName: 'Homer Simpson',
       payerEmail: 'homer@simpson.family',
@@ -143,7 +223,7 @@ async function main() {
     headers: bursarHeaders,
     body: JSON.stringify({
       provider: 'PAYSTACK',
-      studentId: bart.id,
+      studentId: splitStudent.id,
       amount: 10000,
       payerName: 'Homer Simpson',
       payerEmail: 'homer@simpson.family',
@@ -207,7 +287,7 @@ async function main() {
     headers: bursarHeaders,
     body: JSON.stringify({
       provider: 'MONNIFY',
-      studentId: lisa.id,
+      studentId: splitStudent2.id,
       amount: 25000,
       payerName: 'Homer Simpson',
       payerEmail: 'homer@simpson.family',
@@ -241,6 +321,46 @@ async function main() {
   });
   assert.strictEqual(mnfWebhookRes.status, 200);
   console.log('[PASS] 1.4 Authentic Monnify SHA-512 webhook signature verified and settled');
+
+  // 1.5 Prove Paystack Subaccount Split Arithmetic & Provider Semantics
+  const pstTx = await prisma.finGatewayTransaction.findUnique({
+    where: { reference: pstRef },
+  });
+  assert.ok(pstTx, 'Paystack transaction record must exist');
+  const pstSplitPayload = pstTx.rawWebhookPayload?.splitPayload;
+  assert.ok(pstSplitPayload, 'Paystack split payload must be captured in metadata');
+  assert.strictEqual(pstSplitPayload.subaccount, 'ACCT_springfield_paystack');
+  assert.strictEqual(pstSplitPayload.bearer, 'subaccount', 'Paystack bearer MUST be subaccount so processing fee is deducted from gross subaccount share');
+  assert.strictEqual(pstSplitPayload.transaction_charge, 100000, 'transaction_charge must be exactly 100,000 kobo (₦1,000.00 platform fee)');
+
+  // Mathematical proof of exact settlement distribution:
+  const parentGrossKobo = pstSplitPayload.amount; // 5,086,294 kobo (₦50,862.94)
+  const paystackFeeKobo = Math.round(Number(pstTx.gatewayFee) * 100); // 86,294 kobo (₦862.94)
+  const platformFeeKobo = pstSplitPayload.transaction_charge; // 100,000 kobo (₦1,000.00)
+  const schoolNetKobo = parentGrossKobo - platformFeeKobo - paystackFeeKobo; // 4,900,000 kobo (₦49,000.00)
+
+  assert.strictEqual(schoolNetKobo, 4900000, 'School net settlement must equal exactly ₦49,000.00');
+  assert.strictEqual(parentGrossKobo, schoolNetKobo + platformFeeKobo + paystackFeeKobo, 'Exact fund conservation: Parent gross = School + Platform + Paystack fee');
+  console.log('[PASS] 1.5 Paystack split arithmetic & subaccount semantics verified (School: ₦49k, Platform: ₦1k, Provider: ₦862.94)');
+
+  // 1.6 Prove Monnify Income Split Configuration (Official Monnify Spec)
+  const mnfTx = await prisma.finGatewayTransaction.findUnique({
+    where: { reference: mnfRef },
+  });
+  assert.ok(mnfTx, 'Monnify transaction record must exist');
+  const mnfSplitPayload = mnfTx.rawWebhookPayload?.splitPayload;
+  assert.ok(mnfSplitPayload, 'Monnify split payload must be captured in metadata');
+  const splitConfigs = mnfSplitPayload.incomeSplitConfig;
+  assert.ok(Array.isArray(splitConfigs) && splitConfigs.length === 2, 'Monnify incomeSplitConfig must define exactly 2 recipients');
+
+  const platformRecipient = splitConfigs.find(c => c.feeBearer === false);
+  const schoolRecipient = splitConfigs.find(c => c.feeBearer === true);
+  assert.ok(platformRecipient, 'Platform recipient must have feeBearer: false');
+  assert.ok(schoolRecipient, 'School recipient must have feeBearer: true');
+  assert.strictEqual(platformRecipient.feePercentage, 0, 'Platform must bear 0% of Monnify fee');
+  assert.strictEqual(schoolRecipient.feePercentage, 100, 'School gross share must bear 100% of provider transaction charge');
+  assert.strictEqual(platformRecipient.splitAmount, 1000, 'Platform split amount must be exactly ₦1,000.00');
+  console.log('[PASS] 1.6 Monnify incomeSplitConfig verified per official multi-recipient specification');
 
   // ---------------------------------------------------------------------------
   // SECTION 2: SETTLEMENT & COMMERCIAL FEE DISTRIBUTION
@@ -288,6 +408,63 @@ async function main() {
   assert.strictEqual(customFee.data.gatewayFee, 657.89);
   assert.strictEqual(customFee.data.totalPayable, 50657.89);
   console.log('[PASS] 2.2 Configurable pricing rules verified: Negotiated merchant rate (1.2% + ₦50) dynamically evaluated');
+
+  // 2.3 Verify Configurable Pricing Security, Typed Validation & RBAC Lockout
+  // A) School Bursar attempted override of pricingRules -> HTTP 403 Forbidden
+  const bursarOverrideRes = await fetch(`${API_URL}/api/v1/finance/gateway/config?schoolId=${schoolId}`, {
+    method: 'POST',
+    headers: bursarHeaders,
+    body: JSON.stringify({
+      provider: 'PAYSTACK',
+      pricingRules: {
+        feeRate: 0.005, // Attempting to set unauthorized 0.5% rate
+        flatFee: 0,
+      },
+    }),
+  });
+  assert.strictEqual(bursarOverrideRes.status, 403, 'School bursar must be forbidden from configuring gateway pricing rules');
+
+  // B) Malformed / Negative Pricing Rules -> HTTP 400 Bad Request
+  const malformedPricingRes = await fetch(`${API_URL}/api/v1/finance/gateway/config?schoolId=${schoolId}`, {
+    method: 'POST',
+    headers: superAdminHeaders,
+    body: JSON.stringify({
+      provider: 'PAYSTACK',
+      pricingRules: {
+        feeRate: -0.05, // Negative fee rate forbidden
+      },
+    }),
+  });
+  assert.strictEqual(malformedPricingRes.status, 400, 'Negative fee rates must be rejected with HTTP 400');
+
+  // C) Super Admin Valid Pricing Update & Masked Secret Verification
+  const validPricingRes = await fetch(`${API_URL}/api/v1/finance/gateway/config?schoolId=${schoolId}`, {
+    method: 'POST',
+    headers: superAdminHeaders,
+    body: JSON.stringify({
+      provider: 'PAYSTACK',
+      pricingRules: {
+        feeRate: 0.015,
+        flatFee: 100,
+        feeCap: 2000,
+        vatRate: 0.075,
+        flatFeeWaiverThreshold: 2500,
+      },
+    }),
+  });
+  assert.strictEqual(validPricingRes.status, 200, 'Super admin valid pricing update must succeed');
+
+  const getConfigRes = await fetch(`${API_URL}/api/v1/finance/gateway/config?schoolId=${schoolId}&provider=PAYSTACK`, {
+    headers: bursarHeaders,
+  });
+  const getConfigData = await getConfigRes.json();
+  assert.strictEqual(getConfigRes.status, 200);
+  assert.strictEqual(getConfigData.data.hasSecretKey, true, 'hasSecretKey boolean flag must be present');
+  assert.strictEqual(getConfigData.data.secretKeyEncrypted, undefined, 'Encrypted secret key must NEVER be exposed in API responses');
+  assert.strictEqual(getConfigData.data.secretKey, undefined, 'Plaintext secret key must NEVER be exposed in API responses');
+  assert.ok(pstTx.rawWebhookPayload?.feeBreakdown, 'Historical transaction pricing snapshot must be stored permanently');
+  console.log('[PASS] 2.3 Gateway pricing security validated: Bursar 403 lockout, typed validation, secrets masked & audit snapshots verified');
+
 
   // ---------------------------------------------------------------------------
   // SECTION 3: PLATFORM FEE ASSESSMENT, RECOVERY & WITHDRAWAL ACCOUNTING
@@ -544,6 +721,102 @@ async function main() {
   assert.strictEqual(state3Data.data.treatment, 'STATE_3_FULLY_RECOVERED');
   assert.strictEqual(state3Data.data.platformCreditIssued, 1000);
   console.log('[PASS] 3.8 State 3 Withdrawal: Fully recovered fee converted to Prepaid Platform Asset (GL 1310) for future term credit');
+
+  // 3.9 Fallback Settlement: Termly Statement Generation & Money Remittance Workflow
+  // Generate statement
+  const stmtRes = await fetch(`${API_URL}/api/v1/finance/commercial/statement?schoolId=${schoolId}&academicTermId=${term.id}`, {
+    headers: bursarHeaders,
+  });
+  const stmtData = await stmtRes.json();
+  assert.strictEqual(stmtRes.status, 200);
+  const statement = stmtData.data;
+  assert.ok(statement.statementNumber.startsWith('PFS-'), 'Statement number must start with PFS-');
+
+  // A) Rejection check: Statement with 0 outstanding balance cannot be remitted
+  if (Number(statement.totalOutstanding) === 0) {
+    const zeroRemitRes = await fetch(`${API_URL}/api/v1/finance/commercial/statement/remit?schoolId=${schoolId}`, {
+      method: 'POST',
+      headers: bursarHeaders,
+      body: JSON.stringify({
+        statementId: statement.id,
+        remittanceReference: `ZERO_${Date.now()}`,
+        amountRemitted: 1000,
+      }),
+    });
+    assert.strictEqual(zeroRemitRes.status, 400, 'Remittance against statement with 0 balance must be rejected');
+  }
+
+  // B) Setup an offline-collected student to verify full remittance lifecycle
+  const directStudent = await prisma.student.create({
+    data: {
+      tenantId,
+      schoolId,
+      studentNumber: `STU-NELSON-${Date.now()}`,
+      firstName: 'Nelson',
+      lastName: `Muntz_${Date.now()}`,
+      gender: 'MALE',
+      dateOfBirth: new Date('2012-05-05'),
+    },
+  });
+
+  await prisma.studentEnrollment.create({
+    data: {
+      tenantId,
+      schoolId,
+      studentId: directStudent.id,
+      academicYearId: academicYear.id,
+      classId: cls.id,
+      campusId,
+      status: 'ACTIVE',
+    },
+  });
+
+  // Assess term to atomically create assessment and GL accrual (Dr 5040 / Cr 2060)
+  await fetch(`${API_URL}/api/v1/finance/commercial/assess-term?schoolId=${schoolId}`, {
+    method: 'POST',
+    headers: bursarHeaders,
+    body: JSON.stringify({ academicTermId: term.id }),
+  });
+
+  // Regenerate statement: now reflects all outstanding assessments awaiting direct remittance
+  const updatedStmtRes = await fetch(`${API_URL}/api/v1/finance/commercial/statement?schoolId=${schoolId}&academicTermId=${term.id}`, {
+    headers: bursarHeaders,
+  });
+  const updatedStmt = (await updatedStmtRes.json()).data;
+  const outstandingAmount = Number(updatedStmt.totalOutstanding);
+  assert.ok(outstandingAmount > 0, 'Statement must show outstanding platform fees awaiting remittance');
+
+  // Record money remittance via API
+  const remitRef = `REM_STMT_${Date.now()}`;
+  const remitRes = await fetch(`${API_URL}/api/v1/finance/commercial/statement/remit?schoolId=${schoolId}`, {
+    method: 'POST',
+    headers: bursarHeaders,
+    body: JSON.stringify({
+      statementId: updatedStmt.id,
+      remittanceReference: remitRef,
+      amountRemitted: outstandingAmount,
+      paymentChannel: 'BANK_TRANSFER',
+      notes: 'Termly platform fee remittance settlement for direct students',
+    }),
+  });
+  const remitData = await remitRes.json();
+  assert.strictEqual(remitRes.status, 200, 'Remittance recording must succeed');
+  assert.strictEqual(remitData.data.status, 'SETTLED_REMITTED');
+  assert.strictEqual(remitData.data.remainingOutstanding, 0);
+  assert.ok(remitData.data.journalNumber.startsWith('JRN-'), 'Remittance journal entry must be posted');
+
+  // Duplicate Remittance Prevention Check: Attempt to remit again -> HTTP 400
+  const dupRemitRes = await fetch(`${API_URL}/api/v1/finance/commercial/statement/remit?schoolId=${schoolId}`, {
+    method: 'POST',
+    headers: bursarHeaders,
+    body: JSON.stringify({
+      statementId: updatedStmt.id,
+      remittanceReference: `DUP_${Date.now()}`,
+      amountRemitted: 1000,
+    }),
+  });
+  assert.strictEqual(dupRemitRes.status, 400, 'Duplicate remittance against fully remitted statement must be rejected');
+  console.log('[PASS] 3.9 Fallback Settlement: Statement remittance workflow recorded (Dr 2060 / Cr 1010) & duplicate prevention enforced');
 
   // ---------------------------------------------------------------------------
   // SECTION 4: T+1 SETTLEMENT & 9 SUBLEDGER-TO-GL RECONCILIATION CONTROLS

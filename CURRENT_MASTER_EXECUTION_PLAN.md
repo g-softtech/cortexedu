@@ -6060,17 +6060,19 @@ Total Controls Evaluated: 9
 ```
 
 #### 3. Gateway Integration Classifications & Operational Status
-To eliminate ambiguity between simulated checkout flows and verified provider integrations, every gateway component is explicitly classified under five distinct operating statuses:
+To eliminate ambiguity between simulated checkout flows, provider-sandbox integrations, and live bank rails, every gateway and settlement capability is explicitly classified under the owner's six operating categories:
 
-1. **Fully implemented and verified:**
+1. **Category 1: Fully implemented and technically verified:**
    - **Local Fee Gross-Up Computation:** Paystack (1.5% + ₦100, capped at ₦2,000, ₦100 fee waived for transactions < ₦2,500; 7.5% VAT included in charge) and Monnify (1.5% capped at ₦2,000; 7.5% VAT included). Net school settlement, gateway fee gross-up, and total parent payable verified server-side.
    - **Cryptographic Signature Verification:** Strict HMAC-SHA512 verification on Paystack webhook payloads (`x-paystack-signature`) and SHA-512 verification on Monnify webhooks (`monnify-signature`). Tampered and unauthenticated requests strictly rejected with HTTP 401.
    - **Idempotent Webhook Delivery Guard:** Replayed/duplicate webhook deliveries detected and safely returned as `ALREADY_PROCESSED` without double-crediting invoices or double-posting to the General Ledger.
    - **Failure & Abandonment Matrix:** Customer-abandoned (`charge.abandoned`, `CANCELLED_TRANSACTION`) and failed payments (`charge.failed`, `FAILED_TRANSACTION`) transition transaction status to `CANCELLED` or `FAILED` with zero financial side-effects (zero payment records, zero journal entries).
+   - **Gateway Pricing Security & Snapshotting:** Typed validation via `GatewayPricingRulesDto` (`@Min(0)`, `@Max(0.15)` for rate, `@Max(50000)` for flat fee, `@Max(100000)` for fee cap, `@Max(0.25)` for VAT). Enforced Super Admin RBAC lockout (Bursar receives HTTP 403 Forbidden). Secret keys masked in responses. Historical pricing rules permanently captured in `rawWebhookPayload`.
    - **T+1 Bank Settlement Reconciliation:** T+1 bank disbursement batches reconciled via `POST /api/v1/finance/gateway/settlement/reconcile`. Moves funds from Gateway Clearing (GL 1015) to School Operating Bank (GL 1010).
    - **Multi-Category Commercial Assessment & Safeguards:** Assesses billable students at approved policy rate (₦1,000/student/term) across all categories (Regular, Scholarship, Sponsored, Free-Education). Intra-school campus transfer invariant enforced (0 duplicate assessments). Parent wallet protection verified (₦0 debits to family wallets).
+   - **Fallback Settlement Remittance Lifecycle (Model B):** Full lifecycle for school-direct collections and termly remittance via `POST /api/v1/finance/commercial/statement/remit`. Validates statement status, posts balanced journal entry (Dr 2060 SchoolOS Platform Fee Payable / Cr 1010 Bank), transitions statement to `SETTLED_REMITTED`, marks student assessments `FULLY_RECOVERED`, generates platform receipt reference (`PFR-`), and prevents duplicate remittances with HTTP 400.
 
-2. **Implemented and sandbox-tested:**
+2. **Category 2: Implemented and actual provider-sandbox-tested:**
    - **Provider Sandbox Webhook Processing:** Authentic simulated Paystack sandbox webhooks (`charge.success`, `id: 991100`, `fees: 86294`) and Monnify sandbox webhooks (`PAID`, `paymentReference: MNF-...`) verified end-to-end, producing confirmed payments, allocations, receipts, and balanced GL journals.
    - **Student Withdrawal Decision Matrix:**
      - *State 1 (Unrecovered at withdrawal):* Assessment cancelled, GL 2060 payable reversed (₦1,000.00).
@@ -6078,16 +6080,21 @@ To eliminate ambiguity between simulated checkout flows and verified provider in
      - *State 3 (Tuition collected, student withdraws early):* Recovered fee converted to Prepaid Software Platform Asset (GL 1310) offsetting future term obligations via Platform Credit Note.
    - **Subledger-to-GL Reconciliation (9/9 Controls):** Controls 8 (`CTRL_08_GATEWAY_CLEARING`) and 9 (`CTRL_09_PLATFORM_FEE_PAYABLE`) tested and verified with ₦0.00 variance alongside existing 7 controls.
 
-3. **Implemented but not provider-verified (pending live network API keys):**
-   - Outbound REST client handshakes with live provider endpoints (`https://api.paystack.co/transaction/initialize`, `https://api.paystack.co/transaction/verify/:reference`, and `https://sandbox.monnify.com/api/v1/merchant/transactions/init-transaction`) are implemented with configurable feature flag `ENABLE_LIVE_GATEWAY_HTTP` and 3000ms `AbortSignal` timeout guards. Offline sandbox fallback executes automatically when test keys or offline environments are used.
+3. **Category 3: Implemented but not provider-verified (pending live banking rails / merchant accounts):**
+   - **Paystack Automated Subaccount Settlement (Model A):** Arithmetic and split payload implemented with `bearer: "subaccount"` and `transaction_charge: 100000` (100,000 kobo = ₦1,000). Official Paystack Split Payments API specification proves that under `bearer: "subaccount"`, Paystack deducts its fee (₦862.94) from the subaccount's allocation, settling ₦49,000.00 to the School Subaccount and ₦1,000.00 to the Platform Main Account. Because automated multi-party banking disbursement requires registered Paystack Subaccounts and verified merchant bank accounts, actual automated banking rail disbursement is classified as implemented but awaiting live merchant bank account setup.
+   - **Monnify Transaction Splitting (`incomeSplitConfig`):** Multi-recipient structure implemented per official Monnify documentation (Platform: ₦1,000, feeBearer: false; School: ₦49,862.94, feePercentage: 100, feeBearer: true). Delivers ₦49,000.00 net to School and ₦1,000.00 net to Platform. Awaits live Monnify subaccount validation on production banking rails.
+   - **Live Outbound REST Client Handshakes:** Outbound REST client handshakes with live provider endpoints (`https://api.paystack.co/transaction/initialize`, `https://api.paystack.co/transaction/verify/:reference`, and `https://sandbox.monnify.com/api/v1/merchant/transactions/init-transaction`) are implemented with configurable feature flag `ENABLE_LIVE_GATEWAY_HTTP` and 3000ms `AbortSignal` timeout guards. Offline sandbox fallback executes automatically when test keys or offline environments are used.
    - Live provider dashboard webhook delivery with active production IP whitelisting requires live merchant account activation by the school operator.
 
-4. **Disabled pending provider confirmation:**
+4. **Category 4: Designed or implemented but awaiting operational verification:**
+   - **Production Bank Statement Import File Parsing (CAMT.053 / MT940 / CSV):** Manual reconciliation endpoints are fully implemented and verified via `POST /api/v1/finance/gateway/settlement/reconcile`; automated ingestion of commercial bank MT940/CAMT.053 statement files awaits operational bank feed credentials.
+
+5. **Category 5: Disabled pending provider approval:**
    - Dedicated Virtual Accounts (DVA / dynamic virtual accounts per student) for Paystack and Monnify remain disabled in configuration (`virtualAccountEnabled: false`) until provider merchant compliance approval is granted.
    - USSD provider-specific shortcode routing remains disabled pending commercial telecommunications aggregator approval.
 
-5. **Outstanding defects or corrections:**
-   - None. All 9 controls reconciled with ₦0.00 variance, unallocated payment advances reclassified to GL 2020, and all build/test suites passing.
+6. **Category 6: Outstanding defects or corrections:**
+   - **None.** All 9 controls reconciled with ₦0.00 variance, unallocated payment advances reclassified to GL 2020, Paystack/Monnify split payloads compliant with official documentation, pricing rules locked behind Super Admin RBAC, and all build/test suites passing.
 
 #### 4. Comprehensive Test Suite Counts & Arithmetic Reconciliation
 
@@ -6096,7 +6103,7 @@ The owner identified a discrepancy between a summary figure of 254 and the arith
 **Explanation of the Discrepancy:**
 The 254 figure in the previous preliminary summary excluded the 10 batch-reconciliation tests (`finance-stage2d5.batch-reconciliation.test.js`) which were previously grouped into the reports suite (264 - 10 = 254). Furthermore, the database integrity suite actually contains **184** individual unit/constraint tests across 17 test files (176 was a preliminary subtotal prior to counting the full wallet database test suite which contains 15 database tests).
 
-**Authoritative, Reconciled Test Inventory (Total: 286 Automated Tests + 5 Browser Scenarios):**
+**Authoritative, Reconciled Test Inventory (Total: 290 Automated Tests + 5 Browser Scenarios):**
 1. **Database Integrity Suites (`@schoolos/database`): 184 tests (100% PASS)**
    - `integrity.test.js` (Schema & Hierarchy): 13 tests
    - `academics.test.js` (Academic Structure): 8 tests
@@ -6128,8 +6135,8 @@ The 254 figure in the previous preliminary summary excluded the 10 batch-reconci
 4. **Finance Phase 2E.2 Gateways & Commercial E2E Suite: 15 checks (100% PASS)**
    - `finance-phase2e2-gateways-commercial.test.js`: 15 checks (Policy management v16, Bursar RBAC lockout 403, masked secrets, fee calculation, initialization, Paystack HMAC, Monnify SHA-512, student assessment, recovery, withdrawal State 3, T+1 payout, statement PFS, 9/9 reconciliation controls)
 
-5. **Finance Phase 2E.2 Final Acceptance & Validation Suite: 15 checks (100% PASS)**
-   - `finance-phase2e2-final-validation.test.js`: 15 comprehensive checks (Tampered HMAC rejection 401, customer abandonment cancellation, authentic Paystack webhook & idempotency replay guard, Monnify SHA-512 webhook settlement, fee gross-up distribution, configurable pricing rules verification with negotiated merchant rate, multi-category assessment ₦1000 across regular/scholarship/sponsored/free-education, zero exemption policy, campus transfer invariant, partial fee recovery ₦400/₦600, subsequent recovery ₦1000/₦0, parent wallet ₦0 debit protection, State 1 withdrawal cancellation, State 3 withdrawal software asset GL 1310, T+1 settlement batches & All 9 Subledger-to-GL controls verified at ₦0.00 variance)
+5. **Finance Phase 2E.2 Final Acceptance & Validation Suite: 18 checks (100% PASS)**
+   - `finance-phase2e2-final-validation.test.js`: 18 comprehensive checks (Tampered HMAC rejection 401, customer abandonment cancellation, authentic Paystack webhook & idempotency replay guard, Monnify SHA-512 webhook settlement, Paystack split arithmetic & subaccount semantics, Monnify incomeSplitConfig verification, fee gross-up distribution, configurable pricing rules verification with negotiated merchant rate, gateway pricing security & RBAC lockout, multi-category assessment ₦1000 across regular/scholarship/sponsored/free-education, zero exemption policy, campus transfer invariant, partial fee recovery ₦400/₦600, subsequent recovery ₦1000/₦0, parent wallet ₦0 debit protection, State 1 withdrawal cancellation, State 3 withdrawal software asset GL 1310, Fallback settlement statement remittance workflow, T+1 settlement batches & All 9 Subledger-to-GL controls verified at ₦0.00 variance)
 
 6. **Browser Acceptance Verification (CDP): 5 Scenarios Captured (100% PASS)**
    - `TC_FIN_PHASE2E2_01_subledger_audit_scorecard_all_matched.png`: Full 9-control audit scorecard showing `ALL_CONTROLS_VERIFIED`

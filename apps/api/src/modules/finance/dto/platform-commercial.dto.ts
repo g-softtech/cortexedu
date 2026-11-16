@@ -71,3 +71,27 @@ export class StudentWithdrawalAdjustmentDto {
   reason!: string;
 }
 
+export class RemitPlatformStatementDto {
+  @IsString()
+  @IsNotEmpty()
+  statementId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  remittanceReference!: string;
+
+  @IsString()
+  @IsOptional()
+  paymentChannel?: string;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  @IsOptional()
+  amountRemitted?: number;
+
+  @IsString()
+  @IsOptional()
+  notes?: string;
+}
+
+

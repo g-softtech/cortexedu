@@ -15,6 +15,7 @@ import {
   UpdatePlatformCommercialPolicyDto,
   AssessTermStudentsDto,
   StudentWithdrawalAdjustmentDto,
+  RemitPlatformStatementDto,
 } from "../dto/platform-commercial.dto.js";
 
 @Controller("api/v1/finance/commercial")
@@ -87,6 +88,22 @@ export class FinanceCommercialController {
       req.user.sub,
       effectiveSchoolId,
       academicTermId
+    );
+    return { success: true, data };
+  }
+
+  @Post("statement/remit")
+  @HttpCode(HttpStatus.OK)
+  async remitTermlyStatement(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: RemitPlatformStatementDto
+  ) {
+    const effectiveSchoolId = schoolId || req.user.schoolId;
+    const data = await this.commercialService.recordPlatformFeeRemittance(
+      req.user.sub,
+      effectiveSchoolId,
+      dto
     );
     return { success: true, data };
   }

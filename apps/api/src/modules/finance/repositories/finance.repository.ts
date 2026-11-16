@@ -20,18 +20,24 @@ export interface StandardAccountDef {
 
 export const STANDARD_CHART_OF_ACCOUNTS: StandardAccountDef[] = [
   { code: "1010", name: "School Operating Bank Account", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Liquid funds deposited in verified school bank accounts." },
+  { code: "1015", name: "Payment Gateway Clearing / In-Transit", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Liquid funds collected via online gateways awaiting bank payout." },
   { code: "1020", name: "Cash-in-Hand / Cashier Till", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Physical cash collected at the bursary cashier desk." },
   { code: "1200", name: "Accounts Receivable (Student Debtors)", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Outstanding fees legally owed by enrolled students/guardians." },
-  { code: "2010", name: "Stored-Value Wallet Liability", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Customer funds held in trust by the school awaiting allocation or refund." },
+  { code: "1310", name: "Prepaid Software & Platform Expense", category: FinAccountCategory.ASSET, normalBalance: FinNormalBalance.DEBIT, description: "Prepaid software and platform expenses for multi-term licensing." },
+  { code: "2010", name: "Stored-Value Wallet Liability (Legacy)", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Customer funds held in trust by the school awaiting allocation or refund (Legacy mapping)." },
   { code: "2020", name: "Unapplied Payments Clearing", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Overpayments or unallocated receipts held temporarily before disposition." },
   { code: "2030", name: "Deferred Revenue (Unearned Term Fees)", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Fees billed in advance before the educational service period is delivered." },
   { code: "2040", name: "Refund Payable / Pending Disbursal", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Approved refunds queued for bank transfer or cash disbursement." },
+  { code: "2050", name: "Family Wallet Stored-Value Liability", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Customer funds held in trust in family wallets awaiting invoice allocation or withdrawal." },
+  { code: "2060", name: "SchoolOS Platform Fee Payable", category: FinAccountCategory.LIABILITY, normalBalance: FinNormalBalance.CREDIT, description: "Accrued software platform fee obligation owed to SchoolOS." },
   { code: "3010", name: "Opening Balance Equity", category: FinAccountCategory.EQUITY, normalBalance: FinNormalBalance.CREDIT, description: "Clearing account for controlled opening balance entry during migration." },
   { code: "4010", name: "Earned Tuition Fee Revenue", category: FinAccountCategory.REVENUE, normalBalance: FinNormalBalance.CREDIT, description: "Recognized educational revenue earned across the academic term." },
   { code: "4020", name: "Earned Levies & Facility Revenue", category: FinAccountCategory.REVENUE, normalBalance: FinNormalBalance.CREDIT, description: "Recognized revenue for development levies, sports, and laboratories." },
   { code: "4090", name: "Earned Point-of-Sale / Direct Revenue", category: FinAccountCategory.REVENUE, normalBalance: FinNormalBalance.CREDIT, description: "Immediate sales revenue (uniforms, textbooks delivered at purchase)." },
   { code: "5010", name: "Approved Scholarships & Concessions", category: FinAccountCategory.EXPENSE, normalBalance: FinNormalBalance.DEBIT, description: "Authorized fee reductions, staff rebates, and merit scholarships." },
   { code: "5020", name: "Bad Debt & Write-Off Expense", category: FinAccountCategory.EXPENSE, normalBalance: FinNormalBalance.DEBIT, description: "Uncollectable student arrears formally written off by administration." },
+  { code: "5030", name: "Payment Gateway & Processing Expense", category: FinAccountCategory.EXPENSE, normalBalance: FinNormalBalance.DEBIT, description: "Online gateway transaction fees and merchant processing charges." },
+  { code: "5040", name: "Platform & Software License Expense", category: FinAccountCategory.EXPENSE, normalBalance: FinNormalBalance.DEBIT, description: "School operational expense for SchoolOS platform licensing (₦1,000 per student per term)." },
 ];
 
 @Injectable()

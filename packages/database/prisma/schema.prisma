@@ -356,6 +356,30 @@ enum FinCashierShiftStatus {
   RECONCILED
 }
 
+enum FinGatewayProvider {
+  PAYSTACK
+  MONNIFY
+}
+
+enum FinGatewayTransactionStatus {
+  INITIALIZED
+  PENDING
+  SUCCESS
+  FAILED
+  CANCELLED
+  REVERSED
+  REFUNDED
+}
+
+enum FinPlatformFeeStatus {
+  ASSESSED
+  PARTIALLY_RECOVERED
+  FULLY_RECOVERED
+  INVOICED_DIRECT
+  CREDITED
+  CANCELLED
+}
+
 // -------------------------------------------------------------
 // IDENTITY & ACCOUNTS
 // -------------------------------------------------------------
@@ -385,6 +409,9 @@ model User {
   createdWallets     FinFamilyWallet[]      @relation("WalletCreatedBy")
   initiatedWalletTxs FinWalletTransaction[] @relation("WalletTxInitiatedBy")
   verifiedWalletTxs  FinWalletTransaction[] @relation("WalletTxVerifiedBy")
+  commercialPoliciesCreated FinPlatformCommercialPolicy[] @relation("CommercialPolicyCreatedBy")
+  commercialPolicyAudits    FinPlatformCommercialPolicyAudit[] @relation("CommercialPolicyAuditAdmin")
+  platformStatementsGenerated FinPlatformFeeStatement[] @relation("PlatformStatementGeneratedBy")
 
   @@index([email])
   @@index([platformRole])
@@ -466,6 +493,10 @@ model Tenant {
   finFamilyWallets          FinFamilyWallet[]
   finWalletTransactions     FinWalletTransaction[]
   finCashierShifts          FinCashierShift[]
+  finGatewayConfigs         FinGatewayConfig[]
+  finGatewayTransactions    FinGatewayTransaction[]
+  finPlatformFeeAssessments FinPlatformFeeAssessment[]
+  finPlatformFeeStatements  FinPlatformFeeStatement[]
 
   @@index([slug])
   @@index([status])
@@ -538,6 +569,10 @@ model School {
   finFamilyWallets          FinFamilyWallet[]
   finWalletTransactions     FinWalletTransaction[]
   finCashierShifts          FinCashierShift[]
+  finGatewayConfigs         FinGatewayConfig[]
+  finGatewayTransactions    FinGatewayTransaction[]
+  finPlatformFeeAssessments FinPlatformFeeAssessment[]
+  finPlatformFeeStatements  FinPlatformFeeStatement[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -574,6 +609,7 @@ model Campus {
   finRefunds             FinRefund[]
   finCreditNotes         FinCreditNote[]
   finCashierShifts       FinCashierShift[]
+  finGatewayTransactions FinGatewayTransaction[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -814,9 +850,11 @@ model AcademicTerm {
   reportCardComments   StudentReportCardComment[]
   attendanceRegisters  AttendanceRegister[]
   attendanceReportCardSnapshots AttendanceReportCardSnapshot[]
-  finFeeStructures     FinFeeStructure[]
-  finBillingRuns       FinBillingRun[]
-  finInvoices          FinInvoice[]
+  finFeeStructures          FinFeeStructure[]
+  finBillingRuns            FinBillingRun[]
+  finInvoices               FinInvoice[]
+  platformFeeAssessments    FinPlatformFeeAssessment[]
+  platformFeeStatements     FinPlatformFeeStatement[]
 
   @@unique([academicYearId, code])
   @@unique([tenantId, schoolId, id])
@@ -928,10 +966,12 @@ model Student {
   reportCardComments StudentReportCardComment[]
   attendanceRecords  AttendanceRecord[]
   attendanceReportCardSnapshots AttendanceReportCardSnapshot[]
-  invoices           FinInvoice[]
-  finPayments        FinPayment[]
-  finCreditNotes     FinCreditNote[]
-  walletTransactions FinWalletTransaction[]
+  invoices               FinInvoice[]
+  finPayments            FinPayment[]
+  finCreditNotes         FinCreditNote[]
+  walletTransactions     FinWalletTransaction[]
+  gatewayTransactions    FinGatewayTransaction[]
+  platformFeeAssessments FinPlatformFeeAssessment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -2433,10 +2473,12 @@ model FinInvoice {
   replacementOf     FinInvoice[]         @relation("InvoiceReplacements")
   items             FinInvoiceItem[]
   auditLogs         FinInvoiceAuditLog[]
-  allocations       FinPaymentAllocation[]
-  refunds           FinRefund[]
-  creditNotes       FinCreditNote[]
-  walletTransactions FinWalletTransaction[]
+  allocations               FinPaymentAllocation[]
+  refunds                   FinRefund[]
+  creditNotes               FinCreditNote[]
+  walletTransactions        FinWalletTransaction[]
+  gatewayTransactions       FinGatewayTransaction[]
+  platformFeeDirectInvoices FinPlatformFeeAssessment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, invoiceNumber])
@@ -2546,10 +2588,12 @@ model FinPayment {
   depositedAccount FinAccount             @relation("DepositedPayments", fields: [tenantId, schoolId, depositedAccountId], references: [tenantId, schoolId, id], onDelete: Restrict)
   journalEntry     FinJournalEntry?       @relation("PaymentJournalEntry", fields: [tenantId, schoolId, journalEntryId], references: [tenantId, schoolId, id], onDelete: SetNull)
   cashierShift     FinCashierShift?       @relation(fields: [tenantId, schoolId, cashierShiftId], references: [tenantId, schoolId, id], onDelete: SetNull)
-  allocations        FinPaymentAllocation[]
-  receipts           FinPaymentReceipt[]
-  refunds            FinRefund[]
-  walletTransactions FinWalletTransaction[]
+  allocations            FinPaymentAllocation[]
+  receipts               FinPaymentReceipt[]
+  refunds                FinRefund[]
+  walletTransactions     FinWalletTransaction[]
+  gatewayTransactions    FinGatewayTransaction[]
+  platformFeeAssessments FinPlatformFeeAssessment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, paymentNumber])
@@ -2818,4 +2862,192 @@ model FinWalletTransaction {
   @@index([studentId])
   @@index([createdAt])
   @@map("fin_wallet_transactions")
+}
+
+// -------------------------------------------------------------
+// FINANCE: PAYMENT GATEWAYS & COMMERCE (Phase 2E.2)
+// -------------------------------------------------------------
+
+model FinGatewayConfig {
+  id                    String             @id @default(uuid())
+  tenantId              String
+  schoolId              String
+  provider              FinGatewayProvider
+  isEnabled             Boolean            @default(false)
+  isTestMode            Boolean            @default(true)
+  publicKey             String?
+  secretKeyEncrypted    String?
+  webhookSecret         String?
+  subaccountCode        String?
+  feeBearer             String             @default("CUSTOMER") // "CUSTOMER", "MERCHANT", "SUBACCOUNT"
+  splitType             String?            @default("SINGLE_SUBACCOUNT")
+  virtualAccountEnabled Boolean            @default(false)
+  metadata              Json?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, provider])
+  @@index([tenantId, schoolId])
+  @@map("fin_gateway_configs")
+}
+
+model FinGatewayTransaction {
+  id                String                      @id @default(uuid())
+  tenantId          String
+  schoolId          String
+  campusId          String?
+  provider          FinGatewayProvider
+  reference         String                      @unique // Internal reference e.g. "PST-2026-000001"
+  externalReference String?                     // Provider reference e.g. "ps_ref_..."
+  paymentId         String?
+  invoiceId         String?
+  studentId         String?
+  payerName         String
+  payerEmail        String?
+  payerPhone        String?
+  amount            Decimal                     @db.Decimal(12, 2) // Gross amount paid in NGN
+  invoiceAmount     Decimal                     @db.Decimal(12, 2) // Invoice portion settled
+  gatewayFee        Decimal                     @default(0) @db.Decimal(12, 2) // Gateway charge (borne by parent)
+  platformFee       Decimal                     @default(0) @db.Decimal(12, 2) // Platform fee withheld (borne by school)
+  netSchoolAmount   Decimal                     @db.Decimal(12, 2) // Net school payout
+  currency          String                      @default("NGN")
+  status            FinGatewayTransactionStatus @default(INITIALIZED)
+  checkoutUrl       String?
+  paidAt            DateTime?
+  settledAt         DateTime?
+  settlementBatchId String?
+  rawWebhookPayload Json?
+  metadata          Json?
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school  School      @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus  Campus?     @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  payment FinPayment? @relation(fields: [tenantId, schoolId, paymentId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  invoice FinInvoice? @relation(fields: [tenantId, schoolId, invoiceId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  student Student?    @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId, schoolId])
+  @@index([reference])
+  @@index([externalReference])
+  @@index([status])
+  @@index([paymentId])
+  @@index([invoiceId])
+  @@index([studentId])
+  @@index([createdAt])
+  @@map("fin_gateway_transactions")
+}
+
+model FinPlatformCommercialPolicy {
+  id                 String    @id @default(uuid())
+  policyVersion      Int       @unique
+  feePerStudent      Decimal   @default(1000.00) @db.Decimal(12, 2)
+  currency           String    @default("NGN")
+  billingFrequency   String    @default("TERMLY") // TERMLY, ANNUAL, MONTHLY
+  feePayer           String    @default("SCHOOL") // SCHOOL
+  recoveryMethod     String    @default("TUITION_COLLECTION_FIRST") // TUITION_COLLECTION_FIRST, DIRECT_INVOICE_FALLBACK
+  staffFee           Decimal   @default(0.00) @db.Decimal(12, 2)
+  billableCategories String[]  @default(["REGULAR", "SCHOLARSHIP", "SPONSORED", "FREE_EDUCATION"])
+  effectiveFrom      DateTime  @default(now())
+  effectiveTo        DateTime?
+  isActive           Boolean   @default(true)
+  changeReason       String?
+  createdById        String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  createdBy User                               @relation("CommercialPolicyCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  audits    FinPlatformCommercialPolicyAudit[]
+
+  @@map("fin_platform_commercial_policies")
+}
+
+model FinPlatformCommercialPolicyAudit {
+  id             String   @id @default(uuid())
+  policyId       String
+  adminId        String
+  previousValues Json
+  newValues      Json
+  changeReason   String
+  createdAt      DateTime @default(now())
+
+  policy FinPlatformCommercialPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  admin  User                        @relation("CommercialPolicyAuditAdmin", fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([policyId])
+  @@index([adminId])
+  @@map("fin_platform_commercial_policy_audits")
+}
+
+model FinPlatformFeeAssessment {
+  id                     String               @id @default(uuid())
+  tenantId               String
+  schoolId               String
+  academicTermId         String
+  studentId              String
+  policyVersion          Int
+  assessedAmount         Decimal              @db.Decimal(12, 2)
+  recoveredAmount        Decimal              @default(0) @db.Decimal(12, 2)
+  outstandingAmount      Decimal              @db.Decimal(12, 2)
+  status                 FinPlatformFeeStatus @default(ASSESSED)
+  studentCategory        String               @default("REGULAR")
+  firstPaymentId         String?
+  directInvoiceId        String?
+  creditAdjustmentAmount Decimal              @default(0) @db.Decimal(12, 2)
+  assessedAt             DateTime             @default(now())
+  recoveredAt            DateTime?
+  notes                  String?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school        School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicTerm  AcademicTerm @relation(fields: [tenantId, schoolId, academicTermId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  student       Student      @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  firstPayment  FinPayment?  @relation(fields: [tenantId, schoolId, firstPaymentId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  directInvoice FinInvoice?  @relation(fields: [tenantId, schoolId, directInvoiceId], references: [tenantId, schoolId, id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, academicTermId, studentId], name: "uq_student_platform_fee_term")
+  @@index([tenantId, schoolId])
+  @@index([academicTermId])
+  @@index([studentId])
+  @@index([status])
+  @@map("fin_platform_fee_assessments")
+}
+
+model FinPlatformFeeStatement {
+  id                   String   @id @default(uuid())
+  statementNumber      String   @unique // e.g. "PFS-2026-000001"
+  tenantId             String
+  schoolId             String
+  academicTermId       String
+  policyVersion        Int
+  billableStudentCount Int
+  ratePerStudent       Decimal  @db.Decimal(12, 2)
+  totalAssessed        Decimal  @db.Decimal(12, 2)
+  totalRecovered       Decimal  @db.Decimal(12, 2)
+  totalDirectInvoiced  Decimal  @default(0) @db.Decimal(12, 2)
+  totalOutstanding     Decimal  @db.Decimal(12, 2)
+  totalCredits         Decimal  @default(0) @db.Decimal(12, 2)
+  reconciliationStatus String   @default("RECONCILED")
+  generatedAt          DateTime @default(now())
+  generatedById        String
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School       @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicTerm AcademicTerm @relation(fields: [tenantId, schoolId, academicTermId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  generatedBy  User         @relation("PlatformStatementGeneratedBy", fields: [generatedById], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([schoolId, academicTermId])
+  @@index([tenantId, schoolId])
+  @@index([academicTermId])
+  @@map("fin_platform_fee_statements")
 }

@@ -11,6 +11,8 @@ import { FinanceCreditNoteController } from "./controllers/finance-credit-note.c
 import { FinanceReconciliationReportController } from "./controllers/finance-reconciliation-report.controller.js";
 import { FinanceWalletController } from "./controllers/finance-wallet.controller.js";
 import { FinanceCashierShiftController } from "./controllers/finance-cashier-shift.controller.js";
+import { FinanceGatewayController } from "./controllers/finance-gateway.controller.js";
+import { FinanceCommercialController } from "./controllers/finance-commercial.controller.js";
 import { FinanceRepository } from "./repositories/finance.repository.js";
 import { BillingRunsRepository } from "./repositories/billing-runs.repository.js";
 import { InvoicesRepository } from "./repositories/invoices.repository.js";
@@ -31,6 +33,8 @@ import { CreditNotesService } from "./services/credit-notes.service.js";
 import { ReconciliationReportsService } from "./services/reconciliation-reports.service.js";
 import { WalletsService } from "./services/wallets.service.js";
 import { CashierShiftsService } from "./services/cashier-shifts.service.js";
+import { PaymentGatewayService } from "./services/payment-gateway.service.js";
+import { PlatformCommercialService } from "./services/platform-commercial.service.js";
 
 @Module({
   imports: [IdentityModule],
@@ -46,6 +50,8 @@ import { CashierShiftsService } from "./services/cashier-shifts.service.js";
     FinanceReconciliationReportController,
     FinanceWalletController,
     FinanceCashierShiftController,
+    FinanceGatewayController,
+    FinanceCommercialController,
   ],
   providers: [
     FinanceRepository,
@@ -68,6 +74,8 @@ import { CashierShiftsService } from "./services/cashier-shifts.service.js";
     ReconciliationReportsService,
     WalletsService,
     CashierShiftsService,
+    PaymentGatewayService,
+    PlatformCommercialService,
   ],
   exports: [
     FinanceRepository,
@@ -90,6 +98,8 @@ import { CashierShiftsService } from "./services/cashier-shifts.service.js";
     ReconciliationReportsService,
     WalletsService,
     CashierShiftsService,
+    PaymentGatewayService,
+    PlatformCommercialService,
   ],
 })
 export class FinanceModule {}

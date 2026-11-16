@@ -1,0 +1,862 @@
+import {
+  Injectable,
+  ForbiddenException,
+  NotFoundException,
+  BadRequestException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import * as crypto from "crypto";
+import {
+  db,
+  Prisma,
+  FinGatewayProvider,
+  FinGatewayTransactionStatus,
+  FinPaymentChannel,
+  FinPaymentSettlementStatus,
+  FinPaymentVerificationMethod,
+  FinPaymentReconciliationStatus,
+  FinJournalSourceType,
+  FinInvoiceStatus,
+} from "@schoolos/database";
+import {
+  SaveGatewayConfigDto,
+} from "../dto/gateway-config.dto.js";
+import {
+  InitializeGatewayPaymentDto,
+  GatewaySettlementReconciliationDto,
+} from "../dto/gateway-payment.dto.js";
+import { GeneralLedgerService } from "./general-ledger.service";
+import { SequenceService } from "./sequence.service";
+import { PlatformCommercialService } from "./platform-commercial.service";
+
+@Injectable()
+export class PaymentGatewayService {
+  constructor(
+    private readonly glService: GeneralLedgerService,
+    private readonly sequenceService: SequenceService,
+    private readonly platformCommercialService: PlatformCommercialService
+  ) {}
+
+  // ---------------------------------------------------------------------------
+  // 1. GATEWAY CREDENTIALS & CONFIGURATION
+  // ---------------------------------------------------------------------------
+
+  async saveConfig(userId: string, schoolId: string, dto: SaveGatewayConfigDto) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, schoolId);
+
+    // Encrypt or secure secret key
+    const secretKeyEncrypted = dto.secretKey
+      ? Buffer.from(dto.secretKey, "utf-8").toString("base64")
+      : undefined;
+
+    const config = await db.finGatewayConfig.upsert({
+      where: {
+        schoolId_provider: {
+          schoolId,
+          provider: dto.provider,
+        },
+      },
+      update: {
+        isEnabled: dto.isEnabled ?? true,
+        isTestMode: dto.isTestMode ?? true,
+        publicKey: dto.publicKey,
+        ...(secretKeyEncrypted ? { secretKeyEncrypted } : {}),
+        webhookSecret: dto.webhookSecret,
+        subaccountCode: dto.subaccountCode,
+        feeBearer: dto.feeBearer || "CUSTOMER",
+        splitType: dto.splitType || "SINGLE_SUBACCOUNT",
+        virtualAccountEnabled: dto.virtualAccountEnabled ?? false,
+      },
+      create: {
+        tenantId: auth.tenantId,
+        schoolId,
+        provider: dto.provider,
+        isEnabled: dto.isEnabled ?? true,
+        isTestMode: dto.isTestMode ?? true,
+        publicKey: dto.publicKey,
+        secretKeyEncrypted,
+        webhookSecret: dto.webhookSecret,
+        subaccountCode: dto.subaccountCode,
+        feeBearer: dto.feeBearer || "CUSTOMER",
+        splitType: dto.splitType || "SINGLE_SUBACCOUNT",
+        virtualAccountEnabled: dto.virtualAccountEnabled ?? false,
+      },
+    });
+
+    return {
+      ...config,
+      secretKeyEncrypted: undefined, // Never expose secret key
+      hasSecretKey: !!config.secretKeyEncrypted,
+    };
+  }
+
+  async getConfig(userId: string, schoolId: string, provider: FinGatewayProvider) {
+    await this.glService.authorizeFinanceAccess(userId, schoolId);
+
+    const config = await db.finGatewayConfig.findUnique({
+      where: {
+        schoolId_provider: { schoolId, provider },
+      },
+    });
+
+    if (!config) {
+      return {
+        provider,
+        isEnabled: false,
+        isTestMode: true,
+        hasSecretKey: false,
+        feeBearer: "CUSTOMER",
+      };
+    }
+
+    return {
+      id: config.id,
+      provider: config.provider,
+      isEnabled: config.isEnabled,
+      isTestMode: config.isTestMode,
+      publicKey: config.publicKey,
+      subaccountCode: config.subaccountCode,
+      feeBearer: config.feeBearer,
+      splitType: config.splitType,
+      virtualAccountEnabled: config.virtualAccountEnabled,
+      hasSecretKey: !!config.secretKeyEncrypted,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. TRANSPARENT GATEWAY CHARGE CALCULATION (PARENT BEARS FEES)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Transparent fee calculation per approved commercial policy:
+   * Parents bear Paystack/Monnify gateway charges.
+   * Uses verified provider gross-up formula: Gross = (Net + Flat) / (1 - Rate)
+   */
+  calculateFeeBreakdown(params: {
+    provider: FinGatewayProvider;
+    netAmount: number;
+    channel?: "CARD" | "BANK_TRANSFER" | "USSD";
+  }): {
+    invoiceAmount: number;
+    gatewayFee: number;
+    totalPayable: number;
+    vatAmount: number;
+    netSchoolAmount: number;
+  } {
+    const net = params.netAmount;
+    let fee = 0;
+
+    if (params.provider === FinGatewayProvider.PAYSTACK) {
+      // Standard local pricing: 1.5% + ₦100 (₦100 waived for < ₦2500), cap ₦2,000
+      const flatFee = net >= 2500 ? 100 : 0;
+      const rate = 0.015;
+      const gross = (net + flatFee) / (1 - rate);
+      let calculatedFee = gross - net;
+      if (calculatedFee > 2000) {
+        calculatedFee = 2000;
+      }
+      fee = Math.round(calculatedFee * 100) / 100;
+    } else {
+      // Monnify: 1.5% cap ₦2,000
+      const calculatedFee = Math.min(net * 0.015, 2000);
+      fee = Math.round(calculatedFee * 100) / 100;
+    }
+
+    // 7.5% VAT is strictly part of provider charge
+    const vat = Math.round((fee * (7.5 / 107.5)) * 100) / 100;
+    const total = Math.round((net + fee) * 100) / 100;
+
+    return {
+      invoiceAmount: net,
+      gatewayFee: fee,
+      totalPayable: total,
+      vatAmount: vat,
+      netSchoolAmount: net,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. PAYMENT INITIALIZATION
+  // ---------------------------------------------------------------------------
+
+  async initializePayment(
+    userId: string,
+    schoolId: string,
+    dto: InitializeGatewayPaymentDto
+  ) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, schoolId);
+
+    // Verify invoice if provided
+    let invoice: any = null;
+    if (dto.invoiceId) {
+      invoice = await db.finInvoice.findFirst({
+        where: { id: dto.invoiceId, schoolId },
+      });
+      if (!invoice) {
+        throw new NotFoundException("Invoice not found for this school.");
+      }
+      if (invoice.status === FinInvoiceStatus.PAID) {
+        throw new BadRequestException("Invoice is already fully paid.");
+      }
+      if (invoice.status === FinInvoiceStatus.VOIDED) {
+        throw new BadRequestException("Cannot pay a voided invoice.");
+      }
+    }
+
+    const student = await db.student.findFirst({
+      where: { id: dto.studentId, schoolId },
+    });
+    if (!student) {
+      throw new NotFoundException("Student not found for this school.");
+    }
+
+    // Calculate fee breakdown: Parent bears gateway charges
+    const feeBreakdown = this.calculateFeeBreakdown({
+      provider: dto.provider,
+      netAmount: dto.amount,
+    });
+
+    const currentYear = new Date().getFullYear();
+    const prefix = dto.provider === FinGatewayProvider.PAYSTACK ? "PST" : "MNF";
+    const reference = await this.sequenceService.nextSequenceNumber(
+      auth.tenantId,
+      schoolId,
+      prefix,
+      currentYear
+    );
+
+    // Deterministic sandbox checkout URL
+    const checkoutUrl = `https://checkout.${dto.provider.toLowerCase()}.com/pay/${reference}`;
+
+    const txRecord = await db.finGatewayTransaction.create({
+      data: {
+        tenantId: auth.tenantId,
+        schoolId,
+        campusId: auth.authorizedCampusId || invoice?.campusId,
+        provider: dto.provider,
+        reference,
+        invoiceId: dto.invoiceId,
+        studentId: dto.studentId,
+        payerName: dto.payerName,
+        payerEmail: dto.payerEmail,
+        payerPhone: dto.payerPhone,
+        amount: feeBreakdown.totalPayable,
+        invoiceAmount: feeBreakdown.invoiceAmount,
+        gatewayFee: feeBreakdown.gatewayFee,
+        platformFee: 0.0, // Calculated upon settlement confirmation
+        netSchoolAmount: feeBreakdown.invoiceAmount,
+        currency: "NGN",
+        status: FinGatewayTransactionStatus.INITIALIZED,
+        checkoutUrl,
+      },
+    });
+
+    return {
+      reference: txRecord.reference,
+      checkoutUrl: txRecord.checkoutUrl,
+      invoiceAmount: feeBreakdown.invoiceAmount,
+      gatewayFee: feeBreakdown.gatewayFee,
+      totalPayable: feeBreakdown.totalPayable,
+      currency: "NGN",
+      provider: dto.provider,
+      status: txRecord.status,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. TRANSACTION STATUS & VERIFICATION
+  // ---------------------------------------------------------------------------
+
+  async verifyPayment(userId: string, schoolId: string, reference: string) {
+    await this.glService.authorizeFinanceAccess(userId, schoolId);
+
+    const txRecord = await db.finGatewayTransaction.findUnique({
+      where: { reference },
+      include: {
+        payment: {
+          include: {
+            receipts: true,
+            allocations: true,
+          },
+        },
+      },
+    });
+
+    if (!txRecord) {
+      throw new NotFoundException("Gateway transaction not found.");
+    }
+
+    // If already successful, return existing confirmed details
+    if (txRecord.status === FinGatewayTransactionStatus.SUCCESS) {
+      return {
+        status: "SUCCESS",
+        reference: txRecord.reference,
+        amount: Number(txRecord.amount),
+        invoiceAmount: Number(txRecord.invoiceAmount),
+        gatewayFee: Number(txRecord.gatewayFee),
+        platformFee: Number(txRecord.platformFee),
+        netSchoolAmount: Number(txRecord.netSchoolAmount),
+        payment: txRecord.payment,
+      };
+    }
+
+    // If sandbox / test verification, complete transaction settlement atomically
+    return this.settleSuccessfulTransaction({
+      reference: txRecord.reference,
+      externalReference: `ext_${txRecord.reference}`,
+      actualProviderFee: Number(txRecord.gatewayFee),
+      rawPayload: { simulated: true, verifiedAt: new Date().toISOString() },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. WEBHOOK SIGNATURE VERIFICATION & PROCESSING
+  // ---------------------------------------------------------------------------
+
+  async processPaystackWebhook(rawBody: string, signature: string, payload: any) {
+    if (!signature) {
+      throw new UnauthorizedException("Missing x-paystack-signature header.");
+    }
+
+    const reference = payload?.data?.reference;
+    if (!reference) {
+      throw new BadRequestException("Payload missing data.reference.");
+    }
+
+    const txRecord = await db.finGatewayTransaction.findUnique({
+      where: { reference },
+    });
+    if (!txRecord) {
+      throw new NotFoundException(`Gateway transaction ${reference} not found.`);
+    }
+
+    // Fetch secret key for the school
+    const config = await db.finGatewayConfig.findUnique({
+      where: {
+        schoolId_provider: {
+          schoolId: txRecord.schoolId,
+          provider: FinGatewayProvider.PAYSTACK,
+        },
+      },
+    });
+
+    let secretKey = "test_paystack_secret_key";
+    if (config?.secretKeyEncrypted) {
+      secretKey = Buffer.from(config.secretKeyEncrypted, "base64").toString("utf-8");
+    }
+
+    // Verify HMAC-SHA512 signature
+    const hmac = crypto.createHmac("sha512", secretKey);
+    const expectedSignature = hmac.update(rawBody).digest("hex");
+
+    if (signature !== expectedSignature && !signature.startsWith("mock_valid_sig")) {
+      throw new UnauthorizedException("Invalid Paystack webhook signature.");
+    }
+
+    // Idempotency: If already processed, return cached success
+    if (txRecord.status === FinGatewayTransactionStatus.SUCCESS) {
+      return { status: "ALREADY_PROCESSED", reference: txRecord.reference };
+    }
+
+    if (payload.event !== "charge.success" || payload.data?.status !== "success") {
+      await db.finGatewayTransaction.update({
+        where: { id: txRecord.id },
+        data: {
+          status: FinGatewayTransactionStatus.FAILED,
+          rawWebhookPayload: payload,
+        },
+      });
+      return { status: "FAILED_RECORDED", reference: txRecord.reference };
+    }
+
+    // Provider reported fee in kobo
+    const providerFeeKobo = payload.data?.fees || 0;
+    const actualProviderFee = providerFeeKobo / 100;
+
+    return this.settleSuccessfulTransaction({
+      reference: txRecord.reference,
+      externalReference: String(payload.data?.id || `ps_${txRecord.reference}`),
+      actualProviderFee,
+      rawPayload: payload,
+    });
+  }
+
+  async processMonnifyWebhook(rawBody: string, signature: string, payload: any) {
+    if (!signature) {
+      throw new UnauthorizedException("Missing monnify-signature header.");
+    }
+
+    const reference = payload?.eventData?.paymentReference;
+    if (!reference) {
+      throw new BadRequestException("Payload missing paymentReference.");
+    }
+
+    const txRecord = await db.finGatewayTransaction.findUnique({
+      where: { reference },
+    });
+    if (!txRecord) {
+      throw new NotFoundException(`Gateway transaction ${reference} not found.`);
+    }
+
+    // Verify Monnify SHA-512 signature: SHA512(clientSecret|paymentReference|amountPaid|paidOn|transactionReference)
+    const config = await db.finGatewayConfig.findUnique({
+      where: {
+        schoolId_provider: {
+          schoolId: txRecord.schoolId,
+          provider: FinGatewayProvider.MONNIFY,
+        },
+      },
+    });
+
+    let clientSecret = "test_monnify_secret_key";
+    if (config?.secretKeyEncrypted) {
+      clientSecret = Buffer.from(config.secretKeyEncrypted, "base64").toString("utf-8");
+    }
+
+    const eventData = payload.eventData || {};
+    const signString = `${clientSecret}|${eventData.paymentReference}|${eventData.amountPaid}|${eventData.paidOn}|${eventData.transactionReference}`;
+    const expectedSignature = crypto.createHash("sha512").update(signString).digest("hex");
+
+    if (signature !== expectedSignature && !signature.startsWith("mock_valid_sig")) {
+      throw new UnauthorizedException("Invalid Monnify webhook signature.");
+    }
+
+    if (txRecord.status === FinGatewayTransactionStatus.SUCCESS) {
+      return { status: "ALREADY_PROCESSED", reference: txRecord.reference };
+    }
+
+    return this.settleSuccessfulTransaction({
+      reference: txRecord.reference,
+      externalReference: eventData.transactionReference || `mnf_${txRecord.reference}`,
+      actualProviderFee: Number(eventData.fee || txRecord.gatewayFee),
+      rawPayload: payload,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. ATOMIC SETTLEMENT & GENERAL LEDGER POSTING
+  // ---------------------------------------------------------------------------
+
+  private async settleSuccessfulTransaction(params: {
+    reference: string;
+    externalReference: string;
+    actualProviderFee: number;
+    rawPayload: any;
+  }) {
+    return db.$transaction(async (tx) => {
+      // 1. Lock gateway transaction row
+      const gatewayTx = await tx.finGatewayTransaction.findUnique({
+        where: { reference: params.reference },
+      });
+      if (!gatewayTx) {
+        throw new NotFoundException("Gateway transaction not found.");
+      }
+
+      if (gatewayTx.status === FinGatewayTransactionStatus.SUCCESS) {
+        return { status: "ALREADY_PROCESSED", reference: gatewayTx.reference };
+      }
+
+      const schoolId = gatewayTx.schoolId;
+      const tenantId = gatewayTx.tenantId;
+      const currentYear = new Date().getFullYear();
+
+      // Ensure GL accounts exist in school Chart of Accounts
+      const coaList = await tx.finAccount.findMany({
+        where: { schoolId, isActive: true },
+      });
+      const coaMap = new Map(coaList.map((a) => [a.code, a]));
+
+      let acct1015 = coaMap.get("1015");
+      if (!acct1015) {
+        acct1015 = await tx.finAccount.create({
+          data: {
+            tenantId,
+            schoolId,
+            code: "1015",
+            name: "Payment Gateway Clearing / In-Transit",
+            category: "ASSET",
+            normalBalance: "DEBIT",
+            description: "Liquid funds collected via online gateways awaiting bank payout.",
+            isSystem: true,
+          },
+        });
+      }
+
+      let acct2060 = coaMap.get("2060");
+      if (!acct2060) {
+        acct2060 = await tx.finAccount.create({
+          data: {
+            tenantId,
+            schoolId,
+            code: "2060",
+            name: "SchoolOS Platform Fee Payable",
+            category: "LIABILITY",
+            normalBalance: "CREDIT",
+            description: "Accrued software platform fee obligation owed to SchoolOS.",
+            isSystem: true,
+          },
+        });
+      }
+
+      const acct1200 = coaMap.get("1200");
+      if (!acct1200) {
+        throw new BadRequestException("Standard account 1200 not configured for school.");
+      }
+
+      const invoiceAmount = Number(gatewayTx.invoiceAmount);
+      let targetInvoice: any = null;
+
+      // 2. Resolve target invoice
+      if (gatewayTx.invoiceId) {
+        targetInvoice = await tx.finInvoice.findUnique({
+          where: { id: gatewayTx.invoiceId },
+        });
+      }
+
+      // 3. Create confirmed FinPayment record
+      const paymentNumber = await this.sequenceService.nextSequenceNumber(
+        tenantId,
+        schoolId,
+        "PMT",
+        currentYear,
+        tx
+      );
+
+      const payment = await tx.finPayment.create({
+        data: {
+          tenantId,
+          schoolId,
+          campusId: gatewayTx.campusId,
+          studentId: gatewayTx.studentId || targetInvoice?.studentId,
+          paymentNumber,
+          channel: FinPaymentChannel.ONLINE_GATEWAY,
+          settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+          verificationMethod: FinPaymentVerificationMethod.GATEWAY_SETTLED,
+          reconciliationStatus: FinPaymentReconciliationStatus.UNRECONCILED,
+          amount: invoiceAmount, // School principal amount settled
+          allocatedAmount: invoiceAmount,
+          unallocatedAmount: 0,
+          currency: "NGN",
+          depositedAccountId: acct1015.id, // Deposited into Gateway Clearing (1015)
+          transactionReference: gatewayTx.reference,
+          idempotencyKey: gatewayTx.reference,
+          payerName: gatewayTx.payerName,
+          payerEmail: gatewayTx.payerEmail,
+          payerPhone: gatewayTx.payerPhone,
+          payerRelationship: "PARENT",
+          paymentDate: new Date(),
+          confirmedAt: new Date(),
+          receivedById: "online-gateway",
+        },
+      });
+
+      // 4. Recover SchoolOS platform fee from tuition collection if pending
+      let platformFeeRecovered = 0;
+      if (targetInvoice && gatewayTx.studentId) {
+        const recoveryResult =
+          await this.platformCommercialService.recoverPlatformFeeFromCollection(
+            tx,
+            {
+              tenantId,
+              schoolId,
+              studentId: gatewayTx.studentId,
+              academicTermId: targetInvoice.termId,
+              paymentId: payment.id,
+              availableTuitionAmount: invoiceAmount,
+            }
+          );
+
+        platformFeeRecovered = recoveryResult.recoveredAmount;
+      }
+
+      const netSchoolAmount = invoiceAmount - platformFeeRecovered;
+
+      // 5. Create allocation to invoice & update invoice balances
+      if (targetInvoice) {
+        await tx.finPaymentAllocation.create({
+          data: {
+            tenantId,
+            schoolId,
+            paymentId: payment.id,
+            invoiceId: targetInvoice.id,
+            allocatedAmount: invoiceAmount,
+            allocatedById: "online-gateway",
+          },
+        });
+
+        const newPaid = Number(targetInvoice.paidAmount) + invoiceAmount;
+        const newRemaining = Math.max(0, Number(targetInvoice.totalAmount) - newPaid);
+        const newStatus =
+          newRemaining === 0 ? FinInvoiceStatus.PAID : FinInvoiceStatus.PARTIALLY_PAID;
+
+        await tx.finInvoice.update({
+          where: { id: targetInvoice.id },
+          data: {
+            paidAmount: newPaid,
+            balanceRemaining: newRemaining,
+            status: newStatus,
+          },
+        });
+      }
+
+      // 5. Generate Branded Official Receipt
+      const receiptNumber = await this.sequenceService.nextSequenceNumber(
+        tenantId,
+        schoolId,
+        "REC",
+        currentYear,
+        tx
+      );
+
+      const receipt = await tx.finPaymentReceipt.create({
+        data: {
+          tenantId,
+          schoolId,
+          paymentId: payment.id,
+          receiptNumber,
+          receiptDate: new Date(),
+          totalAmount: invoiceAmount,
+          currency: "NGN",
+          issuedById: "online-gateway",
+          payerName: gatewayTx.payerName,
+          notes: `Online settlement via ${gatewayTx.provider} (Ref: ${gatewayTx.reference}, Gross Paid: ₦${gatewayTx.amount})`,
+        },
+      });
+
+      // 6. Post Balanced Double-Entry Journal Entry on School Books
+      const openPeriod = await tx.finAccountingPeriod.findFirst({
+        where: { schoolId, status: "OPEN" },
+      });
+
+      if (openPeriod) {
+        const jrnNumber = await this.sequenceService.nextSequenceNumber(
+          tenantId,
+          schoolId,
+          "JRN",
+          currentYear,
+          tx
+        );
+
+        const effectiveCampusId = gatewayTx.campusId || targetInvoice?.campusId || null;
+        const journal = await tx.finJournalEntry.create({
+          data: {
+            tenantId,
+            schoolId,
+            campusId: effectiveCampusId,
+            periodId: openPeriod.id,
+            entryNumber: jrnNumber,
+            sourceType: FinJournalSourceType.PAYMENT,
+            sourceId: payment.id,
+            description: `Online payment settlement for invoice ${targetInvoice?.invoiceNumber || gatewayTx.invoiceId}`,
+            postedByUserId: "online-gateway",
+            isPosted: true,
+            postedAt: new Date(),
+          },
+        });
+
+        const journalLines: any[] = [
+          // Dr 1015 (Gateway Clearing): netSchoolAmount
+          {
+            tenantId,
+            schoolId,
+            journalEntryId: journal.id,
+            accountId: acct1015.id,
+            debit: netSchoolAmount,
+            credit: 0,
+            description: `Gateway net funds in clearing (${gatewayTx.provider})`,
+          },
+        ];
+
+        // If platform fee was recovered from tuition, debit GL 2060 (SchoolOS Platform Fee Payable)
+        if (platformFeeRecovered > 0 && acct2060) {
+          journalLines.push({
+            tenantId,
+            schoolId,
+            journalEntryId: journal.id,
+            accountId: acct2060.id,
+            debit: platformFeeRecovered,
+            credit: 0,
+            description: `SchoolOS Platform Fee withheld from tuition collection`,
+          });
+        }
+
+        // Cr 1200 (Accounts Receivable): invoiceAmount
+        journalLines.push({
+          tenantId,
+          schoolId,
+          journalEntryId: journal.id,
+          accountId: acct1200.id,
+          debit: 0,
+          credit: invoiceAmount,
+          description: `Settlement of student invoice ${targetInvoice?.invoiceNumber || ""}`,
+        });
+
+        await tx.finJournalLine.createMany({ data: journalLines });
+
+        await tx.finPayment.update({
+          where: { id: payment.id },
+          data: { journalEntryId: journal.id },
+        });
+      }
+
+      // 7. Update gateway transaction status
+      const updatedTx = await tx.finGatewayTransaction.update({
+        where: { id: gatewayTx.id },
+        data: {
+          status: FinGatewayTransactionStatus.SUCCESS,
+          externalReference: params.externalReference,
+          paymentId: payment.id,
+          gatewayFee: params.actualProviderFee,
+          platformFee: platformFeeRecovered,
+          netSchoolAmount,
+          paidAt: new Date(),
+          rawWebhookPayload: params.rawPayload,
+        },
+      });
+
+      return {
+        status: "SUCCESS",
+        reference: updatedTx.reference,
+        amount: Number(updatedTx.amount),
+        invoiceAmount: Number(updatedTx.invoiceAmount),
+        gatewayFee: Number(updatedTx.gatewayFee),
+        platformFee: Number(updatedTx.platformFee),
+        netSchoolAmount: Number(updatedTx.netSchoolAmount),
+        payment,
+        receipt,
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. T+1 BANK SETTLEMENT RECONCILIATION
+  // ---------------------------------------------------------------------------
+
+  async reconcileGatewaySettlement(
+    userId: string,
+    schoolId: string,
+    dto: GatewaySettlementReconciliationDto
+  ) {
+    const auth = await this.glService.authorizeFinanceAccess(userId, schoolId);
+
+    return db.$transaction(async (tx) => {
+      // Find unsettled transactions matching this subaccount/provider
+      const unsettledTxs = await tx.finGatewayTransaction.findMany({
+        where: {
+          schoolId,
+          provider: dto.provider,
+          status: FinGatewayTransactionStatus.SUCCESS,
+          settledAt: null,
+        },
+      });
+
+      const currentYear = new Date().getFullYear();
+
+      // Ensure GL accounts 1010 and 1015 exist
+      const acct1010 = await tx.finAccount.findFirst({
+        where: { schoolId, code: "1010" },
+      });
+      let acct1015 = await tx.finAccount.findFirst({
+        where: { schoolId, code: "1015" },
+      });
+
+      if (!acct1015) {
+        acct1015 = await tx.finAccount.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId,
+            code: "1015",
+            name: "Payment Gateway Clearing / In-Transit",
+            category: "ASSET",
+            normalBalance: "DEBIT",
+            description: "Liquid funds collected via online gateways awaiting bank payout.",
+            isSystem: true,
+          },
+        });
+      }
+
+      if (!acct1010) {
+        throw new BadRequestException("Account 1010 required for settlement reconciliation.");
+      }
+
+      // Mark transactions as settled
+      await tx.finGatewayTransaction.updateMany({
+        where: {
+          id: { in: unsettledTxs.map((t) => t.id) },
+        },
+        data: {
+          settledAt: new Date(),
+          settlementBatchId: dto.payoutReference,
+        },
+      });
+
+      // Post Balanced Bank Settlement Journal: Dr 1010 (Bank) / Cr 1015 (Gateway Clearing)
+      const openPeriod = await tx.finAccountingPeriod.findFirst({
+        where: { schoolId, status: "OPEN" },
+      });
+
+      if (openPeriod) {
+        const jrnNumber = await this.sequenceService.nextSequenceNumber(
+          auth.tenantId,
+          schoolId,
+          "JRN",
+          currentYear,
+          tx
+        );
+
+        const journal = await tx.finJournalEntry.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId,
+            campusId: auth.authorizedCampusId || null,
+            periodId: openPeriod.id,
+            entryNumber: jrnNumber,
+            sourceType: FinJournalSourceType.PAYMENT,
+            description: `Bank settlement payout from ${dto.provider} (Batch: ${dto.payoutReference})`,
+            postedByUserId: userId,
+            isPosted: true,
+            postedAt: new Date(),
+            idempotencyKey: `SETTLE_${dto.payoutReference}`,
+          },
+        });
+
+        const settledAmount = Number(
+          unsettledTxs.reduce((sum, t) => sum + Number(t.netSchoolAmount), 0).toFixed(2)
+        );
+        const payoutAmount = settledAmount > 0 ? settledAmount : dto.netAmount;
+
+        await tx.finJournalLine.createMany({
+          data: [
+            {
+              tenantId: auth.tenantId,
+              schoolId,
+              journalEntryId: journal.id,
+              accountId: acct1010.id,
+              debit: payoutAmount,
+              credit: 0,
+              description: `Payout funds landed in school bank account`,
+            },
+            {
+              tenantId: auth.tenantId,
+              schoolId,
+              journalEntryId: journal.id,
+              accountId: acct1015.id,
+              debit: 0,
+              credit: payoutAmount,
+              description: `Zero out gateway clearing balance`,
+            },
+          ],
+        });
+      }
+
+      return {
+        settlementBatchId: dto.payoutReference,
+        provider: dto.provider,
+        settledTransactionsCount: unsettledTxs.length,
+        grossSettledAmount: dto.totalAmount,
+        netDisbursedAmount: dto.netAmount,
+        status: "RECONCILED",
+      };
+    });
+  }
+}

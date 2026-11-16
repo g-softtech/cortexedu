@@ -12,6 +12,8 @@ import {
   FinNormalBalance,
   FinFeeCategory,
   FinWalletTransactionType,
+  FinGatewayTransactionStatus,
+  FinPlatformFeeStatus,
 } from "@schoolos/database";
 import { GeneralLedgerService } from "./general-ledger.service.js";
 import { ReconciliationReportsRepository } from "../repositories/reconciliation-reports.repository.js";
@@ -586,6 +588,10 @@ export class ReconciliationReportsService {
     let glUnappliedCredit = 0;
     let glWalletDebit = 0;
     let glWalletCredit = 0;
+    let glGatewayDebit = 0;
+    let glGatewayCredit = 0;
+    let glPlatformFeeDebit = 0;
+    let glPlatformFeeCredit = 0;
     let grandDebit = 0;
     let grandCredit = 0;
 
@@ -604,6 +610,12 @@ export class ReconciliationReportsService {
       } else if (l.account.code === "2050") {
         glWalletDebit += d;
         glWalletCredit += c;
+      } else if (l.account.code === "1015") {
+        glGatewayDebit += d;
+        glGatewayCredit += c;
+      } else if (l.account.code === "2060") {
+        glPlatformFeeDebit += d;
+        glPlatformFeeCredit += c;
       }
     }
 
@@ -669,12 +681,17 @@ export class ReconciliationReportsService {
       }
     }
 
-    // 7. Audit Family Wallet Stored-Value Liability Sub-ledger (Wallets vs Account 2050)
-    // Wallets are an institutional school-level liability. When a campus filter is active,
-    // evaluate Account 2050 at the school level to preserve institutional parity without duplicating across campuses.
+    // 7. Audit Family Wallet, Gateway Clearing & Platform Fee Sub-ledgers (Wallets vs 2050, Gateways vs 1015, Platform Fee vs 2060)
+    // Wallets, payment gateway clearing and platform commercial fees are institutional school-level accounts.
+    // When a campus filter is active, evaluate Accounts 2050, 1015, and 2060 at the school level to preserve
+    // institutional parity without duplicating across campuses.
     if (campusId) {
       glWalletDebit = 0;
       glWalletCredit = 0;
+      glGatewayDebit = 0;
+      glGatewayCredit = 0;
+      glPlatformFeeDebit = 0;
+      glPlatformFeeCredit = 0;
       const schoolLines = await this.repo.findPostedJournalLines(
         auth.tenantId,
         auth.schoolId,
@@ -684,6 +701,12 @@ export class ReconciliationReportsService {
         if (l.account.code === "2050") {
           glWalletDebit += Number(l.debit);
           glWalletCredit += Number(l.credit);
+        } else if (l.account.code === "1015") {
+          glGatewayDebit += Number(l.debit);
+          glGatewayCredit += Number(l.credit);
+        } else if (l.account.code === "2060") {
+          glPlatformFeeDebit += Number(l.debit);
+          glPlatformFeeCredit += Number(l.credit);
         }
       }
     }
@@ -702,6 +725,37 @@ export class ReconciliationReportsService {
     const glWalletNet = Number((glWalletCredit - glWalletDebit).toFixed(2));
     const walletVariance = Number((subledgerWalletBalance - glWalletNet).toFixed(2));
 
+    // 8. Audit Gateway Clearing Subledger (Unsettled Gateway Transactions vs Account 1015)
+    const unsettledGatewayTxs = await db.finGatewayTransaction.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        status: FinGatewayTransactionStatus.SUCCESS,
+        settledAt: null,
+      },
+    });
+    const subledgerGatewayBalance = unsettledGatewayTxs.reduce(
+      (acc: number, t: any) => acc + Number(t.netSchoolAmount),
+      0
+    );
+    const glGatewayNet = Number((glGatewayDebit - glGatewayCredit).toFixed(2));
+    const gatewayVariance = Number((subledgerGatewayBalance - glGatewayNet).toFixed(2));
+
+    // 9. Audit SchoolOS Platform Fee Payable Subledger (Assessments vs Account 2060)
+    const pendingAssessments = await db.finPlatformFeeAssessment.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        status: { in: [FinPlatformFeeStatus.ASSESSED, FinPlatformFeeStatus.PARTIALLY_RECOVERED] },
+      },
+    });
+    const subledgerPlatformFeeBalance = pendingAssessments.reduce(
+      (acc: number, a: any) => acc + Number(a.outstandingAmount),
+      0
+    );
+    const glPlatformFeeNet = Number((glPlatformFeeCredit - glPlatformFeeDebit).toFixed(2));
+    const platformFeeVariance = Number((subledgerPlatformFeeBalance - glPlatformFeeNet).toFixed(2));
+
     const allControlsPassed =
       Math.abs(arVariance) < 0.01 &&
       Math.abs(unappliedVariance) < 0.01 &&
@@ -709,7 +763,9 @@ export class ReconciliationReportsService {
       isTrialBalanceBalanced &&
       invoiceItemViolations === 0 &&
       allocationSubrecordViolations === 0 &&
-      Math.abs(walletVariance) < 0.01;
+      Math.abs(walletVariance) < 0.01 &&
+      Math.abs(gatewayVariance) < 0.01 &&
+      Math.abs(platformFeeVariance) < 0.01;
 
     return {
       schoolId: auth.schoolId,
@@ -791,6 +847,30 @@ export class ReconciliationReportsService {
           variance: walletVariance,
           status: Math.abs(walletVariance) < 0.01 ? "MATCHED" : "DISCREPANCY_DETECTED",
           description: "Compares the sum of active family wallet balances to the net credit balance of GL Account 2050.",
+        },
+        {
+          id: "CTRL_08_GATEWAY_CLEARING",
+          title: "Payment Gateway Clearing In-Transit Control (Account 1015)",
+          subledgerMetric: "Total Unsettled Gateway Collections",
+          subledgerValue: Number(subledgerGatewayBalance.toFixed(2)),
+          glAccountCode: "1015",
+          glAccountName: "Payment Gateway Clearing / In-Transit",
+          glBalance: glGatewayNet,
+          variance: gatewayVariance,
+          status: Math.abs(gatewayVariance) < 0.01 ? "MATCHED" : "DISCREPANCY_DETECTED",
+          description: "Compares unsettled gateway collections awaiting bank payout to the net debit balance of GL Account 1015.",
+        },
+        {
+          id: "CTRL_09_PLATFORM_FEE_PAYABLE",
+          title: "SchoolOS Platform Fee Obligation Control (Account 2060)",
+          subledgerMetric: "Total Unrecovered Platform Fee Assessments",
+          subledgerValue: Number(subledgerPlatformFeeBalance.toFixed(2)),
+          glAccountCode: "2060",
+          glAccountName: "SchoolOS Platform Fee Payable",
+          glBalance: glPlatformFeeNet,
+          variance: platformFeeVariance,
+          status: Math.abs(platformFeeVariance) < 0.01 ? "MATCHED" : "DISCREPANCY_DETECTED",
+          description: "Compares unrecovered student platform fee assessments to the net credit balance of GL Account 2060.",
         },
       ],
     };

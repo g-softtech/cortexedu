@@ -589,64 +589,110 @@ export class FinanceNotificationsService {
   }
 
   /**
-   * Provider webhook delivery callback.
+   * Provider webhook delivery callback (WhatsApp & SendGrid / Email).
    * Updates state from SENT -> DELIVERED or FAILED.
    * Includes replay protection and guards against out-of-order regressions.
    */
   async handleDeliveryWebhook(
     provider: string,
-    messageId: string,
-    status: string,
-    payloadRaw?: string,
-    signature?: string
+    bodyOrMessageId: any,
+    payloadRawOrStatus?: string,
+    signatureOrPayloadRaw?: string,
+    sigOrTimestamp?: string,
+    optionalTimestamp?: string
   ) {
-    // Signature verification
+    let events: any[] = [];
+    let payloadRaw = '';
+    let signature = '';
+    let timestamp = '';
+
+    if (typeof bodyOrMessageId === 'string' && typeof payloadRawOrStatus === 'string' && !Array.isArray(bodyOrMessageId)) {
+      // Legacy signature: (provider, messageId, status, payloadRaw, signature)
+      const messageId = bodyOrMessageId;
+      const status = payloadRawOrStatus;
+      payloadRaw = signatureOrPayloadRaw || '';
+      signature = sigOrTimestamp || '';
+      events = [{ messageId, status }];
+    } else {
+      // Modern signature: (provider, body, payloadRaw, signature, timestamp)
+      const body = bodyOrMessageId;
+      payloadRaw = payloadRawOrStatus || '';
+      signature = signatureOrPayloadRaw || '';
+      timestamp = sigOrTimestamp || optionalTimestamp || '';
+      events = Array.isArray(body) ? body : [body];
+    }
+
+    // 1. Authenticate Provider Signature
     if (provider.toLowerCase().includes('whatsapp')) {
-      if (signature && !this.whatsAppAdapter.verifyWebhookSignature(payloadRaw || '', signature)) {
+      if (signature && !this.whatsAppAdapter.verifyWebhookSignature(payloadRaw, signature)) {
         throw new ForbiddenException('Invalid WhatsApp webhook signature');
       }
-    } else if (provider.toLowerCase().includes('email')) {
-      if (signature && !this.emailAdapter.verifyWebhookSignature(payloadRaw || '', signature)) {
-        throw new ForbiddenException('Invalid Email webhook signature');
+    } else if (provider.toLowerCase().includes('email') || provider.toLowerCase().includes('sendgrid')) {
+      if (signature && !this.emailAdapter.verifyWebhookSignature(payloadRaw, signature, undefined, timestamp)) {
+        throw new ForbiddenException('Invalid Email/SendGrid webhook signature');
       }
     }
 
-    const notification = await this.prisma.finNotification.findFirst({
-      where: { providerMessageId: messageId },
-    });
+    const processedResults = [];
 
-    if (!notification) {
-      this.logger.warn(`[FinanceNotifications] Webhook received for unknown messageId: ${messageId}`);
-      return { success: false, reason: 'Message not found' };
+    for (const ev of events) {
+      // Support SendGrid sg_message_id, Meta WAMID, or standard messageId / id
+      let rawMsgId = ev.sg_message_id || ev.messageId || ev.id || ev.entry?.[0]?.changes?.[0]?.value?.statuses?.[0]?.id;
+      if (!rawMsgId) continue;
+
+      const rawStatus = String(ev.event || ev.status || ev.entry?.[0]?.changes?.[0]?.value?.statuses?.[0]?.status || '').toUpperCase();
+      const isDelivered = rawStatus === 'DELIVERED';
+      const isFailed = rawStatus === 'FAILED' || rawStatus === 'UNDELIVERED' || rawStatus === 'BOUNCE' || rawStatus === 'DROPPED' || rawStatus === 'BLOCKED';
+
+      let notification = await this.prisma.finNotification.findFirst({
+        where: { providerMessageId: rawMsgId },
+      });
+
+      if (!notification && ev.sg_message_id) {
+        const sgBaseId = String(ev.sg_message_id).split('.')[0];
+        notification = await this.prisma.finNotification.findFirst({
+          where: { providerMessageId: sgBaseId },
+        });
+      }
+
+      if (!notification) {
+        this.logger.warn(`[FinanceNotifications] Webhook received for unknown messageId: ${rawMsgId}`);
+        processedResults.push({ messageId: rawMsgId, success: false, reason: 'Message not found' });
+        continue;
+      }
+
+      // Replay protection: already DELIVERED is terminal
+      if (notification.status === FinNotificationStatus.DELIVERED) {
+        this.logger.log(`[FinanceNotifications] Webhook replay ignored for already DELIVERED message: ${rawMsgId}`);
+        processedResults.push({ messageId: rawMsgId, success: true, duplicate: true, status: FinNotificationStatus.DELIVERED, notification });
+        continue;
+      }
+
+      // Out-of-order check: do not regress state if incoming is an older intermediate status like PROCESSED, SENT or QUEUED
+      if (!isDelivered && !isFailed) {
+        processedResults.push({ messageId: rawMsgId, success: true, status: notification.status, notification });
+        continue;
+      }
+
+      const updated = await this.prisma.finNotification.update({
+        where: { id: notification.id },
+        data: {
+          status: isDelivered ? FinNotificationStatus.DELIVERED : FinNotificationStatus.FAILED,
+          deliveredAt: isDelivered ? new Date() : notification.deliveredAt,
+          failedAt: isFailed ? new Date() : notification.failedAt,
+          failureReason: isFailed ? (ev.reason || ev.response || 'Delivery failure reported by provider') : notification.failureReason,
+        },
+      });
+
+      processedResults.push({ messageId: rawMsgId, success: true, status: updated.status, notification: updated });
     }
 
-    // Protection against replayed callbacks: already DELIVERED is terminal
-    if (notification.status === FinNotificationStatus.DELIVERED) {
-      this.logger.log(`[FinanceNotifications] Webhook replay ignored for already DELIVERED message: ${messageId}`);
-      return { success: true, duplicate: true, status: FinNotificationStatus.DELIVERED, notification };
-    }
-
-    const normalizedStatus = status.toUpperCase();
-    const isDelivered = normalizedStatus === 'DELIVERED';
-    const isFailed = normalizedStatus === 'FAILED' || normalizedStatus === 'UNDELIVERED';
-
-    // Out-of-order check: do not regress state if incoming is an older intermediate status like SENT or QUEUED
-    if (!isDelivered && !isFailed) {
-      return { success: true, status: notification.status, notification };
-    }
-
-    const updated = await this.prisma.finNotification.update({
-      where: { id: notification.id },
-      data: {
-        status: isDelivered
-          ? FinNotificationStatus.DELIVERED
-          : FinNotificationStatus.FAILED,
-        deliveredAt: isDelivered ? new Date() : notification.deliveredAt,
-        failedAt: isFailed ? new Date() : notification.failedAt,
-      },
-    });
-
-    return { success: true, notification: updated };
+    const firstResult = processedResults[0] || {};
+    return {
+      ...firstResult,
+      success: true,
+      processedCount: processedResults.length,
+    };
   }
 
   /**

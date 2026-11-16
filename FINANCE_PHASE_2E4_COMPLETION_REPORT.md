@@ -18,15 +18,15 @@ Following the final acceptance audit, the implementation satisfies all verificat
 1. **Channel Integration & Sandbox Distinction:**
    - WhatsApp Business API (Meta Cloud API) with outbound requests, Nigerian E.164 normalization (`+234...`), and controlled sandbox mode.
    - Transactional Email adapter with SendGrid/SMTP outbound dispatch and controlled sandbox mode.
-   - Provider acceptance (`SENT`) is cleanly distinguished from actual recipient mailbox delivery (`DELIVERED`).
+   - Provider acceptance (`SENT`) is cleanly distinguished from actual recipient mailbox delivery (`DELIVERED`). SMTP 250 OK relay response confirms MTA transfer (`SENT`), while webhook delivery events confirm final mailbox delivery (`DELIVERED`).
 2. **Automated Invoice Reminders & Background Worker:**
    - Dedicated `FinanceNotificationSchedulerService` background worker running on configurable intervals.
    - Automatic scanning of upcoming (due in 3 days) and overdue (past due by 1+ days) invoices.
    - Settled (`PAID`), cancelled, and voided invoices are strictly excluded.
    - Intra-day duplicate suppression via cycle-scoped idempotency keys (`${eventType}-${invoiceNumber}-${dateStr}-${channel}-${guardianId}`).
 3. **Provider Delivery Status Callbacks:**
-   - Meta WhatsApp webhook GET verification handshake (`hub.challenge`).
-   - HMAC-SHA256 signature verification (`x-hub-signature-256`, `x-webhook-signature`).
+   - Meta WhatsApp webhook GET verification handshake (`hub.challenge`) and HMAC-SHA256 signature verification (`x-hub-signature-256`, `x-webhook-signature`).
+   - SendGrid Event Webhook delivery callback support with HMAC signature verification (`x-twilio-email-event-webhook-signature`, `x-twilio-email-event-webhook-timestamp`), batch event array processing, status mapping (`delivered` -> `DELIVERED`, `bounce`/`dropped` -> `FAILED`), and failure reason capture.
    - Replay protection: replayed callbacks for terminal `DELIVERED` messages are acknowledged without regressing state or updating timestamps.
    - Out-of-order protection: intermediate or delayed callbacks (`SENT`, `PROCESSING`) cannot downgrade a `DELIVERED` message.
 4. **Asynchronous Bounded Retries & Exponential Backoff:**
@@ -41,7 +41,7 @@ Following the final acceptance audit, the implementation satisfies all verificat
    - Strictly scoped history and preference access; cross-guardian IDOR attempts rejected with HTTP 404/403.
    - Sensitive provider credentials and auth tokens are stripped from notifications and logs.
 7. **Monorepo Test Audit:**
-   - 33 unique test files, 515/515 checks PASS (100%), 0 failures, 0 skipped.
+   - 33 unique test files, 517/517 checks PASS (100%), 0 failures, 0 skipped.
    - 9 Subledger-to-GL reconciliation controls verified at ₦0.00 variance.
 
 ---
@@ -119,7 +119,7 @@ File: `apps/web/src/app/dashboard/finance/portal/page.tsx`
 
 ### A. Dedicated Test Suites
 1. **Functional Suite (`finance-phase2e4-notifications.test.js`):** 26 checks — 26 PASS (100%).
-2. **Final Audit Suite (`finance-phase2e4-final-audit.test.js`):** 18 checks — 18 PASS (100%).
+2. **Final Audit Suite (`finance-phase2e4-final-audit.test.js`):** 20 checks — 20 PASS (100%).
 
 ### B. Subledger-to-GL Reconciliation Controls
 | Control # | Reconciliation Check | Variance | Result |
@@ -136,8 +136,8 @@ File: `apps/web/src/app/dashboard/finance/portal/page.tsx`
 
 ### C. Comprehensive Monorepo Test Inventory Audit
 - **Total Test Files:** 33 test files across 7 distinct groups.
-- **Grand Total Discovered:** 515 checks.
-- **Grand Total Passed:** 515 checks (100%).
+- **Grand Total Discovered:** 517 checks.
+- **Grand Total Passed:** 517 checks (100%).
 - **Grand Total Failed:** 0.
 - **Grand Total Skipped:** 0.
 - **Overlap Audit:** All 33 test files are mutually exclusive (0 shared test files across groups).

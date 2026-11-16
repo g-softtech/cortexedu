@@ -136,12 +136,14 @@ export class EmailAdapter implements ChannelAdapter {
     }
   }
 
-  verifyWebhookSignature(payload: string, signature: string, secret?: string): boolean {
+  verifyWebhookSignature(payload: string, signature: string, secret?: string, timestamp?: string): boolean {
     if (!signature) return false;
-    const webhookSecret = secret || process.env.EMAIL_WEBHOOK_SECRET || 'default-email-webhook-secret';
+    const webhookSecret = secret || process.env.EMAIL_WEBHOOK_SECRET || process.env.SENDGRID_WEBHOOK_VERIFY_KEY || 'default-email-webhook-secret';
     try {
-      const computed = crypto.createHmac('sha256', webhookSecret).update(payload).digest('hex');
-      const sigBuf = Buffer.from(signature);
+      const dataToSign = timestamp ? `${timestamp}${payload}` : payload;
+      const computed = crypto.createHmac('sha256', webhookSecret).update(dataToSign).digest('hex');
+      const cleanSig = signature.replace(/^sha256=/, '');
+      const sigBuf = Buffer.from(cleanSig);
       const compBuf = Buffer.from(computed);
       if (sigBuf.length !== compBuf.length) return false;
       return crypto.timingSafeEqual(sigBuf, compBuf);

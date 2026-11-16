@@ -166,19 +166,19 @@ export class FinanceNotificationsController {
     @Param('provider') provider: string,
     @Body() body: any,
     @Headers('x-webhook-signature') signature?: string,
-    @Headers('x-hub-signature-256') metaSignature?: string
+    @Headers('x-hub-signature-256') metaSignature?: string,
+    @Headers('x-twilio-email-event-webhook-signature') sendGridSignature?: string,
+    @Headers('x-twilio-email-event-webhook-timestamp') sendGridTimestamp?: string
   ) {
-    const sig = signature || metaSignature;
-    const messageId = body.messageId || body.id || body.entry?.[0]?.changes?.[0]?.value?.statuses?.[0]?.id;
-    const status = body.status || body.entry?.[0]?.changes?.[0]?.value?.statuses?.[0]?.status || 'DELIVERED';
+    const sig = signature || metaSignature || sendGridSignature;
     const payloadRaw = typeof body === 'string' ? body : JSON.stringify(body);
 
     const result = await this.notificationsService.handleDeliveryWebhook(
       provider,
-      messageId,
-      status,
+      body,
       payloadRaw,
-      sig
+      sig,
+      sendGridTimestamp
     );
     return result;
   }

@@ -195,7 +195,7 @@ async function main() {
 
   // Search by Bart
   const searchRes = await fetch(
-    `${API_URL}/api/v1/finance/payments/eligible-invoices?schoolId=${schoolId}&studentId=${bart.id}&includeSiblings=true`,
+    `${API_URL}/api/v1/finance/payments/eligible-invoices?schoolId=${schoolId}&studentId=${bart.id}&includeSiblings=true&limit=250`,
     { headers }
   );
   const searchData = await searchRes.json();

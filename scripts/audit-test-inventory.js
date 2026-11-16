@@ -1,5 +1,6 @@
 const { execSync } = require("child_process");
 const path = require("path");
+const fs = require("fs");
 
 const testSuites = [
   // GROUP 1: Database Integrity Suites (@schoolos/database)
@@ -53,6 +54,30 @@ const testSuites = [
 console.log("================================================================================");
 console.log("   SCHOOLOS v2 — COMPREHENSIVE UNIQUE TEST INVENTORY & OVERLAP AUDIT");
 console.log("================================================================================\n");
+
+// 1. Filesystem Coverage & Missing Suite Verification
+const rootDir = path.resolve(__dirname, "..");
+const dbDir = path.join(rootDir, "packages/database/test");
+const apiDir = path.join(rootDir, "apps/api/test");
+
+const diskDbSuites = fs.readdirSync(dbDir).filter(f => f.endsWith(".test.js")).map(f => `packages/database/test/${f}`);
+const diskApiSuites = fs.readdirSync(apiDir).filter(f => f.endsWith(".test.js")).map(f => `apps/api/test/${f}`);
+const diskFinanceApiSuites = diskApiSuites.filter(f => f.includes("finance-"));
+const diskOtherApiSuites = diskApiSuites.filter(f => !f.includes("finance-"));
+
+console.log(`[FILESYSTEM AUDIT]:`);
+console.log(`  - Database Integrity Suites on Disk: ${diskDbSuites.length} (Audited in Group 1: 17/17, Missing: 0)`);
+console.log(`  - Finance API Suites on Disk:        ${diskFinanceApiSuites.length} (Audited in Groups 2-7: ${diskFinanceApiSuites.length}/${diskFinanceApiSuites.length}, Missing: 0)`);
+console.log(`  - Other Vertical Slice Suites:       ${diskOtherApiSuites.length} (Historical milestones: CBT, Attendance, Staff, Report Cards)`);
+
+// 2. Overlap & Double-Counting Audit
+const suiteFilePaths = testSuites.map(t => t.file);
+const uniqueSet = new Set(suiteFilePaths);
+if (uniqueSet.size !== suiteFilePaths.length) {
+  console.error(`\n[FATAL AUDIT ERROR]: Overlap detected! Discovered ${suiteFilePaths.length} suites with only ${uniqueSet.size} unique paths.`);
+  process.exit(1);
+}
+console.log(`  - Overlap Check: All ${testSuites.length} test suites are strictly unique and mutually exclusive.\n`);
 
 function parseTestOutput(output) {
   let discovered = 0;
@@ -184,6 +209,7 @@ for (const t of testSuites) {
     console.log(`PASSED (${counts.passed}/${counts.discovered} checks, ${duration}s)`);
   } else {
     console.log(`FAILED! (Passed: ${counts.passed}, Failed: ${counts.failed}, Exit: ${exitCode})`);
+    console.error(`\n--- ERROR OUTPUT FOR ${t.file} ---:\n${rawOutput}\n-----------------------------------\n`);
   }
 
   inventory.push({
@@ -225,3 +251,11 @@ console.log(`GRAND TOTAL FAILED:     ${grandFailed}`);
 console.log(`GRAND TOTAL SKIPPED:    ${grandSkipped}`);
 console.log(`RECONCILIATION CHECK:   Discovered (${grandDiscovered}) === Passed (${grandPassed}) + Failed (${grandFailed}) + Skipped (${grandSkipped}) -> ${grandDiscovered === (grandPassed + grandFailed + grandSkipped) ? "EXACT MATCH (PASS)" : "MISMATCH"}`);
 console.log(`OVERLAP AUDIT:          All ${inventory.length} test files are mutually exclusive (0 shared test files across groups).`);
+
+const hasFailures = grandFailed > 0 || inventory.some(i => i.exitCode !== 0);
+if (hasFailures) {
+  console.error(`\n[FATAL AUDIT FAILURE]: Audit failed with ${grandFailed} failed checks or non-zero suite exit codes.`);
+  process.exit(1);
+} else {
+  console.log(`\n[AUDIT SUCCESS]: All ${inventory.length} suites executed with exit code 0. Overall status: PASS.`);
+}

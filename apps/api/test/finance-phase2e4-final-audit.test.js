@@ -323,6 +323,106 @@ async function main() {
   assert.strictEqual(afterDelayed.status, FinNotificationStatus.DELIVERED, 'Out-of-order callback must NOT regress DELIVERED back to SENT');
   console.log('  [PASS] Audit 3D: Webhook replay protection and out-of-order regression protection verified.');
 
+  // 3E: SendGrid Event Webhook Delivery Callback Verification (Batch Array & Signature)
+  const sgNotif = await prisma.finNotification.create({
+    data: {
+      tenantId: school.tenantId,
+      schoolId,
+      guardianId: ngoziGuardian.id,
+      eventType: FinNotificationEventType.PAYMENT_SUCCESS,
+      category: FinNotificationCategory.TRANSACTIONAL_PAYMENTS,
+      channel: FinNotificationChannel.EMAIL,
+      recipient: 'ngozi.sendgrid@family.test',
+      title: 'SendGrid Callback Test',
+      body: 'Testing SendGrid Event Webhook processing',
+      status: FinNotificationStatus.SENT,
+      idempotencyKey: `audit-sg-${Date.now()}`,
+      provider: 'SENDGRID',
+      providerMessageId: `sg-msg-${Date.now()}`,
+      sentAt: new Date(),
+    },
+  });
+
+  const emailWebhookSecret = 'default-email-webhook-secret';
+  const sgTimestamp = `${Math.floor(Date.now() / 1000)}`;
+  const sgPayload = JSON.stringify([
+    {
+      email: 'ngozi.sendgrid@family.test',
+      timestamp: Number(sgTimestamp),
+      event: 'delivered',
+      sg_message_id: `${sgNotif.providerMessageId}.filterdrecv-p3lon1-12345`,
+      response: '250 2.0.0 OK 1794843000 mail accepted for delivery',
+      sg_event_id: `sge-${Date.now()}`,
+    },
+  ]);
+  const sgSignature = crypto.createHmac('sha256', emailWebhookSecret).update(`${sgTimestamp}${sgPayload}`).digest('hex');
+
+  const sgWebhookRes = await fetch(`${API_URL}/api/v1/finance/notifications/webhook/sendgrid`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-twilio-email-event-webhook-signature': sgSignature,
+      'x-twilio-email-event-webhook-timestamp': sgTimestamp,
+    },
+    body: sgPayload,
+  });
+  assert.strictEqual(sgWebhookRes.status, 200, 'SendGrid webhook must return 200 OK');
+  const sgWebhookData = await sgWebhookRes.json();
+  assert.strictEqual(sgWebhookData.success, true, 'SendGrid processing must succeed');
+
+  const afterSgDelivered = await prisma.finNotification.findUnique({ where: { id: sgNotif.id } });
+  assert.strictEqual(afterSgDelivered.status, FinNotificationStatus.DELIVERED, 'SendGrid event delivered must progress status to DELIVERED');
+  assert.ok(afterSgDelivered.deliveredAt, 'deliveredAt timestamp must be recorded');
+  console.log('  [PASS] Audit 3E: SendGrid authenticated event callback progressed notification from SENT to DELIVERED.');
+
+  // 3F: SendGrid Delivery Failure (Bounce/Dropped) and Replay Protection
+  const sgFailNotif = await prisma.finNotification.create({
+    data: {
+      tenantId: school.tenantId,
+      schoolId,
+      guardianId: ngoziGuardian.id,
+      eventType: FinNotificationEventType.INVOICE_DUE_REMINDER,
+      category: FinNotificationCategory.INVOICE_REMINDERS,
+      channel: FinNotificationChannel.EMAIL,
+      recipient: 'invalid@bounce.test',
+      title: 'SendGrid Bounce Test',
+      body: 'Testing SendGrid bounce handling',
+      status: FinNotificationStatus.SENT,
+      idempotencyKey: `audit-sg-fail-${Date.now()}`,
+      provider: 'SENDGRID',
+      providerMessageId: `sg-fail-msg-${Date.now()}`,
+      sentAt: new Date(),
+    },
+  });
+
+  const sgBouncePayload = JSON.stringify([
+    {
+      email: 'invalid@bounce.test',
+      timestamp: Number(sgTimestamp),
+      event: 'bounce',
+      reason: '550 5.1.1 The email account that you tried to reach does not exist',
+      sg_message_id: sgFailNotif.providerMessageId,
+      sg_event_id: `sge-fail-${Date.now()}`,
+    },
+  ]);
+  const sgBounceSig = crypto.createHmac('sha256', emailWebhookSecret).update(`${sgTimestamp}${sgBouncePayload}`).digest('hex');
+
+  await fetch(`${API_URL}/api/v1/finance/notifications/webhook/sendgrid`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-twilio-email-event-webhook-signature': sgBounceSig,
+      'x-twilio-email-event-webhook-timestamp': sgTimestamp,
+    },
+    body: sgBouncePayload,
+  });
+
+  const afterSgBounce = await prisma.finNotification.findUnique({ where: { id: sgFailNotif.id } });
+  assert.strictEqual(afterSgBounce.status, FinNotificationStatus.FAILED, 'SendGrid bounce must set status to FAILED');
+  assert.ok(afterSgBounce.failedAt, 'failedAt timestamp must be recorded');
+  assert.ok(afterSgBounce.failureReason.includes('550'), 'Failure reason must be captured from SendGrid');
+  console.log('  [PASS] Audit 3F: SendGrid bounce/failure event callback handled with failureReason recording.');
+
   // ===========================================================================
   // AUDIT AREA 4: Asynchronous Bounded Retries & Exponential Backoff
   // ===========================================================================
@@ -478,7 +578,7 @@ async function main() {
   console.log('  [PASS] Audit 7A: All 9 Subledger-to-GL reconciliation controls verified at ₦0.00 variance.');
 
   console.log('\n================================================================');
-  console.log('  ALL FINANCE PHASE 2E.4 AUDIT CHECKS PASSED (18/18)            ');
+  console.log('  ALL FINANCE PHASE 2E.4 AUDIT CHECKS PASSED (20/20)            ');
   console.log('================================================================\n');
 
   await prisma.$disconnect();

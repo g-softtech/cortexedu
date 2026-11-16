@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   ForbiddenException,
   NotFoundException,
   BadRequestException,
@@ -21,6 +22,7 @@ import {
   FinWalletTransactionType,
   FinWalletTransactionDirection,
   FinWalletTransactionStatus,
+  FinNotificationEventType,
 } from "@schoolos/database";
 import {
   SaveGatewayConfigDto,
@@ -29,16 +31,18 @@ import {
   InitializeGatewayPaymentDto,
   GatewaySettlementReconciliationDto,
 } from "../dto/gateway-payment.dto.js";
-import { GeneralLedgerService } from "./general-ledger.service";
-import { SequenceService } from "./sequence.service";
-import { PlatformCommercialService } from "./platform-commercial.service";
+import { GeneralLedgerService } from "./general-ledger.service.js";
+import { SequenceService } from "./sequence.service.js";
+import { PlatformCommercialService } from "./platform-commercial.service.js";
+import { FinanceNotificationsService } from "./finance-notifications.service.js";
 
 @Injectable()
 export class PaymentGatewayService {
   constructor(
     private readonly glService: GeneralLedgerService,
     private readonly sequenceService: SequenceService,
-    private readonly platformCommercialService: PlatformCommercialService
+    private readonly platformCommercialService: PlatformCommercialService,
+    @Optional() private readonly notificationsService?: FinanceNotificationsService
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -1031,6 +1035,11 @@ export class PaymentGatewayService {
           rawWebhookPayload: payload,
         },
       });
+      this.sendFailureOrAbandonedNotification(
+        txRecord,
+        FinNotificationEventType.PAYMENT_ABANDONED,
+        "Checkout session was abandoned or expired"
+      );
       return { status: "ABANDONED_RECORDED", reference: txRecord.reference };
     }
 
@@ -1042,6 +1051,11 @@ export class PaymentGatewayService {
           rawWebhookPayload: payload,
         },
       });
+      this.sendFailureOrAbandonedNotification(
+        txRecord,
+        FinNotificationEventType.PAYMENT_FAILED,
+        payload.data?.gateway_response || "Payment transaction failed"
+      );
       return { status: "FAILED_RECORDED", reference: txRecord.reference };
     }
 
@@ -1109,6 +1123,11 @@ export class PaymentGatewayService {
           rawWebhookPayload: payload,
         },
       });
+      this.sendFailureOrAbandonedNotification(
+        txRecord,
+        FinNotificationEventType.PAYMENT_FAILED,
+        eventData.message || "Monnify transaction failed"
+      );
       return { status: "FAILED_RECORDED", reference: txRecord.reference };
     }
 
@@ -1120,6 +1139,11 @@ export class PaymentGatewayService {
           rawWebhookPayload: payload,
         },
       });
+      this.sendFailureOrAbandonedNotification(
+        txRecord,
+        FinNotificationEventType.PAYMENT_ABANDONED,
+        "Monnify transaction cancelled by user"
+      );
       return { status: "CANCELLED_RECORDED", reference: txRecord.reference };
     }
 
@@ -1141,7 +1165,7 @@ export class PaymentGatewayService {
     actualProviderFee: number;
     rawPayload: any;
   }) {
-    return db.$transaction(
+    const result = await db.$transaction(
       async (tx) => {
       // 1. Lock gateway transaction row
       const gatewayTx = await tx.finGatewayTransaction.findUnique({
@@ -1437,6 +1461,18 @@ export class PaymentGatewayService {
           receiptNumber: receipt.receiptNumber,
           isWalletTopUp: true,
           newWalletBalance: balanceAfter,
+          notificationMeta: {
+            tenantId,
+            schoolId,
+            guardianId: wallet.guardianId,
+            walletId: wallet.id,
+            paymentId: payment.id,
+            reference: updatedTx.reference,
+            amount: invoiceAmount,
+            walletNumber: (gatewayTx.metadata as any)?.walletNumber,
+            walletBalance: balanceAfter,
+            receiptNumber: receipt.receiptNumber,
+          },
         };
       }
 
@@ -1664,8 +1700,66 @@ export class PaymentGatewayService {
         netSchoolAmount: Number(updatedTx.netSchoolAmount),
         payment,
         receipt,
+        notificationMeta: {
+          tenantId,
+          schoolId,
+          studentId: gatewayTx.studentId || targetInvoice?.studentId,
+          invoiceId: targetInvoice?.id,
+          paymentId: payment.id,
+          reference: updatedTx.reference,
+          amount: invoiceAmount,
+          invoiceNumber: targetInvoice?.invoiceNumber,
+          receiptNumber: receipt?.receiptNumber,
+          paymentChannel: gatewayTx.provider,
+        },
       };
     }, { maxWait: 15000, timeout: 30000 });
+
+    if (this.notificationsService && (result as any).notificationMeta) {
+      const meta = (result as any).notificationMeta;
+      try {
+        if ((result as any).isWalletTopUp && meta.walletId && meta.guardianId) {
+          await this.notificationsService.dispatchNotification({
+            tenantId: meta.tenantId,
+            schoolId: meta.schoolId,
+            guardianId: meta.guardianId,
+            walletId: meta.walletId,
+            paymentId: meta.paymentId,
+            eventType: FinNotificationEventType.WALLET_TOPUP_SUCCESS,
+            reference: meta.reference,
+            amount: meta.amount,
+            walletNumber: meta.walletNumber,
+            walletBalance: meta.walletBalance,
+            receiptNumber: meta.receiptNumber,
+          });
+        } else if (meta.studentId) {
+          const sgs = await db.studentGuardian.findMany({
+            where: { studentId: meta.studentId },
+            select: { guardianId: true },
+          });
+          for (const sg of sgs) {
+            await this.notificationsService.dispatchNotification({
+              tenantId: meta.tenantId,
+              schoolId: meta.schoolId,
+              guardianId: sg.guardianId,
+              studentId: meta.studentId,
+              invoiceId: meta.invoiceId,
+              paymentId: meta.paymentId,
+              eventType: FinNotificationEventType.PAYMENT_SUCCESS,
+              reference: meta.reference,
+              amount: meta.amount,
+              invoiceNumber: meta.invoiceNumber,
+              receiptNumber: meta.receiptNumber,
+              paymentChannel: meta.paymentChannel,
+            });
+          }
+        }
+      } catch {
+        // Notification dispatch failures must never disrupt financial transaction confirmation
+      }
+    }
+
+    return result;
   }
 
   // ---------------------------------------------------------------------------
@@ -1798,5 +1892,46 @@ export class PaymentGatewayService {
         status: "RECONCILED",
       };
     }, { maxWait: 15000, timeout: 30000 });
+  }
+
+  private async sendFailureOrAbandonedNotification(
+    txRecord: any,
+    eventType: FinNotificationEventType,
+    reason: string
+  ) {
+    if (!this.notificationsService) return;
+    try {
+      let guardianId = (txRecord.metadata as any)?.guardianId;
+      if (!guardianId && txRecord.studentId) {
+        const sg = await db.studentGuardian.findFirst({
+          where: { studentId: txRecord.studentId },
+          select: { guardianId: true },
+        });
+        guardianId = sg?.guardianId;
+      }
+      if (!guardianId && txRecord.payerEmail) {
+        const g = await db.guardian.findFirst({
+          where: { email: txRecord.payerEmail },
+          select: { id: true },
+        });
+        guardianId = g?.id;
+      }
+      if (!guardianId) return;
+
+      await this.notificationsService.dispatchNotification({
+        tenantId: txRecord.tenantId,
+        schoolId: txRecord.schoolId,
+        guardianId,
+        studentId: txRecord.studentId || null,
+        invoiceId: txRecord.invoiceId || null,
+        eventType,
+        reference: txRecord.reference,
+        amount: Number(txRecord.invoiceAmount || txRecord.amount),
+        reason,
+        paymentChannel: txRecord.provider,
+      });
+    } catch {
+      // Ignored for resilience
+    }
   }
 }

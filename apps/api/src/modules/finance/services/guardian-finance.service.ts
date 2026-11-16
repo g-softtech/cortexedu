@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   NotFoundException,
   ForbiddenException,
   BadRequestException,
@@ -16,9 +17,11 @@ import {
   FinPaymentVerificationMethod,
   FinPaymentReconciliationStatus,
   FinJournalSourceType,
+  FinNotificationEventType,
 } from "@schoolos/database";
 import { SequenceService } from "./sequence.service.js";
 import { PaymentGatewayService } from "./payment-gateway.service.js";
+import { FinanceNotificationsService } from "./finance-notifications.service.js";
 import {
   QueryGuardianInvoicesDto,
   GuardianSpendWalletDto,
@@ -32,7 +35,8 @@ import {
 export class GuardianFinanceService {
   constructor(
     private readonly sequenceService: SequenceService,
-    private readonly paymentGatewayService: PaymentGatewayService
+    private readonly paymentGatewayService: PaymentGatewayService,
+    @Optional() private readonly notificationsService?: FinanceNotificationsService
   ) {}
 
   /**
@@ -724,7 +728,7 @@ export class GuardianFinanceService {
     const currentYear = new Date().getFullYear();
 
     // 3. Atomic Multi-Record Settlement Transaction
-    return db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       // Row Lock Wallet
       const [walletRow] = await tx.$queryRaw<Array<{ id: string; status: FinWalletStatus; balance: string; guardianId: string }>>`
         SELECT id, status, balance, "guardianId" FROM "fin_family_wallets"
@@ -997,6 +1001,30 @@ export class GuardianFinanceService {
         },
       };
     });
+
+    if (this.notificationsService) {
+      try {
+        await this.notificationsService.dispatchNotification({
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          guardianId: auth.guardian.id,
+          studentId: invoice.studentId,
+          invoiceId: invoice.id,
+          paymentId: (result as any).payment?.id,
+          walletId: wallet.id,
+          eventType: FinNotificationEventType.WALLET_SPEND_SUCCESS,
+          reference: (result as any).payment?.paymentNumber,
+          amount: spendAmount,
+          walletBalance: (result as any).walletBalance,
+          invoiceNumber: invoice.invoiceNumber,
+          receiptNumber: (result as any).receipt?.receiptNumber,
+        });
+      } catch {
+        // Notification dispatch failure must never disrupt wallet transactions
+      }
+    }
+
+    return result;
   }
 
   /**

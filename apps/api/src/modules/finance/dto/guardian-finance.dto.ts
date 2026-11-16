@@ -156,3 +156,4 @@ export class QueryGuardianReceiptsDto {
   @Type(() => Number)
   limit?: number = 20;
 }
+

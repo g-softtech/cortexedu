@@ -29,6 +29,13 @@ import {
   GraduationCap,
   Calendar,
   Layers,
+  Bell,
+  Mail,
+  MessageSquare,
+  Send,
+  CheckCheck,
+  AlertTriangle,
+  Sliders,
 } from 'lucide-react';
 
 interface WardSummary {
@@ -109,6 +116,33 @@ interface ReceiptRecord {
   invoiceNumber?: string | null;
 }
 
+interface NotificationRecord {
+  id: string;
+  eventType: string;
+  category: string;
+  channel: 'EMAIL' | 'WHATSAPP' | 'SMS';
+  recipient: string;
+  subject?: string | null;
+  body: string;
+  status: 'PENDING' | 'PROCESSING' | 'SENT' | 'DELIVERED' | 'FAILED' | 'RETRYING';
+  providerMessageId?: string | null;
+  failureReason?: string | null;
+  deliveredAt?: string | null;
+  createdAt: string;
+}
+
+interface GuardianPreferences {
+  emailEnabled: boolean;
+  whatsappEnabled: boolean;
+  smsEnabled: boolean;
+  preferredEmail?: string | null;
+  preferredPhone?: string | null;
+  notifyPaymentSuccess: boolean;
+  notifyWalletActivity: boolean;
+  notifyInvoiceReminders: boolean;
+  notifyMarketing: boolean;
+}
+
 function GuardianFinancePortalContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -124,7 +158,7 @@ function GuardianFinancePortalContent() {
 
   // State
   const [selectedWardId, setSelectedWardId] = useState<string>('ALL');
-  const [activeTab, setActiveTab] = useState<'invoices' | 'wallet' | 'receipts'>('invoices');
+  const [activeTab, setActiveTab] = useState<'invoices' | 'wallet' | 'receipts' | 'notifications'>('invoices');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<string>('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -135,6 +169,20 @@ function GuardianFinancePortalContent() {
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
+  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
+  const [notificationStatusFilter, setNotificationStatusFilter] = useState<string>('ALL');
+  const [preferences, setPreferences] = useState<GuardianPreferences | null>(null);
+  const [prefForm, setPrefForm] = useState<GuardianPreferences>({
+    emailEnabled: true,
+    whatsappEnabled: true,
+    smsEnabled: false,
+    preferredEmail: '',
+    preferredPhone: '',
+    notifyPaymentSuccess: true,
+    notifyWalletActivity: true,
+    notifyInvoiceReminders: true,
+    notifyMarketing: false,
+  });
 
   // Modals
   const [selectedInvoiceForDetail, setSelectedInvoiceForDetail] = useState<InvoiceRecord | null>(null);
@@ -142,6 +190,9 @@ function GuardianFinancePortalContent() {
   const [selectedInvoiceForOnlinePay, setSelectedInvoiceForOnlinePay] = useState<InvoiceRecord | null>(null);
   const [selectedReceiptForView, setSelectedReceiptForView] = useState<any | null>(null);
   const [showTopUpModal, setShowTopUpModal] = useState(false);
+  const [showPreferencesModal, setShowPreferencesModal] = useState(false);
+  const [selectedNotificationForDetail, setSelectedNotificationForDetail] = useState<NotificationRecord | null>(null);
+  const [isSavingPreferences, setIsSavingPreferences] = useState(false);
 
   // Form states
   const [spendAmount, setSpendAmount] = useState<number>(0);
@@ -229,9 +280,76 @@ function GuardianFinancePortalContent() {
     }
   }, [schoolId, selectedWardId]);
 
+  // 5. Fetch Notifications
+  const loadNotifications = useCallback(async () => {
+    if (!schoolId) return;
+    try {
+      let url = `api/v1/finance/guardian/notifications?schoolId=${schoolId}&limit=50`;
+      if (notificationStatusFilter !== 'ALL') {
+        url += `&status=${notificationStatusFilter}`;
+      }
+      const res = await apiFetch<any>(url);
+      if (res?.data) {
+        setNotifications(res.data);
+      }
+    } catch (err: any) {
+      console.error('Failed to load notifications:', err);
+    }
+  }, [schoolId, notificationStatusFilter]);
+
+  // 6. Fetch Preferences
+  const loadPreferences = useCallback(async () => {
+    if (!schoolId) return;
+    try {
+      const res = await apiFetch<any>(`api/v1/finance/guardian/notification-preferences?schoolId=${schoolId}`);
+      if (res?.data) {
+        setPreferences(res.data);
+        setPrefForm({
+          emailEnabled: res.data.emailEnabled ?? true,
+          whatsappEnabled: res.data.whatsappEnabled ?? true,
+          smsEnabled: res.data.smsEnabled ?? false,
+          preferredEmail: res.data.preferredEmail || '',
+          preferredPhone: res.data.preferredPhone || '',
+          notifyPaymentSuccess: res.data.notifyPaymentSuccess ?? true,
+          notifyWalletActivity: res.data.notifyWalletActivity ?? true,
+          notifyInvoiceReminders: res.data.notifyInvoiceReminders ?? true,
+          notifyMarketing: false,
+        });
+      }
+    } catch (err: any) {
+      console.error('Failed to load notification preferences:', err);
+    }
+  }, [schoolId]);
+
+  // Save Preferences Handler
+  const handleSavePreferences = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!schoolId) return;
+    setIsSavingPreferences(true);
+    try {
+      const res = await apiFetch<any>(`api/v1/finance/guardian/notification-preferences`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          schoolId,
+          ...prefForm,
+        }),
+      });
+      if (res?.data) {
+        setPreferences(res.data);
+        showToast('Communication preferences saved successfully!', 'success');
+        setShowPreferencesModal(false);
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Failed to save preferences', 'error');
+    } finally {
+      setIsSavingPreferences(false);
+    }
+  };
+
   useEffect(() => {
     loadPortalData();
-  }, [loadPortalData]);
+    loadNotifications();
+  }, [loadPortalData, loadNotifications]);
 
   useEffect(() => {
     if (activeTab === 'invoices') {
@@ -240,11 +358,29 @@ function GuardianFinancePortalContent() {
       loadWalletTransactions();
     } else if (activeTab === 'receipts') {
       loadReceipts();
+    } else if (activeTab === 'notifications') {
+      loadNotifications();
     }
-  }, [activeTab, loadInvoices, loadWalletTransactions, loadReceipts]);
+  }, [activeTab, loadInvoices, loadWalletTransactions, loadReceipts, loadNotifications]);
 
-  // Check URL parameters for return from gateway callback
+  // Check URL parameters for return from gateway callback & tab shortcuts
   useEffect(() => {
+    const tabParam = searchParams?.get('tab');
+    if (tabParam === 'notifications') {
+      setActiveTab('notifications');
+      loadNotifications();
+    } else if (tabParam === 'wallet') {
+      setActiveTab('wallet');
+    } else if (tabParam === 'receipts') {
+      setActiveTab('receipts');
+    }
+
+    const prefParam = searchParams?.get('preferences');
+    if (prefParam === 'true') {
+      loadPreferences();
+      setShowPreferencesModal(true);
+    }
+
     const ref = searchParams?.get('reference');
     const isTopUp = searchParams?.get('topUp');
     if (ref && schoolId) {
@@ -267,7 +403,7 @@ function GuardianFinancePortalContent() {
           console.error('Verification error:', err);
         });
     }
-  }, [searchParams, schoolId, loadPortalData, loadWalletTransactions, loadInvoices]);
+  }, [searchParams, schoolId, loadPortalData, loadWalletTransactions, loadInvoices, loadNotifications, loadPreferences]);
 
   // Wallet Spend Handler
   const handleSpendWallet = async () => {
@@ -499,6 +635,7 @@ function GuardianFinancePortalContent() {
               if (activeTab === 'invoices') loadInvoices();
               if (activeTab === 'wallet') loadWalletTransactions();
               if (activeTab === 'receipts') loadReceipts();
+              if (activeTab === 'notifications') loadNotifications();
             }}
             disabled={loading}
             className="btn-secondary"
@@ -518,6 +655,31 @@ function GuardianFinancePortalContent() {
           >
             <RefreshCw size={15} className={loading ? 'spin' : ''} />
             Refresh
+          </button>
+
+          <button
+            onClick={() => {
+              loadPreferences();
+              setShowPreferencesModal(true);
+            }}
+            id="btn-open-alert-preferences"
+            className="btn-secondary"
+            style={{
+              padding: '0.6rem 1rem',
+              borderRadius: '8px',
+              border: '1px solid rgba(210, 173, 54, 0.35)',
+              background: 'rgba(210, 173, 54, 0.1)',
+              color: 'var(--gold-glow)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              cursor: 'pointer',
+              fontWeight: 600,
+              fontSize: '0.85rem',
+            }}
+          >
+            <Bell size={15} />
+            Alert Preferences
           </button>
 
           <button
@@ -809,6 +971,46 @@ function GuardianFinancePortalContent() {
         >
           <Receipt size={18} />
           Official Receipts
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveTab('notifications');
+            loadNotifications();
+          }}
+          id="tab-btn-notifications"
+          style={{
+            padding: '0.85rem 0.5rem',
+            fontSize: '1rem',
+            fontWeight: 700,
+            color: activeTab === 'notifications' ? 'var(--gold-glow)' : 'var(--text-secondary)',
+            borderBottom: activeTab === 'notifications' ? '2px solid #D2AD36' : '2px solid transparent',
+            background: 'none',
+            borderTop: 'none',
+            borderLeft: 'none',
+            borderRight: 'none',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+          }}
+        >
+          <Bell size={18} />
+          Notifications & Alerts
+          {notifications.length > 0 && (
+            <span
+              style={{
+                fontSize: '0.72rem',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                background: 'rgba(210, 173, 54, 0.2)',
+                color: 'var(--gold-glow)',
+                fontWeight: 800,
+              }}
+            >
+              {notifications.length}
+            </span>
+          )}
         </button>
       </div>
 
@@ -1254,6 +1456,350 @@ function GuardianFinancePortalContent() {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 4: NOTIFICATIONS & ALERTS */}
+      {activeTab === 'notifications' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          {/* Metrics summary banner */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: '1rem',
+            }}
+          >
+            <div
+              style={{
+                background: 'rgba(15, 39, 68, 0.65)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '12px',
+                padding: '1.25rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '1rem',
+              }}
+            >
+              <div
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '10px',
+                  background: 'rgba(3, 151, 113, 0.15)',
+                  color: '#5EEAD4',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <CheckCheck size={22} />
+              </div>
+              <div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Delivered Alerts</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#FFFFFF' }}>
+                  {notifications.filter((n) => n.status === 'DELIVERED').length}
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: 'rgba(15, 39, 68, 0.65)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '12px',
+                padding: '1.25rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '1rem',
+              }}
+            >
+              <div
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '10px',
+                  background: 'rgba(56, 189, 248, 0.15)',
+                  color: '#38BDF8',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Send size={22} />
+              </div>
+              <div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>In-Transit / Sent</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#FFFFFF' }}>
+                  {notifications.filter((n) => n.status === 'SENT' || n.status === 'PENDING').length}
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: 'rgba(15, 39, 68, 0.65)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '12px',
+                padding: '1.25rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '1rem',
+              }}
+            >
+              <div
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '10px',
+                  background: 'rgba(210, 173, 54, 0.15)',
+                  color: 'var(--gold-glow)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Bell size={22} />
+              </div>
+              <div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Total Audit Logs</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--gold-glow)' }}>
+                  {notifications.length}
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: 'rgba(15, 39, 68, 0.65)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '12px',
+                padding: '1.25rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '1rem',
+              }}
+            >
+              <div
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '10px',
+                  background: 'rgba(99, 102, 241, 0.15)',
+                  color: '#818CF8',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <ShieldCheck size={22} />
+              </div>
+              <div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Channel Security</div>
+                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#FFFFFF' }}>
+                  HMAC Verified
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Table Container */}
+          <div
+            id="notification-history-ledger"
+            style={{
+              background: 'rgba(15, 39, 68, 0.65)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              borderRadius: '12px',
+              padding: '1.5rem',
+            }}
+          >
+            {/* Filter Bar */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {['ALL', 'DELIVERED', 'SENT', 'FAILED', 'PENDING'].map((statusKey) => (
+                  <button
+                    key={statusKey}
+                    onClick={() => setNotificationStatusFilter(statusKey)}
+                    style={{
+                      padding: '0.45rem 0.9rem',
+                      borderRadius: '8px',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      border: '1px solid',
+                      borderColor: notificationStatusFilter === statusKey ? '#D2AD36' : 'rgba(255, 255, 255, 0.12)',
+                      background: notificationStatusFilter === statusKey ? 'rgba(210, 173, 54, 0.15)' : 'rgba(255, 255, 255, 0.04)',
+                      color: notificationStatusFilter === statusKey ? 'var(--gold-glow)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {statusKey === 'ALL' ? 'All Alerts' : statusKey}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <button
+                  onClick={() => {
+                    loadPreferences();
+                    setShowPreferencesModal(true);
+                  }}
+                  id="btn-open-alert-preferences-tab"
+                  style={{
+                    padding: '0.45rem 0.9rem',
+                    borderRadius: '8px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: '1px solid rgba(210, 173, 54, 0.3)',
+                    background: 'rgba(210, 173, 54, 0.1)',
+                    color: 'var(--gold-glow)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                  }}
+                >
+                  <Sliders size={14} />
+                  Configure Preferences
+                </button>
+              </div>
+            </div>
+
+            {notifications.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-secondary)' }}>
+                <Bell size={40} style={{ opacity: 0.3, marginBottom: '0.75rem' }} />
+                <p style={{ margin: 0, fontSize: '0.95rem' }}>No payment notifications or alerts found for this filter.</p>
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', textAlign: 'left', color: 'var(--text-secondary)' }}>
+                      <th style={{ padding: '0.75rem 0.5rem' }}>Channel</th>
+                      <th style={{ padding: '0.75rem 0.5rem' }}>Event / Title</th>
+                      <th style={{ padding: '0.75rem 0.5rem' }}>Recipient</th>
+                      <th style={{ padding: '0.75rem 0.5rem' }}>Status</th>
+                      <th style={{ padding: '0.75rem 0.5rem' }}>Dispatched At</th>
+                      <th style={{ padding: '0.75rem 0.5rem', textAlign: 'center' }}>Details</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {notifications.map((notif) => {
+                      const isDelivered = notif.status === 'DELIVERED';
+                      const isSent = notif.status === 'SENT';
+                      const isFailed = notif.status === 'FAILED';
+                      const isPending = notif.status === 'PENDING' || notif.status === 'PROCESSING' || notif.status === 'RETRYING';
+
+                      const statusBg = isDelivered ? 'rgba(3, 151, 113, 0.18)' : isSent ? 'rgba(56, 189, 248, 0.18)' : isFailed ? 'rgba(225, 29, 72, 0.18)' : 'rgba(245, 158, 11, 0.18)';
+                      const statusColor = isDelivered ? '#5EEAD4' : isSent ? '#38BDF8' : isFailed ? '#FDA4AF' : '#FCD34D';
+
+                      const isWhatsApp = notif.channel === 'WHATSAPP';
+
+                      const readableEvent = notif.eventType
+                        .replace(/_/g, ' ')
+                        .toLowerCase()
+                        .replace(/\b\w/g, (c) => c.toUpperCase());
+
+                      return (
+                        <tr
+                          key={notif.id}
+                          className="notification-ledger-row"
+                          style={{
+                            borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                            transition: 'background 0.15s ease',
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)')}
+                          onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                        >
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                padding: '3px 8px',
+                                borderRadius: '6px',
+                                fontSize: '0.78rem',
+                                fontWeight: 700,
+                                background: isWhatsApp ? 'rgba(37, 211, 102, 0.15)' : 'rgba(56, 189, 248, 0.15)',
+                                color: isWhatsApp ? '#4ADE80' : '#38BDF8',
+                              }}
+                            >
+                              {isWhatsApp ? <MessageSquare size={13} /> : <Mail size={13} />}
+                              {notif.channel}
+                            </span>
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            <div style={{ fontWeight: 600, color: '#FFFFFF' }}>{readableEvent}</div>
+                            {notif.subject && (
+                              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px', maxWidth: '320px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {notif.subject}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem', color: 'var(--text-secondary)', fontFamily: 'monospace', fontSize: '0.82rem' }}>
+                            {notif.recipient}
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            <span
+                              className={`status-badge-${notif.status.toLowerCase()}`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.3rem',
+                                padding: '3px 9px',
+                                borderRadius: '12px',
+                                fontSize: '0.75rem',
+                                fontWeight: 800,
+                                background: statusBg,
+                                color: statusColor,
+                              }}
+                            >
+                              {isDelivered && <CheckCheck size={12} />}
+                              {isSent && <Send size={12} />}
+                              {isFailed && <AlertTriangle size={12} />}
+                              {isPending && <Clock size={12} />}
+                              {notif.status}
+                            </span>
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem', color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+                            {new Date(notif.createdAt).toLocaleString(undefined, {
+                              year: 'numeric',
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem', textAlign: 'center' }}>
+                            <button
+                              onClick={() => setSelectedNotificationForDetail(notif)}
+                              className="btn-view-alert-details"
+                              style={{
+                                padding: '0.35rem 0.75rem',
+                                borderRadius: '6px',
+                                background: 'rgba(255, 255, 255, 0.08)',
+                                color: '#FFFFFF',
+                                border: '1px solid rgba(255, 255, 255, 0.15)',
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                              }}
+                            >
+                              <Eye size={13} />
+                              View
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -2085,6 +2631,396 @@ function GuardianFinancePortalContent() {
                   borderRadius: '8px',
                   background: '#E2E8F0',
                   color: '#334155',
+                  border: 'none',
+                  fontWeight: 600,
+                  fontSize: '0.88rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: COMMUNICATION & ALERT PREFERENCES */}
+      {showPreferencesModal && (
+        <div
+          id="modal-notification-preferences"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.75)',
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1.5rem',
+          }}
+        >
+          <div
+            style={{
+              background: '#0A192E',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              borderRadius: '16px',
+              padding: '2rem',
+              maxWidth: '620px',
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1.25rem',
+              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#FFFFFF', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Bell size={20} color="var(--gold-glow)" />
+                  Communication & Alert Preferences
+                </h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', margin: '4px 0 0' }}>
+                  Choose delivery channels and notifications for fee invoices, wallet updates, and receipts.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowPreferencesModal(false)}
+                id="btn-close-preferences-modal"
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePreferences} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              {/* Channel Toggles Section */}
+              <div
+                style={{
+                  background: 'rgba(15, 39, 68, 0.75)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  borderRadius: '12px',
+                  padding: '1.25rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '1rem',
+                }}
+              >
+                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#FFFFFF', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <Sliders size={16} color="#5EEAD4" />
+                  Delivery Channels
+                </div>
+
+                {/* Email Toggle & Address */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#FFFFFF', fontSize: '0.88rem', fontWeight: 600 }}>
+                      <Mail size={16} color="#38BDF8" />
+                      Email Notifications
+                    </span>
+                    <input
+                      type="checkbox"
+                      id="checkbox-pref-email"
+                      checked={prefForm.emailEnabled}
+                      onChange={(e) => setPrefForm({ ...prefForm, emailEnabled: e.target.checked })}
+                      style={{ width: '18px', height: '18px', accentColor: '#039771', cursor: 'pointer' }}
+                    />
+                  </label>
+                  {prefForm.emailEnabled && (
+                    <input
+                      type="email"
+                      id="input-pref-preferred-email"
+                      value={prefForm.preferredEmail || ''}
+                      onChange={(e) => setPrefForm({ ...prefForm, preferredEmail: e.target.value })}
+                      placeholder="Preferred email address"
+                      style={{
+                        padding: '0.6rem 0.85rem',
+                        borderRadius: '8px',
+                        background: 'rgba(255, 255, 255, 0.05)',
+                        border: '1px solid rgba(255, 255, 255, 0.15)',
+                        color: '#FFFFFF',
+                        fontSize: '0.85rem',
+                      }}
+                    />
+                  )}
+                </div>
+
+                {/* WhatsApp Toggle & Phone */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '0.75rem' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#FFFFFF', fontSize: '0.88rem', fontWeight: 600 }}>
+                      <MessageSquare size={16} color="#4ADE80" />
+                      Official WhatsApp Business Alerts
+                    </span>
+                    <input
+                      type="checkbox"
+                      id="checkbox-pref-whatsapp"
+                      checked={prefForm.whatsappEnabled}
+                      onChange={(e) => setPrefForm({ ...prefForm, whatsappEnabled: e.target.checked })}
+                      style={{ width: '18px', height: '18px', accentColor: '#039771', cursor: 'pointer' }}
+                    />
+                  </label>
+                  {prefForm.whatsappEnabled && (
+                    <input
+                      type="tel"
+                      id="input-pref-preferred-phone"
+                      value={prefForm.preferredPhone || ''}
+                      onChange={(e) => setPrefForm({ ...prefForm, preferredPhone: e.target.value })}
+                      placeholder="e.g. +2348031234567 or 08031234567"
+                      style={{
+                        padding: '0.6rem 0.85rem',
+                        borderRadius: '8px',
+                        background: 'rgba(255, 255, 255, 0.05)',
+                        border: '1px solid rgba(255, 255, 255, 0.15)',
+                        color: '#FFFFFF',
+                        fontSize: '0.85rem',
+                      }}
+                    />
+                  )}
+                </div>
+
+                {/* SMS Channel */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '0.75rem' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                    <Send size={16} color="var(--text-secondary)" />
+                    Standard SMS (Fallback)
+                  </span>
+                  <input
+                    type="checkbox"
+                    id="checkbox-pref-sms"
+                    checked={prefForm.smsEnabled}
+                    onChange={(e) => setPrefForm({ ...prefForm, smsEnabled: e.target.checked })}
+                    style={{ width: '18px', height: '18px', accentColor: '#039771', cursor: 'pointer' }}
+                  />
+                </div>
+              </div>
+
+              {/* Notification Categories Section */}
+              <div
+                style={{
+                  background: 'rgba(15, 39, 68, 0.75)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  borderRadius: '12px',
+                  padding: '1.25rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.85rem',
+                }}
+              >
+                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#FFFFFF' }}>
+                  Financial Event Categories
+                </div>
+
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                  <div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#FFFFFF' }}>Payment Confirmations & Receipts</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Instant receipts and settlement proofs for ward invoices</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    id="checkbox-pref-payment-success"
+                    checked={prefForm.notifyPaymentSuccess}
+                    onChange={(e) => setPrefForm({ ...prefForm, notifyPaymentSuccess: e.target.checked })}
+                    style={{ width: '18px', height: '18px', accentColor: '#039771', cursor: 'pointer' }}
+                  />
+                </label>
+
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                  <div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#FFFFFF' }}>Family Wallet Activity</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Top-up deposits, invoice deductions, and credit balance changes</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    id="checkbox-pref-wallet-activity"
+                    checked={prefForm.notifyWalletActivity}
+                    onChange={(e) => setPrefForm({ ...prefForm, notifyWalletActivity: e.target.checked })}
+                    style={{ width: '18px', height: '18px', accentColor: '#039771', cursor: 'pointer' }}
+                  />
+                </label>
+
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                  <div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#FFFFFF' }}>Invoice Due Date Reminders</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Timely reminders before due dates and overdue notices</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    id="checkbox-pref-invoice-reminders"
+                    checked={prefForm.notifyInvoiceReminders}
+                    onChange={(e) => setPrefForm({ ...prefForm, notifyInvoiceReminders: e.target.checked })}
+                    style={{ width: '18px', height: '18px', accentColor: '#039771', cursor: 'pointer' }}
+                  />
+                </label>
+
+                {/* Marketing (locked) */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', opacity: 0.6, borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '0.75rem' }}>
+                  <div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Promotional / Commercial Broadcasts</div>
+                    <div style={{ fontSize: '0.76rem', color: '#5EEAD4' }}>Guaranteed Zero Spam: SchoolOS strictly forbids commercial broadcasts</div>
+                  </div>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 700, padding: '3px 8px', borderRadius: '4px', background: 'rgba(255, 255, 255, 0.1)', color: 'var(--text-secondary)' }}>
+                    Disabled
+                  </span>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowPreferencesModal(false)}
+                  style={{
+                    padding: '0.65rem 1.25rem',
+                    borderRadius: '8px',
+                    background: 'rgba(255, 255, 255, 0.08)',
+                    color: 'var(--text-primary)',
+                    border: '1px solid rgba(255, 255, 255, 0.15)',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  id="btn-save-preferences"
+                  disabled={isSavingPreferences}
+                  style={{
+                    padding: '0.65rem 1.5rem',
+                    borderRadius: '8px',
+                    background: 'linear-gradient(135deg, #039771 0%, #027A5B 100%)',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 15px rgba(3, 151, 113, 0.3)',
+                  }}
+                >
+                  {isSavingPreferences ? 'Saving...' : 'Save Preferences'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 6: NOTIFICATION DETAILS AUDIT VIEW */}
+      {selectedNotificationForDetail && (
+        <div
+          id="modal-notification-detail"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.75)',
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1.5rem',
+          }}
+        >
+          <div
+            style={{
+              background: '#0A192E',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              borderRadius: '16px',
+              padding: '2rem',
+              maxWidth: '580px',
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1.25rem',
+              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  {selectedNotificationForDetail.category} Notification
+                </div>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#FFFFFF', margin: '4px 0 0' }}>
+                  {selectedNotificationForDetail.eventType.replace(/_/g, ' ')}
+                </h3>
+              </div>
+              <button
+                onClick={() => setSelectedNotificationForDetail(null)}
+                id="btn-close-notification-detail"
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Audit Metadata Card */}
+            <div
+              style={{
+                background: 'rgba(15, 39, 68, 0.8)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '10px',
+                padding: '1rem',
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '0.75rem',
+                fontSize: '0.82rem',
+              }}
+            >
+              <div>
+                <span style={{ color: 'var(--text-secondary)' }}>Channel:</span>{' '}
+                <strong style={{ color: '#FFFFFF' }}>{selectedNotificationForDetail.channel}</strong>
+              </div>
+              <div>
+                <span style={{ color: 'var(--text-secondary)' }}>Status:</span>{' '}
+                <strong style={{ color: '#5EEAD4' }}>{selectedNotificationForDetail.status}</strong>
+              </div>
+              <div>
+                <span style={{ color: 'var(--text-secondary)' }}>Recipient:</span>{' '}
+                <span style={{ color: '#FFFFFF', fontFamily: 'monospace' }}>{selectedNotificationForDetail.recipient}</span>
+              </div>
+              <div>
+                <span style={{ color: 'var(--text-secondary)' }}>Dispatched:</span>{' '}
+                <span style={{ color: '#FFFFFF' }}>{new Date(selectedNotificationForDetail.createdAt).toLocaleDateString()}</span>
+              </div>
+              {selectedNotificationForDetail.providerMessageId && (
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Message ID:</span>{' '}
+                  <span style={{ color: 'var(--gold-glow)', fontFamily: 'monospace', fontSize: '0.78rem' }}>
+                    {selectedNotificationForDetail.providerMessageId}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Message Body Content */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Message Transcript:</div>
+              <div
+                style={{
+                  background: 'rgba(0, 0, 0, 0.35)',
+                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                  borderRadius: '10px',
+                  padding: '1rem',
+                  color: '#E2E8F0',
+                  fontSize: '0.86rem',
+                  lineHeight: '1.5',
+                  whiteSpace: 'pre-wrap',
+                  maxHeight: '220px',
+                  overflowY: 'auto',
+                }}
+              >
+                {selectedNotificationForDetail.body}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+              <button
+                onClick={() => setSelectedNotificationForDetail(null)}
+                style={{
+                  padding: '0.6rem 1.5rem',
+                  borderRadius: '8px',
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  color: '#FFFFFF',
                   border: 'none',
                   fontWeight: 600,
                   fontSize: '0.88rem',

@@ -44,6 +44,9 @@ const testSuites = [
 
   // GROUP 6: Finance Phase 2E.3 Guardian Self-Service Suite
   { group: "Finance Phase 2E.3 Guardian Self-Service", file: "apps/api/test/finance-phase2e3-guardian-self-service.test.js" },
+
+  // GROUP 7: Finance Phase 2E.4 Notifications & Communications Suite
+  { group: "Finance Phase 2E.4 Notifications", file: "apps/api/test/finance-phase2e4-notifications.test.js" },
 ];
 
 console.log("================================================================================");

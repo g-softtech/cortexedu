@@ -497,6 +497,9 @@ model Tenant {
   finGatewayTransactions    FinGatewayTransaction[]
   finPlatformFeeAssessments FinPlatformFeeAssessment[]
   finPlatformFeeStatements  FinPlatformFeeStatement[]
+  finNotifications                   FinNotification[]
+  finGuardianNotificationPreferences FinGuardianNotificationPreference[]
+  finNotificationTemplates           FinNotificationTemplate[]
 
   @@index([slug])
   @@index([status])
@@ -573,6 +576,9 @@ model School {
   finGatewayTransactions    FinGatewayTransaction[]
   finPlatformFeeAssessments FinPlatformFeeAssessment[]
   finPlatformFeeStatements  FinPlatformFeeStatement[]
+  finNotifications                   FinNotification[]
+  finGuardianNotificationPreferences FinGuardianNotificationPreference[]
+  finNotificationTemplates           FinNotificationTemplate[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -972,6 +978,7 @@ model Student {
   walletTransactions     FinWalletTransaction[]
   gatewayTransactions    FinGatewayTransaction[]
   platformFeeAssessments FinPlatformFeeAssessment[]
+  finNotifications       FinNotification[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -997,6 +1004,8 @@ model Guardian {
   tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   students StudentGuardian[]
   wallets  FinFamilyWallet[]
+  notifications                      FinNotification[]
+  notificationPreferences            FinGuardianNotificationPreference[]
 
   @@index([tenantId])
   @@index([email])
@@ -2479,6 +2488,7 @@ model FinInvoice {
   walletTransactions        FinWalletTransaction[]
   gatewayTransactions       FinGatewayTransaction[]
   platformFeeDirectInvoices FinPlatformFeeAssessment[]
+  finNotifications          FinNotification[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, invoiceNumber])
@@ -2594,6 +2604,7 @@ model FinPayment {
   walletTransactions     FinWalletTransaction[]
   gatewayTransactions    FinGatewayTransaction[]
   platformFeeAssessments FinPlatformFeeAssessment[]
+  finNotifications       FinNotification[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, paymentNumber])
@@ -2801,6 +2812,7 @@ model FinFamilyWallet {
   guardian     Guardian               @relation(fields: [guardianId], references: [id], onDelete: Restrict)
   createdBy    User                   @relation("WalletCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   transactions FinWalletTransaction[]
+  finNotifications FinNotification[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, guardianId])
@@ -3050,4 +3062,142 @@ model FinPlatformFeeStatement {
   @@index([tenantId, schoolId])
   @@index([academicTermId])
   @@map("fin_platform_fee_statements")
+}
+
+// -------------------------------------------------------------
+// FINANCE PHASE 2E.4 — NOTIFICATIONS & GUARDIAN COMMUNICATIONS
+// -------------------------------------------------------------
+
+enum FinNotificationEventType {
+  PAYMENT_SUCCESS
+  PAYMENT_FAILED
+  PAYMENT_ABANDONED
+  WALLET_TOPUP_SUCCESS
+  WALLET_SPEND_SUCCESS
+  WALLET_REFUND_CREDIT
+  WALLET_REVERSAL
+  REFUND_COMPLETED
+  RECEIPT_AVAILABLE
+  INVOICE_DUE_REMINDER
+  INVOICE_OVERDUE_REMINDER
+}
+
+enum FinNotificationCategory {
+  TRANSACTIONAL_PAYMENTS
+  WALLET_ALERTS
+  INVOICE_REMINDERS
+  GENERAL_ANNOUNCEMENTS
+}
+
+enum FinNotificationChannel {
+  EMAIL
+  WHATSAPP
+  SMS
+}
+
+enum FinNotificationStatus {
+  PENDING
+  PROCESSING
+  SENT
+  DELIVERED
+  FAILED
+  RETRYING
+}
+
+model FinNotification {
+  id                String                   @id @default(uuid())
+  tenantId          String
+  schoolId          String
+  guardianId        String
+  studentId         String?
+  invoiceId         String?
+  paymentId         String?
+  walletId          String?
+  eventType         FinNotificationEventType
+  category          FinNotificationCategory  @default(TRANSACTIONAL_PAYMENTS)
+  channel           FinNotificationChannel
+  recipient         String
+  subject           String?
+  title             String
+  body              String
+  status            FinNotificationStatus    @default(PENDING)
+  idempotencyKey    String                   @unique
+  provider          String?
+  providerMessageId String?
+  providerResponse  Json?
+  retryCount        Int                      @default(0)
+  maxRetries        Int                      @default(3)
+  failureReason     String?
+  metadata          Json?
+  sentAt            DateTime?                @db.Timestamptz(3)
+  deliveredAt       DateTime?                @db.Timestamptz(3)
+  failedAt          DateTime?                @db.Timestamptz(3)
+  createdAt         DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                 @updatedAt @db.Timestamptz(3)
+
+  tenant            Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school            School                   @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  guardian          Guardian                 @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+  student           Student?                 @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  invoice           FinInvoice?              @relation(fields: [tenantId, schoolId, invoiceId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  payment           FinPayment?              @relation(fields: [tenantId, schoolId, paymentId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  wallet            FinFamilyWallet?         @relation(fields: [tenantId, schoolId, walletId], references: [tenantId, schoolId, id], onDelete: SetNull)
+
+  @@index([tenantId, schoolId])
+  @@index([guardianId])
+  @@index([studentId])
+  @@index([invoiceId])
+  @@index([status])
+  @@index([eventType])
+  @@index([createdAt])
+  @@map("fin_notifications")
+}
+
+model FinGuardianNotificationPreference {
+  id                     String    @id @default(uuid())
+  tenantId               String
+  schoolId               String
+  guardianId             String
+  userId                 String?
+  emailEnabled           Boolean   @default(true)
+  whatsappEnabled        Boolean   @default(true)
+  smsEnabled             Boolean   @default(false)
+  notifyPaymentSuccess   Boolean   @default(true)
+  notifyWalletActivity   Boolean   @default(true)
+  notifyInvoiceReminders Boolean   @default(true)
+  notifyMarketing        Boolean   @default(false)
+  preferredPhone         String?
+  preferredEmail         String?
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
+
+  tenant                 Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school                 School    @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  guardian               Guardian  @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+
+  @@unique([guardianId, schoolId])
+  @@index([tenantId, schoolId])
+  @@index([userId])
+  @@map("fin_guardian_notification_preferences")
+}
+
+model FinNotificationTemplate {
+  id              String                   @id @default(uuid())
+  tenantId        String
+  schoolId        String?
+  eventType       FinNotificationEventType
+  channel         FinNotificationChannel
+  subjectTemplate String?
+  bodyTemplate    String
+  isActive        Boolean                  @default(true)
+  createdAt       DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime                 @updatedAt @db.Timestamptz(3)
+
+  tenant          Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school          School?                  @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, eventType, channel], name: "uq_template_tenant_school_event_channel")
+  @@index([tenantId, schoolId])
+  @@index([eventType, channel])
+  @@map("fin_notification_templates")
 }

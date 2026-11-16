@@ -79,3 +79,4 @@ export class FinanceCashierShiftController {
     return { success: true, data };
   }
 }
+

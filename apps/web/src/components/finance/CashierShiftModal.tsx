@@ -161,6 +161,7 @@ export function CashierShiftModal({
             </div>
           </div>
           <button
+            data-testid="btn-close-shift-modal"
             onClick={onClose}
             disabled={submitting}
             className="rounded-lg p-1.5 text-muted-foreground hover:bg-slate-800 hover:text-white transition"
@@ -450,3 +451,4 @@ export function CashierShiftModal({
     </div>
   );
 }
+

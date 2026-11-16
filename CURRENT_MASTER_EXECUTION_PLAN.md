@@ -5818,11 +5818,27 @@ Rigorous audit against the approved canonical COA in `finance.repository.ts`:
 - `20261115210000_update_payment_allocation_guard_for_sibling_settlement`:
   - Updated `fn_fin_payment_allocation_guard` and `fn_fin_refund_guard` to verify common guardian relationships in `student_guardians` for multi-invoice settlements.
 
-#### 3. Verification Scorecard (All Tests Passing, Zero Regressions)
-- **Phase 2E.1 Cashier Desk E2E Test Suite (`apps/api/test/finance-phase2e1-cashier-desk.test.js`):** **11 / 11 PASS (100%)**
+#### 3. Authoritative Automated & Browser Verification Scorecard (Zero Regressions)
+
+##### A. Authoritative Automated Test Count Reconciliation (187 Unique Tests / 187 Passing — 100%)
+*Test count discrepancy resolution:* The previous interim draft cited "173/173" and "176/176" due to an arithmetic oversight during parallel execution (where 134 API + 39 DB = 173, omitting the 11 new Phase 2E.1 tests, and another count cited 137 API + 39 DB = 176 omitting the Phase 2E.1 suite). Furthermore, `node:test` TAP output reports 40 records for database integrity because the root suite harness `describe('Finance Stage 2 Phase 2D.1')` is counted as 1 record in TAP ($24 + 1 + 15 = 40$). The authoritative, non-duplicated unique assertion counts are:
+
+- **Database Integrity Regression Suites (`packages/database/test/`):** **39 / 39 Unique Tests PASS (100%)** (40 TAP items)
+  - `finance-stage2d.integrity.test.js`: 24 / 24 PASS
+  - `finance-stage2d6.wallets.integrity.test.js`: 15 / 15 PASS
+- **Existing API Finance Regression Suites (`apps/api/test/`):** **137 / 137 PASS (100%)**
+  - `finance-stage1.e2e.test.js`: 33 / 33 PASS
+  - `finance-stage2.e2e.test.js`: 16 / 16 PASS
+  - `finance-stage2d.payments.test.js`: 16 / 16 PASS
+  - `finance-stage2d.receipts.test.js`: 10 / 10 PASS
+  - `finance-stage2d4.refunds-credit-notes.test.js`: 15 / 15 PASS
+  - `finance-stage2d5.batch-reconciliation.test.js`: 10 / 10 PASS
+  - `finance-stage2d5.reconciliation-reports.test.js`: 12 / 12 PASS
+  - `finance-stage2d6.wallets.test.js`: 25 / 25 PASS
+- **New Phase 2E.1 Cashier Desk E2E Test Suite (`apps/api/test/finance-phase2e1-cashier-desk.test.js`):** **11 / 11 PASS (100%)**
   1. Authenticated as Bursar (`bursar@springfield.edu`) for school scope.
   2. Verified sibling relationship: Bart and Lisa Simpson linked to Homer Simpson.
-  3. Cashier shift opened (`SFT-2026-000009`) with opening float ₦5,000.00.
+  3. Cashier shift opened (`SFT-2026-000011`) with opening float ₦5,000.00.
   4. Query eligible invoices with search & sibling resolution.
   5. Multi-invoice split-tender settlement (Bart ₦30k + Lisa ₦25k settled via Cash ₦20k + Transfer ₦35k with monotonic receipt).
   6. Payment conservation guard: Under-tendered submission rejected.
@@ -5831,19 +5847,34 @@ Rigorous audit against the approved canonical COA in `finance.repository.ts`:
   9. Idempotency replay guard: Replaying identical key returns cached receipt without duplicate journals.
   10. Cashier shift running totals, physical cash till reconciliation (Discrepancy: ₦0.00), handover, and supervisor audit (`RECONCILED`).
   11. Subledger-to-GL Audit Scorecard (7/7 Controls Verified at ₦0.00 Variance).
-- **Core Database Integrity Regressions (`packages/database/test/`):** **40 / 40 PASS (100%)**
-  - `finance-stage2d.integrity.test.js`: 24 / 24 PASS.
-  - `finance-stage2d6.wallets.integrity.test.js`: 15 / 15 PASS.
-- **Finance Vertical Full Regression Suite (`apps/api/test/`):** **122 / 122 PASS (100%)**
-  - `finance-stage1.e2e.test.js`: 33 / 33 PASS.
-  - `finance-stage2.e2e.test.js`: 16 / 16 PASS.
-  - `finance-stage2d.payments.test.js`: 16 / 16 PASS.
-  - `finance-stage2d.receipts.test.js`: 10 / 10 PASS.
-  - `finance-stage2d4.refunds-credit-notes.test.js`: 15 / 15 PASS.
-  - `finance-stage2d5.batch-reconciliation.test.js`: 10 / 10 PASS.
-  - `finance-stage2d5.reconciliation-reports.test.js`: 12 / 12 PASS.
-  - `finance-stage2d6.wallets.test.js`: 25 / 25 PASS.
-  - `finance-phase2e1-cashier-desk.test.js`: 11 / 11 PASS.
+- **Combined Grand Total Automated Tests:** **148 API Tests + 39 DB Integrity Tests = 187 / 187 PASS (100%)**
+
+##### B. Phase 2E.1 Browser Acceptance Verification Suite (12 / 12 Scenarios PASS — 100%)
+Live execution via Chrome CDP against Web (`http://localhost:3002`) and API (`http://localhost:3005`):
+1. **Scenario 1 — Searchable Scoped Invoice Selection:** PASS  
+   *Artifact:* `TC_FIN_PHASE2E1_01_searchable_invoice_selector.png` (Debounced query finds Bart Simpson invoice INV-2026-000064).
+2. **Scenario 2 — Adding Eligible Sibling Invoices:** PASS  
+   *Artifact:* `TC_FIN_PHASE2E1_02_sibling_discovery_banner.png` (1-click "+ Add Sibling Bills" consolidates Lisa Simpson sibling invoice).
+3. **Scenario 3 — Multiple Invoice Settlement Table:** PASS  
+   *Artifact:* `TC_FIN_PHASE2E1_03_multi_invoice_table.png` (Consolidated multi-bill table showing 2 invoices, Total Due: ₦55,000.00).
+4. **Scenario 4 — Split-Tender Payment Configuration:** PASS  
+   *Artifact:* `TC_FIN_PHASE2E1_04_split_tender_exact_match.png` (Cash ₦20,000 + Transfer ₦35,000 with ref GTB/SPLIT/BRW/01, Exact Match 100% Conserved).
+5. **Scenario 5 — Underpayment Rejection (Conservation Guard):** PASS  
+   *Artifact:* `TC_FIN_PHASE2E1_05_underpayment_rejected.png` (Tender ₦10,000 vs Due ₦55,000 shows "Under-tendered" warning, Submit strictly disabled).
+6. **Scenario 6 — Overpayment & Unapplied Surplus Treatment:** PASS  
+   *Artifact:* `TC_FIN_PHASE2E1_06_overpayment_unapplied_clearing.png` (Tender ₦60,000 vs Due ₦55,000 shows "+₦5,000 -> Unapplied Clearing GL 2020").
+7. **Scenario 7 — Receipt Generation & Traceability:** PASS  
+   *Artifact:* `TC_FIN_PHASE2E1_07_settlement_receipt_success.png` (Monotonic receipt issued, allocations recorded, invoices updated to PAID).
+8. **Scenario 8 — Cashier Shift Opening & Float Allocation:** PASS  
+   *Artifact:* `TC_FIN_PHASE2E1_08_shift_opening.png` (Shift opened with ₦5,000.00 opening cash float and till notes).
+9. **Scenario 9 — Running Shift Metrics in Cashier Till:** PASS  
+   *Artifact:* `TC_FIN_PHASE2E1_09_running_shift_metrics.png` (Live cash drawer metrics: Float ₦5k, Cash ₦20k, Total in Till ₦25k, POS/Bank ₦35k, Total Collected ₦55k).
+10. **Scenario 10 — Physical Cash Closing & Discrepancy Calculation:** PASS  
+    *Artifact:* `TC_FIN_PHASE2E1_10_till_reconciliation_balanced.png` (Physical count ₦25,000.00 matches expected cash with ₦0.00 discrepancy).
+11. **Scenario 11 — Handover & Supervisor Shift Reconciliation:** PASS  
+    *Artifact:* `TC_FIN_PHASE2E1_11_shift_closed_reconciled.png` (Shift closed with handover to Supervisor Adegoke and key notes).
+12. **Scenario 12 — Unauthorized Access & Cross-Role Lockout:** PASS  
+    *Artifact:* `TC_FIN_PHASE2E1_12_teacher_lockout.png` (Teacher Edna Krabappel strictly locked out from cashier desk and invoice settlement).
 
 #### 4. Subledger-to-GL Audit Scorecard (7/7 Controls Verified)
 Live verification via `GET /api/v1/finance/reports/subledger-audit?schoolId=ec15e664-9b6d-4f59-a2ee-97e0a53eeef8`:

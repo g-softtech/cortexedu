@@ -76,3 +76,4 @@ ALTER TABLE "fin_cashier_shifts" ADD CONSTRAINT "fin_cashier_shifts_tenantId_sch
 -- AddForeignKey
 ALTER TABLE "fin_cashier_shifts" DROP CONSTRAINT IF EXISTS "fin_cashier_shifts_tenantId_schoolId_campusId_fkey";
 ALTER TABLE "fin_cashier_shifts" ADD CONSTRAINT "fin_cashier_shifts_tenantId_schoolId_campusId_fkey" FOREIGN KEY ("tenantId", "schoolId", "campusId") REFERENCES "campuses"("tenantId", "schoolId", "id") ON DELETE SET NULL ON UPDATE CASCADE;
+

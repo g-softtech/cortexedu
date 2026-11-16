@@ -15,6 +15,12 @@ class CDP {
       this.ws.onerror = (err) => reject(err);
       this.ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
+        if (msg.method === 'Runtime.exceptionThrown') {
+          console.error('[BROWSER EXCEPTION]:', msg.params?.exceptionDetails?.text, msg.params?.exceptionDetails?.exception?.description);
+        } else if (msg.method === 'Runtime.consoleAPICalled') {
+          const args = (msg.params?.args || []).map((a) => a.value || a.description || '').join(' ');
+          console.log(`[BROWSER CONSOLE.${msg.params?.type || 'log'}]:`, args);
+        }
         if (msg.id && this.callbacks.has(msg.id)) {
           const { resolve, reject } = this.callbacks.get(msg.id);
           this.callbacks.delete(msg.id);

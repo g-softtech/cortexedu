@@ -207,8 +207,7 @@ export function RecordPaymentModal({
 
     setLoadingSiblings(true);
     apiFetch(
-      `/api/v1/finance/payments/eligible-invoices?schoolId=${schoolId}&studentId=${firstStudentId}&includeSiblings=true${
-        campusId ? `&campusId=${campusId}` : ''
+      `/api/v1/finance/payments/eligible-invoices?schoolId=${schoolId}&studentId=${firstStudentId}&includeSiblings=true${campusId ? `&campusId=${campusId}` : ''
       }`
     )
       .then((res: any) => {
@@ -234,8 +233,6 @@ export function RecordPaymentModal({
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-
-  if (!isOpen) return null;
 
   // Add an invoice to selection
   const handleSelectInvoice = (inv: any) => {
@@ -469,6 +466,8 @@ export function RecordPaymentModal({
     }
   };
 
+  if (!isOpen) return null;
+
   return (
     <div
       data-testid="modal-record-payment"
@@ -500,6 +499,7 @@ export function RecordPaymentModal({
             </div>
           </div>
           <button
+            data-testid="btn-close-payment-modal"
             onClick={onClose}
             disabled={submitting}
             className="rounded-lg p-1.5 text-muted-foreground hover:bg-slate-800 hover:text-white transition"
@@ -554,11 +554,10 @@ export function RecordPaymentModal({
                       <div
                         key={inv.id}
                         onClick={() => !isAlready && handleSelectInvoice(inv)}
-                        className={`flex items-center justify-between p-2.5 rounded-lg text-xs cursor-pointer transition ${
-                          isAlready
+                        className={`flex items-center justify-between p-2.5 rounded-lg text-xs cursor-pointer transition ${isAlready
                             ? 'opacity-40 bg-slate-800/40 cursor-not-allowed'
                             : 'hover:bg-slate-800 text-slate-100'
-                        }`}
+                          }`}
                       >
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">

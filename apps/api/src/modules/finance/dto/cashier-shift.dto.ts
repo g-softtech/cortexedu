@@ -91,3 +91,4 @@ export class QueryCashierShiftsDto {
   @Type(() => Number)
   limit?: number;
 }
+

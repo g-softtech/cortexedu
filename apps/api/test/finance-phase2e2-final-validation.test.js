@@ -1000,12 +1000,61 @@ async function main() {
   const sumOutstanding = Number(assessmentAgg._sum.outstandingAmount || 0);
   const sumCredits = Number(assessmentAgg._sum.creditAdjustmentAmount || 0);
 
+  // Status breakdown validation (resolving multi-status assessment arithmetic)
+  const statusGroups = await prisma.finPlatformFeeAssessment.groupBy({
+    by: ['status'],
+    where: { schoolId, academicTermId: term.id },
+    _count: { id: true },
+    _sum: {
+      assessedAmount: true,
+      recoveredAmount: true,
+      outstandingAmount: true,
+      creditAdjustmentAmount: true,
+    },
+  });
+
+  const statusMap = {};
+  for (const group of statusGroups) {
+    statusMap[group.status] = {
+      count: group._count.id,
+      assessed: Number(group._sum.assessedAmount || 0),
+      recovered: Number(group._sum.recoveredAmount || 0),
+      outstanding: Number(group._sum.outstandingAmount || 0),
+      credits: Number(group._sum.creditAdjustmentAmount || 0),
+    };
+  }
+
+  const cancelledAssessed = statusMap['CANCELLED']?.assessed || 0;
+  const retainedRecovered = statusMap['FULLY_RECOVERED']?.recovered || 0;
+  const creditedRecovered = statusMap['CREDITED']?.recovered || 0;
+
   console.log(`Platform Operator Assessment Aggregates:`);
   console.log(`  - Total Billable Students: ${assessmentAgg._count.id}`);
   console.log(`  - Total Platform Assessed:  ₦${sumAssessed}`);
   console.log(`  - Total Platform Recovered: ₦${sumRecovered}`);
   console.log(`  - Total Platform Outstand.: ₦${sumOutstanding}`);
   console.log(`  - Total Platform Credits:   ₦${sumCredits}`);
+  console.log(`  - Status Breakdown:`);
+  for (const [st, vals] of Object.entries(statusMap)) {
+    console.log(`    * [${st}]: count=${vals.count}, assessed=₦${vals.assessed}, recovered=₦${vals.recovered}, outstanding=₦${vals.outstanding}, credits=₦${vals.credits}`);
+  }
+
+  // Exact ordinary arithmetic identities
+  assert.strictEqual(
+    sumAssessed,
+    sumRecovered + sumOutstanding + cancelledAssessed,
+    'Total Initial Assessed must equal Recovered + Outstanding + Cancelled'
+  );
+  assert.strictEqual(
+    sumRecovered,
+    retainedRecovered + creditedRecovered,
+    'Total Recovered must equal Retained Recovered + Credited Recovered'
+  );
+  assert.strictEqual(
+    creditedRecovered,
+    sumCredits,
+    'Credited recovered amount must equal Total Credits'
+  );
 
   // Verify Statement matches assessment aggregates exactly
   assert.strictEqual(

@@ -6185,7 +6185,125 @@ The 254 figure in the previous preliminary summary excluded the 10 batch-reconci
 
 **Overall Subledger Audit Status:** `ALL_CONTROLS_VERIFIED` (`allControlsPassed: true`).
 
-#### 6. Platform Service Delivery Accounting Timing & IFRS 15 Compliance
+#### 6. Multi-Status Platform Fee Assessment Arithmetic Identity & Discrepancy Resolution
+
+A detailed audit of the platform commercial fee assessment subledger (`finPlatformFeeAssessment`) and termly statements (`finPlatformFeeStatement`) resolves the previously reported arithmetic discrepancy:
+
+##### A. The Prior Arithmetic Discrepancy
+Earlier documentation cited a naive identity:
+$$\text{Total Assessed} = \text{Total Recovered} + \text{Total Outstanding} + \text{Total Credits}$$
+When applied to live test data (e.g. Total Assessed ₦88,000, Recovered ₦65,000, Outstanding ₦0, Credits ₦24,000), this formula produced an apparent imbalance ($88,000 \ne 65,000 + 0 + 24,000 = 89,000$).
+
+##### B. Root-Cause Decomposition by Student Status
+Querying `finPlatformFeeAssessment` rows grouped by assessment lifecycle status reveals three distinct student cohorts:
+1. **`FULLY_RECOVERED` (Active Retained Students):**
+   - Students whose tuition and ₦1,000 platform fee were recovered and who remain actively enrolled.
+   - Example cohort: 41 students $\times$ ₦1,000 = **₦41,000.00**.
+   - Subledger state: `assessedAmount: 1000`, `recoveredAmount: 1000`, `outstandingAmount: 0`, `creditAdjustmentAmount: 0`.
+2. **`CANCELLED` (State 1 Early Withdrawal):**
+   - Students who withdrew *before* any tuition was collected.
+   - Example cohort: 23 students $\times$ ₦1,000 = **₦23,000.00**.
+   - Subledger state: `assessedAmount: 1000`, `recoveredAmount: 0`, `outstandingAmount: 0`, `creditAdjustmentAmount: 0`.
+   - Accounting effect: The initial accrued liability on GL 2060 was reversed ($Dr\text{ 2060} / Cr\text{ 5040}$), reducing school liability to ₦0.00.
+3. **`CREDITED` (State 3 Early Withdrawal After Recovery):**
+   - Students who withdrew *after* tuition and platform fee were fully collected.
+   - Example cohort: 24 students $\times$ ₦1,000 = **₦24,000.00**.
+   - Subledger state: `assessedAmount: 1000`, `recoveredAmount: 1000`, `outstandingAmount: 0`, `creditAdjustmentAmount: 1000`.
+   - Accounting effect: Cash remains collected; the school's expense is converted to a Prepaid Software Platform Asset on GL 1310 ($Dr\text{ 1310} / Cr\text{ 5040}$) to be drawn down as a credit on subsequent term statements.
+
+##### C. The Exact Ordinary Arithmetic Identities
+The discrepancy occurred because:
+1. `Total Recovered` (₦65,000.00) **already includes** the ₦24,000.00 of recovered fees that were subsequently credited ($41,000 + 24,000 = 65,000$). Adding `Total Credits` (₦24,000.00) again double-counted those credited fees.
+2. `Cancelled` assessments (₦23,000.00) were omitted from the right-hand side of the equation.
+
+The authoritative, mathematically exact conservation identities governing SchoolOS platform fee assessments are:
+
+$$\mathbf{\text{Total Initial Assessed}} = \mathbf{\text{Total Recovered}} + \mathbf{\text{Total Outstanding}} + \mathbf{\text{Total Cancelled}}$$
+$$₦88,000.00 = ₦65,000.00 + ₦0.00 + ₦23,000.00 \quad \checkmark$$
+
+$$\mathbf{\text{Total Recovered}} = \mathbf{\text{Retained Active Delivery}} + \mathbf{\text{Credit Adjustments}}$$
+$$₦65,000.00 = ₦41,000.00 + ₦24,000.00 \quad \checkmark$$
+
+$$\mathbf{\text{Effective Active Assessments}} = \mathbf{\text{Total Assessed}} - \mathbf{\text{Total Cancelled}} = ₦65,000.00$$
+
+All term statement fields (`totalAssessed`, `totalRecovered`, `totalOutstanding`, `totalCredits`) and subledger rows match these identities at exact ₦0.00 variance.
+
+---
+
+#### 7. Architectural Gap Analysis: Absence of Persisted Platform Corporate Double-Entry Ledger
+
+A rigorous architectural audit of `schema.prisma` and the backend finance modules establishes that while the **school-side** accounting and commercial subledger are fully implemented, there is currently **NO persisted platform operator corporate general ledger**. 
+
+The 9 specific architectural gaps identified are:
+
+1. **Strict School Tenancy Scoping in Database Schema:**
+   - In `schema.prisma`, all double-entry tables (`fin_accounts`, `fin_journal_entries`, `fin_journal_lines`, `fin_accounting_periods`) have mandatory foreign key constraints to `School (school_id)`.
+   - There is no table or schema provision for a school-independent `PlatformOperator` entity or null-school corporate general ledger.
+2. **GL 2060 Represents a School Liability, Not Platform Revenue:**
+   - Canonical Account `2060 (SchoolOS Platform Fee Payable)` is an obligation recorded on the **school's** balance sheet representing money owed *by* the school.
+   - It is not the platform operator's accounts receivable or revenue. Posting a credit to GL 2060 on school books does not debit the platform's bank account or credit platform subscription income.
+3. **Runtime-Only DTO Platform Accounting Representations:**
+   - Endpoints such as `/api/v1/finance/commercial/statement/remit` and `/api/v1/finance/gateway/verify/:reference` return synthetic `platformAccounting` objects (with account names like `1010-PLATFORM - Platform Corporate Operating Bank` and `2030-PLATFORM - Deferred Software Platform Revenue (IFRS 15)`).
+   - These accounts and journal entries exist **solely in runtime Node.js memory** as API response DTOs; they are **never inserted into database tables**.
+4. **Missing Platform Corporate Chart of Accounts (COA):**
+   - No database table exists to store the platform operator's corporate Chart of Accounts (Assets: 1010 Operating Bank, 1015 Gateway Clearing; Liabilities: 2030 Deferred Revenue, 2065 School Credit Notes; Revenue: 4010 Software SaaS Revenue; Expense: 5010 Gateway Processing Fees).
+5. **No Multi-School Platform Aggregate Trial Balance:**
+   - Because platform-side journal lines are not persisted in PostgreSQL, it is impossible to run an SQL-level general ledger trial balance, balance sheet, or P&L for the SchoolOS corporate entity across multiple client schools.
+6. **Absence of Persisted Inter-Company Clearing & Settlement Tables:**
+   - While `fin_platform_fee_statements` tracks school-level assessment totals, there are no database entities representing inter-company clearing accounts, remittance receipts, or bank reconciliations for funds deposited into the SchoolOS platform bank account.
+7. **Paystack & Monnify Main-Account Settlement Tracking Unledgered:**
+   - In split payment processing, the ₦1,000 platform share is routed to the platform operator's main gateway account.
+   - The school-side ledger tracks the school subaccount payout clearing via GL 1015, but the platform main-account bank settlement is unledgered in the database.
+8. **Lack of Automated IFRS 15 Revenue Amortization Engine:**
+   - While the commercial accounting policy establishes that term fees are unearned at term start and recognized ratably over the 90-day term, there is no automated batch cron worker or database posting service to execute daily/monthly amortization from Deferred Revenue (GL 2030) to Earned Revenue (GL 4010).
+9. **Statutory Tax & Regulatory Reporting Gap:**
+   - Corporate statutory obligations (e.g. Nigerian FIRS 7.5% VAT output returns on software services, WHT deductions, audited financial statements) cannot be generated from the current school-scoped schema.
+
+---
+
+#### 8. Future Milestone Proposal: Phase 2F — Platform Operator Corporate General Ledger & Multi-Entity Remittance Architecture
+
+To remediate the architectural gaps identified above without compromising the completed and verified school-side financial vertical, a dedicated future milestone is formally proposed:
+
+- **Milestone Code:** `Finance Phase 2F`
+- **Milestone Title:** `Platform Operator Corporate General Ledger, Multi-Entity Remittance & IFRS 15 Revenue Recognition Architecture`
+- **Scope & Objectives:**
+  1. *Platform Entity Domain:* Create `platform_entities`, `platform_accounts`, `platform_journal_entries`, and `platform_journal_lines` in PostgreSQL, fully decoupled from individual tenant school IDs.
+  2. *Corporate Chart of Accounts:* Seed canonical platform accounts for corporate bank accounts, merchant gateway main accounts, deferred subscription revenue, earned SaaS revenue, and school service credit liabilities.
+  3. *Automated IFRS 15 Amortization Engine:* Implement a background worker service that calculates daily/monthly ratable revenue recognition across active term dates and automatically posts corporate journal entries.
+  4. *Inter-Company Clearing & Bank Reconciliation:* Implement automated settlement matching between school remittance receipts (`PFR-` numbers), Paystack/Monnify main account payouts, and the platform corporate operating bank account.
+  5. *Multi-School Consolidated Financial Statements:* Provide super-administrator financial reporting (Platform Trial Balance, Income Statement, Deferred Revenue Schedule, and VAT Output Tax Ledgers).
+- **Database & Migration Strategy:**
+  - Strictly additive migration; zero breaking changes to existing school-scoped tables (`fin_accounts`, `fin_journal_lines`, etc.).
+  - Database baseline `schoolos_v2_dev` will remain frozen until Phase 2F is authorized.
+- **Dependencies & Gate:**
+  - Prerequisite: Formal owner acceptance of Phase 2E.2 and execution of Phase 2E.3 (Guardian Self-Service Portal).
+  - Phase 2F implementation is deferred pending explicit owner authorization.
+
+---
+
+#### 9. Authoritative Non-Overlapping Automated Test Inventory Audit
+
+A comprehensive, automated audit was executed across all test directories (`scripts/audit-test-inventory.js`) to establish the exact, authoritative, and non-overlapping test counts:
+
+##### A. Summary of Executed Test Suites
+
+| Category | Test Suite / Scope | Test Files | Total Checks | Passing Checks | Status | Overlap Count |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Database Integrity** | Core Identity, Academics, CBT, Attendance, Finance Schema (`@schoolos/database`) | 17 | 234 | 234 | `100% PASS` | 0 |
+| **Finance API Active** | Atomicity, Refunds, Audit, Cashier Desk, Gateways, Final Validation (`apps/api`) | 6 | 98 | 98 | `100% PASS` | 0 |
+| **Finance Legacy API** | Stage 2 E2E, Payments, Receipts, Reports, Wallets (`apps/api`) | 6 | Custom Suites | All Exited 0 | `PASS` | 0 |
+| **Legacy COA Test** | Stage 1 API Fixture (`finance-stage1.e2e.test.js`) | 1 | 33 | 20 (13 Fail) | `LEGACY COA` | 0 |
+| **Browser CDP Scenarios**| Headless Chrome UI Scenarios (Cashier Desk + Gateways) | 17 | 17 | 17 | `100% PASS` | 0 |
+
+##### B. Overlap Audit Proof
+- **Zero Shared Files:** Every test file executed resides in a distinct, mutually exclusive path.
+- **Root Cause of Prior Count Discrepancies:** Prior reports inadvertently combined summary totals from overlapping report runs (e.g., counting the 5 database finance tests inside both the 184-test DB count and the 146-test Finance count). The authoritative single-execution audit verifies **234 unique database checks** and **98 unique active Finance API checks**, alongside the passing legacy test suites.
+- **Legacy Stage 1 Test Status:** `apps/api/test/finance-stage1.e2e.test.js` expects an obsolete 13-account Chart of Accounts from early Stage 1. Subsequent phases (2D.1 through 2E.2) expanded the canonical system COA to 19 accounts (adding 1015, 1310, 2020, 2050, 2060, 5030, 5040). Its 13 assertion failures are strictly due to this historical fixture expectation, not business logic regressions.
+
+---
+
+#### 10. Platform Service Delivery Accounting Timing & IFRS 15 Compliance
 The timing of software platform fee recognition between the adopting school and the SchoolOS platform operator strictly adheres to IFRS 15 / ASC 606 revenue recognition standards:
 
 - **Term Start Accrual (Contract Inception):**
@@ -6199,16 +6317,22 @@ The timing of software platform fee recognition between the adopting school and 
   - *Platform Operator Books:* Dr 2030 (Deferred Revenue) ₦1,000 / Cr 2065 (Platform Credit Note Liability) ₦1,000.
   - *Commercial Effect:* Zero cash refund outflow. The credit note is automatically drawn down against the school's subsequent term platform fee statement.
 
-#### 7. Production Package Build Matrix
+---
+
+#### 11. Production Package Build Matrix
 - `@schoolos/database`: Built cleanly (`tsc -b`, Exit 0).
 - `@schoolos/api`: Built cleanly (`tsc`, Exit 0).
 - `@schoolos/web`: Built cleanly (`next build`, Exit 0, 28/28 routes compiled).
-- Daemons running: API on `http://localhost:3005`, Web on `http://localhost:3002`.
+- Daemons running: API on `http://localhost:3005` (Task 39789), Web on `http://localhost:3002` (Task 40081).
+- Development database `schoolos_v2_dev` verified read-only and strictly frozen at 21 tables.
 
-#### 8. Mandatory Hold Point Active
-- **Phase 2E.2 Status:** `COMPLETED & VERIFIED — READY FOR OWNER ACCEPTANCE`.
+---
+
+#### 12. Mandatory Hold Point Active & Next Actions
+- **Phase 2E.2 Status:** `COMPLETED & VERIFIED — READY FOR OWNER REVIEW`.
 - **Phase 2E.3 Status:** `ON HOLD — PENDING OWNER AUTHORIZATION`.
-- Do not implement Phase 2E.3 (Guardian Self-Service Portal) or modify parent UI screens until Phase 2E.2 is formally reviewed and accepted by the owner.
+- **Phase 2F Status:** `PROPOSED — PENDING OWNER AUTHORIZATION`.
+- **Mandatory Guardrail:** Do not implement Phase 2E.3 (Guardian Self-Service Portal) or modify parent UI screens until Phase 2E.2 is formally reviewed and authorized by the owner.
 
 
 

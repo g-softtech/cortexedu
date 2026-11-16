@@ -47,6 +47,7 @@ const testSuites = [
 
   // GROUP 7: Finance Phase 2E.4 Notifications & Communications Suite
   { group: "Finance Phase 2E.4 Notifications", file: "apps/api/test/finance-phase2e4-notifications.test.js" },
+  { group: "Finance Phase 2E.4 Notifications", file: "apps/api/test/finance-phase2e4-final-audit.test.js" },
 ];
 
 console.log("================================================================================");

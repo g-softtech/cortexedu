@@ -2780,18 +2780,22 @@ function GuardianFinancePortalContent() {
                   )}
                 </div>
 
-                {/* SMS Channel */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '0.75rem' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
-                    <Send size={16} color="var(--text-secondary)" />
-                    Standard SMS (Fallback)
+                {/* SMS Channel (Non-Operational in Phase 2E.4 - Future Extensibility Only) */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '0.75rem', opacity: 0.65 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                    <Send size={16} color="var(--text-muted)" />
+                    Standard SMS
+                    <span style={{ fontSize: '0.7rem', background: 'rgba(255, 255, 255, 0.08)', color: 'var(--text-muted)', padding: '0.15rem 0.45rem', borderRadius: '4px', border: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                      Non-Operational (Phase 2E.4)
+                    </span>
                   </span>
                   <input
                     type="checkbox"
                     id="checkbox-pref-sms"
-                    checked={prefForm.smsEnabled}
-                    onChange={(e) => setPrefForm({ ...prefForm, smsEnabled: e.target.checked })}
-                    style={{ width: '18px', height: '18px', accentColor: '#039771', cursor: 'pointer' }}
+                    checked={false}
+                    disabled={true}
+                    title="SMS delivery is non-operational in Phase 2E.4. Authorized channels are verified WhatsApp and Email."
+                    style={{ width: '18px', height: '18px', accentColor: '#039771', cursor: 'not-allowed' }}
                   />
                 </div>
               </div>

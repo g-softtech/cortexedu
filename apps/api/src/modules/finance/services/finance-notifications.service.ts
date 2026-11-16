@@ -144,7 +144,7 @@ export class FinanceNotificationsService {
         userId,
         emailEnabled: dto.emailEnabled !== undefined ? dto.emailEnabled : true,
         whatsappEnabled: dto.whatsappEnabled !== undefined ? dto.whatsappEnabled : true,
-        smsEnabled: dto.smsEnabled !== undefined ? dto.smsEnabled : false,
+        smsEnabled: false, // Strictly non-operational in Phase 2E.4
         notifyPaymentSuccess: dto.notifyPaymentSuccess !== undefined ? dto.notifyPaymentSuccess : true,
         notifyWalletActivity: dto.notifyWalletActivity !== undefined ? dto.notifyWalletActivity : true,
         notifyInvoiceReminders: dto.notifyInvoiceReminders !== undefined ? dto.notifyInvoiceReminders : true,
@@ -155,7 +155,7 @@ export class FinanceNotificationsService {
       update: {
         ...(dto.emailEnabled !== undefined && { emailEnabled: dto.emailEnabled }),
         ...(dto.whatsappEnabled !== undefined && { whatsappEnabled: dto.whatsappEnabled }),
-        ...(dto.smsEnabled !== undefined && { smsEnabled: dto.smsEnabled }),
+        smsEnabled: false, // Strictly non-operational in Phase 2E.4
         ...(dto.notifyPaymentSuccess !== undefined && { notifyPaymentSuccess: dto.notifyPaymentSuccess }),
         ...(dto.notifyWalletActivity !== undefined && { notifyWalletActivity: dto.notifyWalletActivity }),
         ...(dto.notifyInvoiceReminders !== undefined && { notifyInvoiceReminders: dto.notifyInvoiceReminders }),
@@ -319,7 +319,7 @@ export class FinanceNotificationsService {
 
         if (existing) {
           this.logger.log(`[FinanceNotifications] Suppressing duplicate notification ${idempotencyKey} (Status: ${existing.status}).`);
-          results.push(existing);
+          results.push({ ...existing, isSuppressedDuplicate: true });
           continue;
         }
 
@@ -490,6 +490,7 @@ export class FinanceNotificationsService {
     });
 
     const sentNotifications = [];
+    const cycleDate = now.toISOString().slice(0, 10);
 
     for (const inv of invoices) {
       const activeGuardians = inv.student.guardians.map((sg: any) => sg.guardian);
@@ -502,7 +503,7 @@ export class FinanceNotificationsService {
           invoiceId: inv.id,
           eventType: FinNotificationEventType.INVOICE_DUE_REMINDER,
           category: FinNotificationCategory.INVOICE_REMINDERS,
-          reference: inv.invoiceNumber,
+          reference: `${inv.invoiceNumber}:${cycleDate}`,
           amount: Number(inv.balanceRemaining),
           invoiceNumber: inv.invoiceNumber,
           dueDate: inv.dueDate,
@@ -511,10 +512,13 @@ export class FinanceNotificationsService {
       }
     }
 
+    const newlyDispatched = sentNotifications.filter((n: any) => !n.isSuppressedDuplicate);
+
     return {
       success: true,
       eligibleInvoicesCount: invoices.length,
-      dispatchedCount: sentNotifications.length,
+      dispatchedCount: newlyDispatched.length,
+      suppressedCount: sentNotifications.length - newlyDispatched.length,
       notifications: sentNotifications,
     };
   }
@@ -551,6 +555,7 @@ export class FinanceNotificationsService {
     });
 
     const sentNotifications = [];
+    const cycleDate = new Date().toISOString().slice(0, 10);
 
     for (const inv of invoices) {
       const activeGuardians = inv.student.guardians.map((sg: any) => sg.guardian);
@@ -563,7 +568,7 @@ export class FinanceNotificationsService {
           invoiceId: inv.id,
           eventType: FinNotificationEventType.INVOICE_OVERDUE_REMINDER,
           category: FinNotificationCategory.INVOICE_REMINDERS,
-          reference: inv.invoiceNumber,
+          reference: `${inv.invoiceNumber}:${cycleDate}`,
           amount: Number(inv.balanceRemaining),
           invoiceNumber: inv.invoiceNumber,
           dueDate: inv.dueDate,
@@ -572,17 +577,21 @@ export class FinanceNotificationsService {
       }
     }
 
+    const newlyDispatched = sentNotifications.filter((n: any) => !n.isSuppressedDuplicate);
+
     return {
       success: true,
       overdueInvoicesCount: invoices.length,
-      dispatchedCount: sentNotifications.length,
+      dispatchedCount: newlyDispatched.length,
+      suppressedCount: sentNotifications.length - newlyDispatched.length,
       notifications: sentNotifications,
     };
   }
 
   /**
    * Provider webhook delivery callback.
-   * Updates state from SENT -> DELIVERED.
+   * Updates state from SENT -> DELIVERED or FAILED.
+   * Includes replay protection and guards against out-of-order regressions.
    */
   async handleDeliveryWebhook(
     provider: string,
@@ -611,17 +620,27 @@ export class FinanceNotificationsService {
       return { success: false, reason: 'Message not found' };
     }
 
-    const isDelivered = status.toUpperCase() === 'DELIVERED';
-    const isFailed = status.toUpperCase() === 'FAILED' || status.toUpperCase() === 'UNDELIVERED';
+    // Protection against replayed callbacks: already DELIVERED is terminal
+    if (notification.status === FinNotificationStatus.DELIVERED) {
+      this.logger.log(`[FinanceNotifications] Webhook replay ignored for already DELIVERED message: ${messageId}`);
+      return { success: true, duplicate: true, status: FinNotificationStatus.DELIVERED, notification };
+    }
+
+    const normalizedStatus = status.toUpperCase();
+    const isDelivered = normalizedStatus === 'DELIVERED';
+    const isFailed = normalizedStatus === 'FAILED' || normalizedStatus === 'UNDELIVERED';
+
+    // Out-of-order check: do not regress state if incoming is an older intermediate status like SENT or QUEUED
+    if (!isDelivered && !isFailed) {
+      return { success: true, status: notification.status, notification };
+    }
 
     const updated = await this.prisma.finNotification.update({
       where: { id: notification.id },
       data: {
         status: isDelivered
           ? FinNotificationStatus.DELIVERED
-          : isFailed
-          ? FinNotificationStatus.FAILED
-          : notification.status,
+          : FinNotificationStatus.FAILED,
         deliveredAt: isDelivered ? new Date() : notification.deliveredAt,
         failedAt: isFailed ? new Date() : notification.failedAt,
       },

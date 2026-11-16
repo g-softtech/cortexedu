@@ -8,9 +8,11 @@ export class WhatsAppAdapter implements ChannelAdapter {
   private readonly logger = new Logger(WhatsAppAdapter.name);
   readonly channel = FinNotificationChannel.WHATSAPP;
 
-  private readonly hasProviderCredentials = Boolean(
-    process.env.WHATSAPP_API_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID
-  );
+  get hasProviderCredentials(): boolean {
+    return Boolean(
+      process.env.WHATSAPP_API_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID
+    );
+  }
 
   /**
    * Normalizes Nigerian & International phone numbers into standard E.164 format.
@@ -66,21 +68,23 @@ export class WhatsAppAdapter implements ChannelAdapter {
       };
     }
 
-    const providerName = this.hasProviderCredentials ? 'META_WHATSAPP_CLOUD_API' : 'MOCK_WHATSAPP_SANDBOX';
-    const providerMessageId = `wamid.${Date.now()}.${crypto.randomBytes(8).toString('hex')}`;
-
-    if (!this.hasProviderCredentials) {
-      this.logger.log(`[WhatsAppAdapter] [SANDBOX] Sent WhatsApp message to ${normalizedRecipient}: "${title}" (WAMID: ${providerMessageId})`);
-    } else {
-      this.logger.log(`[WhatsAppAdapter] [LIVE] Sent WhatsApp template via Meta Cloud API to ${normalizedRecipient}`);
+    // Production provider vs controlled sandbox mode
+    if (this.hasProviderCredentials) {
+      return this.sendLiveOutbound(normalizedRecipient, title, body);
     }
+
+    // Controlled sandbox fallback
+    const providerName = 'MOCK_WHATSAPP_SANDBOX';
+    const providerMessageId = `wamid.${Date.now()}.${crypto.randomBytes(8).toString('hex')}`;
+    this.logger.log(`[WhatsAppAdapter] [SANDBOX] Sent WhatsApp message to ${normalizedRecipient}: "${title}" (WAMID: ${providerMessageId})`);
 
     return {
       success: true,
-      status: FinNotificationStatus.SENT, // Accepted by official WhatsApp gateway
+      status: FinNotificationStatus.SENT, // Accepted by sandbox
       provider: providerName,
       providerMessageId,
       providerResponse: {
+        mode: 'SANDBOX',
         messaging_product: 'whatsapp',
         contacts: [{ input: normalizedRecipient, wa_id: normalizedRecipient.replace('+', '') }],
         messages: [{ id: providerMessageId }],
@@ -88,15 +92,79 @@ export class WhatsAppAdapter implements ChannelAdapter {
     };
   }
 
+  /**
+   * Executes genuine outbound WhatsApp message via Meta Cloud API.
+   */
+  private async sendLiveOutbound(recipient: string, title: string, body: string): Promise<ChannelDeliveryResult> {
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID!;
+    const apiToken = process.env.WHATSAPP_API_TOKEN!;
+    const cleanRecipient = recipient.replace('+', '');
+
+    try {
+      const res = await fetch(`https://graph.facebook.com/v20.0/${phoneNumberId}/messages`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: cleanRecipient,
+          type: 'text',
+          text: {
+            preview_url: false,
+            body: `*${title}*\n\n${body}`,
+          },
+        }),
+      });
+
+      const data: any = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const errorMsg = data?.error?.message || `HTTP ${res.status}`;
+        const isRetryable = res.status >= 500 || data?.error?.code === 130429; // Rate limit
+        return {
+          success: false,
+          status: FinNotificationStatus.FAILED,
+          provider: 'META_WHATSAPP_CLOUD_API',
+          providerMessageId: `err-wa-${Date.now()}`,
+          failureReason: `Meta API error: ${errorMsg}`,
+          providerResponse: data,
+          isRetryable,
+        };
+      }
+
+      const wamid = data?.messages?.[0]?.id || `wamid.${Date.now()}`;
+      return {
+        success: true,
+        status: FinNotificationStatus.SENT,
+        provider: 'META_WHATSAPP_CLOUD_API',
+        providerMessageId: wamid,
+        providerResponse: data,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        status: FinNotificationStatus.FAILED,
+        provider: 'META_WHATSAPP_NETWORK_ERROR',
+        providerMessageId: `err-wa-${Date.now()}`,
+        failureReason: err.message,
+        isRetryable: true,
+      };
+    }
+  }
+
   verifyWebhookSignature(payload: string, signature: string, secret?: string): boolean {
     if (!signature) return false;
     const webhookSecret = secret || process.env.WHATSAPP_WEBHOOK_SECRET || 'default-whatsapp-webhook-secret';
     try {
-      // Signature is usually "sha256=<hash>"
       const expectedPrefix = 'sha256=';
       const actualHash = signature.startsWith(expectedPrefix) ? signature.slice(expectedPrefix.length) : signature;
       const computed = crypto.createHmac('sha256', webhookSecret).update(payload).digest('hex');
-      return crypto.timingSafeEqual(Buffer.from(computed), Buffer.from(actualHash));
+      const sigBuf = Buffer.from(actualHash);
+      const compBuf = Buffer.from(computed);
+      if (sigBuf.length !== compBuf.length) return false;
+      return crypto.timingSafeEqual(sigBuf, compBuf);
     } catch {
       return false;
     }

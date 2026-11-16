@@ -39,6 +39,7 @@ import { PaymentGatewayService } from "./services/payment-gateway.service.js";
 import { PlatformCommercialService } from "./services/platform-commercial.service.js";
 import { GuardianFinanceService } from "./services/guardian-finance.service.js";
 import { FinanceNotificationsService } from "./services/finance-notifications.service.js";
+import { FinanceNotificationSchedulerService } from "./services/finance-notification-scheduler.service.js";
 import { EmailAdapter } from "./notifications/adapters/email.adapter.js";
 import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
 
@@ -88,6 +89,7 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     EmailAdapter,
     WhatsAppAdapter,
     FinanceNotificationsService,
+    FinanceNotificationSchedulerService,
   ],
   exports: [
     FinanceRepository,
@@ -116,6 +118,7 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     EmailAdapter,
     WhatsAppAdapter,
     FinanceNotificationsService,
+    FinanceNotificationSchedulerService,
   ],
 })
 export class FinanceModule {}

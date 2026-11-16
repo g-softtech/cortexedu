@@ -11,9 +11,11 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../identity/guards/jwt-auth.guard.js';
 import { FinanceNotificationsService } from '../services/finance-notifications.service.js';
+import { FinanceNotificationSchedulerService } from '../services/finance-notification-scheduler.service.js';
 import {
   UpdateGuardianPreferencesDto,
   QueryGuardianNotificationsDto,
@@ -22,7 +24,10 @@ import {
 
 @Controller('api/v1/finance')
 export class FinanceNotificationsController {
-  constructor(private readonly notificationsService: FinanceNotificationsService) {}
+  constructor(
+    private readonly notificationsService: FinanceNotificationsService,
+    private readonly schedulerService: FinanceNotificationSchedulerService
+  ) {}
 
   private getUserId(req: any): string {
     return req.user?.sub || req.user?.id || req.user?.userId;
@@ -108,8 +113,52 @@ export class FinanceNotificationsController {
   }
 
   // ---------------------------------------------------------------------------
+  // AUTOMATED SCHEDULER PROGRAMMATIC TRIGGER ENDPOINTS
+  // ---------------------------------------------------------------------------
+
+  @Post('notifications/scheduler/run-reminders')
+  @UseGuards(JwtAuthGuard)
+  async runScheduledReminders() {
+    const data = await this.schedulerService.processAllSchoolsReminders();
+    return { success: true, data };
+  }
+
+  @Post('notifications/scheduler/run-retries')
+  @UseGuards(JwtAuthGuard)
+  async runScheduledRetries(@Query('forceImmediate') forceImmediate?: string) {
+    const isImmediate = forceImmediate === 'true' || forceImmediate === '1';
+    const data = await this.schedulerService.processFailedNotificationRetries(isImmediate);
+    return { success: true, data };
+  }
+
+  @Post('notifications/scheduler/run-cycle')
+  @UseGuards(JwtAuthGuard)
+  async runScheduledCycle() {
+    const data = await this.schedulerService.runScheduledCycle();
+    return { success: true, data };
+  }
+
+  // ---------------------------------------------------------------------------
   // WEBHOOK DELIVERY STATUS CALLBACK
   // ---------------------------------------------------------------------------
+
+  /**
+   * Meta WhatsApp Cloud API Webhook Verification Handshake
+   * Handles GET request from Meta when configuring webhooks in Meta App Dashboard
+   */
+  @Get('notifications/webhook/:provider')
+  verifyWebhookHandshake(
+    @Param('provider') provider: string,
+    @Query('hub.mode') mode?: string,
+    @Query('hub.verify_token') token?: string,
+    @Query('hub.challenge') challenge?: string
+  ) {
+    const expectedToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'schoolos-whatsapp-verify-token';
+    if (mode === 'subscribe' && token === expectedToken) {
+      return challenge || 'CHALLENGE_ACCEPTED';
+    }
+    throw new ForbiddenException('Failed webhook verification challenge');
+  }
 
   @Post('notifications/webhook/:provider')
   @HttpCode(HttpStatus.OK)
@@ -134,3 +183,4 @@ export class FinanceNotificationsController {
     return result;
   }
 }
+

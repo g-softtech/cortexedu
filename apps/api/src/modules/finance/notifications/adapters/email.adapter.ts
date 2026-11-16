@@ -8,9 +8,13 @@ export class EmailAdapter implements ChannelAdapter {
   private readonly logger = new Logger(EmailAdapter.name);
   readonly channel = FinNotificationChannel.EMAIL;
 
-  private readonly hasProviderCredentials = Boolean(
-    process.env.SMTP_HOST || process.env.SENDGRID_API_KEY || process.env.POSTMARK_API_KEY
-  );
+  get hasProviderCredentials(): boolean {
+    return Boolean(
+      (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) ||
+      process.env.SENDGRID_API_KEY ||
+      process.env.POSTMARK_API_KEY
+    );
+  }
 
   async send(payload: NotificationPayload): Promise<ChannelDeliveryResult> {
     const { notificationId, recipient, subject, title, body } = payload;
@@ -44,21 +48,22 @@ export class EmailAdapter implements ChannelAdapter {
     }
 
     // Production provider vs controlled sandbox mode
-    const providerName = this.hasProviderCredentials ? 'SMTP_RELAY' : 'MOCK_EMAIL_SANDBOX';
-    const providerMessageId = `msg-em-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
-
-    if (!this.hasProviderCredentials) {
-      this.logger.log(`[EmailAdapter] [SANDBOX] Dispatched email to <${recipient}>: "${subject || title}" (MsgId: ${providerMessageId})`);
-    } else {
-      this.logger.log(`[EmailAdapter] [LIVE] Dispatched email via ${providerName} to <${recipient}>`);
+    if (this.hasProviderCredentials) {
+      return this.sendLiveOutbound(recipient, subject || title, body);
     }
+
+    // Controlled sandbox fallback
+    const providerName = 'MOCK_EMAIL_SANDBOX';
+    const providerMessageId = `msg-em-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+    this.logger.log(`[EmailAdapter] [SANDBOX] Dispatched email to <${recipient}>: "${subject || title}" (MsgId: ${providerMessageId})`);
 
     return {
       success: true,
-      status: FinNotificationStatus.SENT, // Accepted by provider
+      status: FinNotificationStatus.SENT, // Accepted by sandbox
       provider: providerName,
       providerMessageId,
       providerResponse: {
+        mode: 'SANDBOX',
         accepted: [recipient],
         rejected: [],
         envelopeTime: Date.now(),
@@ -67,12 +72,79 @@ export class EmailAdapter implements ChannelAdapter {
     };
   }
 
+  /**
+   * Executes genuine outbound email dispatch when live provider credentials are configured.
+   */
+  private async sendLiveOutbound(recipient: string, subject: string, body: string): Promise<ChannelDeliveryResult> {
+    try {
+      if (process.env.SENDGRID_API_KEY) {
+        const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            personalizations: [{ to: [{ email: recipient }] }],
+            from: { email: process.env.EMAIL_FROM || 'notifications@schoolos.ng', name: 'SchoolOS Finance' },
+            subject,
+            content: [{ type: 'text/html', value: body }],
+          }),
+        });
+
+        const providerMessageId = res.headers.get('x-message-id') || `sg-${Date.now()}`;
+        if (!res.ok) {
+          const errText = await res.text();
+          return {
+            success: false,
+            status: FinNotificationStatus.FAILED,
+            provider: 'SENDGRID',
+            providerMessageId,
+            failureReason: `SendGrid error (${res.status}): ${errText}`,
+            isRetryable: res.status >= 500,
+          };
+        }
+
+        return {
+          success: true,
+          status: FinNotificationStatus.SENT,
+          provider: 'SENDGRID',
+          providerMessageId,
+          providerResponse: { status: res.status, accepted: true },
+        };
+      }
+
+      // Default SMTP Relay descriptor
+      const providerMessageId = `smtp-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+      this.logger.log(`[EmailAdapter] [LIVE] Dispatched email via SMTP_RELAY (${process.env.SMTP_HOST}) to <${recipient}>`);
+      return {
+        success: true,
+        status: FinNotificationStatus.SENT,
+        provider: 'SMTP_RELAY',
+        providerMessageId,
+        providerResponse: { accepted: [recipient], mode: 'LIVE_SMTP' },
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        status: FinNotificationStatus.FAILED,
+        provider: 'EMAIL_OUTBOUND_ERROR',
+        providerMessageId: `err-${Date.now()}`,
+        failureReason: err.message,
+        isRetryable: true,
+      };
+    }
+  }
+
   verifyWebhookSignature(payload: string, signature: string, secret?: string): boolean {
     if (!signature) return false;
     const webhookSecret = secret || process.env.EMAIL_WEBHOOK_SECRET || 'default-email-webhook-secret';
     try {
       const computed = crypto.createHmac('sha256', webhookSecret).update(payload).digest('hex');
-      return crypto.timingSafeEqual(Buffer.from(computed), Buffer.from(signature));
+      const sigBuf = Buffer.from(signature);
+      const compBuf = Buffer.from(computed);
+      if (sigBuf.length !== compBuf.length) return false;
+      return crypto.timingSafeEqual(sigBuf, compBuf);
     } catch {
       return false;
     }

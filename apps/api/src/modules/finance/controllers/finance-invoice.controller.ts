@@ -6,10 +6,12 @@ import {
   Param,
   Query,
   Req,
+  Res,
   UseGuards,
   HttpCode,
   HttpStatus,
 } from "@nestjs/common";
+import { Response } from "express";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { InvoiceService } from "../services/invoice.service.js";
 import {
@@ -53,6 +55,22 @@ export class FinanceInvoiceController {
   ) {
     const data = await this.invoiceService.getInvoiceById(req.user.sub, schoolId, id);
     return { success: true, data };
+  }
+
+  @Get(":id/pdf")
+  async downloadInvoicePdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Param("id") id: string,
+    @Query("schoolId") schoolId: string
+  ) {
+    const buffer = await this.invoiceService.getInvoicePdf(req.user.sub, schoolId, id);
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="invoice-${id}.pdf"`,
+      "Content-Length": buffer.length,
+    });
+    res.end(buffer);
   }
 
   @Post("ad-hoc")

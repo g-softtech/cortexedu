@@ -26,6 +26,7 @@ import { FinanceRepository } from "../repositories/finance.repository.js";
 import { InvoicesRepository } from "../repositories/invoices.repository.js";
 import { GeneralLedgerService } from "./general-ledger.service.js";
 import { SequenceService } from "./sequence.service.js";
+import { FinancePdfEngineService } from "./finance-pdf-engine.service.js";
 import {
   RecordPaymentDto,
   ConfirmPaymentDto,
@@ -44,7 +45,8 @@ export class PaymentsService {
     private readonly financeRepo: FinanceRepository,
     private readonly invoicesRepo: InvoicesRepository,
     private readonly glService: GeneralLedgerService,
-    private readonly sequenceService: SequenceService
+    private readonly sequenceService: SequenceService,
+    private readonly pdfEngine: FinancePdfEngineService
   ) {}
 
   /**
@@ -930,6 +932,14 @@ export class PaymentsService {
       throw new NotFoundException("Receipt details not found.");
     }
     return this.formatReceiptResponse(fullReceipt);
+  }
+
+  /**
+   * Generate official PDF document for payment receipt.
+   */
+  async getReceiptPdf(userId: string, receiptId: string): Promise<Buffer> {
+    const receiptData = await this.getReceipt(userId, receiptId);
+    return this.pdfEngine.generateReceiptPdf(receiptData);
   }
 
   /**

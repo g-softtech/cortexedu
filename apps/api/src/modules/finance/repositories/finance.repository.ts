@@ -331,6 +331,206 @@ export class FinanceRepository {
     };
   }
 
+  async getIncomeStatement(
+    tenantId: string,
+    schoolId: string,
+    startDate?: string,
+    endDate?: string,
+    periodId?: string
+  ) {
+    const accounts = await db.finAccount.findMany({
+      where: {
+        tenantId,
+        schoolId,
+        isActive: true,
+        category: {
+          in: [
+            FinAccountCategory.REVENUE,
+            FinAccountCategory.CONTRA_REVENUE,
+            FinAccountCategory.EXPENSE,
+          ],
+        },
+      },
+      orderBy: { code: "asc" },
+    });
+
+    const whereJournal: any = {
+      isPosted: true,
+    };
+    if (periodId) {
+      whereJournal.periodId = periodId;
+    }
+    if (startDate || endDate) {
+      whereJournal.entryDate = {};
+      if (startDate) whereJournal.entryDate.gte = new Date(startDate);
+      if (endDate) whereJournal.entryDate.lte = new Date(endDate);
+    }
+
+    const lines = await db.finJournalLine.findMany({
+      where: {
+        tenantId,
+        schoolId,
+        journalEntry: whereJournal,
+        account: {
+          category: {
+            in: [
+              FinAccountCategory.REVENUE,
+              FinAccountCategory.CONTRA_REVENUE,
+              FinAccountCategory.EXPENSE,
+            ],
+          },
+        },
+      },
+      select: {
+        accountId: true,
+        debit: true,
+        credit: true,
+      },
+    });
+
+    const totalsByAccount = new Map<string, { debit: number; credit: number }>();
+    for (const l of lines) {
+      const current = totalsByAccount.get(l.accountId) || { debit: 0, credit: 0 };
+      current.debit += Number(l.debit);
+      current.credit += Number(l.credit);
+      totalsByAccount.set(l.accountId, current);
+    }
+
+    const revenues: any[] = [];
+    const expenses: any[] = [];
+    let totalRevenue = 0;
+    let totalExpenses = 0;
+
+    for (const acc of accounts) {
+      const t = totalsByAccount.get(acc.id) || { debit: 0, credit: 0 };
+      if (acc.category === FinAccountCategory.REVENUE) {
+        const net = t.credit - t.debit;
+        totalRevenue += net;
+        revenues.push({ id: acc.id, code: acc.code, name: acc.name, category: acc.category, amount: net });
+      } else if (acc.category === FinAccountCategory.CONTRA_REVENUE) {
+        const net = t.debit - t.credit;
+        totalRevenue -= net;
+        revenues.push({ id: acc.id, code: acc.code, name: acc.name, category: acc.category, amount: -net });
+      } else if (acc.category === FinAccountCategory.EXPENSE) {
+        const net = t.debit - t.credit;
+        totalExpenses += net;
+        expenses.push({ id: acc.id, code: acc.code, name: acc.name, category: acc.category, amount: net });
+      }
+    }
+
+    const netOperatingSurplus = Math.round((totalRevenue - totalExpenses) * 100) / 100;
+
+    return {
+      startDate: startDate || null,
+      endDate: endDate || null,
+      periodId: periodId || null,
+      revenues,
+      expenses,
+      totalRevenue: Math.round(totalRevenue * 100) / 100,
+      totalExpenses: Math.round(totalExpenses * 100) / 100,
+      netOperatingSurplus,
+    };
+  }
+
+  async getBalanceSheet(
+    tenantId: string,
+    schoolId: string,
+    asOfDate?: string,
+    periodId?: string
+  ) {
+    const accounts = await db.finAccount.findMany({
+      where: { tenantId, schoolId, isActive: true },
+      orderBy: { code: "asc" },
+    });
+
+    const whereJournal: any = { isPosted: true };
+    if (periodId) {
+      whereJournal.periodId = periodId;
+    }
+    if (asOfDate) {
+      whereJournal.entryDate = { lte: new Date(asOfDate) };
+    }
+
+    const lines = await db.finJournalLine.findMany({
+      where: {
+        tenantId,
+        schoolId,
+        journalEntry: whereJournal,
+      },
+      select: {
+        accountId: true,
+        debit: true,
+        credit: true,
+      },
+    });
+
+    const totalsByAccount = new Map<string, { debit: number; credit: number }>();
+    for (const l of lines) {
+      const current = totalsByAccount.get(l.accountId) || { debit: 0, credit: 0 };
+      current.debit += Number(l.debit);
+      current.credit += Number(l.credit);
+      totalsByAccount.set(l.accountId, current);
+    }
+
+    const assets: any[] = [];
+    const liabilities: any[] = [];
+    const equity: any[] = [];
+    let totalAssets = 0;
+    let totalLiabilities = 0;
+    let baseEquity = 0;
+    let cumulativeSurplus = 0;
+
+    for (const acc of accounts) {
+      const t = totalsByAccount.get(acc.id) || { debit: 0, credit: 0 };
+      if (acc.category === FinAccountCategory.ASSET) {
+        const bal = t.debit - t.credit;
+        totalAssets += bal;
+        assets.push({ id: acc.id, code: acc.code, name: acc.name, category: acc.category, balance: bal });
+      } else if (acc.category === FinAccountCategory.LIABILITY) {
+        const bal = t.credit - t.debit;
+        totalLiabilities += bal;
+        liabilities.push({ id: acc.id, code: acc.code, name: acc.name, category: acc.category, balance: bal });
+      } else if (acc.category === FinAccountCategory.EQUITY) {
+        const bal = t.credit - t.debit;
+        baseEquity += bal;
+        equity.push({ id: acc.id, code: acc.code, name: acc.name, category: acc.category, balance: bal });
+      } else if (acc.category === FinAccountCategory.REVENUE) {
+        cumulativeSurplus += (t.credit - t.debit);
+      } else if (acc.category === FinAccountCategory.CONTRA_REVENUE) {
+        cumulativeSurplus -= (t.debit - t.credit);
+      } else if (acc.category === FinAccountCategory.EXPENSE) {
+        cumulativeSurplus -= (t.debit - t.credit);
+      }
+    }
+
+    // Cumulative surplus flows into Equity
+    equity.push({
+      id: 'accumulated-operating-surplus',
+      code: '3020',
+      name: 'Accumulated Operating Surplus / (Deficit)',
+      category: FinAccountCategory.EQUITY,
+      balance: Math.round(cumulativeSurplus * 100) / 100,
+    });
+
+    const totalEquity = Math.round((baseEquity + cumulativeSurplus) * 100) / 100;
+    const totalLiabilitiesAndEquity = Math.round((totalLiabilities + totalEquity) * 100) / 100;
+    const roundedAssets = Math.round(totalAssets * 100) / 100;
+    const isBalanced = Math.abs(roundedAssets - totalLiabilitiesAndEquity) < 0.005;
+
+    return {
+      asOfDate: asOfDate || null,
+      periodId: periodId || null,
+      assets,
+      liabilities,
+      equity,
+      totalAssets: roundedAssets,
+      totalLiabilities: Math.round(totalLiabilities * 100) / 100,
+      totalEquity,
+      totalLiabilitiesAndEquity,
+      isBalanced,
+    };
+  }
+
   // -----------------------------------------------------------
   // FEE STRUCTURE CATALOG
   // -----------------------------------------------------------

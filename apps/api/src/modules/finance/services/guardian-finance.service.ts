@@ -22,6 +22,7 @@ import {
 import { SequenceService } from "./sequence.service.js";
 import { PaymentGatewayService } from "./payment-gateway.service.js";
 import { FinanceNotificationsService } from "./finance-notifications.service.js";
+import { FinancePdfEngineService } from "./finance-pdf-engine.service.js";
 import {
   QueryGuardianInvoicesDto,
   GuardianSpendWalletDto,
@@ -36,6 +37,7 @@ export class GuardianFinanceService {
   constructor(
     private readonly sequenceService: SequenceService,
     private readonly paymentGatewayService: PaymentGatewayService,
+    private readonly pdfEngine: FinancePdfEngineService,
     @Optional() private readonly notificationsService?: FinanceNotificationsService
   ) {}
 
@@ -1227,5 +1229,190 @@ export class GuardianFinanceService {
         })),
       },
     };
+  }
+
+  async getGuardianInvoicePdf(userId: string, schoolId: string, invoiceId: string): Promise<Buffer> {
+    const details = await this.getInvoiceDetails(userId, schoolId, invoiceId);
+    const auth = await this.authorizeGuardian(userId, schoolId);
+    const school = await db.school.findUnique({
+      where: { id: auth.schoolId },
+      select: { id: true, name: true, code: true },
+    });
+    return this.pdfEngine.generateInvoicePdf({
+      ...details,
+      school: school || { name: 'Springfield Academy', code: 'SCH-SPF' },
+      student: {
+        firstName: details.studentName ? details.studentName.split(' ')[0] : 'Student',
+        lastName: details.studentName ? details.studentName.split(' ').slice(1).join(' ') : '',
+        studentNumber: details.studentNumber,
+      },
+      guardianName: `${auth.guardian.firstName} ${auth.guardian.lastName}`,
+    });
+  }
+
+  async getGuardianReceiptPdf(userId: string, schoolId: string, receiptId: string): Promise<Buffer> {
+    const details = await this.getReceiptDetails(userId, schoolId, receiptId);
+    const auth = await this.authorizeGuardian(userId, schoolId);
+    const school = await db.school.findUnique({
+      where: { id: auth.schoolId },
+      select: { id: true, name: true, code: true },
+    });
+    return this.pdfEngine.generateReceiptPdf({
+      ...details,
+      school: school || { name: 'Springfield Academy', code: 'SCH-SPF' },
+      allocations: details.payment?.invoices?.map((inv: any) => ({
+        invoiceNumber: inv.invoiceNumber,
+        amountApplied: inv.allocatedAmount,
+        invoiceBalanceRemaining: 0,
+      })) || [],
+    });
+  }
+
+  async getGuardianStatement(userId: string, schoolId: string, startDate?: string, endDate?: string) {
+    const auth = await this.authorizeGuardian(userId, schoolId);
+    const school = await db.school.findUnique({
+      where: { id: auth.schoolId },
+      select: { id: true, name: true, code: true },
+    });
+
+    const whereInvoice: any = {
+      schoolId: auth.schoolId,
+      studentId: { in: auth.linkedStudentIds },
+    };
+    if (startDate || endDate) {
+      whereInvoice.createdAt = {};
+      if (startDate) whereInvoice.createdAt.gte = new Date(startDate);
+      if (endDate) whereInvoice.createdAt.lte = new Date(endDate);
+    }
+
+    const invoices = await db.finInvoice.findMany({
+      where: whereInvoice,
+      include: {
+        student: { select: { id: true, firstName: true, lastName: true, studentNumber: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const whereReceipt: any = {
+      schoolId: auth.schoolId,
+      payment: {
+        studentId: { in: auth.linkedStudentIds },
+      },
+    };
+    if (startDate || endDate) {
+      whereReceipt.createdAt = {};
+      if (startDate) whereReceipt.createdAt.gte = new Date(startDate);
+      if (endDate) whereReceipt.createdAt.lte = new Date(endDate);
+    }
+
+    const receipts = await db.finPaymentReceipt.findMany({
+      where: whereReceipt,
+      include: {
+        payment: {
+          include: {
+            student: { select: { id: true, firstName: true, lastName: true, studentNumber: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    // Wallet balance
+    const wallet = await db.finFamilyWallet.findFirst({
+      where: { schoolId: auth.schoolId, guardianId: auth.guardian.id },
+      include: {
+        transactions: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    let totalInvoiced = 0;
+    let totalPaid = 0;
+    let netOutstanding = 0;
+
+    const transactions: any[] = [];
+
+    for (const inv of invoices) {
+      const invTotal = Number(inv.totalAmount);
+      const invBal = Number(inv.balanceRemaining);
+      totalInvoiced += invTotal;
+      netOutstanding += invBal;
+      transactions.push({
+        date: inv.createdAt,
+        reference: inv.invoiceNumber,
+        studentName: `${inv.student.firstName} ${inv.student.lastName}`,
+        type: 'INVOICE',
+        description: `Tuition Invoice (${inv.status})`,
+        debit: invTotal,
+        credit: null,
+      });
+    }
+
+    for (const rct of receipts) {
+      const rctAmt = Number(rct.totalAmount);
+      totalPaid += rctAmt;
+      transactions.push({
+        date: rct.receiptDate || rct.createdAt,
+        reference: rct.receiptNumber,
+        studentName: `${rct.payment.student.firstName} ${rct.payment.student.lastName}`,
+        type: 'PAYMENT',
+        description: `Payment Receipt (${rct.payment.channel})`,
+        debit: null,
+        credit: rctAmt,
+      });
+    }
+
+    // Add wallet transactions
+    if (wallet && wallet.transactions) {
+      for (const wtx of wallet.transactions) {
+        const amt = Number(wtx.amount);
+        if (wtx.type === FinWalletTransactionType.CREDIT_TOPUP) {
+          transactions.push({
+            date: wtx.createdAt,
+            reference: `WLT-TOPUP-${wtx.id.slice(0, 8)}`,
+            studentName: 'Family Wallet',
+            type: 'WALLET_TOPUP',
+            description: 'Family Stored-Value Top-Up',
+            debit: null,
+            credit: amt,
+          });
+        } else if (wtx.type === FinWalletTransactionType.DEBIT_INVOICE_PAYMENT) {
+          transactions.push({
+            date: wtx.createdAt,
+            reference: `WLT-SPEND-${wtx.id.slice(0, 8)}`,
+            studentName: 'Family Wallet',
+            type: 'WALLET_SPEND',
+            description: 'Wallet Fee Settlement',
+            debit: amt,
+            credit: null,
+          });
+        }
+      }
+    }
+
+    // Sort chronologically
+    transactions.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+    return {
+      guardianId: auth.guardian.id,
+      guardianName: `${auth.guardian.firstName} ${auth.guardian.lastName}`,
+      guardianPhone: auth.guardian.phone,
+      guardianEmail: auth.guardian.email,
+      schoolName: school?.name || 'Springfield Academy',
+      wards: auth.studentLinks.map((sl: any) => sl.student),
+      startDate: startDate || new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString(),
+      endDate: endDate || new Date().toISOString(),
+      totalInvoiced: Math.round(totalInvoiced * 100) / 100,
+      totalPaid: Math.round(totalPaid * 100) / 100,
+      walletBalance: wallet ? Number(wallet.balance) : 0,
+      netOutstanding: Math.round(netOutstanding * 100) / 100,
+      transactions,
+    };
+  }
+
+  async getGuardianStatementPdf(userId: string, schoolId: string, startDate?: string, endDate?: string): Promise<Buffer> {
+    const statement = await this.getGuardianStatement(userId, schoolId, startDate, endDate);
+    return this.pdfEngine.generateGuardianStatementPdf(statement);
   }
 }

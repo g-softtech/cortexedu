@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { Download, FileText, Printer, ShieldCheck, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 import { getAccessToken } from "@/lib/api-client";
 import { ReconcilePaymentModal } from "../../../../components/finance/ReconcilePaymentModal";
@@ -10,7 +11,7 @@ import { BatchReconcileModal } from "../../../../components/finance/BatchReconci
 export default function FinanceReportsPage() {
   const { user: authUser, activeWorkspace, workspaces } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    "cashbook" | "debtor-aging" | "subledger-audit" | "fee-realization"
+    "cashbook" | "debtor-aging" | "subledger-audit" | "fee-realization" | "trial-balance" | "income-statement" | "balance-sheet"
   >("cashbook");
 
   const [currentUser, setCurrentUser] = useState<any>(null);
@@ -36,6 +37,11 @@ export default function FinanceReportsPage() {
 
   // Fee Realization Data
   const [feeRealizationData, setFeeRealizationData] = useState<any>(null);
+
+  // Phase 2E.5 Financial Statements Data
+  const [trialBalanceData, setTrialBalanceData] = useState<any>(null);
+  const [incomeStatementData, setIncomeStatementData] = useState<any>(null);
+  const [balanceSheetData, setBalanceSheetData] = useState<any>(null);
 
   // Modal State
   const [selectedPayment, setSelectedPayment] = useState<any>(null);
@@ -184,12 +190,107 @@ export default function FinanceReportsPage() {
     }
   };
 
+  const fetchTrialBalance = async () => {
+    if (!schoolId) return;
+    setIsLoading(true);
+    try {
+      const token = getToken();
+      const res = await fetch(`http://localhost:3005/api/v1/finance/trial-balance?schoolId=${schoolId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setTrialBalanceData(json.data);
+      } else {
+        setErrorMessage(json.message);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const fetchIncomeStatement = async () => {
+    if (!schoolId) return;
+    setIsLoading(true);
+    try {
+      const token = getToken();
+      let url = `http://localhost:3005/api/v1/finance/income-statement?schoolId=${schoolId}`;
+      if (startDate) url += `&startDate=${startDate}`;
+      if (endDate) url += `&endDate=${endDate}`;
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setIncomeStatementData(json.data);
+      } else {
+        setErrorMessage(json.message);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const fetchBalanceSheet = async () => {
+    if (!schoolId) return;
+    setIsLoading(true);
+    try {
+      const token = getToken();
+      let url = `http://localhost:3005/api/v1/finance/balance-sheet?schoolId=${schoolId}`;
+      if (endDate) url += `&asOfDate=${endDate}`;
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setBalanceSheetData(json.data);
+      } else {
+        setErrorMessage(json.message);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const downloadPdf = async (endpoint: string, filename: string) => {
+    try {
+      const token = getToken();
+      const res = await fetch(`http://localhost:3005${endpoint}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.message || 'Failed to download PDF document');
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err: any) {
+      alert('PDF Download Error: ' + err.message);
+    }
+  };
+
   useEffect(() => {
     if (isAuthorized && schoolId) {
       if (activeTab === "cashbook") fetchCashbook();
       else if (activeTab === "debtor-aging") fetchDebtorAging();
       else if (activeTab === "subledger-audit") fetchSubledgerAudit();
       else if (activeTab === "fee-realization") fetchFeeRealization();
+      else if (activeTab === "trial-balance") fetchTrialBalance();
+      else if (activeTab === "income-statement") fetchIncomeStatement();
+      else if (activeTab === "balance-sheet") fetchBalanceSheet();
     }
   }, [isAuthorized, schoolId, activeTab]);
 
@@ -324,6 +425,39 @@ export default function FinanceReportsPage() {
           >
             Fee Collection Summary
           </button>
+          <button
+            id="tab-trial-balance"
+            onClick={() => setActiveTab("trial-balance")}
+            className={`pb-3 px-3 text-xs font-bold border-b-2 transition-all ${
+              activeTab === "trial-balance"
+                ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
+                : "border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+            }`}
+          >
+            Trial Balance
+          </button>
+          <button
+            id="tab-income-statement"
+            onClick={() => setActiveTab("income-statement")}
+            className={`pb-3 px-3 text-xs font-bold border-b-2 transition-all ${
+              activeTab === "income-statement"
+                ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
+                : "border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+            }`}
+          >
+            Income & Expenditure
+          </button>
+          <button
+            id="tab-balance-sheet"
+            onClick={() => setActiveTab("balance-sheet")}
+            className={`pb-3 px-3 text-xs font-bold border-b-2 transition-all ${
+              activeTab === "balance-sheet"
+                ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
+                : "border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+            }`}
+          >
+            Balance Sheet
+          </button>
         </div>
 
         {/* TAB 1: DAILY CASHBOOK & SETTLEMENT RECONCILIATION */}
@@ -424,6 +558,22 @@ export default function FinanceReportsPage() {
                 className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition"
               >
                 Filter Records
+              </button>
+
+              <button
+                type="button"
+                id="btn-download-cashbook-pdf"
+                onClick={() => {
+                  let url = `/api/v1/finance/reports/daily-cashbook/pdf?schoolId=${schoolId}`;
+                  if (selectedChannel) url += `&channel=${selectedChannel}`;
+                  if (startDate) url += `&startDate=${startDate}`;
+                  if (endDate) url += `&endDate=${endDate}`;
+                  downloadPdf(url, `cashbook-report.pdf`);
+                }}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-lg transition flex items-center gap-1.5"
+              >
+                <Download size={13} />
+                Download PDF
               </button>
             </div>
 
@@ -832,8 +982,19 @@ export default function FinanceReportsPage() {
                       </p>
                     </div>
                   </div>
-                  <div className="text-xs font-mono font-bold">
-                    Audit Timestamp: {new Date(subledgerAuditData.auditTimestamp).toLocaleTimeString()}
+                  <div className="flex items-center gap-3">
+                    <div className="text-xs font-mono font-bold text-slate-500">
+                      Audit Timestamp: {new Date(subledgerAuditData.auditTimestamp).toLocaleTimeString()}
+                    </div>
+                    <button
+                      type="button"
+                      id="btn-download-subledger-pdf"
+                      onClick={() => downloadPdf(`/api/v1/finance/reports/subledger-audit/pdf?schoolId=${schoolId}`, `subledger-integrity-audit-${schoolId}.pdf`)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors"
+                    >
+                      <Download size={14} />
+                      <span>Download Audit PDF</span>
+                    </button>
                   </div>
                 </div>
 
@@ -988,6 +1149,336 @@ export default function FinanceReportsPage() {
                         </div>
                       </div>
                     ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: TRIAL BALANCE */}
+        {activeTab === "trial-balance" && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Institutional General Ledger Trial Balance
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Full double-entry verification of all debit and credit account balances.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  id="btn-download-tb-pdf"
+                  onClick={() => downloadPdf(`/api/v1/finance/trial-balance/pdf?schoolId=${schoolId}`, `trial-balance-${schoolId}.pdf`)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors"
+                >
+                  <Download size={14} />
+                  <span>Download Trial Balance (PDF)</span>
+                </button>
+              </div>
+            </div>
+
+            {trialBalanceData && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Debits</div>
+                    <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+                      ₦{Number(trialBalanceData.totalDebit || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Credits</div>
+                    <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+                      ₦{Number(trialBalanceData.totalCredit || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Equilibrium Status</div>
+                    <div className="mt-1">
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                        trialBalanceData.isBalanced
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400"
+                          : "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-400"
+                      }`}>
+                        {trialBalanceData.isBalanced ? "BALANCED (0.00 VARIANCE)" : "IMBALANCE DETECTED"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold">
+                        <th className="p-3">Account Code</th>
+                        <th className="p-3">Account Name</th>
+                        <th className="p-3">Account Type</th>
+                        <th className="p-3 text-right">Debit (₦)</th>
+                        <th className="p-3 text-right">Credit (₦)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {trialBalanceData.accounts?.map((acc: any) => (
+                        <tr key={acc.accountId || acc.code} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="p-3 font-mono font-bold text-slate-900 dark:text-slate-100">{acc.code}</td>
+                          <td className="p-3 font-medium text-slate-800 dark:text-slate-200">{acc.name}</td>
+                          <td className="p-3 text-slate-500">{acc.type}</td>
+                          <td className="p-3 text-right font-mono font-medium">
+                            {Number(acc.debit) > 0 ? Number(acc.debit).toLocaleString(undefined, { minimumFractionDigits: 2 }) : "—"}
+                          </td>
+                          <td className="p-3 text-right font-mono font-medium">
+                            {Number(acc.credit) > 0 ? Number(acc.credit).toLocaleString(undefined, { minimumFractionDigits: 2 }) : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-slate-50 dark:bg-slate-800/80 font-bold border-t-2 border-slate-300 dark:border-slate-700">
+                        <td colSpan={3} className="p-3 text-right">Trial Balance Grand Totals:</td>
+                        <td className="p-3 text-right font-mono text-indigo-600 dark:text-indigo-400">
+                          ₦{Number(trialBalanceData.totalDebit || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3 text-right font-mono text-indigo-600 dark:text-indigo-400">
+                          ₦{Number(trialBalanceData.totalCredit || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* TAB 6: INCOME STATEMENT / STATEMENT OF COMPREHENSIVE INCOME */}
+        {activeTab === "income-statement" && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Statement of Comprehensive Income & Operating Performance
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Operating revenues, contra-revenues, and operating expenditures summary.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  id="btn-download-income-pdf"
+                  onClick={() => {
+                    let url = `/api/v1/finance/income-statement/pdf?schoolId=${schoolId}`;
+                    if (startDate) url += `&startDate=${startDate}`;
+                    if (endDate) url += `&endDate=${endDate}`;
+                    downloadPdf(url, `income-statement-${schoolId}.pdf`);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors"
+                >
+                  <Download size={14} />
+                  <span>Download Income Statement (PDF)</span>
+                </button>
+              </div>
+            </div>
+
+            {incomeStatementData && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                  <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Gross Billed Revenue</div>
+                    <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+                      ₦{Number(incomeStatementData.revenue?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Discounts / Contra-Rev</div>
+                    <div className="text-lg font-bold text-amber-600 dark:text-amber-400 mt-1">
+                      ₦{Number(incomeStatementData.contraRevenue?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Operating Expenditures</div>
+                    <div className="text-lg font-bold text-rose-600 dark:text-rose-400 mt-1">
+                      ₦{Number(incomeStatementData.expenses?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Net Operating Surplus</div>
+                    <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                      ₦{Number(incomeStatementData.netOperatingSurplus || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Revenue Accounts */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 border-b pb-2 border-slate-100 dark:border-slate-800">
+                      Operating Revenues
+                    </h4>
+                    <div className="space-y-2">
+                      {incomeStatementData.revenue?.accounts?.map((acc: any) => (
+                        <div key={acc.code} className="flex justify-between text-xs">
+                          <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
+                          <span className="font-mono font-bold">₦{Number(acc.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between font-bold text-xs">
+                      <span>Net Realized Revenue:</span>
+                      <span className="text-emerald-600 font-mono">₦{Number(incomeStatementData.netRevenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    </div>
+                  </div>
+
+                  {/* Expense Accounts */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 border-b pb-2 border-slate-100 dark:border-slate-800">
+                      Operating Expenditures
+                    </h4>
+                    <div className="space-y-2">
+                      {incomeStatementData.expenses?.accounts?.length ? (
+                        incomeStatementData.expenses.accounts.map((acc: any) => (
+                          <div key={acc.code} className="flex justify-between text-xs">
+                            <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
+                            <span className="font-mono font-bold">₦{Number(acc.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-xs text-slate-400 italic">No operating expenditures recognized in selected period.</p>
+                      )}
+                    </div>
+                    <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between font-bold text-xs">
+                      <span>Total Operating Expenses:</span>
+                      <span className="text-rose-600 font-mono">₦{Number(incomeStatementData.expenses?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* TAB 7: BALANCE SHEET / STATEMENT OF FINANCIAL POSITION */}
+        {activeTab === "balance-sheet" && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Statement of Financial Position (Balance Sheet)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Institutional assets, liabilities, and retained operating reserves.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  id="btn-download-bs-pdf"
+                  onClick={() => {
+                    let url = `/api/v1/finance/balance-sheet/pdf?schoolId=${schoolId}`;
+                    if (endDate) url += `&asOfDate=${endDate}`;
+                    downloadPdf(url, `balance-sheet-${schoolId}.pdf`);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors"
+                >
+                  <Download size={14} />
+                  <span>Download Balance Sheet (PDF)</span>
+                </button>
+              </div>
+            </div>
+
+            {balanceSheetData && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Assets</div>
+                    <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+                      ₦{Number(balanceSheetData.assets?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Liabilities + Equity</div>
+                    <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+                      ₦{Number(balanceSheetData.totalLiabilitiesAndEquity || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Balance Sheet Status</div>
+                    <div className="mt-1">
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                        balanceSheetData.isBalanced
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400"
+                          : "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-400"
+                      }`}>
+                        {balanceSheetData.isBalanced ? "EQUILIBRIUM VERIFIED (A = L + E)" : "EQUATION IMBALANCE"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {/* Assets */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 border-b pb-2 border-slate-100 dark:border-slate-800">
+                      Assets
+                    </h4>
+                    <div className="space-y-2">
+                      {balanceSheetData.assets?.accounts?.map((acc: any) => (
+                        <div key={acc.code} className="flex justify-between text-xs">
+                          <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
+                          <span className="font-mono font-bold">₦{Number(acc.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between font-bold text-xs">
+                      <span>Total Assets:</span>
+                      <span className="text-indigo-600 font-mono">₦{Number(balanceSheetData.assets?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    </div>
+                  </div>
+
+                  {/* Liabilities */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 border-b pb-2 border-slate-100 dark:border-slate-800">
+                      Liabilities
+                    </h4>
+                    <div className="space-y-2">
+                      {balanceSheetData.liabilities?.accounts?.length ? (
+                        balanceSheetData.liabilities.accounts.map((acc: any) => (
+                          <div key={acc.code} className="flex justify-between text-xs">
+                            <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
+                            <span className="font-mono font-bold">₦{Number(acc.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-xs text-slate-400 italic">No external liabilities recognized.</p>
+                      )}
+                    </div>
+                    <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between font-bold text-xs">
+                      <span>Total Liabilities:</span>
+                      <span className="text-rose-600 font-mono">₦{Number(balanceSheetData.liabilities?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    </div>
+                  </div>
+
+                  {/* Equity */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 border-b pb-2 border-slate-100 dark:border-slate-800">
+                      Equity & Reserves
+                    </h4>
+                    <div className="space-y-2">
+                      {balanceSheetData.equity?.accounts?.map((acc: any) => (
+                        <div key={acc.code} className="flex justify-between text-xs">
+                          <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
+                          <span className="font-mono font-bold">₦{Number(acc.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between font-bold text-xs">
+                      <span>Total Equity:</span>
+                      <span className="text-emerald-600 font-mono">₦{Number(balanceSheetData.equity?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    </div>
                   </div>
                 </div>
               </>

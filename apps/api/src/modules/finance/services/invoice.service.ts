@@ -18,6 +18,7 @@ import { InvoicesRepository } from "../repositories/invoices.repository.js";
 import { FinanceRepository } from "../repositories/finance.repository.js";
 import { GeneralLedgerService } from "./general-ledger.service.js";
 import { SequenceService } from "./sequence.service.js";
+import { FinancePdfEngineService } from "./finance-pdf-engine.service.js";
 import {
   CreateAdHocInvoiceDto,
   VoidInvoiceDto,
@@ -30,7 +31,8 @@ export class InvoiceService {
     private readonly invoicesRepo: InvoicesRepository,
     private readonly financeRepo: FinanceRepository,
     private readonly glService: GeneralLedgerService,
-    private readonly sequenceService: SequenceService
+    private readonly sequenceService: SequenceService,
+    private readonly pdfEngine: FinancePdfEngineService
   ) {}
 
   /**
@@ -561,5 +563,28 @@ export class InvoiceService {
   async getStudentDebtorSummary(userId: string, schoolId: string, studentId: string, termId?: string) {
     const auth = await this.glService.authorizeFinanceAccess(userId, schoolId);
     return this.invoicesRepo.getStudentDebtorSummary(auth.tenantId, auth.schoolId, studentId, termId);
+  }
+
+  /**
+   * Generate official PDF document for invoice.
+   */
+  async getInvoicePdf(userId: string, schoolId: string | undefined, invoiceId: string): Promise<Buffer> {
+    let targetSchoolId = schoolId;
+    if (!targetSchoolId) {
+      const inv = await db.finInvoice.findUnique({
+        where: { id: invoiceId },
+        select: { schoolId: true },
+      });
+      targetSchoolId = inv?.schoolId || "";
+    }
+    const invoice = await this.getInvoiceById(userId, targetSchoolId, invoiceId);
+    const school = await db.school.findUnique({
+      where: { id: invoice.schoolId },
+      select: { id: true, name: true, code: true },
+    });
+    return this.pdfEngine.generateInvoicePdf({
+      ...invoice,
+      school: school || { name: 'Springfield Academy', code: 'SCH-SPF' },
+    });
   }
 }

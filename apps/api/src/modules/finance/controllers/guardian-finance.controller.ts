@@ -6,10 +6,12 @@ import {
   Param,
   Query,
   Req,
+  Res,
   UseGuards,
   HttpCode,
   HttpStatus,
 } from "@nestjs/common";
+import { Response } from "express";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { GuardianFinanceService } from "../services/guardian-finance.service.js";
 import {
@@ -60,6 +62,26 @@ export class GuardianFinanceController {
       id
     );
     return { success: true, data };
+  }
+
+  @Get("invoices/:id/pdf")
+  async downloadInvoicePdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Param("id") id: string,
+    @Query("schoolId") schoolId: string
+  ) {
+    const buffer = await this.guardianFinanceService.getGuardianInvoicePdf(
+      this.getUserId(req),
+      schoolId,
+      id
+    );
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="invoice-${id}.pdf"`,
+      "Content-Length": buffer.length,
+    });
+    res.end(buffer);
   }
 
   @Post("invoices/pay-online")
@@ -155,6 +177,64 @@ export class GuardianFinanceController {
       id
     );
     return { success: true, data };
+  }
+
+  @Get("receipts/:id/pdf")
+  async downloadReceiptPdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Param("id") id: string,
+    @Query("schoolId") schoolId: string
+  ) {
+    const buffer = await this.guardianFinanceService.getGuardianReceiptPdf(
+      this.getUserId(req),
+      schoolId,
+      id
+    );
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="receipt-${id}.pdf"`,
+      "Content-Length": buffer.length,
+    });
+    res.end(buffer);
+  }
+
+  @Get("statement")
+  async getStatement(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Query("startDate") startDate?: string,
+    @Query("endDate") endDate?: string
+  ) {
+    const data = await this.guardianFinanceService.getGuardianStatement(
+      this.getUserId(req),
+      schoolId,
+      startDate,
+      endDate
+    );
+    return { success: true, data };
+  }
+
+  @Get("statement/pdf")
+  async downloadStatementPdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Query("schoolId") schoolId: string,
+    @Query("startDate") startDate?: string,
+    @Query("endDate") endDate?: string
+  ) {
+    const buffer = await this.guardianFinanceService.getGuardianStatementPdf(
+      this.getUserId(req),
+      schoolId,
+      startDate,
+      endDate
+    );
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="guardian-statement.pdf"`,
+      "Content-Length": buffer.length,
+    });
+    res.end(buffer);
   }
 }
 

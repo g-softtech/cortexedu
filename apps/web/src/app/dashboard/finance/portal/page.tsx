@@ -579,6 +579,30 @@ function GuardianFinancePortalContent() {
     return `₦${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   };
 
+  const downloadPdf = async (endpoint: string, filename: string) => {
+    try {
+      const token = localStorage.getItem('schoolos_token') || sessionStorage.getItem('schoolos_token');
+      const res = await fetch(`http://localhost:3005${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.message || 'Failed to download PDF document');
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err: any) {
+      showToast('PDF Download Error: ' + err.message, 'error');
+    }
+  };
+
   const walletBalance = overview?.familyWallet?.balance ?? 0;
 
   return (
@@ -680,6 +704,30 @@ function GuardianFinancePortalContent() {
           >
             <Bell size={15} />
             Alert Preferences
+          </button>
+
+          <button
+            onClick={() => {
+              downloadPdf(`api/v1/finance/guardian/statement/pdf?schoolId=${schoolId}`, `family-statement-${schoolId}.pdf`);
+            }}
+            id="btn-download-family-statement"
+            className="btn-secondary"
+            style={{
+              padding: '0.6rem 1rem',
+              borderRadius: '8px',
+              border: '1px solid rgba(94, 234, 212, 0.35)',
+              background: 'rgba(94, 234, 212, 0.1)',
+              color: '#5EEAD4',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              cursor: 'pointer',
+              fontWeight: 600,
+              fontSize: '0.85rem',
+            }}
+          >
+            <Download size={15} />
+            Download Statement (PDF)
           </button>
 
           <button
@@ -1903,7 +1951,30 @@ function GuardianFinancePortalContent() {
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                id="btn-download-guardian-invoice-pdf"
+                onClick={() => {
+                  downloadPdf(`api/v1/finance/guardian/invoices/${selectedInvoiceForDetail.id}/pdf?schoolId=${schoolId}`, `invoice-${selectedInvoiceForDetail.invoiceNumber}.pdf`);
+                }}
+                style={{
+                  padding: '0.6rem 1.25rem',
+                  borderRadius: '8px',
+                  background: 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  fontWeight: 600,
+                  fontSize: '0.85rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                }}
+              >
+                <Download size={14} />
+                <span>Download PDF</span>
+              </button>
               <button
                 onClick={() => setSelectedInvoiceForDetail(null)}
                 style={{
@@ -2605,6 +2676,29 @@ function GuardianFinancePortalContent() {
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', borderTop: '1px solid #E2E8F0', paddingTop: '1rem' }}>
+              <button
+                type="button"
+                id="btn-download-guardian-receipt-pdf"
+                onClick={() => {
+                  downloadPdf(`api/v1/finance/guardian/receipts/${selectedReceiptForView.id}/pdf?schoolId=${schoolId}`, `receipt-${selectedReceiptForView.receiptNumber}.pdf`);
+                }}
+                style={{
+                  padding: '0.65rem 1.25rem',
+                  borderRadius: '8px',
+                  background: '#039771',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  fontWeight: 600,
+                  fontSize: '0.88rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}
+              >
+                <Download size={16} />
+                Download PDF
+              </button>
               <button
                 onClick={() => window.print()}
                 style={{

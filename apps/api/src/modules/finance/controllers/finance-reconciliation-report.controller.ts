@@ -6,10 +6,12 @@ import {
   Param,
   Query,
   Req,
+  Res,
   UseGuards,
   HttpCode,
   HttpStatus,
 } from "@nestjs/common";
+import { Response } from "express";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { ReconciliationReportsService } from "../services/reconciliation-reports.service.js";
 import {
@@ -63,6 +65,21 @@ export class FinanceReconciliationReportController {
     return { success: true, data };
   }
 
+  @Get("reports/daily-cashbook/pdf")
+  async downloadDailyCashbookPdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Query() query: QueryDailyCashbookDto
+  ) {
+    const buffer = await this.service.getCashbookPdf(req.user.sub, query);
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="daily-cashbook.pdf"`,
+      "Content-Length": buffer.length,
+    });
+    res.end(buffer);
+  }
+
   @Get("reports/debtor-aging")
   async getDebtorAging(@Req() req: any, @Query() query: QueryDebtorAgingDto) {
     const data = await this.service.getDebtorAging(req.user.sub, query);
@@ -73,6 +90,21 @@ export class FinanceReconciliationReportController {
   async getSubledgerAudit(@Req() req: any, @Query() query: QuerySubledgerAuditDto) {
     const data = await this.service.getSubledgerGlAudit(req.user.sub, query);
     return { success: true, data };
+  }
+
+  @Get("reports/subledger-audit/pdf")
+  async downloadSubledgerAuditPdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Query() query: QuerySubledgerAuditDto
+  ) {
+    const buffer = await this.service.getSubledgerAuditPdf(req.user.sub, query);
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="subledger-audit.pdf"`,
+      "Content-Length": buffer.length,
+    });
+    res.end(buffer);
   }
 
   @Get("reports/fee-collection-summary")

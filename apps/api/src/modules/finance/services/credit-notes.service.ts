@@ -16,6 +16,7 @@ import {
 } from "@schoolos/database";
 import { GeneralLedgerService } from "./general-ledger.service.js";
 import { SequenceService } from "./sequence.service.js";
+import { FinancePdfEngineService } from "./finance-pdf-engine.service.js";
 import { CreditNotesRepository } from "../repositories/credit-notes.repository.js";
 import {
   CreateCreditNoteDto,
@@ -28,7 +29,8 @@ export class CreditNotesService {
   constructor(
     private readonly creditNotesRepo: CreditNotesRepository,
     private readonly glService: GeneralLedgerService,
-    private readonly sequenceService: SequenceService
+    private readonly sequenceService: SequenceService,
+    private readonly pdfEngine: FinancePdfEngineService
   ) {}
 
   /**
@@ -515,6 +517,18 @@ export class CreditNotesService {
       toDate: queryDto.toDate,
       page: queryDto.page,
       limit: queryDto.limit,
+    });
+  }
+
+  async getCreditNotePdf(userId: string, creditNoteId: string): Promise<Buffer> {
+    const creditNote = await this.getCreditNote(userId, creditNoteId);
+    const school = await db.school.findUnique({
+      where: { id: creditNote.schoolId },
+      select: { id: true, name: true, code: true },
+    });
+    return this.pdfEngine.generateCreditNotePdf({
+      ...creditNote,
+      school: school || { name: 'Springfield Academy', code: 'SCH-SPF' },
     });
   }
 }

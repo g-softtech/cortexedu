@@ -6,7 +6,7 @@ import {
   formatCurrency,
   formatDate,
 } from './finance-types';
-import { X, Printer, Building2, CheckCircle2 } from 'lucide-react';
+import { X, Printer, Building2, CheckCircle2, Download } from 'lucide-react';
 
 interface InvoicePrintModalProps {
   invoice: InvoiceRecord | null;
@@ -118,6 +118,41 @@ export function InvoicePrintModal({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <button
+              id="btn-download-invoice-pdf"
+              onClick={async () => {
+                try {
+                  const token = localStorage.getItem('schoolos_token') || sessionStorage.getItem('schoolos_token');
+                  const res = await fetch(`http://localhost:3005/api/v1/finance/invoices/${invoice.id}/pdf`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                  });
+                  if (!res.ok) throw new Error('Failed to generate PDF');
+                  const blob = await res.blob();
+                  const url = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `Invoice-${invoice.invoiceNumber}.pdf`;
+                  document.body.appendChild(a);
+                  a.click();
+                  window.URL.revokeObjectURL(url);
+                  document.body.removeChild(a);
+                } catch (err: any) {
+                  alert('PDF Download Error: ' + err.message);
+                }
+              }}
+              className="btn-secondary"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.5rem 1rem',
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+              }}
+            >
+              <Download size={15} />
+              <span>Download PDF</span>
+            </button>
             <button
               id="btn-trigger-print"
               onClick={handlePrint}

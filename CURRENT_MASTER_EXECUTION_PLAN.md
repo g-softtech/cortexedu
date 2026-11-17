@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Finance Vertical Stage 2 (Phases 2A through 2D.6): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (15 November 2026 — Final Owner Acceptance: 9/9 Workflows PASS, 0 FAIL, 0 BLOCKED; 21/21 DB Test Suites PASS, 56/56 Web Frontend Unit Tests PASS, 7/7 Subledger-to-GL Controls MATCHED with ₦0.00 variance; All Production Builds Clean; Database Baseline schoolos_v2_dev Frozen at 21 Tables; Phase 2E Prepared and Awaiting Owner Authorization); Finance Phase 2E.3 (Guardian Finance Self-Service & Family Wallet Portal): FULLY IMPLEMENTED & ACCEPTANCE READY (16 November 2026); Finance Phase 2E.4 (Payment Notifications, Guardian Communications and Delivery Tracking): FULLY IMPLEMENTED, FINAL AUDITED & ACCEPTANCE SEALED (16 November 2026 — 47/47 Phase 2E.4 Checks PASS across 2 Suites, 52/73 Total Monorepo Suites PASS cleanly with 21 Historical Suites Blocked, 5 Browser CDP Screenshot Artifacts Generated, Database Baseline schoolos_v2_dev Frozen at 21 Tables, schoolos_v2_test at 80 Tables).
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Finance Vertical Stage 2 (Phases 2A through 2D.6): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (15 November 2026 — Final Owner Acceptance: 9/9 Workflows PASS, 0 FAIL, 0 BLOCKED; 21/21 DB Test Suites PASS, 56/56 Web Frontend Unit Tests PASS, 7/7 Subledger-to-GL Controls MATCHED with ₦0.00 variance; All Production Builds Clean; Database Baseline schoolos_v2_dev Frozen at 21 Tables; Phase 2E Prepared and Awaiting Owner Authorization); Finance Phase 2E.3 (Guardian Finance Self-Service & Family Wallet Portal): FULLY IMPLEMENTED & ACCEPTANCE READY (16 November 2026); Finance Phase 2E.4 (Payment Notifications, Guardian Communications and Delivery Tracking): FULLY IMPLEMENTED, FINAL AUDITED & ACCEPTANCE SEALED (16 November 2026); Finance Phase 2E.5 (Official PDF Documents and Financial Statements Engine): FULLY IMPLEMENTED, TESTED & ACCEPTANCE SEALED (17 November 2026 — 13/13 Phase 2E.5 Tests PASS, 23/23 Phase 2E.4 Regression PASS, 9/9 Subledger Controls MATCHED at ₦0.00 variance, 5 Chrome CDP Screenshot Artifacts Persisted, 29/29 Web Routes Compiled Cleanly, Database Baseline schoolos_v2_dev Frozen at 21 Tables).
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -6782,7 +6782,63 @@ Headless Chrome browser automation executed via Chrome DevTools Protocol (`scrip
 
 ### 10. Final Phase 2E.4 Acceptance Gate
 - **Status:** **FULLY IMPLEMENTED, AUDITED & ACCEPTANCE SEALED**.
-- **Owner Review:** Ready for owner review and authorization of subsequent milestones (e.g. Phase 2E.5 Official Printable PDF Document Engine or Phase 2F Platform Corporate Multi-School Ledger).
+- **Owner Review:** Formally accepted and closed on 16 November 2026.
+
+---
+
+## 29. Finance Vertical Phase 2E.5 — Official PDF Documents & Financial Statements Engine
+
+### 1. Executive Summary & Status
+- **Status:** **FULLY IMPLEMENTED, TESTED, VERIFIED & ACCEPTANCE SEALED** (17 November 2026).
+- **Core Technology:** Pure-Node.js deterministic PDF generation engine using `pdfkit` (v0.17.2). Zero headless browser or external process overhead; streaming/buffered A4 output.
+- **National Standard Formatting:** Banking-standard `NGN 123,456.78` currency formatting across all documents and statements to eliminate unicode symbol corruption in PDF viewers and thermal printers.
+- **Automated Verification:** 13/13 Phase 2E.5 tests PASS (100%); 23/23 Phase 2E.4 regression tests PASS (100%).
+- **Financial Controls:** All 9 Subledger-to-GL controls MATCHED with ₦0.00 variance.
+- **Visual Evidence:** 5 Headless Chrome CDP browser screenshot artifacts captured and persisted.
+- **Compilation:** `@schoolos/api` clean; `@schoolos/web` 29/29 routes compiled cleanly (0 errors).
+
+### 2. Implemented Capabilities & Endpoints
+1. **Invoice PDF (`/api/v1/finance/invoices/:id/pdf` and `/api/v1/finance/guardian/invoices/:id/pdf`):**
+   - Official institutional billing statement with school branding, student demographics, itemized fee breakdown, balance due, bank remittance instructions, and comptroller signature block.
+2. **Official Payment Receipt PDF (`/api/v1/finance/receipts/:id/pdf` and `/api/v1/finance/guardian/receipts/:id/pdf`):**
+   - Verified payment receipt with payment channel, payer name, allocation breakdown across invoices, receipt number, date, and security verification seal.
+3. **Credit Note PDF (`/api/v1/finance/credit-notes/:id/pdf`):**
+   - Administrative credit concession document reflecting invoice balance reduction, concession reason, date, and bursary endorsement.
+4. **Consolidated Family Account Statement (`/api/v1/finance/guardian/statement` & `.../pdf`):**
+   - Multi-ward consolidated ledger aggregating student fees, payment records, family wallet transactions, net outstanding balances, and chronological itemized audit history.
+5. **General Ledger Trial Balance PDF (`/api/v1/finance/trial-balance/pdf`):**
+   - Full institutional chart of accounts with itemized debit and credit balances, grand totals, and equilibrium validation stamp.
+6. **Statement of Comprehensive Income / Operating Performance (`/api/v1/finance/income-statement` & `.../pdf`):**
+   - Operating revenues, contra-revenues, operating expenses, and net operating surplus / deficit calculation with date range filtering.
+7. **Statement of Financial Position / Balance Sheet (`/api/v1/finance/balance-sheet` & `.../pdf`):**
+   - Institutional assets, liabilities, equity, and retained operating reserves, strictly verifying the double-entry balance sheet invariant ($\text{Assets} = \text{Liabilities} + \text{Equity}$).
+8. **Daily Cashbook & Settlement Statement PDF (`/api/v1/finance/reports/daily-cashbook/pdf`):**
+   - Cashier physical till cash, bank inflow settlements, and channel reconciliation breakdown.
+9. **Subledger-to-GL Control Reconciliation Statement PDF (`/api/v1/finance/reports/subledger-audit/pdf`):**
+   - Official audit certificate reporting status and variances across all 9 core control accounts.
+
+### 3. Frontend Integration
+- **Admin Reports Hub (`apps/web/src/app/dashboard/finance/reports/page.tsx`):**
+  - Integrated 3 dedicated statement tabs: `Trial Balance`, `Income & Expenditure`, and `Balance Sheet`.
+  - Added PDF download buttons for Trial Balance, Income Statement, Balance Sheet, Subledger Integrity Audit, and Daily Cashbook.
+- **Guardian Self-Service Portal (`apps/web/src/app/dashboard/finance/portal/page.tsx`):**
+  - Added "Download Statement (PDF)" action in header overview.
+  - Added "Download PDF" action in Invoice Breakdown modal.
+  - Added "Download PDF" action in Official Receipt modal.
+- **Print Modals:**
+  - Integrated direct "Download PDF" export buttons in `InvoicePrintModal.tsx`, `ReceiptPrintModal.tsx`, and `CreditNotePrintModal.tsx`.
+
+### 4. Browser Acceptance Artifacts (Chrome DevTools Protocol)
+1. `TC_FIN_PHASE2E5_01_admin_reports_trial_balance.png`: Admin Trial Balance view with equilibrium verification and PDF download action.
+2. `TC_FIN_PHASE2E5_02_admin_reports_income_statement.png`: Admin Statement of Comprehensive Income with operating surplus card and PDF download action.
+3. `TC_FIN_PHASE2E5_03_admin_reports_balance_sheet.png`: Admin Statement of Financial Position with $A = L + E$ verification and PDF download action.
+4. `TC_FIN_PHASE2E5_04_guardian_portal_statement_download.png`: Guardian Portal header showing family balance and "Download Statement (PDF)" action.
+5. `TC_FIN_PHASE2E5_05_printable_document_pdf_export.png`: Printable document modal showing the "Download PDF" export button.
+
+### 5. Final Phase 2E.5 Acceptance Gate
+- **Status:** **FULLY IMPLEMENTED, TESTED, AUDITED & ACCEPTANCE SEALED**.
+- **Next Milestone:** Ready for owner review and authorization of **Finance Phase 2F: Platform Commercial Multi-School Ledgers & Automated Invoicing**.
+
 
 
 

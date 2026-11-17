@@ -6,10 +6,12 @@ import {
   Param,
   Query,
   Req,
+  Res,
   UseGuards,
   HttpCode,
   HttpStatus,
 } from "@nestjs/common";
+import { Response } from "express";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { CreditNotesService } from "../services/credit-notes.service.js";
 import {
@@ -40,6 +42,21 @@ export class FinanceCreditNoteController {
   async getCreditNote(@Req() req: any, @Param("id") id: string) {
     const data = await this.creditNotesService.getCreditNote(req.user.sub, id);
     return { success: true, data };
+  }
+
+  @Get(":id/pdf")
+  async downloadCreditNotePdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Param("id") id: string
+  ) {
+    const buffer = await this.creditNotesService.getCreditNotePdf(req.user.sub, id);
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="credit-note-${id}.pdf"`,
+      "Content-Length": buffer.length,
+    });
+    res.end(buffer);
   }
 
   @Post(":id/void")

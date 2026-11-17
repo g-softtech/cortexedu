@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef } from 'react';
-import { X, Printer, Building2, Calendar, FileText, User, ShieldCheck } from 'lucide-react';
+import { X, Printer, Building2, Calendar, FileText, User, ShieldCheck, Download } from 'lucide-react';
 import { formatCurrency, formatDate } from './ReceiptPrintModal';
 
 export interface CreditNoteData {
@@ -75,6 +75,33 @@ export function CreditNotePrintModal({
             )}
           </div>
           <div className="flex items-center gap-2">
+            <button
+              id="btn-download-credit-note-pdf"
+              onClick={async () => {
+                try {
+                  const token = localStorage.getItem('schoolos_token') || sessionStorage.getItem('schoolos_token');
+                  const res = await fetch(`http://localhost:3005/api/v1/finance/credit-notes/${creditNote.id}/pdf`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                  });
+                  if (!res.ok) throw new Error('Failed to generate PDF');
+                  const blob = await res.blob();
+                  const url = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `CreditNote-${creditNote.creditNoteNumber}.pdf`;
+                  document.body.appendChild(a);
+                  a.click();
+                  window.URL.revokeObjectURL(url);
+                  document.body.removeChild(a);
+                } catch (err: any) {
+                  alert('PDF Download Error: ' + err.message);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-secondary text-secondary-foreground hover:bg-secondary/80 transition-colors shadow-sm"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download PDF
+            </button>
             <button
               onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm"

@@ -6,10 +6,12 @@ import {
   Param,
   Query,
   Req,
+  Res,
   UseGuards,
   HttpCode,
   HttpStatus,
 } from "@nestjs/common";
+import { Response } from "express";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { GeneralLedgerService } from "../services/general-ledger.service.js";
 import {
@@ -137,6 +139,80 @@ export class FinanceLedgerController {
   ) {
     const data = await this.glService.getTrialBalance(req.user.sub, schoolId, periodId);
     return { success: true, data };
+  }
+
+  @Get("trial-balance/pdf")
+  async downloadTrialBalancePdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Query("schoolId") schoolId: string,
+    @Query("periodId") periodId?: string
+  ) {
+    const buffer = await this.glService.getTrialBalancePdf(req.user.sub, schoolId, periodId);
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="trial-balance.pdf"`,
+      "Content-Length": buffer.length,
+    });
+    res.end(buffer);
+  }
+
+  @Get("income-statement")
+  async getIncomeStatement(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Query("startDate") startDate?: string,
+    @Query("endDate") endDate?: string,
+    @Query("periodId") periodId?: string
+  ) {
+    const data = await this.glService.getIncomeStatement(req.user.sub, schoolId, startDate, endDate, periodId);
+    return { success: true, data };
+  }
+
+  @Get("income-statement/pdf")
+  async downloadIncomeStatementPdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Query("schoolId") schoolId: string,
+    @Query("startDate") startDate?: string,
+    @Query("endDate") endDate?: string,
+    @Query("periodId") periodId?: string
+  ) {
+    const buffer = await this.glService.getIncomeStatementPdf(req.user.sub, schoolId, startDate, endDate, periodId);
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="income-statement.pdf"`,
+      "Content-Length": buffer.length,
+    });
+    res.end(buffer);
+  }
+
+  @Get("balance-sheet")
+  async getBalanceSheet(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Query("asOfDate") asOfDate?: string,
+    @Query("periodId") periodId?: string
+  ) {
+    const data = await this.glService.getBalanceSheet(req.user.sub, schoolId, asOfDate, periodId);
+    return { success: true, data };
+  }
+
+  @Get("balance-sheet/pdf")
+  async downloadBalanceSheetPdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Query("schoolId") schoolId: string,
+    @Query("asOfDate") asOfDate?: string,
+    @Query("periodId") periodId?: string
+  ) {
+    const buffer = await this.glService.getBalanceSheetPdf(req.user.sub, schoolId, asOfDate, periodId);
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="balance-sheet.pdf"`,
+      "Content-Length": buffer.length,
+    });
+    res.end(buffer);
   }
 }
 

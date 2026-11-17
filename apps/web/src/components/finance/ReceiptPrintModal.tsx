@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { X, Printer, Building2, CheckCircle2, ShieldCheck, CreditCard, User, Calendar, Receipt, FileText } from 'lucide-react';
+import { X, Printer, Building2, CheckCircle2, ShieldCheck, CreditCard, User, Calendar, Receipt, FileText, Download } from 'lucide-react';
 
 export interface ReceiptAllocationItem {
   allocationId: string;
@@ -203,6 +203,45 @@ export function ReceiptPrintModal({ receipt, isOpen, onClose }: ReceiptPrintModa
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <button
+              id="btn-download-receipt-pdf"
+              onClick={async () => {
+                try {
+                  const token = localStorage.getItem('schoolos_token') || sessionStorage.getItem('schoolos_token');
+                  const res = await fetch(`http://localhost:3005/api/v1/finance/receipts/${receipt.id}/pdf`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                  });
+                  if (!res.ok) throw new Error('Failed to generate PDF');
+                  const blob = await res.blob();
+                  const url = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `Receipt-${receipt.receiptNumber}.pdf`;
+                  document.body.appendChild(a);
+                  a.click();
+                  window.URL.revokeObjectURL(url);
+                  document.body.removeChild(a);
+                } catch (err: any) {
+                  alert('PDF Download Error: ' + err.message);
+                }
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.5rem 1rem',
+                borderRadius: '8px',
+                background: 'rgba(255, 255, 255, 0.1)',
+                color: '#FFFFFF',
+                fontWeight: 600,
+                fontSize: '0.875rem',
+                border: '1px solid rgba(255, 255, 255, 0.2)',
+                cursor: 'pointer',
+              }}
+            >
+              <Download className="w-4 h-4" />
+              Download PDF
+            </button>
             <button
               onClick={handlePrint}
               style={{

@@ -17,6 +17,7 @@ import {
 } from "@schoolos/database";
 import { GeneralLedgerService } from "./general-ledger.service.js";
 import { ReconciliationReportsRepository } from "../repositories/reconciliation-reports.repository.js";
+import { FinancePdfEngineService } from "./finance-pdf-engine.service.js";
 import {
   ReconcilePaymentDto,
   BatchReconcilePaymentsDto,
@@ -30,7 +31,8 @@ import {
 export class ReconciliationReportsService {
   constructor(
     private readonly glService: GeneralLedgerService,
-    private readonly repo: ReconciliationReportsRepository
+    private readonly repo: ReconciliationReportsRepository,
+    private readonly pdfEngine: FinancePdfEngineService
   ) {}
 
   /**
@@ -949,5 +951,29 @@ export class ReconciliationReportsService {
       },
       categories,
     };
+  }
+
+  async getCashbookPdf(userId: string, query: QueryDailyCashbookDto): Promise<Buffer> {
+    const cashbookData = await this.getDailyCashbook(userId, query);
+    const school = await db.school.findUnique({
+      where: { id: cashbookData.schoolId },
+      select: { name: true, code: true },
+    });
+    return this.pdfEngine.generateCashbookPdf({
+      ...cashbookData,
+      schoolName: school?.name || 'Springfield Academy',
+    });
+  }
+
+  async getSubledgerAuditPdf(userId: string, query: QuerySubledgerAuditDto): Promise<Buffer> {
+    const auditData = await this.getSubledgerGlAudit(userId, query);
+    const school = await db.school.findUnique({
+      where: { id: auditData.schoolId },
+      select: { name: true, code: true },
+    });
+    return this.pdfEngine.generateSubledgerAuditPdf({
+      ...auditData,
+      schoolName: school?.name || 'Springfield Academy',
+    });
   }
 }

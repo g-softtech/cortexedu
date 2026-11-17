@@ -23,6 +23,8 @@ import {
   QueryJournalsDto,
 } from "../dto/finance.dto.js";
 
+import { FinancePdfEngineService } from "./finance-pdf-engine.service.js";
+
 export interface FinanceAuthContext {
   tenantId: string;
   schoolId: string;
@@ -37,7 +39,8 @@ export interface FinanceAuthContext {
 export class GeneralLedgerService {
   constructor(
     private readonly repo: FinanceRepository,
-    private readonly sequenceService: SequenceService
+    private readonly sequenceService: SequenceService,
+    private readonly pdfEngine: FinancePdfEngineService
   ) {}
 
   /**
@@ -454,5 +457,67 @@ export class GeneralLedgerService {
   async getTrialBalance(userId: string, schoolId: string, periodId?: string) {
     const auth = await this.authorizeFinanceAccess(userId, schoolId);
     return this.repo.getTrialBalance(auth.tenantId, auth.schoolId, periodId);
+  }
+
+  async getIncomeStatement(
+    userId: string,
+    schoolId: string,
+    startDate?: string,
+    endDate?: string,
+    periodId?: string
+  ) {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    return this.repo.getIncomeStatement(auth.tenantId, auth.schoolId, startDate, endDate, periodId);
+  }
+
+  async getBalanceSheet(
+    userId: string,
+    schoolId: string,
+    asOfDate?: string,
+    periodId?: string
+  ) {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    return this.repo.getBalanceSheet(auth.tenantId, auth.schoolId, asOfDate, periodId);
+  }
+
+  async getTrialBalancePdf(userId: string, schoolId: string, periodId?: string): Promise<Buffer> {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    const tbData = await this.repo.getTrialBalance(auth.tenantId, auth.schoolId, periodId);
+    const school = await db.school.findUnique({ where: { id: auth.schoolId }, select: { name: true } });
+    return this.pdfEngine.generateTrialBalancePdf({
+      ...tbData,
+      schoolName: school?.name || 'Springfield Academy',
+    });
+  }
+
+  async getIncomeStatementPdf(
+    userId: string,
+    schoolId: string,
+    startDate?: string,
+    endDate?: string,
+    periodId?: string
+  ): Promise<Buffer> {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    const incomeData = await this.repo.getIncomeStatement(auth.tenantId, auth.schoolId, startDate, endDate, periodId);
+    const school = await db.school.findUnique({ where: { id: auth.schoolId }, select: { name: true } });
+    return this.pdfEngine.generateIncomeStatementPdf({
+      ...incomeData,
+      schoolName: school?.name || 'Springfield Academy',
+    });
+  }
+
+  async getBalanceSheetPdf(
+    userId: string,
+    schoolId: string,
+    asOfDate?: string,
+    periodId?: string
+  ): Promise<Buffer> {
+    const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    const bsData = await this.repo.getBalanceSheet(auth.tenantId, auth.schoolId, asOfDate, periodId);
+    const school = await db.school.findUnique({ where: { id: auth.schoolId }, select: { name: true } });
+    return this.pdfEngine.generateBalanceSheetPdf({
+      ...bsData,
+      schoolName: school?.name || 'Springfield Academy',
+    });
   }
 }

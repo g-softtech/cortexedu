@@ -7188,29 +7188,50 @@ When collections occur offline (Cash, POS, Direct Bank Transfer) or through unin
 #### Final Closure Audit & Deliverable Evidence Classification (2026-11-17)
 The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIFICATION_REPORT.md`) confirmed:
 1. **Monnify Dual-Ledger Lifecycle:** Resolved T+0 SchoolOS clearing entry (`Dr 1015-PLATFORM / Cr 1200-PLATFORM`) matching school-side `Dr 1015 / Dr 2060 / Cr 1200`, clearing to `Dr 1010 / Cr 1015` at T+1 payout.
-2. **SchoolOS Remittance Accounting Resolution (IFRS 15):** Resolved account discrepancy in `recordPlatformFeeRemittance`. The API returns `2030-PLATFORM Deferred Software Platform Revenue` reflecting unearned revenue on the corporate balance sheet for term licensing, while cash receipt clears `1200-PLATFORM School AR`. Under IFRS 15, revenue is earned ratably over the 90-day academic term (₦11.11/day per student) into `4010-PLATFORM Software License Revenue`.
-3. **Gateway Settlement Lifecycle Gaps Identified:** 10 events evaluated. Identified that while payment confirmation (`charge.success`) and manual batch reconciliation (`reconcileSettlementBatch`) are fully implemented and tested, gateway dispute/chargeback webhooks (`charge.dispute.*`), automated provider settlement webhooks (`settlement.create`), and outbound gateway refunds are Category E gaps.
-4. **Provider Split Boundaries & Immutability:** Evaluated ₦50,000, ₦600, ₦500, equal, smaller, and fully recovered instalments. Confirmed provider checkout split instructions are immutable once initialized: webhooks cannot reallocate funds after customer payment.
-5. **Saved-Card Fallback Architecture Reconciled & Corrected:**
-   - *Two-Way Interlocking Lease Architecture:* Recognizes checkout split immutability. Introduces collection phasing (active tuition window vs post-due-date card fallback).
-   - *Concurrency Mutex:* In-flight checkout locks hold an active claim; in-flight card debits set `CARD_DEBIT_PENDING` on assessments so new checkout sessions initialize with `recoverablePlatformFee = 0` (100% to school).
-   - *Simultaneous Settlement Safety:* If both gateway split and card debit succeed simultaneously, excess funds are routed safely to `GL 2065-PLATFORM School Over-Recovery / Credit Liability` on platform books and `GL 1310 Platform Credit Asset` on school books.
-   - *IFRS 15 Amortization & Existing Codebase Gap:* Detailed pro-rata ratable recognition ($₦11.11$/day per student) over 90 days. Documented existing gap where `platform-commercial.service.ts` currently applies binary withdrawal credits.
-   - *Provider Tokenization Verification:* Verified Paystack (`POST /charge_authorization`) and Monnify (`POST /charge-token`) against official provider documentation, including Verve card recurring OTP failure risks and merchant activation dependencies.
-   - *Decline Handling Matrix:* Provider failure classification across soft declines, hard declines, and authentication requirements, with a 3-attempt retry proposal.
-6. **Double-Entry Invariants:** Reconciled canonical accounting entries across all 11 operational scenarios on both school tenant ledgers and SchoolOS corporate books.
-7. **Four Unresolved Policy Decisions Presented for Owner Review:**
-   - *Decision 1 (Grace Period):* 14 days vs 7 days vs 21 days before fallback debit / suspension.
-   - *Decision 2 (Suspension Scope):* Controlled administrative suspension vs essential academic continuity.
-   - *Decision 3 (Card Processing Fees):* School absorbs (recommended) vs Platform absorbs vs Split.
-   - *Decision 4 (Mid-Term Withdrawal Credits):* Daily pro-rata credit vs binary term credit vs no credit.
-8. **Final Verdict:** **FINANCE PLATFORM-FEE COMMERCIAL ARCHITECTURE FORMALLY RECONCILED & SEALED.** Zero calculation defects. Awaiting owner policy determination and separate implementation authorization.
+2. **SchoolOS Remittance Accounting Resolution (IFRS 15):** Resolved account discrepancy in `recordPlatformFeeRemittance`. The API returns `2030-PLATFORM Deferred Software Platform Revenue` reflecting unearned revenue on the corporate balance sheet for term licensing, while cash receipt clears `1200-PLATFORM School AR`. Under IFRS 15, revenue is earned ratably over the variable academic term (typically 70–110 days based on calendar dates: $₦1,000 \div \text{TermDays}$ per day) into `4010-PLATFORM Software License Revenue`.
+3. **Gateway Settlement Lifecycle Gaps Identified:** Evaluated 17 distinct operational events. Identified that while payment confirmation (`charge.success`) and manual batch reconciliation (`reconcileSettlementBatch`) are fully implemented and tested, gateway dispute/chargeback webhooks (`charge.dispute.*`), automated provider settlement webhooks (`settlement.create`), outbound gateway refunds, and saved-card charging functions are Category E / Design Only.
+4. **Provider Split Boundaries & Immutability Axiom:** Confirmed provider checkout split instructions are completely immutable once initialized: webhooks cannot reallocate funds after customer payment.
+5. **Unified Concurrency Architecture & Row-Level Locking:**
+   - *Atomic DB Mutex:* Both gateway checkout initialization and saved-card fallback charge acquire an identical row-level lock (`SELECT ... FOR UPDATE` on `fin_platform_fee_assessments`).
+   - *Post-Lock Calculation:* The recoverable fee is calculated strictly after acquiring the row lock, guaranteeing checkout initialization never uses a stale amount.
+   - *Pre-Allocation Persistence:* The chosen collection allocation is committed locally (`status: RESERVED`) before dispatching any external provider request.
+   - *No Blind Lease Expiry:* An uncertain card or checkout operation (`UNKNOWN` or `RECONCILIATION_REQUIRED`) is NEVER released merely because a 15-minute timer expired; it remains locked until an active status query verifies terminal state with the provider.
+   - *State Machine:* Formal states: `RESERVED`, `PENDING`, `UNKNOWN`, `RECONCILIATION_REQUIRED`, `SUCCEEDED`, `FAILED`, `SETTLED`, `REVERSED`, `EXPIRED`.
+   - *Strict Block on Unresolved Outcomes:* No subsequent debit or split may allocate against an assessment with an unresolved in-flight outcome.
+6. **Deterministic Per-Child Attribution & Over-Recovery Suspense:**
+   - *Exception-Only Over-Recovery:* Over-recovery suspense is an exception handler for late payment on expired sessions, not the primary concurrency mechanism. Dual settlements route to `GL 2065-PLATFORM School Credit Liability` and `GL 1310 Platform Credit Asset`.
+   - *Deterministic Child Allocation:* Monolithic unallocated debits are prohibited. Fallback charges maintain an ordered list of students (`ORDER BY createdAt ASC, admissionNumber ASC`), creating individual child allocation records (`FinPlatformFeeAllocation`). Partial debits, refunds, and chargebacks map deterministically to individual child assessments.
+7. **Complete Saved-Card Provider Verification:**
+   - *Paystack:* Verified `POST https://api.paystack.co/transaction/charge_authorization`. Amount in integer kobo subunits. Requires original customer email matching token creation. Tokenization via ₦50 verification charge with instant refund. 3DS step-up challenges trigger `AUTH_REQUIRED` and interactive portal payment links.
+   - *Monnify:* Resolved endpoint discrepancy to canonical `POST https://api.monnify.com/api/v1/merchant/cards/charge-card-token` (requires `init-transaction` first). Amount in Naira decimal format. Merchant recurring billing enablement and PCI-DSS compliance verification required from Monnify operations.
+   - *5-Tier Evidence Classification:* Formally distinguishes documented features from merchant-enabled, implemented, sandbox-tested, and live-verified tiers.
+8. **Cardholder Consent & Mandate Governance:**
+   - Legal ownership specified (Corporate card or Proprietor/Director personal card with institutional authorization).
+   - Explicit mandate agreement capturing school identity, cardholder role, purpose, billing cap formula, termly frequency, authorization timestamp/IP, and revocation terms.
+   - AES-256-GCM encryption at rest; PCI-DSS SAQ-A compliance (zero raw PAN, CVV, PIN storage).
+9. **Balanced Double-Entry Accounting Lifecycle:**
+   - 17 operational events balanced across School Tenant and SchoolOS Corporate Ledgers.
+   - Distinguishes T+0 authorization clearing from T+1 bank cash payout.
+   - Corrected chargeback accounting: chargebacks debit Platform Corporate Bank (`Cr 1010-P`), re-open School AR (`Dr 1200-P`), and re-open School Platform Payable (`Cr 2060`) without falsely increasing school cash.
+10. **IFRS 15 Performance Obligations & Qualifications:**
+    - Stand-ready SaaS service recognized over actual term duration.
+    - Contractual cutoff dates and refund policies separated from accounting standards.
+    - Contract liabilities (`2030-P`), refund liabilities (`2040-P`), and customer credit liabilities (`2065-P`) delineated.
+    - Formal accountant and legal TOS review requirements documented.
+11. **Six Unresolved Policy Decisions Submitted for Owner Determination:**
+    - *Decision 1:* Grace Period Duration (7 vs 14 vs 21 calendar days).
+    - *Decision 2:* Suspension Scope (Controlled Administrative vs Full Lockout vs Soft Banner).
+    - *Decision 3:* Card Processing Fee Absorption (SchoolOS absorbs vs School bears vs 50/50 split).
+    - *Decision 4:* Student Withdrawal Credit Policy (Binary vs Daily Pro-Rata vs Strict No-Credit).
+    - *Decision 5:* Provider Retry Cadence (Daily for 3 days vs Spaced intervals vs Manual trigger).
+    - *Decision 6:* Card Brand Enforcement (Mastercard/Visa only vs Allow Verve with fallback link).
+12. **Final Verdict:** **SAVED-CARD FALLBACK SPECIFICATION FORMALLY SEALED & VERIFIED.** Zero calculation defects. Implementation blocked pending Owner decisions on the 6 policy choices and explicit authorization.
 
 #### Minimum Recommended Future Changes (Non-Breaking, Implementation Deferred):
 1. **Auto-Trigger Term Assessment on Billing Run:** Link `assessTermStudents` to execute automatically during the termly invoice billing run (`billing-engine.service.ts`).
 2. **Dedicated Virtual Account (DVA) Engine:** Build `DedicatedVirtualAccountService` to provision static Paystack/Monnify NUBANs per student with pre-configured split rules.
 3. **Statement Payment Link:** Add a one-click online payment checkout for the termly statement `PFS-` so school administrators can pay SchoolOS platform invoices electronically.
-4. **IFRS 15 Daily Ratable Amortization Engine:** Upgrade binary student withdrawal logic to daily pro-rata revenue recognition over 90-day term schedules.
+4. **IFRS 15 Daily Ratable Amortization Engine:** Upgrade binary student withdrawal logic to daily pro-rata revenue recognition over actual academic term schedules.
 
 
 

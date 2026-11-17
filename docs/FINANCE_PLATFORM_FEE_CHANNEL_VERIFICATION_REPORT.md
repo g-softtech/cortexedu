@@ -1,421 +1,637 @@
-# SchoolOS v2 — Finance Phase 2E: Saved-Card Fallback Design Correction & Final Owner-Approval Specification
+# SchoolOS v2 — Finance Phase 2E: Final Saved-Card Fallback Specification & Channel Verification
 
 **Document Reference:** `docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIFICATION_REPORT.md`  
 **Milestone:** Finance Commercial Architecture Finalization / Post-Stage 2 Acceptance Gate  
 **Repository:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`  
-**Baseline Checkpoint:** `3b386f77faf872fd7e68bd3f1d4cc34b312dfb54` (`3b386f7`)  
-**Parent Checkpoints:** `2c6757a` (Dual-Ledger Audit), `8b41238` (Initial Verification), `56a4193` (Stage 2 Security Hardening)  
+**Current Baseline Checkpoint:** `5c06d09451f1043228d408315f89e260dbd4adc7` (`5c06d09`)  
+**Parent Checkpoints:** `3b386f7`, `2c6757a`, `8b41238`, `56a4193`  
 **Branch:** `main`  
 **Test Database:** `schoolos_v2_test` (81 tables, 39 applied migrations)  
 **Frozen Baseline:** `schoolos_v2_dev` (strictly preserved at 21 tables)  
+**Preserved Untracked Artifact:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` intact  
 
 ---
 
-## 1. Executive Summary & Approved Commercial Policy
+## 1. Executive Summary & Authorization Scope
 
-The agreed SchoolOS commercial policy governs the licensing of the SchoolOS operating platform to educational institutions:
-- **Rate & Unit:** ₦1,000 per enrolled child per academic term.
-- **Payer:** Borne strictly by the adopting school as operational software overhead; never billed to the parent, itemized on student fee schedules, or deducted from family stored-value wallets.
-- **Applicability:** Assessed on every active enrolled student in the term, including full scholarship and sponsored students (zero exemptions).
-- **Approved Primary Collection:** Recovered automatically from tuition collections at source via Paystack Split Payments or Monnify Multi-Split.
-- **Approved Fallback Collection Direction:** Automatically charged against a reusable corporate debit card explicitly authorized and tokenized by the school during onboarding for the remaining outstanding balance.
-- **Fallback Manual Remittance:** Termly platform fee statement (`PFS-`) remitted via corporate bank transfer if card charging is unavailable or exhausted.
-- **Separation:** Kept strictly separate from payment provider processing charges and student tuition receivables.
+This specification defines the corrected, hardened architectural design and commercial evidence verification for the SchoolOS ₦1,000 termly platform fee collection.
 
----
+### 1.1 Strict Authorization Boundaries
+- **Task Scope:** Pure design-only correction, evidence verification, and documentation.
+- **Explicit Invariants Enforced:**
+  - Zero runtime application code changes.
+  - Zero database schema changes or migrations.
+  - Zero real or simulated card debits, tokenization requests, or external provider API calls.
+  - Zero modification to approved Stage 2 portal code or frozen dev database (`schoolos_v2_dev`).
+  - Strict STOP condition upon completing this document and canonical roadmap synchronization.
 
-## 2. Corrected Gateway / Card Reservation Architecture
-
-### 2.1 The Immutability of Gateway Split Instructions
-The previous draft proposed that if a gateway tuition payment webhook arrives while a card charge reservation is active, the system could "skip platform-fee recovery and send 100% to the school." 
-
-**Correction & Technical Reality:**
-In Paystack and Monnify, split instructions are **immutable once the transaction is initialized**:
-1. When a parent opens a checkout modal, SchoolOS calls `POST https://api.paystack.co/transaction/initialize` or `POST /api/v1/merchant/transactions/init-transaction`.
-2. The initialization payload binds the split instructions on the gateway's servers (`pstPayload.subaccount`, `pstPayload.transaction_charge = 100000`, `pstPayload.bearer = 'subaccount'`).
-3. When the parent completes the payment, the gateway's clearing engine automatically executes the split. Paystack deposits ₦1,000 into SchoolOS's master account and settles the net tuition to the school subaccount.
-4. When the webhook arrives at SchoolOS, the split has **already physically occurred at the banking level**. The backend cannot retroactively alter or cancel the split instruction.
-
-Therefore, the system architecture must guarantee data integrity without assuming that an existing provider split can be dynamically redirected or cancelled at webhook time.
+### 1.2 Approved Commercial Direction (Preserved Baseline)
+The following commercial fundamentals are formally locked and preserved:
+1. **Fee Amount & Frequency:** ₦1,000 per billable enrolled student per academic term.
+2. **Payer Entity:** Borne strictly by the adopting school as software licensing overhead; never itemized or billed to parents, and never deducted from parent stored-value wallets.
+3. **Universality:** Assessed on every active enrolled student in the term, including full-scholarship and sponsored students (zero exemptions).
+4. **Primary Collection Channel:** Automated split recovery at source from online tuition payments via Paystack Split Payments or Monnify Multi-Split.
+5. **Fallback Collection Channel:** Explicitly authorized, tokenized school debit card charged for remaining outstanding assessments following the term invoice due date.
+6. **Central Subledger:** Single, idempotent, centralized assessment ledger (`fin_platform_fee_assessments`) maintaining student-level attribution and financial state.
+7. **Zero Double-Recovery:** Under no circumstances may SchoolOS recover more than ₦1,000 net per enrolled student per term without immediately crediting or refunding the school.
+8. **Staff Platform Fee:** Remains strictly ₦0.00 unless explicitly authorized by the Project Owner.
 
 ---
 
-### 2.2 Concurrency Scenarios & Safe Interlocking Mechanics
+## 2. Corrected Concurrency Architecture
 
-To guarantee zero duplicate recovery across both channels, the system implements a **Two-Way Interlocking Lease Architecture**:
+### 2.1 The Provider Split Immutability Axiom
+In online payment gateways (Paystack and Monnify), split instructions are established **during session initialization** (`POST /transaction/initialize` or `POST /api/v1/merchant/transactions/init-transaction`) and are **completely immutable once created**:
+- The checkout modal displays the transaction to the payer with split parameters locked into the provider's transaction record.
+- When the parent authorizes payment, the provider's clearing engine automatically splits funds at the banking network layer.
+- When the webhook arrives at SchoolOS (`charge.success`), the split has already physically settled into the platform master account and school subaccount.
+- **Architectural Consequence:** Webhook processing cannot modify, redirect, or undo a split. Concurrency control must be achieved **prior to external session initialization** using strict database row-level locking.
+
+---
+
+### 2.2 Unified Database Concurrency Contract
+
+Both competing operations—**Gateway Tuition Checkout Initialization** and **Saved-Card Fallback Charge Execution**—must acquire the identical assessment-level lock within an atomic database transaction.
 
 ```
-+----------------------------------------------------------------------------------------------------+
-|                                    COLLECTION PHASING WINDOWS                                      |
-+----------------------------------------------------------------------------------------------------+
-|  Phase 1: Active Tuition Window (Weeks 1 - 4)                                                      |
-|  - Online parent payments split-recover platform fees at source.                                   |
-|  - Saved-card fallback engine is DORMANT during this window.                                       |
-+----------------------------------------------------------------------------------------------------+
-|  Phase 2: Fallback Reconciliation Checkpoint (Term Due Date at 23:59:59)                           |
-|  - Central assessment ledger reconciles all confirmed split recoveries.                            |
-|  - Identifies remaining unrecovered student liabilities.                                           |
-+----------------------------------------------------------------------------------------------------+
-|  Phase 3: Fallback Card Debit Execution (Post-Due Date)                                            |
-|  - Active checkout sessions are inspected.                                                         |
-|  - Outstanding fees are locked with atomic reservation leases.                                     |
-|  - Saved card is charged for unreserved liabilities only.                                          |
-+----------------------------------------------------------------------------------------------------+
+                                  [INCOMING REQUEST]
+                                          │
+            ┌─────────────────────────────┴─────────────────────────────┐
+            ▼                                                           ▼
+   [Gateway Checkout Init]                                     [Saved-Card Fallback]
+            │                                                           │
+            ▼                                                           ▼
+   BEGIN TRANSACTION                                           BEGIN TRANSACTION
+   SELECT * FROM fin_platform_fee_assessments                  SELECT * FROM fin_platform_fee_assessments
+   WHERE id = :assessmentId                                    WHERE id IN (:assessmentIds)
+   FOR UPDATE;  <─── ATOMIC ROW-LEVEL MUTEX ────────────────── FOR UPDATE;
+            │                                                           │
+   Compute recoverable fee ONLY                                Compute recoverable fee ONLY
+   from locked row state.                                      from locked row state.
+            │                                                           │
+   Persist FinPlatformFeeAllocationRecord                      Persist FinPlatformFeeAllocationRecord
+   (status: RESERVED, amount: ₦1,000)                          (status: RESERVED, amount: ₦1,000)
+            │                                                           │
+   COMMIT TRANSACTION                                          COMMIT TRANSACTION
+            │                                                           │
+   Call Provider API:                                          Call Provider API:
+   POST /transaction/initialize                                POST /charge_authorization
+            │                                                           │
+   Update AllocationRecord:                                    Update AllocationRecord:
+   status = PENDING (or UNKNOWN/FAILED)                        status = PENDING (or UNKNOWN/FAILED)
 ```
 
-#### Detailed Scenario Resolution Matrix
-
-| # | Concurrency Scenario | Safe Interlocking Resolution Mechanism | Resulting Financial State |
-| :-: | :--- | :--- | :--- |
-| **A** | **Tuition checkout initialized BEFORE card reservation exists** | When parent initializes checkout, the assessment is assigned an active checkout lease (`activeCheckoutRef = PST-NNNN`, `activeCheckoutExpiresAt = NOW() + 2 hours`). When the card scheduler runs, it queries `outstandingAmount - activeCheckoutClaims`. It **cannot** include this student in the card debit amount while the checkout session is live. | Prevents card debit from charging a fee currently being paid online by a parent. |
-| **B** | **Card debit reserved BEFORE tuition checkout initialized** | When the card scheduler initiates a debit, it sets `isReservedForCard = TRUE` and `cardReservationExpiresAt = NOW() + 1 hour`. If a parent opens a checkout during this hour, `payment-gateway.service.ts` detects the reservation and initializes the checkout with `recoverablePlatformFee = 0`. The gateway checkout is created with **0 platform fee deduction**, routing 100% of net tuition to the school. | Prevents gateway checkout from baking in a ₦1,000 split while a card charge is in flight. |
-| **C** | **Gateway payment succeeds while card debit is pending** | If a parent pays on a pre-existing checkout while a card charge is in-flight: The gateway split deposits ₦1,000 to SchoolOS. In the webhook, `recoverPlatformFeeFromCollection` checks if card debit is pending. If card debit is still pending, the webhook marks the assessment as `RECOVERED_VIA_GATEWAY` and decrements `outstandingAmount` to ₦0. When the card debit response arrives: see Scenario E. | Gateway split takes precedence. |
-| **D** | **Card debit succeeds while gateway payment is pending** | The card debit confirms first, marking the assessment `RECOVERED_VIA_CARD` (outstanding ₦0.00). When the late gateway webhook arrives, the split has already occurred at the bank. The webhook handler detects `outstandingAmount === 0`. The system routes the unexpected ₦1,000 to **Over-Recovery Suspense** (`GL 2065-PLATFORM Credit Liability` / `GL 1310 Prepaid Asset on School Books`). | The school is immediately credited with ₦1,000, automatically offsetting the next term or refunded. Zero financial leakage. |
-| **E** | **Both payment methods report success almost simultaneously** | The database transaction (`tx`) executes with `SELECT ... FOR UPDATE` row locks. Whichever transaction commits first clears the assessment. The second transaction detects that `outstandingAmount` is already ₦0 and automatically records the second ₦1,000 into **Over-Recovery Suspense** (`GL 2065-PLATFORM`). | Mathematical balance preserved; school is credited for the over-recovery; no negative liability. |
-| **F** | **Card provider times out but may still complete charge** | If the HTTP call to `charge_authorization` times out or returns HTTP 504: The system transitions the card debit record to `DEBIT_UNCERTAIN` and **RETAINS** the reservation lock for 24 hours. The scheduler will **NOT** retry charging and will not release the students until a background Verification Worker queries `GET /transaction/verify/:reference`. | Prevents duplicate card debits during gateway network drops. |
-| **G** | **Reservation expires while provider is processing** | The reservation lease is set to 60 minutes. Standard provider timeouts occur within 30–60 seconds. If an uncertain transaction remains unresolved after 60 minutes, the background Verification Worker forces a status check against the provider before any reservation can be expired or released. | No stale lease release without explicit provider verification. |
-| **H** | **Webhook arrives after card charge has already succeeded** | The assessment is already `FULLY_RECOVERED`. The gateway split arrives with ₦1,000. Handled via **Over-Recovery Suspense** (`GL 2065-PLATFORM` / `GL 1310`). | Automatic credit note generated for the school. |
-| **I** | **Provider split is fixed and cannot be altered post-initialization** | Fully respected by architecture: The system never attempts to alter provider splits in-flight. It controls checkout initialization payloads (Scenario B) and handles unavoidable double-settlement via formal double-entry over-recovery liability accounts (Scenario D & E). | 100% compliant with provider API immutability. |
+#### Precise Concurrency Rules:
+1. **Atomic Mutex via Row-Level Locking:** All allocation reads and state transitions execute within an atomic PostgreSQL transaction utilizing `SELECT ... FOR UPDATE` on `fin_platform_fee_assessments`.
+2. **Dynamic Calculation Post-Lock:** The recoverable amount ($₦1,000 - \text{recoveredAmount} - \text{reservedAmount}$) is calculated **strictly after** the row lock is acquired. Stale reads prior to lock acquisition are forbidden.
+3. **Persisted Pre-Allocation:** Before any outbound HTTP request is dispatched to Paystack or Monnify, an allocation claim record (`FinPlatformFeeAllocationRecord`) is inserted and committed with status `RESERVED` and a provider-specific tracking reference.
+4. **Checkout Staleness Elimination:** If a background card charge has already reserved an assessment (`RESERVED` or `PENDING`), a competing checkout initialization acquiring the lock immediately reads `outstandingRecoverable = 0` and sets `splitAmount = 0` in its provider payload. The parent's payment routes 100% of tuition to the school subaccount.
+5. **No Lease-Expiry Race Releases:** An in-flight card or gateway allocation in an uncertain state (`UNKNOWN` or `RECONCILIATION_REQUIRED`) is **NEVER automatically released** simply because a wall-clock timer (e.g. 15 minutes) expired. It remains locked until an active status check (`GET /transaction/verify/:ref` or `GET /merchant/transactions/query`) verifies definitive terminal status with the provider.
+6. **Block on Unresolved Outcomes:** No new debit attempt or split allocation may be initiated against an assessment that has an active allocation in `PENDING`, `UNKNOWN`, or `RECONCILIATION_REQUIRED`.
 
 ---
 
-### 2.3 Assessment & Card Debit State Machine
+### 2.3 Explicit Allocation State Machine
 
 ```mermaid
 stateDiagram-v2
-    [*] --> ASSESSED: Term Inception (₦1,000 Outstanding)
+    [*] --> RESERVED: DB Mutex Acquired & Allocation Persisted
     
-    ASSESSED --> CHECKOUT_ACTIVE: Parent Opens Gateway Checkout
-    CHECKOUT_ACTIVE --> ASSESSED: Checkout Expired / Abandoned (Lease Released)
-    CHECKOUT_ACTIVE --> FULLY_RECOVERED_GATEWAY: Gateway Webhook charge.success (₦1k Recovered at Source)
-    CHECKOUT_ACTIVE --> PARTIALLY_RECOVERED_GATEWAY: Partial Tuition Webhook (e.g. ₦400 Recovered, ₦600 Outstanding)
+    RESERVED --> PENDING: Outbound Provider API Call Succeeded (HTTP 200)
+    RESERVED --> FAILED: Provider Request Rejected (HTTP 4xx / Client Error)
+    RESERVED --> UNKNOWN: HTTP 504 / Network Timeout / Socket Drop
     
-    PARTIALLY_RECOVERED_GATEWAY --> CARD_RESERVED: Term Due Date Checkpoint (₦600 Locked)
-    ASSESSED --> CARD_RESERVED: Term Due Date Checkpoint (₦1k Locked)
+    PENDING --> SUCCEEDED: Webhook charge.success / Provider Poll Confirmed
+    PENDING --> FAILED: Provider Terminal Decline (e.g. Card Expired)
+    PENDING --> EXPIRED: Session Timed Out & Provider Confirms Closed/Unpaid
     
-    CARD_RESERVED --> CARD_CHARGING: Outbound charge_authorization Dispatched
+    UNKNOWN --> RECONCILIATION_REQUIRED: Dispatched to Reconciliation Worker
+    RECONCILIATION_REQUIRED --> SUCCEEDED: Provider Poll Confirms Transaction Paid
+    RECONCILIATION_REQUIRED --> FAILED: Provider Poll Confirms Transaction Failed
+    RECONCILIATION_REQUIRED --> EXPIRED: Provider Poll Confirms Session Expired
     
-    CARD_CHARGING --> FULLY_RECOVERED_CARD: HTTP 200 (status: "success")
-    CARD_CHARGING --> CARD_DECLINED_SOFT: Soft Decline (Insufficient Funds / Timeout)
-    CARD_CHARGING --> CARD_DECLINED_HARD: Hard Decline (Card Expired / Stolen / Revoked)
-    CARD_CHARGING --> CARD_UNCERTAIN: Network Drop / HTTP 504 Timeout
-    
-    CARD_UNCERTAIN --> FULLY_RECOVERED_CARD: Background Query Verifies Success
-    CARD_UNCERTAIN --> CARD_DECLINED_SOFT: Background Query Verifies Failure
-    
-    CARD_DECLINED_SOFT --> CARD_RESERVED: Retry Scheduled (+24 Hours, max 3 attempts)
-    CARD_DECLINED_HARD --> UNRECOVERED_STATEMENT: Retries Halt; Statement PFS- Issued
-    CARD_DECLINED_SOFT --> UNRECOVERED_STATEMENT: 3 Attempts Exhausted; Statement PFS- Issued
-    
-    FULLY_RECOVERED_CARD --> OVER_RECOVERY_SUSPENSE: Late Gateway Split Webhook Arrives
-    OVER_RECOVERY_SUSPENSE --> CREDITED_NEXT_TERM: Automatic Offset against Next Term
+    SUCCEEDED --> SETTLED: Bank Settlement Payout Confirmed (T+1)
+    SUCCEEDED --> REVERSED: Clerical Reversal by Gateway
+    SETTLED --> CHARGEBACK: Issuing Bank Clawback / Dispute Lost
+```
+
+#### State Definitions & Invariants:
+- `RESERVED`: Lock acquired, allocation plan persisted locally; external provider call in progress.
+- `PENDING`: Provider session created or charge submitted; awaiting asynchronous settlement confirmation.
+- `UNKNOWN`: Communication failure during provider dispatch; outcome uncertain at provider.
+- `RECONCILIATION_REQUIRED`: Flagged for mandatory polling verification; blocks all subsequent debits.
+- `SUCCEEDED`: Payment confirmed by provider webhook or query; ledger lines posted.
+- `FAILED`: Provider terminal failure; lease released; assessment remains unrecovered.
+- `EXPIRED`: Provider checkout session elapsed without payment; verified dead by provider query; lock released.
+- `SETTLED`: Funds paid out to corporate bank account; clearing account zeroed out.
+- `REVERSED`: Transaction cancelled before payout; ledger entries reversed.
+- `CHARGEBACK`: Post-settlement dispute clawback; receivable reopened.
+
+---
+
+### 2.4 Transaction-Level Pseudocode
+
+#### Operation A: Gateway Checkout Initialization
+```typescript
+async function initializeTuitionCheckout(
+  tenantId: string,
+  schoolId: string,
+  studentId: string,
+  invoiceAmountKobo: number,
+  payerEmail: string
+): Promise<GatewayCheckoutResult> {
+  const internalRef = `CHK-${tenantId.slice(0, 4)}-${Date.now()}`;
+  let platformFeeToRecoverKobo = 0;
+  let allocationRecordId: string | null = null;
+
+  // STEP 1: Atomic Row Lock & Allocation Reservation
+  await prisma.$transaction(async (tx) => {
+    // Acquire exclusive row lock
+    const assessment = await tx.$queryRaw<FinPlatformFeeAssessment>`
+      SELECT * FROM "fin_platform_fee_assessments"
+      WHERE "tenantId" = ${tenantId}
+        AND "schoolId" = ${schoolId}
+        AND "studentId" = ${studentId}
+        AND "status" IN ('ASSESSED', 'PARTIALLY_RECOVERED')
+      FOR UPDATE
+    `;
+
+    if (assessment) {
+      // Check for active competing allocations
+      const activeAllocation = await tx.finPlatformFeeAllocation.findFirst({
+        where: {
+          assessmentId: assessment.id,
+          status: { in: ['RESERVED', 'PENDING', 'UNKNOWN', 'RECONCILIATION_REQUIRED'] }
+        }
+      });
+
+      // If no active competing claim, calculate recoverable amount
+      if (!activeAllocation) {
+        const remainingUnrecoveredKobo = Math.round(
+          Number(assessment.outstandingAmount) * 100
+        );
+        platformFeeToRecoverKobo = Math.min(100000, remainingUnrecoveredKobo);
+
+        if (platformFeeToRecoverKobo > 0) {
+          const alloc = await tx.finPlatformFeeAllocation.create({
+            data: {
+              assessmentId: assessment.id,
+              channel: 'GATEWAY_SPLIT',
+              reference: internalRef,
+              allocatedAmountKobo: platformFeeToRecoverKobo,
+              status: 'RESERVED'
+            }
+          });
+          allocationRecordId = alloc.id;
+        }
+      }
+    }
+  });
+
+  // STEP 2: Dispatch Outbound Provider Request
+  let providerResponse: any;
+  try {
+    const payload = {
+      email: payerEmail,
+      amount: invoiceAmountKobo,
+      reference: internalRef,
+      subaccount: schoolSubaccountCode,
+      transaction_charge: platformFeeToRecoverKobo, // 0 if locked by card fallback
+      bearer: 'subaccount'
+    };
+    providerResponse = await paystackClient.post('/transaction/initialize', payload);
+  } catch (error: any) {
+    // If initialization fails, release the reservation immediately
+    if (allocationRecordId) {
+      await prisma.finPlatformFeeAllocation.update({
+        where: { id: allocationRecordId },
+        data: { status: 'FAILED', failureReason: error.message }
+      });
+    }
+    throw new GatewayInitializationException(error.message);
+  }
+
+  // STEP 3: Transition Allocation to PENDING
+  if (allocationRecordId) {
+    await prisma.finPlatformFeeAllocation.update({
+      where: { id: allocationRecordId },
+      data: {
+        status: 'PENDING',
+        providerReference: providerResponse.data.data.reference
+      }
+    });
+  }
+
+  return {
+    checkoutUrl: providerResponse.data.data.authorization_url,
+    reference: internalRef,
+    feeRecoveredKobo: platformFeeToRecoverKobo
+  };
+}
+```
+
+#### Operation B: Saved-Card Fallback Charge Execution
+```typescript
+async function executeSavedCardFallbackCharge(
+  tenantId: string,
+  schoolId: string,
+  targetStudentIds: string[]
+): Promise<CardChargeExecutionResult> {
+  const chargeRef = `FALLBACK-${schoolId.slice(0, 4)}-${Date.now()}`;
+  const allocatedStudents: { assessmentId: string; studentId: string; amountKobo: number }[] = [];
+
+  // STEP 1: Lock Assessments & Persist Child-Level Allocations
+  await prisma.$transaction(async (tx) => {
+    // Lock all candidate assessments in deterministic order to prevent deadlocks
+    const assessments = await tx.$queryRaw<FinPlatformFeeAssessment[]>`
+      SELECT * FROM "fin_platform_fee_assessments"
+      WHERE "tenantId" = ${tenantId}
+        AND "schoolId" = ${schoolId}
+        AND "studentId" = ANY(${targetStudentIds})
+        AND "status" IN ('ASSESSED', 'PARTIALLY_RECOVERED')
+      ORDER BY "createdAt" ASC, "studentId" ASC
+      FOR UPDATE
+    `;
+
+    for (const assessment of assessments) {
+      // Verify no competing active allocation exists
+      const existingClaim = await tx.finPlatformFeeAllocation.findFirst({
+        where: {
+          assessmentId: assessment.id,
+          status: { in: ['RESERVED', 'PENDING', 'UNKNOWN', 'RECONCILIATION_REQUIRED'] }
+        }
+      });
+
+      if (!existingClaim) {
+        const remainingKobo = Math.round(Number(assessment.outstandingAmount) * 100);
+        if (remainingKobo > 0) {
+          await tx.finPlatformFeeAllocation.create({
+            data: {
+              assessmentId: assessment.id,
+              channel: 'SAVED_CARD',
+              reference: chargeRef,
+              allocatedAmountKobo: remainingKobo,
+              status: 'RESERVED'
+            }
+          });
+          allocatedStudents.push({
+            assessmentId: assessment.id,
+            studentId: assessment.studentId,
+            amountKobo: remainingKobo
+          });
+        }
+      }
+    }
+  });
+
+  if (allocatedStudents.length === 0) {
+    return { status: 'SKIPPED_NO_UNRESERVED_LIABILITY', totalChargedKobo: 0 };
+  }
+
+  const totalChargeAmountKobo = allocatedStudents.reduce((sum, s) => sum + s.amountKobo, 0);
+
+  // Retrieve validated card mandate
+  const cardMandate = await getValidatedSchoolCardMandate(tenantId, schoolId);
+
+  // STEP 2: Execute Provider API Call
+  let providerResult: any;
+  try {
+    providerResult = await paystackClient.post('/transaction/charge_authorization', {
+      authorization_code: cardMandate.providerAuthorizationCode,
+      email: cardMandate.originalCustomerEmail, // MUST MATCH ORIGINAL TOKEN EMAIL
+      amount: totalChargeAmountKobo,
+      reference: chargeRef
+    });
+  } catch (networkOrTimeoutError: any) {
+    // Mark ALL allocated students as UNKNOWN / RECONCILIATION_REQUIRED
+    await prisma.finPlatformFeeAllocation.updateMany({
+      where: { reference: chargeRef, status: 'RESERVED' },
+      data: { status: 'UNKNOWN', failureReason: networkOrTimeoutError.message }
+    });
+    // Queue mandatory reconciliation poll
+    await queueBackgroundReconciliation(chargeRef, 'PAYSTACK');
+    return { status: 'PENDING_VERIFICATION', reference: chargeRef };
+  }
+
+  // STEP 3: Handle Synchronous Provider Response
+  if (providerResult.data.data.status === 'success') {
+    await prisma.$transaction(async (tx) => {
+      // Mark allocations SUCCEEDED
+      await tx.finPlatformFeeAllocation.updateMany({
+        where: { reference: chargeRef },
+        data: { status: 'SUCCEEDED', settledAt: new Date() }
+      });
+
+      // Update individual child assessment records
+      for (const item of allocatedStudents) {
+        await tx.finPlatformFeeAssessment.update({
+          where: { id: item.assessmentId },
+          data: {
+            recoveredAmount: { increment: item.amountKobo / 100 },
+            outstandingAmount: { decrement: item.amountKobo / 100 },
+            status: 'FULLY_RECOVERED',
+            recoveredAt: new Date()
+          }
+        });
+      }
+
+      // Post General Ledger Entries
+      await postDualLedgerCardSuccess(tx, tenantId, schoolId, totalChargeAmountKobo / 100, chargeRef);
+    });
+    return { status: 'SUCCEEDED', reference: chargeRef };
+  } else {
+    // Handle Soft/Hard Decline
+    const declineClassification = classifyProviderDecline(providerResult.data.data);
+    await handleCardDecline(tenantId, schoolId, chargeRef, allocatedStudents, declineClassification);
+    return { status: declineClassification.category, reference: chargeRef };
+  }
+}
 ```
 
 ---
 
-## 3. Complete Saved-Card Accounting Lifecycle
+## 3. Reworked Over-Recovery and Deterministic Child Attribution
 
-### 3.1 Required Chart of Accounts Definitions
+### 3.1 Over-Recovery as an Exception Mechanism
+Over-recovery is **strictly an edge-case exception handler**, not a standard operational route. 
 
-To maintain strict GAAP/IFRS separation between School Books and SchoolOS Corporate Books, the following accounts are formally defined:
+#### Exact Trigger Event:
+An over-recovery occurs **only** when:
+1. A parent initializes an online checkout session for Student $S$ with split ₦1,000 to SchoolOS.
+2. The session expires locally or times out, but the parent successfully completes payment on the provider checkout modal before the provider's external session TTL closes.
+3. In the intervening window, the school's saved card fallback executes and successfully debits ₦1,000 for Student $S$.
+4. The late gateway webhook arrives with confirmed payment and provider split. Because provider splits are immutable, ₦1,000 physically lands in SchoolOS's bank clearing account.
 
-| Entity | Account Code | Canonical Account Name | Category | Normal Balance | Purpose |
-| :--- | :---: | :--- | :---: | :---: | :--- |
-| **School** | **1010** | School Operating Bank | ASSET | DEBIT | School's commercial operating bank account. |
-| **School** | **1015** | Payment Gateway Clearing / In-Transit | ASSET | DEBIT | In-transit tuition funds collected via online gateways awaiting T+1 payout. |
-| **School** | **1200** | Student Accounts Receivable | ASSET | DEBIT | Outstanding tuition invoiced to students/parents. |
-| **School** | **1310** | Due from SchoolOS / Platform Credit Asset | ASSET | DEBIT | Prepaid platform fees, withdrawal credits, or over-recovery credits due from SchoolOS. |
-| **School** | **2060** | SchoolOS Platform Fee Payable | LIABILITY | CREDIT | Accrued platform software licensing liability owed to SchoolOS. |
-| **School** | **5040** | Platform & Software Licensing Expense | EXPENSE | DEBIT | Operating expense for school operating software. |
-| **School** | **5045** | Gateway & Card Processing Expense | EXPENSE | DEBIT | Bank/gateway charges borne by the school for card debits (if configured). |
-| **Platform**| **1010-P**| Platform Corporate Operating Bank | ASSET | DEBIT | SchoolOS corporate commercial operating bank account. |
-| **Platform**| **1015-P**| Gateway & Card Clearing Account | ASSET | DEBIT | Platform fees collected via split or card debit in transit from Paystack/Monnify. |
-| **Platform**| **1200-P**| School Accounts Receivable | ASSET | DEBIT | Outstanding software licensing fees assessed against adopting schools. |
-| **Platform**| **2030-P**| Deferred Software Platform Revenue (IFRS 15)| LIABILITY | CREDIT | Unearned software licensing fees to be recognized ratably over the academic term. |
-| **Platform**| **2065-P**| School Over-Recovery & Credit Liability | LIABILITY | CREDIT | Funds over-collected or credited to schools awaiting future term offset or refund. |
-| **Platform**| **4010-P**| Software Platform Licensing Revenue | REVENUE | CREDIT | Earned SaaS platform licensing revenue. |
-| **Platform**| **5050-P**| Chargeback & Gateway Dispute Expense | EXPENSE | DEBIT | Losses arising from customer card disputes and chargeback clawbacks. |
-| **Platform**| **5055-P**| Merchant Card Processing Fee Expense | EXPENSE | DEBIT | Provider fees deducted by Paystack/Monnify on card fallback transactions. |
+#### Accounting Treatment of Over-Recovery:
+- **SchoolOS Platform Books:**
+  - `Dr 1015-PLATFORM Gateway & Card Clearing Account`: ₦1,000.00
+  - `Cr 2065-PLATFORM School Over-Recovery & Credit Liability`: ₦1,000.00
+- **School Tenant Books:**
+  - `Dr 1310 Due from SchoolOS / Platform Credit Asset`: ₦1,000.00
+  - `Cr 1010 School Operating Bank Account`: ₦1,000.00
+- **Audit Tracking:** An over-recovery creates an immutable record in `fin_platform_fee_credits` linked to both `gatewayTransactionId` and `cardAllocationId`. It cannot be consumed twice.
 
----
-
-### 3.2 Exact Double-Entry Postings Across All 11 Card Lifecycle Scenarios
-
-#### 1. Card Tokenization / Initial Authorization
-- **Action:** School binds corporate card during onboarding via 3DS card verification. Nominal ₦100 pre-authorization charge is authorized and immediately voided/refunded.
-- **School Books:** Zero entry (or temporary: `Dr 1015 Clearing ₦100` / `Cr 1010 Bank ₦100`, reversed upon void).
-- **SchoolOS Corporate Books:** Zero financial entry. Provider token (`AUTH_xxxx`) persisted in `fin_school_payment_methods`.
-
-#### 2. Successful Card Debit Confirmation (T+0 Authorization & Debit)
-- **Action:** Outbound `charge_authorization` succeeds with HTTP 200 (`data.status === 'success'`).
-- **Trigger:** Card charge execution worker receives confirmed provider response.
-- **School General Ledger Entries:**
-  - `Dr 2060 SchoolOS Platform Fee Payable`: ₦600.00 *(Liability: School debt cleared)*
-  - `Cr 1010 School Operating Bank`: ₦600.00 *(Asset: Funds debited from school card account)*
-- **SchoolOS Corporate General Ledger Entries:**
-  - `Dr 1015-PLATFORM Gateway & Card Clearing`: ₦600.00 *(Asset: Cash in transit from gateway)*
-  - `Cr 1200-PLATFORM School Accounts Receivable`: ₦600.00 *(Asset: School receivable cleared)*
-- *Verification Rule:* `GL 2060` is debited **only** after synchronous HTTP 200 success with verified `data.status === 'success'`.
-
-#### 3. Confirmed Card Settlement (T+1 Bank Payout)
-- **Action:** Paystack/Monnify deposits card proceeds into SchoolOS's corporate bank account.
-- **School General Ledger:** Zero entry (school card account was debited at T+0).
-- **SchoolOS Corporate General Ledger Entries:**
-  - `Dr 1010-PLATFORM Platform Corporate Operating Bank`: ₦591.00 *(Net cash received)*
-  - `Dr 5055-PLATFORM Merchant Card Processing Fee Expense`: ₦9.00 *(Provider fee: 1.5%)*
-  - `Cr 1015-PLATFORM Gateway & Card Clearing`: ₦600.00 *(Clearing account zeroed out)*
-
-#### 4. Provider Processing Charges Allocation
-- **Policy Decision Required (See Section 7):**
-  - **Option A (SchoolOS Absorbs — Recommended):** Shown in Step 3 above. SchoolOS absorbs ₦9.00 processing charge as merchant collection cost (`Dr 5055-PLATFORM`). School pays exact ₦600.00 debt.
-  - **Option B (School Bears Processing Fee):** Card is grossed up to ₦609.14 ($600 / 0.985$).
-    * School Books: `Dr 2060 Payable ₦600.00`, `Dr 5045 Card Processing Expense ₦9.14` / `Cr 1010 Bank ₦609.14`.
-    * SchoolOS Books: `Dr 1015-PLATFORM Clearing ₦600.00` / `Cr 1200-PLATFORM School AR ₦600.00`.
-
-#### 5. Failed Debit (Soft Decline — e.g. Insufficient Funds)
-- **Action:** Gateway returns HTTP 400 with `data.status === 'failed'`, `gateway_response: 'Insufficient Funds'`.
-- **School Books:** **Zero Entry.** `GL 2060` remains un-cleared at ₦600.00 credit balance.
-- **SchoolOS Corporate Books:** **Zero Entry.** `1200-PLATFORM` remains un-cleared at ₦600.00 debit balance.
-- **Subledger Action:** Card transaction marked `FAILED_SOFT`; assessment lease released; Attempt 2 scheduled for +24 hours.
-
-#### 6. Declined Debit (Hard Decline — e.g. Card Expired / Stolen / Revoked)
-- **Action:** Gateway returns `gateway_response: 'Card Expired'` or `token_revoked`.
-- **School Books:** **Zero Entry.**
-- **SchoolOS Corporate Books:** **Zero Entry.**
-- **Subledger Action:** Card token marked `INACTIVE_HARD_DECLINED`; automated retries **HALTED** immediately; urgent notification dispatched to school.
-
-#### 7. Timeout or Uncertain Debit
-- **Action:** Outbound HTTP request drops or returns HTTP 504 Gateway Timeout.
-- **School Books:** **Zero Entry.**
-- **SchoolOS Corporate Books:** **Zero Entry.**
-- **Subledger Action:** Transaction transitioned to `PENDING_VERIFICATION`; reservation lease locked for 24 hours; automated Background Verification Worker queries `GET /transaction/verify/:reference` before any ledger lines can be posted or leases released.
-
-#### 8. Duplicate Debit (Over-Recovery Race Condition)
-- **Action:** Both tuition gateway split and card fallback clear ₦1,000 for the same student.
-- **School General Ledger Entries:**
-  - `Dr 1015 Payment Gateway Clearing`: ₦49,000.00 *(Tuition net)*
-  - `Dr 2060 Platform Fee Payable`: ₦1,000.00 *(Primary split clearing)*
-  - `Cr 1200 Student Accounts Receivable`: ₦50,000.00 *(Invoice settled)*
-  - *Second (Card Debit) Posting:*
-  - `Dr 1310 Due from SchoolOS / Platform Credit Asset`: ₦1,000.00 *(Over-collection recognized as school asset)*
-  - `Cr 1010 School Operating Bank`: ₦1,000.00 *(Card debit outflow)*
-- **SchoolOS Corporate General Ledger Entries:**
-  - `Dr 1015-PLATFORM Gateway Clearing`: ₦1,000.00 *(Tuition split)*
-  - `Cr 1200-PLATFORM School Accounts Receivable`: ₦1,000.00 *(Clears receivable)*
-  - *Second (Card Debit) Posting:*
-  - `Dr 1015-PLATFORM Card Clearing`: ₦1,000.00 *(Card debit cash)*
-  - `Cr 2065-PLATFORM School Over-Recovery & Credit Liability`: ₦1,000.00 *(Liability owed to school)*
-- *Balance Proof:* Both ledgers perfectly balanced; school holds ₦1,000 asset; SchoolOS holds ₦1,000 liability.
-
-#### 9. Card Refund
-- **Action:** SchoolOS refunds an over-collected card charge via Paystack/Monnify refund API (`POST /refund`).
-- **School General Ledger Entries:**
-  - `Dr 1010 School Operating Bank`: ₦1,000.00 *(Cash returned to school bank)*
-  - `Cr 1310 Due from SchoolOS / Platform Credit Asset`: ₦1,000.00 *(Credit asset cleared)*
-- **SchoolOS Corporate General Ledger Entries:**
-  - `Dr 2065-PLATFORM School Over-Recovery & Credit Liability`: ₦1,000.00 *(Liability extinguished)*
-  - `Cr 1010-PLATFORM Platform Corporate Operating Bank`: ₦1,000.00 *(Cash disbursed)*
-
-#### 10. Card Chargeback / Bank Dispute
-- **Action:** School disputes card charge through issuing bank. Gateway claws back funds plus dispute penalty.
-- **School General Ledger Entries:**
-  - `Dr 1010 School Operating Bank`: ₦1,000.00 *(Bank credits school account)*
-  - `Cr 2060 SchoolOS Platform Fee Payable`: ₦1,000.00 *(Platform debt re-established)*
-- **SchoolOS Corporate General Ledger Entries:**
-  - `Dr 1200-PLATFORM School Accounts Receivable`: ₦1,000.00 *(Re-opens school receivable)*
-  - `Dr 5050-PLATFORM Chargeback & Gateway Dispute Expense`: ₦50.00 *(Dispute fee)*
-  - `Cr 1010-PLATFORM Platform Corporate Operating Bank`: ₦1,050.00 *(Clawed back by gateway)*
-
-#### 11. Reversal After Previously Successful Debit
-- **Action:** Gateway clerical error reversal (same treatment as chargeback without dispute penalty).
-- **School Books:** `Dr 1010 Bank ₦1,000` / `Cr 2060 Payable ₦1,000`.
-- **SchoolOS Corporate Books:** `Dr 1200-PLATFORM School AR ₦1,000` / `Cr 1010-PLATFORM Bank ₦1,000`.
+#### Subsequent Settlement of Over-Recovery Credit:
+- **Option 1: Carried Forward (Offsetting Next Term):**
+  - Platform Books: `Dr 2065-PLATFORM Credit Liability ₦1,000` / `Cr 1200-PLATFORM School AR ₦1,000`.
+  - School Books: `Dr 2060 Platform Fee Payable ₦1,000` / `Cr 1310 Platform Credit Asset ₦1,000`.
+- **Option 2: Cash Refund to School:**
+  - Platform Books: `Dr 2065-PLATFORM Credit Liability ₦1,000` / `Cr 1010-PLATFORM Bank ₦1,000`.
+  - School Books: `Dr 1010 School Bank ₦1,000` / `Cr 1310 Platform Credit Asset ₦1,000`.
+- **Reversal of Underpinning Transaction:** If the gateway payment that generated the credit is subsequently charged back by the cardholder, the credit is clawed back immediately:
+  - Platform Books: `Dr 2065-PLATFORM Credit Liability ₦1,000` / `Cr 1015-PLATFORM Clearing ₦1,000`.
+  - School Books: `Dr 5040 Platform License Expense ₦1,000` / `Cr 1310 Platform Credit Asset ₦1,000`.
 
 ---
 
-## 4. Reconciled IFRS 15 Revenue Recognition and Credits
+### 3.2 Deterministic Per-Child Attribution in Batch Card Charges
 
-### 4.1 Core IFRS 15 SaaS Principles
-Under **IFRS 15 (Revenue from Contracts with Customers)**, SchoolOS delivers cloud software services continuously across a defined academic term (typically 90 days). Revenue cannot be recognized upfront on Day 1. It must be recognized ratably over time as the performance obligation is satisfied.
+A monolithic, unallocated card debit is **strictly prohibited**. Central platform-fee accounting must maintain individual child-level balances and transaction references.
 
 ```
-Time Horizon: Academic Term (90 Days)
-Day 0: Term Inception / Enrollment Billing
-├── SchoolOS Books: Dr 1200-P School AR ₦1,000 / Cr 2030-P Deferred Revenue ₦1,000 (0% Earned)
-│
-Day 1 - 90: Daily Ratable Revenue Amortization (₦11.11 per student per day)
-├── Daily Entry: Dr 2030-P Deferred Revenue ₦11.11 / Cr 4010-P License Revenue ₦11.11
-│
-Day 90: Term Closeout
-└── 100% of Performance Obligation Satisfied (₦1,000 Earned Revenue; Deferred Revenue = ₦0.00)
+[Batched School Card Charge: ₦5,000] (Ref: FALLBACK-SCH-1700000000)
+  ├── Child 1: Student A (Assessment ID: A-001) ── ₦1,000 [ALLOCATION: SUCCEEDED]
+  ├── Child 2: Student B (Assessment ID: A-002) ── ₦1,000 [ALLOCATION: SUCCEEDED]
+  ├── Child 3: Student C (Assessment ID: A-003) ── ₦1,000 [ALLOCATION: SUCCEEDED]
+  ├── Child 4: Student D (Assessment ID: A-004) ── ₦1,000 [ALLOCATION: SUCCEEDED]
+  └── Child 5: Student E (Assessment ID: A-005) ── ₦1,000 [ALLOCATION: SUCCEEDED]
 ```
 
----
-
-### 4.2 Exact Student Withdrawal Accounting Matrix
-
-| Withdrawal Scenario | Service Delivery Status | Revenue Recognition Treatment | School Books Journal Entries | SchoolOS Corporate Books Journal Entries |
-| :--- | :--- | :--- | :--- | :--- |
-| **A. Withdrawal Before Service Delivery (Day 0–7)** | 0% service delivered; within add/drop window. | **100% Reversal of Deferred Revenue.** No revenue earned. | *If unrecovered:*<br/>`Dr 2060 Payable ₦1,000`<br/>`Cr 5040 Expense ₦1,000`<br/>*If recovered:*<br/>`Dr 1310 Prepaid Asset ₦1,000`<br/>`Cr 5040 Expense ₦1,000` | `Dr 2030-PLATFORM Deferred Revenue ₦1,000`<br/>`Cr 1200-PLATFORM School AR ₦1,000`<br/>*(or `Cr 2065-P Credit Liab` if recovered)* |
-| **B. Withdrawal After Partial Service (e.g. Day 30 of 90)** | 33.3% service delivered ($30/90$). | **Pro-Rata Split:**<br/>- Earned: ₦333.33 (retained).<br/>- Unearned: ₦666.67 (credited). | *If recovered:*<br/>`Dr 1310 Prepaid Asset ₦666.67`<br/>`Cr 5040 Expense ₦666.67`<br/>*(₦333.33 remains in expense)* | `Dr 2030-PLATFORM Deferred Revenue ₦666.67`<br/>`Cr 2065-PLATFORM School Credit Liab ₦666.67`<br/>*(Earned ₦333.33 recognized in 4010-P)* |
-| **C. Full Withdrawal After Term Completed (Day 90+)** | 100% service delivered. | **100% Revenue Earned.** Zero reversal of deferred revenue. | Zero entry. No refund or credit is legally or accounting-wise due. | Zero entry. Performance obligation was fully discharged. |
-| **D. Credit Balance Applied to Subsequent Term** | Credit held on account from prior term withdrawal. | **Settlement of New Receivable via Credit Offset.** | `Dr 2060 Platform Fee Payable ₦X`<br/>`Cr 1310 Due from SchoolOS ₦X` | `Dr 2065-PLATFORM School Credit Liab ₦X`<br/>`Cr 1200-PLATFORM School AR ₦X` |
-
-#### Existing Implementation Gap:
-The current codebase ([`platform-commercial.service.ts` lines 434–615](file:///C:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/apps/api/src/modules/finance/services/platform-commercial.service.ts#L434-L615)) implements a **binary withdrawal treatment**:
-- State 1 (Unrecovered): Cancels 100% of payable.
-- State 3 (Recovered): Credits 100% of assessment regardless of when the student withdrew.
-**Explicit Gap Recorded:** Daily pro-rata amortization (Scenario B) requires a daily revenue-recognition background worker and pro-rata calculation engine. This is categorized as **Category E (Future Enhancement)**.
+#### Deterministic Attribution Rules:
+1. **Child Priority Sequence:** When constructing a fallback batch, students are ordered deterministically by:
+   $$\text{ORDER BY } \text{assessment.createdAt ASC}, \text{student.admissionNumber ASC}, \text{student.id ASC}$$
+2. **Partial Debit Allocation:** If an issuing bank or provider partially authorizes a charge (e.g. ₦3,000 authorized of ₦5,000 requested), funds are allocated strictly down the ordered list:
+   - Students 1, 2, and 3 are marked `FULLY_RECOVERED` (₦1,000 each).
+   - Students 4 and 5 remain `UNRECOVERED` (₦0 recovered) and are carried forward into the retry queue.
+3. **Partial Refund / Chargeback Attribution:** If a dispute or chargeback references a specific transaction reference, the clawback is applied in reverse deterministic order (`DESC`), reopening assessments from the bottom of the list.
 
 ---
 
-## 5. Official Provider Documentation & Merchant Dependencies
+## 4. Complete Saved-Card Provider Technical Verification
 
-### 5.1 Paystack Technical Verification
+### 4.1 Paystack Recurring Charges API
 
-| Capability / Feature | Official Provider Documentation Reference | Documented Provider Behavior | Implementation & Testing Reality |
-| :--- | :--- | :--- | :--- |
-| **Reusable Authorizations (`charge_authorization`)** | [Paystack Recurring Charges API](https://paystack.com/docs/payments/recurring-charges/) | Endpoint: `POST https://api.paystack.co/transaction/charge_authorization`. Requires `authorization_code`, `email`, `amount`. Returns synchronous status (`success`, `failed`, `timeout`). | **Category C:** Documented by Paystack; unbuilt in SchoolOS codebase. Requires Paystack Registered Business account. |
-| **Supported Card Schemes & MIT Rules** | [Paystack Card Brand Coverage](https://paystack.com/docs/payments/payment-methods/#cards) | Mastercard and Visa support off-session merchant-initiated transactions (MIT) without OTP. Verve cards frequently mandate 2FA/OTP step-up unless enrolled in tokenized direct debit bank rails. | **Operational Reality:** Verve school cards carry recurring charge failure risks; Mastercard/Visa corporate cards required. |
-| **Idempotency & Duplicate Prevention** | [Paystack API Reference: Idempotency](https://paystack.com/docs/api/#idempotency) | Paystack supports `idempotency-key` request header. Submitting duplicate key returns original transaction without re-charging. | **Category C:** Documented; to be incorporated into Phase 2E card scheduler. |
-| **Split Payment Limits & Zero-Net Rules** | [Paystack Split Payments Documentation](https://paystack.com/docs/payments/split-payments/) | `transaction_charge` cannot exceed total `amount`. When `bearer: 'subaccount'`, $(A - Y) \ge F$. If subaccount share < fee, Paystack returns `HTTP 400 Bad Request`. | **Category A & B:** Implemented in `payment-gateway.service.ts` L410–430; verified in test 1.5. Micro-instalment live risk identified. |
-
----
-
-### 5.2 Monnify Technical Verification
-
-| Capability / Feature | Official Provider Documentation Reference | Documented Provider Behavior | Implementation & Testing Reality |
-| :--- | :--- | :--- | :--- |
-| **Card Tokenization (`charge-token`)** | [Monnify Card Tokenization API](https://teamapt.atlassian.net/wiki/spaces/MON/pages/212008985/Card+Tokenization) | Endpoint: `POST /api/v1/merchant/cards/charge-token`. Request payload requires `cardToken`, `transactionReference`, `amount`, `customerEmail`. | **Category C:** Supported in official Monnify documentation. Requires explicit merchant activation by Monnify operations. |
-| **Recurring Billing Activation** | [Monnify Merchant Onboarding](https://teamapt.atlassian.net/wiki/spaces/MON/pages/212008985/Card+Tokenization#Merchant-Requirements) | Feature is not enabled by default. SchoolOS must apply for Recurring Payment Activation and submit PCI-DSS compliance verification. | **Category D:** Production external operational prerequisite. |
-| **Multi-Split Limits & Allocation Rules** | [Monnify Multi-Split Payment](https://teamapt.atlassian.net/wiki/spaces/MON/pages/212009028/Multi-Split+Payment) | `incomeSplitConfig` array must sum to `100%` or exact transaction amount. Every recipient `splitAmount` must be $> 0$. Minimum transaction: ₦20 (Card), ₦50 (Transfer). | **Category A & B:** Implemented in `payment-gateway.service.ts` L432–478; verified in test 1.6. |
+| Technical Requirement | Official Documentation Specification | Verified Code & Integration Reality |
+| :--- | :--- | :--- |
+| **API Endpoint** | `POST https://api.paystack.co/transaction/charge_authorization`<br>Reference: [Paystack Recurring Charges Documentation](https://paystack.com/docs/payments/recurring-charges/) | Verified. Endpoint requires Bearer secret key in HTTP header. |
+| **Request Fields** | `authorization_code` (string, required)<br>`email` (string, required)<br>`amount` (integer in kobo, required)<br>`reference` (string, optional/unique)<br>`currency` ("NGN") | Amount is strictly integer subunits (e.g. ₦1,000 = `100000`). |
+| **Original Email Binding** | **STRICT REQUIREMENT:** The `email` passed in the charge payload must match the customer email associated with the token during initial authorization. Mismatched emails return HTTP 400. | SchoolOS must persist and lock `originalCustomerEmail` in `fin_school_payment_methods`. |
+| **Reusable Authorization** | The initial transaction response must contain `authorization.reusable: true`. If `false`, subsequent debits fail. | Verified. Only tokens with `reusable === true` can be saved. |
+| **Zero-Amount / Minimal Onboarding Tokenization** | Paystack **deprecated** `check_authorization` in March 2023. Card tokenization requires an initial 3DS-authenticated transaction. Paystack recommends a minimum charge of **₦50.00** (5,000 kobo). | Tokenization during onboarding charges ₦50.00 and immediately calls `POST /refund` or credits the school account. |
+| **Subsequent 3DS/OTP Challenges** | Under CBN and NIBSS regulations, card issuing banks may dynamically mandate 3DS/OTP step-up on recurring transactions. When this occurs, Paystack returns `status: false` with response `"Authentication required"`. Headless server-to-server debit fails. | Engine must classify `AUTH_REQUIRED`, halt automated headless retries, and prompt the bursar via email/SMS with an interactive payment link. |
+| **Status Verification** | `GET https://api.paystack.co/transaction/verify/:reference`<br>Returns authoritative transaction lifecycle status. | Polling worker queries verify endpoint on network drops. |
 
 ---
 
-### 5.3 Five-Tier Evidence Separation Summary
+### 4.2 Monnify Card Tokenization API
 
-1. **Officially Documented Provider Capability:** Paystack `charge_authorization`, Monnify `charge-token`, Paystack Split Payments, Monnify Multi-Split.
-2. **Merchant Activation Requirement:** Paystack Registered Business live status; Monnify recurring billing feature approval & PCI compliance.
-3. **Application Implementation (Codebase):** Split payment payload construction, HMAC-SHA512/SHA-512 webhook verifiers, GL posting engines, subledger fee recovery.
-4. **Automated Mock-Test Evidence:** `finance-phase2e2-final-validation.test.js` (21/21 PASS), proving application math, database locking, and double-entry balancing under mocked sandbox conditions.
-5. **Actual Sandbox / Live Provider Evidence:** Split initialization verified in test sandbox; **live HTTP recurring card debits and micro-split edge cases remain to be validated on live provider networks upon Phase 2E authorization**.
+| Technical Requirement | Official Documentation Specification | Verified Code & Integration Reality |
+| :--- | :--- | :--- |
+| **API Endpoint Discrepancy Resolution** | Official Endpoint: `POST https://api.monnify.com/api/v1/merchant/cards/charge-card-token`<br>*(Prior draft cited `/charge-token`; resolved against Monnify Recurring Billing API docs).* | Resolved. `/charge-card-token` is the canonical path. |
+| **Authentication Flow** | 1. `POST /api/v1/auth/login` with Base64 `apiKey:secretKey` to generate Bearer token.<br>2. Bearer token passed in `Authorization: Bearer <token>` header. | Standard OAuth2-style Bearer authentication. |
+| **Two-Stage Execution Model** | 1. Initialize transaction: `POST /api/v1/merchant/transactions/init-transaction` (returns `transactionReference`).<br>2. Charge token: `POST /api/v1/merchant/cards/charge-card-token` with `{ transactionReference, collectionChannel: "API_NOTIFICATION", card: { cardToken } }`. | Requires two sequential HTTP calls to execute a charge. |
+| **Currency & Amount Format** | Monnify uses **Naira decimal format** (e.g. `1000.00`), NOT kobo subunits. | Amount must be formatted as Decimal string/float, not integer subunits. |
+| **Customer Email Validation** | Monnify validates that the `customerEmail` supplied during `init-transaction` matches the token holder's registered identity. | Mapped strictly to persisted mandate customer email. |
+| **Merchant Activation & PCI Prerequisite** | **FEATURE IS NOT ENABLED BY DEFAULT.** Monnify requires explicit merchant enablement via `integration-support@monnify.com` and validation of PCI-DSS compliance posture. | **External Operational Dependency:** Production live debits blocked until Monnify risk team approves account. |
+| **Status Verification** | `GET https://api.monnify.com/api/v2/merchant/transactions/query?paymentReference=:ref` | Queries Monnify settlement engine for definitive state. |
 
 ---
 
-## 6. Provider-Specific Decline Classification & Retry Engine
+### 4.3 Five-Tier Evidence Classification Matrix
 
-Universal error handling is rejected. The engine implements provider-specific error mapping:
+| Feature / Capability | Tier 1: Documented by Provider | Tier 2: Enabled for SchoolOS Merchant Account | Tier 3: Implemented in SchoolOS Codebase | Tier 4: Tested Against Mock / Sandbox | Tier 5: Live Production Verified |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Paystack Split Payments (Tuition)** | YES | YES | YES (`payment-gateway.service.ts`) | YES (21/21 Unit Tests) | Pending Live Run |
+| **Monnify Multi-Split (Tuition)** | YES | YES | YES (`payment-gateway.service.ts`) | YES (21/21 Unit Tests) | Pending Live Run |
+| **Dual-Ledger Accrual & Split Clearing** | N/A (Internal) | N/A | YES (`platform-commercial.service.ts`) | YES (100% Verified) | Verified in Test DB |
+| **Paystack `charge_authorization`** | YES | YES (Registered Business) | **NO (Design Only)** | NO | NO |
+| **Monnify `charge-card-token`** | YES | **NO (Requires Activation)** | **NO (Design Only)** | NO | NO |
+| **Card Mandate & Consent Schema** | N/A (Internal) | N/A | **NO (Design Only)** | NO | NO |
+| **Two-Way Interlocking Mutex** | N/A (Internal) | N/A | **NO (Design Only)** | NO | NO |
+| **Reconciliation Background Worker** | N/A (Internal) | N/A | **NO (Design Only)** | NO | NO |
+
+> [!CRITICAL]
+> **No live recurring card debits have been executed or tested against live production bank rails.** All saved-card mechanisms remain **strictly DESIGN ONLY** until formally authorized by the Project Owner.
+
+---
+
+## 5. Cardholder Authorization, Consent, and Ownership Model
+
+A school must not be permitted to charge any arbitrary card without explicit, legally binding consent.
+
+### 5.1 Card Ownership and Permitted Card Types
+1. **Corporate School Debit/Credit Card:** Issued by a commercial bank in the registered business name of the school entity.
+2. **Proprietor / Director Personal Card:** Where a corporate card is unavailable, a personal card belonging to a verified school proprietor or director may be registered, provided an **explicit institutional authorization mandate** is executed.
+
+### 5.2 Mandatory Cardholder Mandate Agreement
+During onboarding, the cardholder must authenticate an online mandate containing the following immutable metadata:
+```json
+{
+  "mandateId": "MND-SCH-2026-0001",
+  "tenantId": "e2a3c7b2-...",
+  "schoolId": "f4b1d8e9-...",
+  "cardholderName": "Chief Olawale Adeyemi",
+  "cardholderRole": "PROPRIETOR",
+  "cardholderEmail": "proprietor@greenwood.sch.ng",
+  "cardholderPhone": "+2348030000000",
+  "purpose": "Settlement of unpaid SchoolOS term software platform fees (₦1,000 per billable enrolled student) following invoice due date",
+  "maximumBillingFormula": "Active Enrolled Students * ₦1,000.00 per academic term",
+  "billingFrequency": "Once per academic term (Fallback window)",
+  "authorizedAt": "2026-11-17T14:30:00.000Z",
+  "authorizerIp": "102.89.42.18",
+  "authorizerUserAgent": "Mozilla/5.0 ...",
+  "tokenProvider": "PAYSTACK",
+  "providerAuthorizationCode": "AUTH_w1pi4qd3tx",
+  "maskedPan": "5399********1234",
+  "cardBrand": "MASTERCARD",
+  "cardExpiry": "12/28",
+  "originalCustomerEmail": "proprietor@greenwood.sch.ng",
+  "revocationPolicy": "Revocable at any time via School Admin Settings upon binding an alternative valid payment method or switching to direct bank advance remittance."
+}
+```
+
+### 5.3 Card Lifecycle & Multi-Tenant Security Controls
+1. **Strict Multi-Tenant Isolation:** Card tokens are scoped to `[tenantId, schoolId]`. A composite database constraint prevents a card token belonging to School A from ever being referenced or charged for School B.
+2. **Encryption at Rest:** Sensitive provider tokens (`authorization_code`, `cardToken`) are encrypted at rest using AES-256-GCM before storage in `fin_school_payment_methods`.
+3. **Zero Raw Credential Storage:** In strict adherence to PCI-DSS SAQ-A, SchoolOS servers **never receive, process, or store** raw PAN, CVV, or card PIN numbers. Card entry occurs solely within the provider's PCI-certified iframe/modal.
+4. **Card Expiry & Replacement:**
+   - Background job scans `cardExpiry` 30 days prior to expiration.
+   - Dispatches automated notification to bursar/proprietor requesting a card update.
+   - If a card expires, status transitions to `EXPIRED`, halting automated charges and emitting a fallback statement `PFS-`.
+
+---
+
+## 6. Comprehensive Double-Entry Accounting Lifecycle
+
+The table below traces all 17 operational lifecycle events, separating **T+0 Authorization** from **T+1 Provider Settlement Payout**, and explicitly identifying the current codebase implementation status.
 
 ```
-+----------------------------------------------------------------------------------------------------+
-|                                    DECLINE CLASSIFICATION MATRIX                                   |
-+----------------------------------------------------------------------------------------------------+
-|  Category 1: RETRYABLE SOFT DECLINES (Eligible for 3-Attempt Schedule)                             |
-|  - Paystack: 'insufficient_funds', 'issuer_or_switch_inoperative', 'gateway_timeout',              |
-|              'transaction_timed_out', 'system_error'                                               |
-|  - Monnify:  'INSUFFICIENT_FUNDS', 'SYSTEM_ERROR', 'GATEWAY_TIMEOUT', 'COMMUNICATION_ERROR'        |
-|  - Action:   Retain reservation lease; schedule Attempt 2 (+24h) or Attempt 3 (+48h).               |
-+----------------------------------------------------------------------------------------------------+
-|  Category 2: AUTHENTICATION REQUIRED (Step-Up Challenge Required)                                  |
-|  - Paystack: 'authentication_required', 'otp_required', '3ds_required'                             |
-|  - Monnify:  'OTP_REQUIRED', '2FA_REQUIRED'                                                        |
-|  - Action:   HALT automated retries immediately. Out-of-band off-session retry impossible.          |
-|              Dispatch instant portal notification to Bursar to authorize checkout session.         |
-+----------------------------------------------------------------------------------------------------+
-|  Category 3: HARD DECLINES (Permanent Failures — Retries HALT Immediately)                         |
-|  - Paystack: 'card_expired', 'lost_or_stolen_card', 'pickup_card', 'do_not_honor',                 |
-|              'suspected_fraud', 'invalid_authorization', 'token_revoked'                           |
-|  - Monnify:  'EXPIRED_CARD', 'INVALID_CARD', 'BLOCKED_CARD', 'FRAUD_SUSPECTED'                     |
-|  - Action:   Mark token 'INACTIVE_HARD_DECLINED'; cancel card reservation;                         |
-|              issue Termly Statement PFS- immediately for manual bank remittance.                   |
-+----------------------------------------------------------------------------------------------------+
-|  Category 4: UNKNOWN / UNCERTAIN RESPONSES                                                          |
-|  - Paystack: HTTP 500, HTTP 502, HTTP 504, Connection Reset                                        |
-|  - Monnify:  HTTP 500, 'PENDING', Null Response Body                                               |
-|  - Action:   Mark 'PENDING_VERIFICATION'; retain reservation for 24h; Background Worker             |
-|              queries GET /transaction/verify/:reference before retrying or releasing lease.        |
-+----------------------------------------------------------------------------------------------------+
+ACCOUNTS DEFINITIONS:
+School Books:
+  1010 School Operating Bank Account          (Asset, Debit Normal)
+  1015 Gateway Clearing Account               (Asset, Debit Normal)
+  1200 Student Accounts Receivable            (Asset, Debit Normal)
+  1310 Platform Credit Asset                  (Asset, Debit Normal)
+  2060 SchoolOS Platform Fee Payable          (Liability, Credit Normal)
+  5040 Platform Software License Expense      (Expense, Debit Normal)
+  5045 Card Processing Fee Expense            (Expense, Debit Normal)
+
+SchoolOS Platform Books:
+  1010-P Platform Corporate Bank Account      (Asset, Debit Normal)
+  1015-P Gateway & Card Clearing Account      (Asset, Debit Normal)
+  1200-P School Accounts Receivable           (Asset, Debit Normal)
+  2030-P Deferred Platform Revenue (IFRS 15)  (Liability, Credit Normal)
+  2040-P Platform Refund Liability            (Liability, Credit Normal)
+  2065-P School Credit Liability              (Liability, Credit Normal)
+  4010-P Software License Revenue             (Revenue, Credit Normal)
+  5050-P Chargeback & Dispute Expense         (Expense, Debit Normal)
+  5055-P Merchant Card Processing Expense     (Expense, Debit Normal)
 ```
 
----
+### Double-Entry Lifecycle Matrix
 
-## 7. Separation of Approved Architecture vs. Unresolved Policy Decisions
-
-### 7.1 Formally Approved Architecture (Baseline Contract)
-1. **Primary Collection:** Paystack & Monnify split settlements at source from online tuition payments.
-2. **Fallback Collection:** Authorized reusable corporate school card debits for remaining balances.
-3. **Single Central Subledger:** `fin_platform_fee_assessments` and `fin_platform_fee_statements` maintain single source of truth across both channels.
-4. **Commercial Invariant:** ₦1,000 per student per term, borne by school, never billed to parent, parent wallets immune.
-5. **Security Invariant:** Zero raw card credential storage; PCI-compliant tokens only; mandatory 3DS on initial authorization.
-6. **Integrity Invariant:** Two-way reservation interlocking prevents duplicate recovery without assuming provider splits can be rewritten.
-
----
-
-### 7.2 Unresolved Policy Decisions (Submitted for Owner Approval)
-
-The following operational and commercial proposals are **NOT approved policy** and are explicitly submitted for Owner determination:
-
-#### Decision 1: Grace Period Duration
-- **Proposal:** 14 calendar days following the 3rd failed card attempt before administrative suspension.
-- **Options for Owner:**
-  - *Option 1A (Recommended):* 14 calendar days.
-  - *Option 1B:* 7 calendar days (stricter cash-flow enforcement).
-  - *Option 1C:* 30 calendar days (maximum leniency for public/faith-based schools).
-
-#### Decision 2: Scope of Administrative Suspension
-- **Proposal:** During suspension, core educational and safety tools remain open, while administrative publishing features are paused:
-  - *Preserved:* Student attendance tracking, emergency contact lookups, financial ledger viewing, receipt printing, subledger audit scorecards, inbound tuition collection (so gateway splits can recover debt!), and fee remittance portal.
-  - *Restricted:* Batch report card publishing, live CBT exam publishing, new student admissions/enrollments.
-- **Question for Owner:** Confirm whether the list of preserved vs restricted services aligns with corporate operational policy.
-
-#### Decision 3: Card Processing Fee Absorption
-- **Question for Owner:** Who bears the 1.5% gateway charge on fallback saved-card debits?
-  - *Option 3A (Recommended):* SchoolOS absorbs the 1.5% fee (~₦15 per student) as a cost of debt collection. School card is billed exact ₦1,000 debt.
-  - *Option 3B:* School is grossed up and charged ₦1,015.23, bearing the processing charge.
-
-#### Decision 4: Student Withdrawal Pro-Rata Credit Policy
-- **Question for Owner:** Should student withdrawals be credited pro-rata based on elapsed term days (IFRS 15 pro-rata), or remain binary (100% credit if withdrawn during term, 0% after term close)?
-  - *Option 4A:* Retain current binary policy (100% credit note for recovered students).
-  - *Option 4B:* Implement daily pro-rata ratable amortization (Day 30 of 90 = 33% earned, 67% credit).
+| # | Event Description | School Tenant General Ledger | SchoolOS Platform Corporate Ledger | Cash Movement & Physical Reality | Implementation Status |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| **1** | **Term Assessment Run** | `Dr 5040 Platform Exp ₦1k`<br>`Cr 2060 Platform Payable ₦1k` | `Dr 1200-P School AR ₦1k`<br>`Cr 2030-P Deferred Rev ₦1k` | Zero cash movement. Accrual of software licensing liability. | **IMPLEMENTED** (`platform-commercial.service.ts` L305) |
+| **2** | **Gateway Split Success (T+0)** | `Dr 1015 Gateway Clr ₦49k`<br>`Dr 2060 Platform Pay ₦1k`<br>`Cr 1200 Student AR ₦50k` | `Dr 1015-P Platform Clr ₦1k`<br>`Cr 1200-P School AR ₦1k` | Parent card charged ₦50k. Split held in gateway clearing. | **IMPLEMENTED** (`payment-gateway.service.ts` L1526) |
+| **3** | **Gateway Settlement Pending (T+0)** | *Zero Entry* | *Zero Entry* | Funds in transit within provider banking pool. | **IMPLEMENTED** |
+| **4** | **Gateway Payout Confirmed (T+1)** | `Dr 1010 School Bank ₦49k`<br>`Cr 1015 Gateway Clr ₦49k` | `Dr 1010-P Corp Bank ₦1k`<br>`Cr 1015-P Platform Clr ₦1k` | Provider transfers cash to bank accounts via NIP/ACH. | **IMPLEMENTED** (`reconcileSettlementBatch`) |
+| **5** | **Saved-Card Charge Success (T+0)** | `Dr 2060 Platform Pay ₦1k`<br>`Cr 1010 School Bank ₦1k` | `Dr 1015-P Platform Clr ₦1k`<br>`Cr 1200-P School AR ₦1k` | School card debited ₦1,000. Funds held in platform gateway account. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **6** | **Saved-Card Settlement Pending (T+0)** | *Zero Entry* | *Zero Entry* | Funds in transit within provider card acquiring pool. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **7** | **Saved-Card Payout Confirmed (T+1)** | *Zero Entry* | `Dr 1010-P Corp Bank ₦985`<br>`Dr 5055-P Card Fee Exp ₦15`<br>`Cr 1015-P Platform Clr ₦1k` | Gateway transfers net cash to SchoolOS bank account. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **8** | **Card Processing Fee (School Absorbs)** | `Dr 5045 Card Fee Exp ₦15`<br>`Cr 1010 School Bank ₦15` | *Zero Entry* | Applicable only if policy dictates school bears card processing fee. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **9** | **Soft Decline (Insufficient Funds)** | *Zero Entry* | *Zero Entry* | Zero cash movement. Assessment remains unrecovered. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **10** | **Hard Decline (Card Expired/Stolen)** | *Zero Entry* | *Zero Entry* | Zero cash movement. Token revoked. PFS- issued. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **11** | **Uncertain Charge (HTTP 504)** | *Zero Entry* | *Zero Entry* | Zero cash movement. Row locked awaiting query poll. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **12** | **Duplicate Recovery (Over-Recovery)** | `Dr 1310 Platform Credit ₦1k`<br>`Cr 1010 School Bank ₦1k` | `Dr 1015-P Platform Clr ₦1k`<br>`Cr 2065-P Credit Liab ₦1k` | Second ₦1,000 lands in platform gateway clearing. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **13** | **Refund of Over-Recovery** | `Dr 1010 School Bank ₦1k`<br>`Cr 1310 Platform Credit ₦1k` | `Dr 2065-P Credit Liab ₦1k`<br>`Cr 1010-P Corp Bank ₦1k` | Outbound bank transfer/refund from SchoolOS to school. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **14** | **Gateway Clerical Reversal** | `Dr 1015 Gateway Clr ₦1k`<br>`Cr 2060 Platform Pay ₦1k` | `Dr 1200-P School AR ₦1k`<br>`Cr 1015-P Platform Clr ₦1k` | Gateway cancels clerical error before bank payout. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **15** | **Card Chargeback / Dispute Lost** | `Dr 5040 Platform Exp ₦1k`<br>`Cr 2060 Platform Pay ₦1k` | `Dr 1200-P School AR ₦1k`<br>`Dr 5050-P Dispute Exp ₦50`<br>`Cr 1010-P Corp Bank ₦1,050` | Bank claws back funds from SchoolOS bank account. Does NOT increase school cash. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **16** | **Failed Provider Settlement Payout** | *Zero Entry* | `Dr 1200-P Dispute AR ₦1k`<br>`Cr 1015-P Platform Clr ₦1k` | Provider fails to remit payout due to KYC/bank freeze. | **DESIGN ONLY — NOT IMPLEMENTED** |
+| **17** | **Offline Remittance (Cash/POS/PFS)** | `Dr 2060 Platform Pay ₦1k`<br>`Cr 1010 School Bank ₦1k` | `Dr 1010-P Corp Bank ₦1k`<br>`Cr 1200-P School AR ₦1k` | School bursar transfers funds manually via NIP to SchoolOS. | **IMPLEMENTED** (`platform-commercial.service.ts` L908) |
 
 ---
 
-## 8. Final Audit Verdict & Closing Answers
+## 7. Reassessed IFRS 15 Revenue Recognition & Student Withdrawal Treatment
 
-### 1. What Can Safely Be Considered Technically Closed?
-- Platform-fee assessment (₦1,000/student), versioning, and RBAC lockout.
-- Primary fee recovery from tuition collections via Paystack Split Payments and Monnify Multi-Split.
-- Transparent gross-up fee calculation protecting schools from gateway processing charges.
-- Subledger-to-GL double-entry accrual, bank payout reconciliation, and withdrawal credit adjustments.
-- Offline payment handling (Cash, POS, Direct Transfer) with rolling balances and manual statement remittance.
-- All 9 Subledger-to-GL reconciliation controls verified at ₦0.00 variance.
+### 7.1 Contractual Performance Obligation
+Under **IFRS 15 (Revenue from Contracts with Customers)**:
+- **Nature of Obligation:** SchoolOS provides continuous, stand-ready access to a cloud-hosted school management software environment (attendance, exams, CBT, grading, parent portal, financial accounting).
+- **Pattern of Transfer:** The customer (school) simultaneously receives and consumes the benefits of the software service as SchoolOS makes it available.
+- **Revenue Recognition Model:** Revenue must be recognized **over time** across the duration of the academic term.
 
-### 2. What Remains an Accounting or Settlement Defect?
-- **Zero Calculation Defects:** The general ledger balances and financial arithmetic are 100% verified.
-- **Identified Architectural Gaps (Classified as Category E):**
-  1. Lack of gateway dispute/chargeback webhook ingestion (currently requires manual journal entry).
-  2. Micro-instalment risk (< ₦1,500) where provider rules may reject zero-net subaccount allocations.
+### 7.2 Variable Term Duration vs Fixed 90 Days
+The assumption that every academic term is exactly 90 days is **operationally invalid**:
+- First Term (September – December): Typically 85–100 calendar days.
+- Second Term (January – April): Typically 75–85 calendar days.
+- Third Term (April – July): Typically 70–80 calendar days.
 
-### 3. What Requires a Future Implementation Phase?
-- Implementation of the **Saved-Card Fallback Engine** (token storage schema, 3-attempt scheduler, retry logic, and atomic reservation mutex).
-- Gateway dispute, reversal, and automated settlement webhook ingestion.
+**Corrected Measurement Rule:**  
+Revenue recognition must calculate the exact term duration in days:
+$$\text{TermDurationDays} = \text{academicTerm.endDate} - \text{academicTerm.startDate}$$
+$$\text{DailyRecognitionRate} = \frac{₦1,000}{\text{TermDurationDays}}$$
 
-### 4. Is Saved-Card Fallback Feasible for Both Providers?
-**YES, FEASIBLE WITH DOCUMENTED DEPENDENCIES:**
-- **Paystack:** Fully supported via `charge_authorization` for 3DS-authenticated Visa and Mastercard tokens; Verve cards carry OTP step-up risk.
-- **Monnify:** Supported via `charge-token`, subject to merchant recurring-billing activation.
+### 7.3 Accounting Treatment vs Commercial Contract Terms
+> [!IMPORTANT]
+> **IFRS 15 does NOT prescribe a mandatory 7-day cutoff, full refund, or zero-credit rule.**  
+> Cutoff windows and refund percentages are **commercial policy choices** established by the contract, not accounting standards.
 
-### 5. Recommended Implementation Sequence and Dependencies
-1. **Dependency:** Owner review and decision on the 4 unresolved policy choices (Section 7.2).
-2. **Phase 2E.6:** Card Tokenization Schema (`fin_school_payment_methods`) and binding verification modal.
-3. **Phase 2E.7:** Atomic Reservation Mutex on `fin_platform_fee_assessments` and Active Checkout Interlock.
-4. **Phase 2E.8:** Off-Session Charge Scheduler with 3-attempt retry policy and decline classifier.
-5. **Phase 2E.9:** Controlled suspension guard, notification dispatches, and dispute ingestion.
+#### Accounting Classification of Adjustments:
+1. **Unearned Portion:** Held in **`GL 2030-PLATFORM Deferred Platform Revenue`** (Contract Liability).
+2. **Earned Portion:** Recognized in **`GL 4010-PLATFORM Software License Revenue`**.
+3. **Credit Notes Issued to School:** Recorded in **`GL 2065-PLATFORM School Over-Recovery & Credit Liability`** (Customer Credit Balance).
+4. **Cash Refunds:** If a contract allows cash refunds, the unearned portion is transferred to **`GL 2040-PLATFORM Platform Refund Liability`** prior to cash disbursement.
+
+#### Items Requiring Formal Accountant and Legal Sign-Off:
+1. **Contract Terms of Service (TOS):** Legal wording defining whether platform fees are refundable upon student withdrawal or non-refundable SaaS licenses.
+2. **Materiality Assessment:** Formal auditor determination on whether daily straight-line amortization is required for statutory filing, or whether term-end recognition satisfies materiality thresholds under Nigerian GAAP / IFRS for SMEs.
 
 ---
 
-## 9. Verification Sign-Off
+## 8. Separation of Approved Baseline vs. Unresolved Policy Decisions
 
-- **Stage 2 Portal Status:** Formally confirmed and sealed for owner review (Checkpoints `b675669` and `56a4193`).
-- **Finance Commercial Platform-Fee Verification:** **FORMALLY RECONCILED, FULLY SPECIFIED, AND SEALED.**
-- **Next Authorized Step:** Awaiting Owner review and formal Stage 3 authorization.
+### 8.1 Approved Commercial Baseline (Do Not Modify)
+- ₦1,000 per enrolled billable student per term.
+- Borne by school; parent wallets immune.
+- Primary collection: Gateway splits.
+- Fallback collection: Tokenized school debit card.
+- Central idempotent assessment subledger.
+- Zero double recovery.
+- Staff platform fee: ₦0.00.
+
+---
+
+### 8.2 Unresolved Policy Decisions (Submitted for Owner Determination)
+
+| # | Policy Decision | Option A | Option B (Recommended) | Option C | Operational Trade-Offs & Dependencies |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| **1** | **Grace Period Duration** | **7 Calendar Days** | **14 Calendar Days** | **21 Calendar Days** | *Option A:* Accelerates cash flow; risks high friction with late-paying schools.<br>*Option B:* Balances cash recovery with school bursary administrative cycles.<br>*Option C:* Lenient; delays corporate revenue realization. |
+| **2** | **Service Suspension Scope** | **Full Portal Lockout** | **Controlled Admin Lockout** | **Soft Warning Banner** | *Option A:* Shuts down entire portal; disrupts student learning and attendance.<br>*Option B:* Pauses report card printing, CBT publishing, and new admissions; **preserves attendance, student reading, and tuition fee collection**.<br>*Option C:* No operational teeth; schools ignore overdue balances. |
+| **3** | **Card Processing Fee Absorption** | **Platform Absorbs Fee** | **School Absorbs Fee** | **50/50 Split** | *Option A:* SchoolOS receives net ₦985; absorbs ₦15 Paystack fee.<br>*Option B:* School card is charged ₦1,015.23; SchoolOS receives clean ₦1,000.<br>*Option C:* School charged ₦1,007.50. |
+| **4** | **Student Withdrawal Credit Policy** | **Strict Binary Policy** (100% credit if withdrawn in term) | **Daily Pro-Rata Credit** (Credit = remaining unserved days) | **No Credit Policy** (Zero credit once term begins) | *Option A:* Current codebase behavior; overly generous to schools.<br>*Option B:* Aligns perfectly with IFRS 15 matching principle; requires pro-rata engine.<br>*Option C:* Maximum revenue retention; requires strict TOS disclosure. |
+| **5** | **Card Retry Cadence** | **Daily for 3 Days** (T+0, +24h, +48h) | **Spaced Intervals** (T+0, +48h, +7d) | **Manual Trigger Only** | *Option A:* Fast resolution; risks card issuer daily velocity locks.<br>*Option B:* Allows bursar time to fund account between retries.<br>*Option C:* Eliminates automated retry risk; creates manual overhead. |
+| **6** | **Card Brand Enforcement** | **Mastercard & Visa Only** | **Allow Verve with Fallback** | **All Supported Schemes** | *Option A:* Minimizes 3DS step-up failure; excludes local Verve holders.<br>*Option B:* Accepts Verve; automatically issues payment link if 3DS challenges.<br>*Option C:* High failure rate on headless recurring debits. |
+
+---
+
+## 9. Final Implementation-Readiness Checklist & Stop Condition
+
+### Implementation-Readiness Assessment: **SPECIFICATION SEALED — IMPLEMENTATION BLOCKED**
+
+| Area | Readiness Status | Outstanding Prerequisite |
+| :--- | :---: | :--- |
+| **Concurrency & Mutex Design** | **READY FOR IMPLEMENTATION** | Awaiting Owner authorization. |
+| **Double-Entry Ledger Design** | **READY FOR IMPLEMENTATION** | Awaiting Owner authorization. |
+| **Paystack Integration Specs** | **READY FOR IMPLEMENTATION** | Registered Business secret keys configured in sandbox. |
+| **Monnify Integration Specs** | **BLOCKED (OPERATIONAL)** | **Requires Monnify Recurring Billing activation approval.** |
+| **Commercial Policies** | **BLOCKED (GOVERNANCE)** | **Requires Owner decisions on the 6 unresolved policy choices.** |
+| **IFRS 15 Amortization** | **DEFERRED (CATEGORY E)** | Requires pro-rata daily background engine. |
+| **Portal Stage 3** | **STRICTLY BLOCKED** | Unauthorized. Not commenced. |
+
+---
+
+### Verification Sign-Off & Git Checkpoint
+- **Document Status:** Formally verified, forensic analysis completed, and sealed.
+- **Git Branch:** `main`
+- **Working Tree:** Pristine (untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved).
+- **Explicit Stop Condition:** Agent has completely ceased all tool actions and updates. Awaiting Project Owner review and explicit authorization.

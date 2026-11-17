@@ -5,7 +5,7 @@
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
 - **Database Baseline (Frozen):** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_dev` (strictly preserved at 21 tables, 5 applied migrations).
-- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (77 base tables, 40 applied migrations; reconciled from 70-table Phase 2D baseline via 1 table from Phase 2E.1 `fin_cashier_shifts` and 6 tables from Phase 2E.2 `fin_gateway_configs`, `fin_gateway_transactions`, `fin_platform_commercial_policies`, `fin_platform_commercial_policy_audits`, `fin_platform_fee_assessments`, `fin_platform_fee_statements`).
+- **Target Test Database:** Local PostgreSQL 16.15 at `localhost:5432`, database `schoolos_v2_test` (80 base tables, 41 applied migrations; reconciled from 70-table Phase 2D baseline via 1 table from Phase 2E.1 `fin_cashier_shifts`, 6 tables from Phase 2E.2 `fin_gateway_configs`, `fin_gateway_transactions`, `fin_platform_commercial_policies`, `fin_platform_commercial_policy_audits`, `fin_platform_fee_assessments`, `fin_platform_fee_statements`, and 3 tables from Phase 2E.4 `fin_notifications`, `fin_guardian_notification_preferences`, `fin_notification_templates`; Phase 2E.5 added 0 tables as a pure-Node.js PDF engine).
 - **Backend API:** Port `3005` (`http://localhost:3005`)
 - **Frontend Web:** Port `3002` (`http://localhost:3002`)
 - **Legacy Process:** Port 3000 (PID 16868) preserved and active throughout.
@@ -6835,9 +6835,152 @@ Headless Chrome browser automation executed via Chrome DevTools Protocol (`scrip
 4. `TC_FIN_PHASE2E5_04_guardian_portal_statement_download.png`: Guardian Portal header showing family balance and "Download Statement (PDF)" action.
 5. `TC_FIN_PHASE2E5_05_printable_document_pdf_export.png`: Printable document modal showing the "Download PDF" export button.
 
-### 5. Final Phase 2E.5 Acceptance Gate
-- **Status:** **FULLY IMPLEMENTED, TESTED, AUDITED & ACCEPTANCE SEALED**.
-- **Next Milestone:** Ready for owner review and authorization of **Finance Phase 2F: Platform Commercial Multi-School Ledgers & Automated Invoicing**.
+### 5. Deep Verification & Binary FlateDecode Text Extraction Audit
+An exhaustive, independent verification script (`scripts/audit-finance-phase2e5-deep-verification.js`) was executed against the active backend server and `schoolos_v2_test`:
+- **Real Binary PDF Stream Inflation:** All PDF endpoints were downloaded as raw binary buffers (`application/pdf`) and parsed by inflating internal `FlateDecode` streams with `zlib`. Hex-encoded and array-kerned text tokens were decoded and asserted against persisted PostgreSQL database records.
+- **Audit Suite Execution Result:** **ALL 13 AUDIT SECTIONS PASSED WITH 100% INTEGRITY**:
+  1. *Invoice PDF Content Integrity:* Verified invoice number `INV-2026-000006`, student name, itemization, and NGN totals (4,394 bytes).
+  2. *Official Receipt PDF & Security Watermark:* Verified receipt number `REC-2026-000001`, transaction reference, and authoritative Security Watermark (4,242 bytes).
+  3. *Credit Note PDF & Bursary Endorsement:* Verified credit note number `CRN-2026-000005` and GL double-entry reference block (3,928 bytes).
+  4. *Guardian Consolidated Family Statement & Two-Pass Pagination:* Verified multi-page document (2,377,069 bytes) with active family transactions, ward names, and dynamic `Page 1 of N` footer pagination.
+  5. *General Ledger Trial Balance PDF:* Verified mathematical equilibrium ($Dr = Cr$) and equilibrium validation stamp.
+  6. *Statement of Comprehensive Income PDF:* Verified Revenues (₦10,521,690.00), Expenses (₦66,000.00), and Net Operating Surplus (₦10,455,690.00).
+  7. *Statement of Financial Position (Balance Sheet) PDF:* Verified the fundamental balance sheet equation ($\text{Total Assets } ₦15,302,690.00 = \text{Total Liabilities \& Equity } ₦15,302,690.00$).
+  8. *Daily Cashbook & Settlement Statement PDF:* Verified physical till cash and bank collection breakdown (3,330 bytes).
+  9. *Subledger-to-GL Control Reconciliation Statement PDF:* Verified authoritative certification across all 9 control metrics (4,074 bytes).
+  10. *Empty Future Date Range Handling:* Tested empty period (Year 2040) generating clean zero-balance statements (`NGN 0.00`) without runtime crashes or 500 errors.
+  11. *Security & IDOR Lockout Rigor:* Verified strict HTTP 401 on unauthenticated access, HTTP 404 on non-existent records, and HTTP 403 on stranger guardian cross-ward access attempts.
+  12. *Non-Interference Verification:* Asserted database records before and after PDF generation runs; confirmed zero mutation on invoice balances, payment records, or journal entries.
+  13. *9-Control Subledger-to-GL Audit Scorecard:* Verified all 9 control metrics at exact ₦0.00 variance with status `MATCHED`.
+
+---
+
+### 6. Automated Monorepo Regression Verification
+- **Phase 2E.5 PDF Documents E2E Suite (`apps/api/test/finance-phase2e5-pdf-documents.test.js`):** **13 / 13 PASS (100%)**
+- **Phase 2E.4 Notifications Final Audit Suite (`apps/api/test/finance-phase2e4-final-audit.test.js`):** **21 / 21 PASS (100%)**
+- **Phase 2E.4 Notifications E2E Suite (`apps/api/test/finance-phase2e4-notifications.test.js`):** **23 / 23 PASS (100%)**
+- **Phase 2E.3 Guardian Self-Service E2E Suite (`apps/api/test/finance-phase2e3-guardian-self-service.test.js`):** **8 Sections PASS (100%)**
+- **Phase 2E.2 Gateways & Commercial Policies E2E Suite (`apps/api/test/finance-phase2e2-final-validation.test.js`):** **4 Sections PASS (100%)**
+- **Phase 2E.1 Cashier Desk E2E Suite (`apps/api/test/finance-phase2e1-cashier-desk.test.js`):** **9 Sections PASS (100%)**
+- **Sequential Execution Invariant:** Test suites share the live development test database (`schoolos_v2_test`). While sequential execution passes 100% cleanly across all suites, parallel execution via `node --test` can cause shared cashier shift and student fixture race conditions; tests must be run sequentially in CI/CD.
+
+---
+
+### 7. Production Package Build Matrix
+- `@schoolos/database`: Built cleanly (`tsc -b`, Exit 0).
+- `@schoolos/api`: Built cleanly (`tsc`, Exit 0).
+- `@schoolos/web`: Built cleanly (`next build`, Exit 0, 29/29 routes statically optimized).
+
+---
+
+### 8. Comprehensive Finance Roadmap Reconciliation
+
+#### A. Completed Milestones (Stage 1 through Phase 2E.5)
+1. **Stage 1 — Core Accounting, Sequences & Fee Catalog:**
+   - Canonical 19-account Chart of Accounts (COA) with normal balance validation.
+   - Monotonic sequence generators for invoices, receipts, and shifts (`school_sequences`).
+   - Fee categories and structure templates.
+2. **Stage 2 (Phases 2A through 2D.6) — Invoicing, Settlements & Subledgers:**
+   - Invoice lifecycle (`DRAFT`, `ISSUED`, `PARTIALLY_PAID`, `PAID`, `VOID`).
+   - Split-tender payments (Cash, Bank Transfer, POS).
+   - Official payment receipts (`REC-`) and allocation traceability.
+   - Credit notes, concessions, and refund disbursement clearing (Account 2010).
+   - Family wallets stored-value liability (Account 2050) and wallet transaction history (`WTX-`).
+   - 7/7 core Subledger-to-GL controls.
+3. **Phase 2E.1 — Direct Invoice Cashier Desk & Settlement Hub:**
+   - Physical till management with opening and closing floats (`fin_cashier_shifts`).
+   - Physical cash count reconciliation and bursary shift audit seals.
+   - Multi-invoice sibling split-tender settlement.
+4. **Phase 2E.2 — Payment Gateways & SchoolOS Platform Commercial Policies:**
+   - Webhook integrations for Paystack and Monnify with HMAC-SHA512 and SHA-512 cryptographic verification.
+   - Idempotency guards and gateway failure matrices.
+   - Commercial platform fee policies (₦1,000 per billable student across all categories: Regular, Scholarship, Sponsored, Free-Education).
+   - Zero-exemption policy and multi-campus transfer deduplication.
+   - Early student withdrawal policies (State 1 Cancelled, State 2 Pro-rata, State 3 Prepaid Software Asset GL 1310).
+   - Termly assessment statements (`PFS-`) and school fee payable accounting (Account 2060).
+   - Expanded 9-control Subledger-to-GL reconciliation engine.
+5. **Phase 2E.3 — Guardian Finance Self-Service & Family Wallet Portal:**
+   - Guardian portal (`/dashboard/finance/portal`) with consolidated multi-ward overview.
+   - Individual ward drill-down, invoice breakdown, and official receipt retrieval.
+   - Online family wallet top-up via Paystack/Monnify with transparent fee disclosure (parent bears gateway charge, ₦0 platform fee).
+   - Instant wallet-funded invoice settlements with atomic row-locking and trigger invariant compliance.
+   - Strict server-side IDOR lockout preventing cross-guardian data access.
+6. **Phase 2E.4 — Payment Notifications, Guardian Communications & Delivery Tracking:**
+   - Multi-channel delivery engine featuring WhatsApp Business API and Email adapters with controlled sandbox fallbacks.
+   - SendGrid Event Webhook delivery verification implementing ECDSA P-256 verification and replay protection.
+   - Nigerian mobile phone number E.164 normalization.
+   - Tenant-isolated guardian notification preferences (transactional vs reminders, non-promotional default).
+   - Delivery lifecycle tracking (`PENDING`, `PROCESSING`, `SENT`, `DELIVERED`, `FAILED`, `RETRYING`) with bounded retries (max 3).
+   - Non-blocking asynchronous dispatch guarantee: notification failures never roll back financial transactions.
+   - Guardian portal Alerts tab, delivery metrics scorecard, and Alert Preferences modal.
+7. **Phase 2E.5 — Official PDF Documents & Financial Statements Engine:**
+   - Pure-Node.js deterministic PDF generation engine using `pdfkit` (v0.17.2).
+   - Banking-standard `NGN 123,456.78` currency formatting across all documents and statements.
+   - Official billing invoices, payment receipts, credit notes, and consolidated guardian family statements.
+   - Comprehensive financial statements: Trial Balance, Income Statement, Balance Sheet, Daily Cashbook, and Subledger Integrity Audit Certificate.
+   - Two-pass document buffering for dynamic `Page X of Y` pagination.
+   - Authoritative security watermark and certified GL clearing references (eliminating deceptive unresolvable QR codes).
+   - Full UI integration with download actions across admin reports hub, guardian portal, and printable modals.
+
+#### B. Completed Features That Must NOT Be Rebuilt
+- Double-entry core ledger and 19-account COA.
+- Postgres atomic row-locking monotonic sequence generator (`SequenceService`).
+- Payment allocation subledger and invoice balance database trigger invariants.
+- Gateway webhook verification, idempotency replay, and T+1 clearing.
+- Family wallet stored-value ledger and multi-ward billing aggregation.
+- Notification channel dispatchers and SendGrid ECDSA webhook authenticators.
+- Pure-Node.js PDF document generation services.
+
+#### C. Remaining School-Level Finance Work (Future Enhancements Within School Context)
+1. **Automated Batch Roster Invoicing:**
+   - Bulk invoice generation from academic session and class enrollment rosters at the beginning of each term.
+2. **Dedicated Virtual Accounts (DVA / Virtual NUBANs):**
+   - Dynamic per-student or per-family virtual bank account numbers generated via Monnify / Paystack for automatic instant bank transfer settlement without parent transaction receipt upload.
+3. **School Staff Payroll Subledger:**
+   - Staff salary structures, allowances, statutory deductions (PAYE tax, pension fund contributions), and net disbursement batches linked to General Ledger Account 5010 (Staff Salaries & Wages).
+4. **Fixed Asset Depreciation & Amortization:**
+   - School asset register tracking property, plant, equipment, and IT hardware with monthly straight-line depreciation journal postings.
+5. **Budgetary Planning & Expense Approvals:**
+   - Termly department budget allocation, requisition approval workflows, and budget vs actual variance tracking.
+
+#### D. Production-Readiness Dependencies
+1. **Live Payment Gateway Credentials:**
+   - Production API keys, subaccount codes, and webhook secret keys for Paystack and Monnify.
+2. **Meta Cloud API / WhatsApp BSP Account:**
+   - Verified WhatsApp Business account, live system user token, phone number ID, and pre-approved HSM notification templates.
+3. **Transactional Email Provider Domain Verification:**
+   - Verified sending domain on SendGrid or Amazon SES with active DKIM, SPF, and DMARC DNS records.
+4. **Redis Queue Broker (BullMQ):**
+   - Production queue broker for high-throughput asynchronous notification retries and scheduled invoice reminder crons in multi-instance clusters.
+
+#### E. Nigeria-First Production Requirements
+1. **National Currency Standardization:**
+   - Universal adoption of `NGN 123,456.78` textual standard across all document rendering, receipts, and print drivers to guarantee font compatibility across mobile devices and POS thermal printers.
+2. **Inter-Bank Instant Transfer Workflows (NIP/NIBSS):**
+   - Optimization for Nigerian inter-bank bank transfer settlements, which represent >70% of parent school fee payments in Nigeria.
+3. **Statutory Tax & Regulatory Alignment:**
+   - Zero VAT rating on primary/secondary educational tuition in accordance with Nigerian tax law.
+   - 7.5% VAT calculation and withholding on taxable commercial technology fees and software licenses.
+4. **Offline Resilience for Cashier Desks:**
+   - Client-side caching and offline queueing for front-office cashier desks experiencing intermittent Nigerian network connectivity.
+5. **Mobile-First & WhatsApp-Primary Parent Experience:**
+   - Low-bandwidth mobile portal optimizations and WhatsApp delivery priority reflecting parent communication realities in Nigeria.
+
+#### F. Future Platform-Level Work (Phase 2F — Deferred & Strictly Guarded)
+- **CRITICAL ARCHITECTURAL BOUNDARY:**
+  - **School-Level Finance (Phases 2A-2E.5):** Fully tracks the school tenant's financial reality, including school fees, student receivables, bank clearing, and Account 2060 (School Platform Fee Payable — representing an obligation owed *by* the school to SchoolOS).
+  - **Platform-Level Corporate Finance (Proposed Phase 2F):** Governs the platform operator's own corporate general ledger, multi-school fee remittances, corporate bank accounts, merchant gateway main accounts, deferred subscription revenue, and IFRS 15 SaaS revenue amortization.
+- **Phase 2F Implementation Status:**
+  - **NOT AUTHORIZED AT THIS TIME**.
+  - All Phase 2F migrations, corporate schemas, and services remain strictly deferred until the Project Owner provides written implementation authorization.
+
+---
+
+### 9. Final Phase 2E.5 Acceptance Gate & Checkpoint
+- **Milestone Status:** **FINANCE PHASE 2E.5 FORMALLY AUDITED, ACCEPTED & SEALED**.
+- **Working Tree:** Clean, production builds passing, database frozen at 21 tables (`dev`) / 80 tables (`test`), untracked attendance design preserved.
+- **Next Steps:** Await Project Owner instruction on roadmap priorities.
+
 
 
 

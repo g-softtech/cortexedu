@@ -13,6 +13,7 @@ import { GradebookWorkflowModule } from "./modules/gradebook-workflow/gradebook-
 import { CBTModule } from "./modules/cbt/cbt.module.js";
 import { AttendanceModule } from "./modules/attendance/attendance.module.js";
 import { FinanceModule } from "./modules/finance/finance.module.js";
+import { PortalModule } from "./modules/portal/portal.module.js";
 import { HealthController } from "./health.controller.js";
 
 @Module({
@@ -31,6 +32,7 @@ import { HealthController } from "./health.controller.js";
     CBTModule,
     AttendanceModule,
     FinanceModule,
+    PortalModule,
   ],
   controllers: [HealthController],
 })

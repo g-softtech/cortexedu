@@ -181,6 +181,18 @@ enum AuditAction {
   PORTAL_IDENTITY_UNLINKED
 }
 
+enum PortalTargetType {
+  GUARDIAN
+  STUDENT
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
 enum AttendanceStatus {
   PRESENT
   ABSENT
@@ -416,6 +428,8 @@ model User {
   platformStatementsGenerated FinPlatformFeeStatement[] @relation("PlatformStatementGeneratedBy")
   students           Student[]
   guardians          Guardian[]
+  portalInvitationsCreated  PortalInvitation[] @relation("InvitationCreatedBy")
+  portalInvitationsAccepted PortalInvitation[] @relation("InvitationAcceptedBy")
 
   @@index([email])
   @@index([platformRole])
@@ -504,6 +518,7 @@ model Tenant {
   finNotifications                   FinNotification[]
   finGuardianNotificationPreferences FinGuardianNotificationPreference[]
   finNotificationTemplates           FinNotificationTemplate[]
+  portalInvitations                  PortalInvitation[]
 
   @@index([slug])
   @@index([status])
@@ -583,6 +598,7 @@ model School {
   finNotifications                   FinNotification[]
   finGuardianNotificationPreferences FinGuardianNotificationPreference[]
   finNotificationTemplates           FinNotificationTemplate[]
+  portalInvitations                  PortalInvitation[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -789,6 +805,42 @@ model SecurityAuditLog {
   @@index([action])
   @@index([createdAt])
   @@map("security_audit_logs")
+}
+
+// -------------------------------------------------------------
+// PORTAL INVITATIONS & ACTIVATION TOKENS (Stage 2)
+// -------------------------------------------------------------
+
+model PortalInvitation {
+  id               String           @id @default(uuid())
+  tenantId         String
+  schoolId         String?
+  targetType       PortalTargetType
+  targetRecordId   String
+  recipientEmail   String?
+  tokenHash        String           @unique
+  status           InvitationStatus @default(PENDING)
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  acceptedByUserId String?
+  revokedAt        DateTime?
+  revokedByUserId  String?
+  createdByUserId  String
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  tenant   Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school   School? @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  creator  User    @relation("InvitationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  acceptor User?   @relation("InvitationAcceptedBy", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([targetRecordId])
+  @@index([tokenHash])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("portal_invitations")
 }
 
 // -------------------------------------------------------------

@@ -7058,11 +7058,65 @@ An exhaustive, independent verification script (`scripts/audit-finance-phase2e5-
 
 ---
 
-### 6. Checkpoint and Governance
+### 6. Stage 1 Checkpoint and Acceptance
+- **Git Commit:** `e67a09ec5b8b41b868b96286ecbd7ffb5d2b8ff7`
 - **Git Branch:** `main`
-- **Push Status:** Unpushed (No remote configured in accordance with repository discipline).
-- **Working Tree:** Pristine (Untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact).
-- **Explicit Stop Condition:** All Stage 1 deliverables sealed. No portal APIs, frontend pages, or Stage 2 tasks commenced. Awaiting Owner authorization.
+- **Acceptance Status:** Stage 1 formally accepted and verified.
+
+---
+
+### 7. Stage 2: Identity Lifecycle & Secure Portal Access Foundation
+- **Milestone Status:** **STAGE 2 IMPLEMENTED & VERIFIED**
+- **Authorization:** Authorized by Project Owner for Stage 2 restricted backend scope.
+- **Architectural Deliverables:**
+  1. **Schema & Migration:**
+     - Enums: `PortalTargetType` (`GUARDIAN`, `STUDENT`), `InvitationStatus` (`PENDING`, `ACCEPTED`, `EXPIRED`, `REVOKED`).
+     - Model: `PortalInvitation` with raw SHA-256 token hashing, expiration lifecycle, replay prevention, and tenant/school isolation.
+     - Migration: `20261117140000_add_portal_invitations` applied cleanly to `schoolos_v2_test` (39 active migrations, 81 tables).
+     - Target Database: `schoolos_v2_test` (development database `schoolos_v2_dev` remains frozen at 21 tables).
+  2. **Backend Services & Controllers:**
+     - `apps/api/src/modules/portal/dto/portal-identity.dto.ts`: Full DTO suite covering guardian invitations, activation, student provisioning (requiring deliverable emails; synthetic emails strictly barred), student activation slips, identity linking/unlinking, custody management, and access suspension/reactivation.
+     - `apps/api/src/modules/portal/services/portal-identity.service.ts`: Comprehensive domain service implementing:
+       - SHA-256 single-use token hashing and verification.
+       - Argon2id password hashing and validation.
+       - `createGuardianInvitation` & `acceptGuardianInvitation`.
+       - `provisionStudentAccess` & `createStudentActivationSlip` & `activateStudentWithSlip`.
+       - `linkIdentity` & `unlinkIdentity` with justification reasons and multi-role safety.
+       - Multi-role safety invariant: unlinking a guardian does not revoke school access if the user holds an active `StaffProfile` (e.g. Teacher-Parent).
+       - `linkWard` & `unlinkWard` custody management with dynamic `UserSchoolAccess` reconciliation.
+       - `suspendPortalAccess` & `reactivatePortalAccess` with security audit logging (`USER_SUSPENDED`, `USER_ACTIVATED`).
+     - `apps/api/src/modules/portal/controllers/portal-identity.controller.ts`: 11 REST endpoints under `/api/v1/portal/identity/*`.
+     - `apps/api/src/modules/portal/portal.module.ts`: NestJS module registered into `AppModule`.
+  3. **Verification Evidence:**
+     - Test Suite: `packages/database/test/portal-identity-stage2.integrity.test.js`
+     - Results: **20/20 scenarios passed (100%)**:
+       1. Isolated multi-tenant, multi-school test fixtures.
+       2. Scenario 1: Guardian invitation issuance and activation.
+       3. Scenario 2: Invitation expiry and replay prevention.
+       4. Scenario 3: Guardian identity linking and unlinking.
+       5. Scenario 4: Multi-ward access resolution.
+       6. Scenario 5: Multi-school Guardian access.
+       7. Scenario 6: Cross-tenant denial.
+       8. Scenario 7: Student provisioning and direct activation.
+       9. Scenario 8: Student identity linking via admin.
+       10. Scenario 9: Student transfer and historical identity preservation.
+       11. Scenario 10: Duplicate-link prevention.
+       12. Scenario 11: Suspended/inactive account behavior.
+       13. Scenario 12: Guardian custody changes (`linkWard` / `unlinkWard`).
+       14. Scenario 13: Shared User with staff and Guardian roles (preserves staff access on guardian unlink).
+       15. Scenario 14: Shared User with multiple school access records.
+       16. Scenario 15: Unauthorized identity linking (non-admin caller rejected).
+       17. Scenario 16: IDOR and cross-school access attempts rejected.
+       18. Scenario 17: Audit event correctness (`PORTAL_IDENTITY_LINKED`, `PORTAL_IDENTITY_UNLINKED`, `USER_SUSPENDED`, `USER_ACTIVATED`).
+       19. Scenario 18: Existing authentication regression run.
+       20. Scenario 19: Finance Phase 2E.1-2E.5 regression run.
+     - Stage 1 Regression: 13/13 tests passed (100%).
+     - Compilation: `@schoolos/database` (exit code 0), `@schoolos/api` (exit code 0).
+  4. **Governance & Boundaries:**
+     - Git Branch: `main`
+     - Remote: None configured (unpushed).
+     - Working Tree: Untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact.
+     - Explicit Stop Condition: Stage 2 complete. Stage 3 (Portal API & Aggregation Engine) is NOT authorized and NOT commenced. Awaiting Owner authorization.
 
 
 

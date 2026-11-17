@@ -177,6 +177,8 @@ enum AuditAction {
   STAFF_REACTIVATED
   STAFF_ACCOUNT_LINKED
   STAFF_ACCOUNT_UNLINKED
+  PORTAL_IDENTITY_LINKED
+  PORTAL_IDENTITY_UNLINKED
 }
 
 enum AttendanceStatus {
@@ -412,6 +414,8 @@ model User {
   commercialPoliciesCreated FinPlatformCommercialPolicy[] @relation("CommercialPolicyCreatedBy")
   commercialPolicyAudits    FinPlatformCommercialPolicyAudit[] @relation("CommercialPolicyAuditAdmin")
   platformStatementsGenerated FinPlatformFeeStatement[] @relation("PlatformStatementGeneratedBy")
+  students           Student[]
+  guardians          Guardian[]
 
   @@index([email])
   @@index([platformRole])
@@ -949,6 +953,7 @@ model Student {
   tenantId        String
   schoolId        String
   currentCampusId String?
+  userId          String?
   studentNumber   String // e.g. "DHS/2026/0001"
   firstName       String
   lastName        String
@@ -965,6 +970,7 @@ model Student {
   tenant             Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school             School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   currentCampus      Campus?                    @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  user               User?                      @relation(fields: [userId], references: [id], onDelete: SetNull)
   guardians          StudentGuardian[]
   enrollments        StudentEnrollment[]
   scoreAuditLogs     ScoreAuditLog[]
@@ -982,16 +988,19 @@ model Student {
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
+  @@unique([schoolId, userId])
   @@index([tenantId])
   @@index([schoolId])
   @@index([currentCampusId])
   @@index([status])
+  @@index([userId])
   @@map("students")
 }
 
 model Guardian {
   id         String   @id @default(uuid())
   tenantId   String
+  userId     String?
   firstName  String
   lastName   String
   email      String?
@@ -1002,14 +1011,17 @@ model Guardian {
   updatedAt  DateTime @updatedAt
 
   tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
   students StudentGuardian[]
   wallets  FinFamilyWallet[]
   notifications                      FinNotification[]
   notificationPreferences            FinGuardianNotificationPreference[]
 
+  @@unique([tenantId, userId])
   @@index([tenantId])
   @@index([email])
   @@index([phone])
+  @@index([userId])
   @@map("guardians")
 }
 

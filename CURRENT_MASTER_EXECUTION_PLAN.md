@@ -6981,6 +6981,90 @@ An exhaustive, independent verification script (`scripts/audit-finance-phase2e5-
 - **Working Tree:** Clean, production builds passing, database frozen at 21 tables (`dev`) / 80 tables (`test`), untracked attendance design preserved.
 - **Next Steps:** Await Project Owner instruction on roadmap priorities.
 
+---
+
+## SECTION 30: UNIFIED PARENT AND STUDENT PORTAL
+
+### 1. Milestone Status & Strategic Purpose
+- **Milestone Status:** **STAGE 1 IMPLEMENTED & ACCEPTANCE VERIFIED** (Portal Milestone In Progress).
+- **Primary Objective:** Deliver a unified, multi-tenant, multi-school portal experience for parents/guardians and students, reusing existing SchoolOS v2 domain services (Finance Phase 2E, Academics, Report Cards, CBT, Attendance) with robust anti-IDOR authorization.
+- **Stage 1 Scope:** Identity Link Schema & Safe Backfill Tooling (Restricted implementation).
+
+---
+
+### 2. Approved Schema Changes
+- **Prisma Schema:** `packages/database/prisma/schema.prisma`
+- **Student Model:**
+  - Added nullable `userId String?`.
+  - Added optional relation `user User? @relation(fields: [userId], references: [id], onDelete: SetNull)`.
+  - Added school-scoped compound unique index `@@unique([schoolId, userId])`.
+  - Added index `@@index([userId])`.
+  - Retained all existing keys, foreign keys, and indexes.
+- **Guardian Model:**
+  - Added nullable `userId String?`.
+  - Added optional relation `user User? @relation(fields: [userId], references: [id], onDelete: SetNull)`.
+  - Added tenant-scoped compound unique index `@@unique([tenantId, userId])`.
+  - Added index `@@index([userId])`.
+  - Retained all existing keys, foreign keys, and indexes.
+- **User Model:**
+  - Added reverse relations `students Student[]` and `guardians Guardian[]`.
+- **AuditAction Enum:**
+  - Added `PORTAL_IDENTITY_LINKED` and `PORTAL_IDENTITY_UNLINKED`.
+
+---
+
+### 3. Database Migration Execution
+- **Migration Name:** `20261117_portal_identity_links`
+- **Target Database:** `schoolos_v2_test` strictly (PostgreSQL at `localhost:5432/schoolos_v2_test`).
+- **Database Isolation:** `schoolos_v2_dev` strictly **FROZEN** (zero migrations applied; preserved at 21 base tables).
+- **PostgreSQL Nullable Unique Invariance:** Multiple unlinked Student records (`userId = NULL`) coexist in the same school; multiple unlinked Guardian records (`userId = NULL`) coexist in the same tenant.
+- **Referential Integrity:** Deleting a `User` cascades as `onDelete: SetNull` without deleting or orphaning underlying student or guardian records.
+
+---
+
+### 4. Safe Identity Backfill Tooling
+- **Script Location:** `scripts/identity-backfill-portal-accounts.ts`
+- **Execution Mode:** Read-only by default (`--dry-run`).
+- **Execution Guard:** Attempted `--execute` is hard-blocked and throws an immediate `SAFETY VIOLATION` error. Automatic account linking is explicitly disabled in Stage 1.
+- **Tenant Scoping:** Supports `--tenant-id <uuid>` to isolate inspection to a specific tenant organization.
+- **Classification Engine:**
+  - `CONFIRMED_EXISTING_LINK`: Records with already-populated `userId`.
+  - `POTENTIAL_CANDIDATE_HUMAN_VERIFICATION_REQUIRED`: Exact normalized email match found where user holds active tenant membership; strictly marked for authenticated human administrator review.
+  - `AMBIGUOUS_MULTIPLE_USERS`: Multiple user accounts matching same email.
+  - `CONFLICT_USER_ALREADY_LINKED`: Matching user already bound to another profile in tenant/school.
+  - `CONFLICT_NO_TENANT_MEMBERSHIP`: User found but lacks active membership in tenant.
+  - `UNLINKED_NO_USER_FOUND`: No matching user account exists.
+  - `UNLINKED_EXCLUDED_FROM_CONSIDERATION`: Students/guardians without external personal emails, designated for school-controlled activation slips.
+
+---
+
+### 5. Automated Verification Evidence
+- **Test File:** `packages/database/test/portal-identity-stage1.integrity.test.js`
+- **Test Results:** 13/13 tests passed (100%):
+  1. Setup isolated multi-tenant, multi-school test fixtures.
+  2. Multiple unlinked Student records coexist within same school (`userId = null`).
+  3. Multiple unlinked Guardian records coexist within same tenant (`userId = null`).
+  4. User can be linked to 1 Student record in School A1.
+  5. Same User can be linked to second Student record in School A2 (inter-school transfer).
+  6. Duplicate link rejection: Linking User to second Student in SAME school throws `P2002`.
+  7. User can be linked to 1 Guardian record in Tenant A.
+  8. Same User can be linked to second Guardian record in Tenant B (multi-tenant guardian).
+  9. Duplicate link rejection: Linking User to second Guardian in SAME tenant throws `P2002`.
+  10. User deletion nullifies `student.userId` and `guardian.userId` (`onDelete: SetNull`) without deleting records.
+  11. `AuditAction` supports `PORTAL_IDENTITY_LINKED` and `PORTAL_IDENTITY_UNLINKED`.
+  12. Backfill tool execution mode (`--execute`) fails safely without modifying database.
+  13. Backfill tool dry-run inspects candidates without writing any database records.
+- **Full Database Suite Regression:** All 18 database test suites passed with zero regressions.
+
+---
+
+### 6. Checkpoint and Governance
+- **Git Branch:** `main`
+- **Push Status:** Unpushed (No remote configured in accordance with repository discipline).
+- **Working Tree:** Pristine (Untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact).
+- **Explicit Stop Condition:** All Stage 1 deliverables sealed. No portal APIs, frontend pages, or Stage 2 tasks commenced. Awaiting Owner authorization.
+
+
 
 
 

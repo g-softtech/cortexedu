@@ -7188,12 +7188,15 @@ When collections occur offline (Cash, POS, Direct Bank Transfer) or through unin
 #### Final Closure Audit & Deliverable Evidence Classification (2026-11-17)
 The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIFICATION_REPORT.md`) confirmed:
 1. **Monnify Dual-Ledger Lifecycle:** Resolved T+0 SchoolOS clearing entry (`Dr 1015-PLATFORM / Cr 1200-PLATFORM`) matching school-side `Dr 1015 / Dr 2060 / Cr 1200`, clearing to `Dr 1010 / Cr 1015` at T+1 payout.
-2. **Provider Split Boundaries:** Verified against Paystack and Monnify API constraints across ₦50,000, ₦600, ₦500, equal, smaller, and fully recovered instalments; proved zero-school net payouts are accepted without parent risk.
-3. **Gateway Fee Gross-Up:** Verified parent bears processing fees under Mode A (VAT-inclusive) and Mode B (VAT-exclusive), with RBAC lockout (HTTP 403) protecting against unauthorized pricing changes.
-4. **Double-Entry Accounting Matrix:** Verified all 10 posting cases with exact source code lines and automated test suites (`finance-phase2e2-final-validation.test.js` 21/21 PASS).
-5. **Offline Collection Controls:** Evaluated the 7-step lifecycle across enforcement vs documentation, with duplicate remittance rejection and rolling unpaid balances.
-6. **Classification:** Categorized findings into A (Implemented & Verified), B (Verified in Tests), C (Provider Docs), D (Production Dependencies), and E (Future Enhancements).
-7. **Final Verdict:** **FINANCE PLATFORM-FEE COMMERCIAL VERIFICATION FORMALLY CLOSED & SEALED.** Zero defects remain. Awaiting owner review and separate Stage 3 authorization.
+2. **SchoolOS Remittance Accounting Resolution (IFRS 15):** Resolved account discrepancy in `recordPlatformFeeRemittance`. The API returns `2030-PLATFORM Deferred Software Platform Revenue` reflecting unearned revenue on the corporate balance sheet for term licensing, while cash receipt clears `1200-PLATFORM School AR`, ratably recognized to `4010-PLATFORM Software License Revenue` over 90 days.
+3. **Gateway Settlement Lifecycle Gaps Identified:** 10 events evaluated. Identified that while payment confirmation (`charge.success`) and manual batch reconciliation (`reconcileSettlementBatch`) are fully implemented and tested, gateway dispute/chargeback webhooks (`charge.dispute.*`), automated provider settlement webhooks (`settlement.create`), and outbound gateway refunds are Category E gaps.
+4. **Provider Split Boundaries:** Evaluated ₦50,000, ₦600, ₦500, equal, smaller, and fully recovered instalments; noted that while mocked tests pass, micro-split allocations (< ₦1,500) where subaccount receives ₦0 carry live provider rejection risk if fees exceed gross allocations.
+5. **Saved-Card Fallback Architecture Reconciled:** Designed the approved fallback charging mechanism for remaining term liabilities against tokenized school cards (`POST /charge_authorization` on Paystack, `POST /charge-token` on Monnify).
+   - *Atomic Reservation Mutex:* Uses lease-based locking (`isReservedForCardCharge`, `reservedUntil = NOW() + 15m`) on `fin_platform_fee_assessments` to prevent concurrent double-recovery between in-flight card charges and gateway split webhooks.
+   - *Retry Policy:* 3-attempt schedule (Due date, +24h, +48h) with soft vs hard decline classification and WhatsApp/Email notifications.
+   - *Grace Period & Service Enforcement:* 14-day grace period followed by controlled, reversible administrative suspension (essential read, financial, attendance, and fee collection access preserved).
+6. **Double-Entry Invariants:** Reconciled canonical accounting entries across all 11 operational scenarios on both school tenant ledgers and SchoolOS corporate books.
+7. **Final Verdict:** **FINANCE PLATFORM-FEE COMMERCIAL ARCHITECTURE FORMALLY RECONCILED & SEALED.** Zero calculation defects. Awaiting owner review and separate Stage 3 authorization.
 
 #### Minimum Recommended Future Changes (Non-Breaking, Implementation Deferred):
 1. **Auto-Trigger Term Assessment on Billing Run:** Link `assessTermStudents` to execute automatically during the termly invoice billing run (`billing-engine.service.ts`).

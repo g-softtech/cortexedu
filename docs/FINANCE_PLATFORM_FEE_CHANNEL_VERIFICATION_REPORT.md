@@ -3,8 +3,8 @@
 **Document Reference:** `docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIFICATION_REPORT.md`  
 **Milestone:** Finance Commercial Architecture Finalization / Post-Stage 2 Acceptance Gate  
 **Repository:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`  
-**Current Baseline Checkpoint:** `3c93d703f5c6697dfa7db3176bc19e2fd0bda6aa` (`3c93d70`)  
-**Parent Checkpoints:** `25cb161`, `193aa04`, `5c06d09`, `3b386f7`, `2c6757a`, `8b41238`, `56a4193`  
+**Current Baseline Checkpoint:** `f91eed89e24b1b8578d09571f08ef34b99179666` (`f91eed8`)  
+**Parent Checkpoints:** `3c93d70`, `25cb161`, `193aa04`, `5c06d09`, `3b386f7`, `2c6757a`, `8b41238`, `56a4193`  
 **Branch:** `main`  
 **Test Database:** `schoolos_v2_test` (81 tables, 39 applied migrations)  
 **Frozen Baseline:** `schoolos_v2_dev` (strictly preserved at 21 tables)  
@@ -14,7 +14,7 @@
 
 ## 1. Executive Summary & Authorization Scope
 
-This specification provides the **final, evidence-grounded technical reconciliation** of the SchoolOS ₦1,000 termly platform fee collection architecture, resolving all prior assumptions regarding provider session expiry, API idempotency headers, Monnify card charging endpoints, debit vs credit card chargeback mechanics, and corporate ledger database status.
+This specification provides the **final, evidence-grounded technical reconciliation** of the SchoolOS ₦1,000 termly platform fee collection architecture, resolving all prior assumptions regarding provider session expiry, API idempotency headers, Monnify card charging endpoints, cardholder legal entity vs personal proprietor funding sources, and corporate ledger database status.
 
 ### 1.1 Strict Authorization Invariants
 - **Read-Only Verification:** Pure architectural design, forensic code inspection, and provider evidence reconciliation.
@@ -122,34 +122,25 @@ $$\text{HoldingWindow} = \text{ActualConfiguredCheckoutExpiry} + \text{Documente
 
 ## 3. Paystack Idempotency Claims Reconciliation
 
-### 3.1 Idempotency Header vs Unique Reference
-Forensic review of Paystack API documentation ([Paystack Recurring Charges API](https://paystack.com/docs/payments/recurring-charges/)) reveals:
-- **No Documented HTTP `Idempotency-Key` Header:** Paystack does **NOT** document a universal `Idempotency-Key` or `idempotency-key` HTTP header with a 24-hour response caching guarantee for `POST /transaction/charge_authorization`. Claims of an HTTP header guarantee are **formally retracted**.
-- **The Body `reference` Parameter:** Paystack's documented idempotency mechanism for `/transaction/charge_authorization` is the **client-supplied `reference` parameter** in the JSON request body.
+The idempotency model for Paystack `POST /transaction/charge_authorization` is classified into three distinct technical dimensions:
 
-### 3.2 Documented Paystack Retry & Verification Protocol
-1. **Unique Reference Enforcement:** When submitting a charge authorization request:
-   ```json
-   {
-     "authorization_code": "AUTH_w1pi4qd3tx",
-     "email": "bursar@greenwood.sch.ng",
-     "amount": 40000,
-     "reference": "PFS-FALLBACK-ASSMT_A001_1700000000"
-   }
-   ```
-   Paystack enforces that `reference` is unique across the merchant integration.
-2. **Duplicate-Reference Behavior:** If a charge is submitted with a `reference` that has already been successfully processed or is currently processing, Paystack rejects the request with a duplicate reference error (`Duplicate Transaction Reference`).
-3. **Safe Retry Protocol for Lost Responses (HTTP 504 / Network Drops):**
-   - If an outbound call to `charge_authorization` drops or times out, the application **MUST NOT** generate a new reference.
-   - The application **MUST NOT** blindly re-post `charge_authorization` with the same reference.
-   - **Correct Safe Protocol:** Query Paystack's transaction verification endpoint:
-     `GET https://api.paystack.co/transaction/verify/:reference`
-     using the client-persisted reference.
-   - If `verify` returns `status: "success"`, the charge succeeded; post T+0 ledger.
-   - If `verify` returns `status: "failed"`, the charge failed; handle decline.
-4. **Residual Uncertainty & 404 Handling:**
-   - In distributed gateway clusters, a newly submitted transaction may take up to several minutes to replicate to the read-replicas queried by `/transaction/verify/:ref`.
-   - **Strict Rule:** A 404 response from `/transaction/verify/:ref` is **NEVER treated as proof that the charge was not made**. It is treated as `OUTCOME_UNKNOWN`. The system must poll with exponential backoff across a 2-hour window before any operation can be considered dead.
+### 3.1 Provider Capability
+- **Unique Transaction References:** Paystack accepts a client-generated `reference` string in the request body.
+- **Duplicate-Reference Protection:** If a request is submitted with a `reference` that has already been successfully processed or is currently in flight, Paystack rejects the transaction with a duplicate reference error (`Duplicate Transaction Reference`).
+- **No Documented API Idempotency Header:** Paystack does **NOT** document a universal `Idempotency-Key` or `idempotency-key` HTTP header with a 24-hour response caching guarantee for `/transaction/charge_authorization`. Claims of an HTTP header guarantee are **formally retracted**.
+
+### 3.2 Application Safeguard
+1. **Pre-Dispatch Reference Persistence:** Before sending HTTP bytes, SchoolOS immutably persists the client-generated `reference` in `fin_platform_fee_allocations` (`status: RESERVED_CREATED`).
+2. **Post-Timeout Safe Query Protocol:** If an HTTP timeout (e.g. 504) or network socket drop occurs, the application **MUST NOT** generate a new reference and **MUST NOT** blindly resubmit `charge_authorization`.
+3. **Authoritative Verification Query:** The application queries:
+   `GET https://api.paystack.co/transaction/verify/:reference`
+   using the client-persisted reference. If verified successful, T+0 ledger entries are posted; if verified failed, the decline is recorded.
+
+### 3.3 Residual Risk
+> [!WARNING]
+> **NO EXACTLY-ONCE GUARANTEE CLAIMED.**  
+> Paystack's duplicate reference protection prevents accidental duplicate submissions of the *same* reference, but does not constitute a formal distributed exactly-once guarantee. If a network drop occurs before Paystack's ingestion proxy logs the reference, or if replication lag causes `/transaction/verify/:ref` to return 404, an immediate re-submission with a new reference carries duplicate-debit risk.  
+> **Mitigation:** The persisted reference is reused on all queries and retries; single 404s trigger exponential backoff sweeps across 2 hours; no new debit is attempted while a previous transaction outcome remains unresolved.
 
 ---
 
@@ -214,32 +205,49 @@ Official developer documentation reveals **two distinct Monnify card charging ar
 6. **Discrepancy Status:**
    > [!WARNING]
    > **CLASSIFICATION: PROVIDER CONFIRMATION REQUIRED.**  
-   > Whether Monnify requires the newer two-stage `POST /api/v1/merchant/cards/charge` or continues to support the flat `POST /api/v1/merchant/cards/charge-card-token` cannot be assumed from documentation alone. Written confirmation from Monnify Integration Support (`integration-support@monnify.com`) and sandbox testing are mandatory prerequisites before Phase 2E implementation.
+   > Whether Monnify requires the newer two-stage `POST /api/v1/merchant/cards/charge` or continues to support the flat `POST /api/v1/merchant/cards/charge-card-token` cannot be assumed from documentation alone. They are NOT interchangeable. Written confirmation from Monnify Integration Support (`integration-support@monnify.com`) and sandbox testing are mandatory prerequisites before Phase 2E implementation.
 
 ---
 
-## 5. Corrected Commercial & Accounting Design
+## 5. Corrected Commercial & Accounting Design: Cardholder Funding Sources
 
 ### 5.1 The Corrected 1:1:1 Dynamic Partial Recovery Invariant
-The 1:1:1 invariant is:
 $$\text{One Child Assessment} \iff \text{One Distinct Provider Charge / Allocation} \iff \text{One Unique Idempotency Reference}$$
-
 $$\text{FallbackChargeAmount} = \text{assessment.outstandingAmount}$$
-
 - **Assessed ₦1,000, Recovered ₦0:** Fallback charges **₦1,000.00**.
 - **Assessed ₦1,000, Previously Recovered ₦600 via Split:** Fallback charges **₦400.00**.
 - **Assessed ₦1,000, Fully Recovered ₦1,000:** Fallback charges **₦0.00 (Skipped)**.
 - **Unresolved Prior Transaction (`RESERVED` / `PENDING` / `UNKNOWN`):** Fallback charges **₦0.00 (Strictly Blocked)**.
 
-### 5.2 Corporate General Ledger Database Reality Check
-- **Tenant General Ledger:** Implemented in PostgreSQL (`FinAccount`, `FinPayment`, `FinInvoice`) in `apps/api/src/modules/finance/services/platform-commercial.service.ts`.
-- **SchoolOS Corporate General Ledger (`1010-P`, `1015-P`, `1200-P`, `2030-P`, `2065-P`):**  
-  Forensic code inspection confirms that `recordPlatformFeeRemittance` (lines 902–915) returns corporate accounting entries as **plain JSON response metadata**. There are **NO database corporate multi-ledger tables in PostgreSQL**.  
-  **All SchoolOS Corporate Ledger entries remain DESIGN ONLY — NOT IMPLEMENTED.**
+---
+
+### 5.2 Cardholder Ownership & Source-of-Funds Accounting Alternatives
+
+A saved card on file may be funded from distinct legal sources. The accounting treatment on the school's general ledger must reflect the **actual source of funds**, rather than blindly assuming a deduction from the school's operating bank account.
+
+```
+                                  [SAVED CARD DEBITED]
+                                           │
+         ┌─────────────────────────────────┴─────────────────────────────────┐
+         ▼                                                                   ▼
+   [SCHOOL-OWNED CARD]                                             [PROPRIETOR/DIRECTOR CARD]
+ (School Legal Entity)                                           (Personal Bank / Credit Card)
+         │                                                                   │
+   ┌─────┴─────────────────┐                                           ┌─────┴─────────────────┐
+   ▼                       ▼                                           ▼                       ▼
+[Debit Card]        [Credit Card]                                   [Debit Card]        [Credit Card]
+Source: School Bank  Source: Corporate Line                         Source: Personal     Source: Personal
+Account (GL 1010)   Liability (GL 2015)                             Checking Account    Credit Card Line
+   │                       │                                           │                       │
+   ▼                       ▼                                           ▼                       ▼
+Cr 1010 Bank        Cr 2015 Card Liab                               Cr 2110 Director    Cr 2110 Director
+(School Cash Drawn) (Revolving Debt)                                Advance Payable     Advance Payable
+                                                                    (School Cash Unmoved)(School Cash Unmoved)
+```
 
 > [!NOTE]
 > **ACCOUNTING DESIGN DISCLAIMER:**  
-> The journal entries below represent **accounting design specifications** pending reconciliation against actual provider settlement statements, cardholder statements, chargeback mechanics, and qualified statutory accounting review. Assumed provider cash flows are not live-verified facts.
+> The journal entries below represent **accounting design alternatives** pending reconciliation against actual provider settlement statements, cardholder statements, chargeback mechanics, and qualified statutory accounting review. Corporate ledger database tables do not exist in the SchoolOS codebase and remain **DESIGN ONLY — NOT IMPLEMENTED**.
 
 ```
 CHART OF ACCOUNTS DEFINITIONS:
@@ -250,6 +258,7 @@ School Tenant General Ledger:
   1310 Platform Credit Asset (Due from AGY)   (Asset, Normal: DEBIT)
   2015 Corporate Credit Card Liability        (Liability, Normal: CREDIT)
   2060 SchoolOS Platform Fee Payable          (Liability, Normal: CREDIT)
+  2110 Due to Director / Owner Advance Payable(Liability, Normal: CREDIT)
   5040 Platform Software License Expense      (Expense, Normal: DEBIT)
   5045 Card Processing Fee Expense            (Expense, Normal: DEBIT)
 
@@ -266,27 +275,13 @@ SchoolOS Platform Corporate General Ledger (DESIGN ONLY — NOT IMPLEMENTED):
   5055-P Merchant Card Processing Expense     (Expense, Normal: DEBIT)
 ```
 
-### 5.3 Balanced General Ledger Matrix
+---
 
-| # | Operational Event | School Tenant General Ledger | SchoolOS Platform Corporate Ledger (Design Only) | Physical Cash Movement | Implementation Reality |
-| :-: | :--- | :--- | :--- | :--- | :--- |
-| **1** | **Term Assessment Run** | `Dr 5040 Platform Exp ₦1,000`<br>`Cr 2060 Platform Pay ₦1,000` | `Dr 1200-P School AR ₦1,000`<br>`Cr 2030-P Deferred Rev ₦1,000` | Zero cash movement. Debt accrued. | **IMPLEMENTED (Tenant)**<br>*Corporate: Design Only* |
-| **2** | **Partial Fallback Debit Card Charge (T+0)** | `Dr 2060 Platform Pay ₦400`<br>`Cr 1010 School Bank ₦400` | `Dr 1015-P Platform Clr ₦400`<br>`Cr 1200-P School AR ₦400` | School bank account debited ₦400. Funds in clearing pool. | **DESIGN ONLY — NOT IMPLEMENTED** |
-| **3** | **Partial Fallback Credit Card Charge (T+0)**| `Dr 2060 Platform Pay ₦400`<br>`Cr 2015 Credit Card Liab ₦400` | `Dr 1015-P Platform Clr ₦400`<br>`Cr 1200-P School AR ₦400` | Corporate credit card limit utilized. Debt owed to card issuer. | **DESIGN ONLY — NOT IMPLEMENTED** |
-| **4** | **Provider Processing Fee (Platform Absorbs)** | *Zero Entry* | `Dr 1010-P Corp Bank ₦394`<br>`Dr 5055-P Card Fee Exp ₦6`<br>`Cr 1015-P Platform Clr ₦400` | Gateway withholds 1.5% fee (₦6); deposits net cash (₦394). | **DESIGN ONLY — NOT IMPLEMENTED** |
-| **5** | **Provider Processing Fee (School Absorbs)** | `Dr 2060 Platform Pay ₦400`<br>`Dr 5045 Card Fee Exp ₦6.09`<br>`Cr 1010 School Bank ₦406.09` | `Dr 1010-P Corp Bank ₦400`<br>`Cr 1200-P School AR ₦400` | School card debited gross ₦406.09; net ₦400 remitted. | **DESIGN ONLY — NOT IMPLEMENTED** |
-| **6** | **Settlement Confirmed (T+1 Payout)** | *Zero Entry* | `Dr 1010-P Corp Bank ₦394`<br>`Dr 5055-P Card Fee Exp ₦6`<br>`Cr 1015-P Platform Clr ₦400` | Provider NIP/ACH bank transfer clears into SchoolOS bank. | **IMPLEMENTED (Batch)**<br>*Corporate: Design Only* |
-| **7** | **Debit Card Chargeback Lost** | `Dr 1010 School Bank ₦400`<br>`Cr 2060 Platform Pay ₦400` | `Dr 1200-P School AR ₦400`<br>`Dr 5050-P Dispute Exp ₦50`<br>`Cr 1010-P Corp Bank ₦450` | Bank credits school account; claws back cash + fee from SchoolOS. | **DESIGN ONLY — NOT IMPLEMENTED** |
-| **8** | **Credit Card Chargeback Lost** | `Dr 2015 Credit Card Liab ₦400`<br>`Cr 2060 Platform Pay ₦400` | `Dr 1200-P School AR ₦400`<br>`Dr 5050-P Dispute Exp ₦50`<br>`Cr 1010-P Corp Bank ₦450` | Issuer reverses card charge; claws back cash + fee from SchoolOS. | **DESIGN ONLY — NOT IMPLEMENTED** |
-| **9** | **Gateway Clerical Reversal (Pre-Settlement)** | `Dr 1010 School Bank ₦400`<br>`Cr 2060 Platform Pay ₦400` | `Dr 1200-P School AR ₦400`<br>`Cr 1015-P Platform Clr ₦400` | Gateway cancels clerical error before payout. Mirror reversal. | **DESIGN ONLY — NOT IMPLEMENTED** |
-| **10** | **Duplicate Collection (Over-Recovery)**| `Dr 1310 Platform Credit ₦1,000`<br>`Cr 1010 School Bank ₦1,000` | `Dr 1015-P Platform Clr ₦1,000`<br>`Cr 2065-P Credit Liab ₦1,000` | Second ₦1,000 clears in clearing; liability to school recorded. | **DESIGN ONLY — NOT IMPLEMENTED** |
-| **11** | **Refund of Duplicate Collection** | `Dr 1010 School Bank ₦1,000`<br>`Cr 1310 Platform Credit ₦1,000` | `Dr 2065-P Credit Liab ₦1,000`<br>`Cr 1010-P Corp Bank ₦1,000` | SchoolOS disburses outbound refund via bank transfer. | **DESIGN ONLY — NOT IMPLEMENTED** |
-| **12** | **Failed Provider Settlement Payout** | *Zero Entry* | `Dr 1210-P Dispute AR ₦400`<br>`Cr 1015-P Platform Clr ₦400` | Provider freezes payout; SchoolOS recognizes dispute receivable. | **DESIGN ONLY — NOT IMPLEMENTED** |
-| **13** | **Offline Remittance (Cash/POS/PFS-)** | `Dr 2060 Platform Pay ₦1,000`<br>`Cr 1010 School Bank ₦1,000` | `Dr 1010-P Corp Bank ₦1,000`<br>`Cr 1200-P School AR ₦1,000` | School bursar transfers funds manually via NIP to SchoolOS. | **IMPLEMENTED (Tenant)**<br>*Corporate: Design Only* |
+### 5.3 Detailed Side-by-Side Journals Across Cardholder Types
 
-### 5.4 Side-by-Side Original vs Reversal Journals
+#### Category 1: School-Owned Debit Card (Commercial Checking Account)
+- **Source of Funds:** Commercial checking account owned by the school legal entity (`1010 School Operating Bank Account`).
 
-#### Debit Card: Original vs Reversal vs Chargeback
 ```
 1. ORIGINAL T+0 DEBIT CARD CHARGE (₦400 Outstanding):
    School Tenant Books:
@@ -308,7 +303,7 @@ SchoolOS Platform Corporate General Ledger (DESIGN ONLY — NOT IMPLEMENTED):
    School Tenant Books:
      Dr 1010 School Operating Bank Account             ₦400.00
        Cr 2060 SchoolOS Platform Fee Payable             ₦400.00
-     (Bank credits school account; platform fee payable re-opens)
+     (Bank credits school operating account; platform fee payable re-opens)
    SchoolOS Corporate Books (Design Only):
      Dr 1200-P School Accounts Receivable              ₦400.00
      Dr 5050-P Chargeback & Gateway Dispute Expense       ₦50.00
@@ -316,9 +311,13 @@ SchoolOS Platform Corporate General Ledger (DESIGN ONLY — NOT IMPLEMENTED):
      (Processor claws back gross charge + dispute fee from SchoolOS bank)
 ```
 
-#### Credit Card: Original vs Reversal vs Chargeback
+---
+
+#### Category 2: School-Owned Corporate Credit Card (Commercial Credit Facility)
+- **Source of Funds:** Revolving corporate credit line issued to the school entity (`2015 Corporate Credit Card Liability`). School operating cash is NOT drawn at T+0.
+
 ```
-1. ORIGINAL T+0 CREDIT CARD CHARGE (₦400 Outstanding):
+1. ORIGINAL T+0 CORPORATE CREDIT CARD CHARGE (₦400 Outstanding):
    School Tenant Books:
      Dr 2060 SchoolOS Platform Fee Payable             ₦400.00
        Cr 2015 Corporate Credit Card Liability           ₦400.00
@@ -326,11 +325,89 @@ SchoolOS Platform Corporate General Ledger (DESIGN ONLY — NOT IMPLEMENTED):
      Dr 1015-P Gateway & Card Clearing Account         ₦400.00
        Cr 1200-P School Accounts Receivable              ₦400.00
 
-2. EXACT POST-SETTLEMENT CHARGEBACK:
+2. EXACT PRE-SETTLEMENT CLERICAL REVERSAL:
    School Tenant Books:
      Dr 2015 Corporate Credit Card Liability           ₦400.00
        Cr 2060 SchoolOS Platform Fee Payable             ₦400.00
-     (Card issuer reverses card charge; platform fee payable re-opens)
+   SchoolOS Corporate Books (Design Only):
+     Dr 1200-P School Accounts Receivable              ₦400.00
+       Cr 1015-P Gateway & Card Clearing Account         ₦400.00
+
+3. EXACT POST-SETTLEMENT CHARGEBACK:
+   School Tenant Books:
+     Dr 2015 Corporate Credit Card Liability           ₦400.00
+       Cr 2060 SchoolOS Platform Fee Payable             ₦400.00
+     (Card issuer reverses charge on statement; platform fee payable re-opens)
+   SchoolOS Corporate Books (Design Only):
+     Dr 1200-P School Accounts Receivable              ₦400.00
+     Dr 5050-P Chargeback & Gateway Dispute Expense       ₦50.00
+       Cr 1010-P Platform Corporate Bank Account         ₦450.00
+```
+
+---
+
+#### Category 3: Proprietor / Director Personal Debit Card (Owner Advance on Behalf of School)
+- **Source of Funds:** Personal checking account of the Proprietor or Director. **The school's bank cash did NOT move.**
+- **Accounting Characterization:** Payment by the owner on behalf of the school constitutes an **Owner Advance / Reimbursement Obligation** (`2110 Due to Director / Owner Advance Payable`) or an equity contribution, per school governance records.
+
+```
+1. ORIGINAL T+0 PROPRIETOR PERSONAL DEBIT CARD CHARGE (₦400 Outstanding):
+   School Tenant Books:
+     Dr 2060 SchoolOS Platform Fee Payable             ₦400.00
+       Cr 2110 Due to Director / Owner Advance Payable   ₦400.00
+     (Vendor debt to SchoolOS cleared; school recognizes debt to reimburse owner)
+   SchoolOS Corporate Books (Design Only):
+     Dr 1015-P Gateway & Card Clearing Account         ₦400.00
+       Cr 1200-P School Accounts Receivable              ₦400.00
+
+2. SUBSEQUENT REIMBURSEMENT OF PROPRIETOR BY SCHOOL (Separate Treasury Event):
+   School Tenant Books:
+     Dr 2110 Due to Director / Owner Advance Payable   ₦400.00
+       Cr 1010 School Operating Bank Account             ₦400.00
+
+3. EXACT PRE-SETTLEMENT CLERICAL REVERSAL:
+   School Tenant Books:
+     Dr 2110 Due to Director / Owner Advance Payable   ₦400.00
+       Cr 2060 SchoolOS Platform Fee Payable             ₦400.00
+     (Reimbursement obligation extinguished; software payable reopens.
+      School operating bank cash is completely untouched!)
+   SchoolOS Corporate Books (Design Only):
+     Dr 1200-P School Accounts Receivable              ₦400.00
+       Cr 1015-P Gateway & Card Clearing Account         ₦400.00
+
+4. EXACT POST-SETTLEMENT CHARGEBACK:
+   School Tenant Books:
+     Dr 2110 Due to Director / Owner Advance Payable   ₦400.00
+       Cr 2060 SchoolOS Platform Fee Payable             ₦400.00
+     (Note: Personal card issuer credits the PROPRIETOR'S personal bank account.
+      The school does not receive cash; the school's reimbursement debt to the
+      proprietor is extinguished, and platform fee payable to SchoolOS re-opens.)
+   SchoolOS Corporate Books (Design Only):
+     Dr 1200-P School Accounts Receivable              ₦400.00
+     Dr 5050-P Chargeback & Gateway Dispute Expense       ₦50.00
+       Cr 1010-P Platform Corporate Bank Account         ₦450.00
+```
+
+---
+
+#### Category 4: Proprietor / Director Personal Credit Card
+- **Source of Funds:** Personal revolving credit facility of the Proprietor or Director. It is NOT the school's corporate liability.
+
+```
+1. ORIGINAL T+0 PROPRIETOR PERSONAL CREDIT CARD CHARGE (₦400 Outstanding):
+   School Tenant Books:
+     Dr 2060 SchoolOS Platform Fee Payable             ₦400.00
+       Cr 2110 Due to Director / Owner Advance Payable   ₦400.00
+   SchoolOS Corporate Books (Design Only):
+     Dr 1015-P Gateway & Card Clearing Account         ₦400.00
+       Cr 1200-P School Accounts Receivable              ₦400.00
+
+2. EXACT POST-SETTLEMENT CHARGEBACK:
+   School Tenant Books:
+     Dr 2110 Due to Director / Owner Advance Payable   ₦400.00
+       Cr 2060 SchoolOS Platform Fee Payable             ₦400.00
+     (Personal credit card issuer reverses charge on proprietor's personal statement.
+      School reimbursement liability extinguished; SchoolOS platform payable reopens.)
    SchoolOS Corporate Books (Design Only):
      Dr 1200-P School Accounts Receivable              ₦400.00
      Dr 5050-P Chargeback & Gateway Dispute Expense       ₦50.00
@@ -360,8 +437,8 @@ SchoolOS Platform Corporate General Ledger (DESIGN ONLY — NOT IMPLEMENTED):
 
 ## 7. Outstanding Prerequisites Before Any Saved-Card Implementation
 
-Before any implementation code or schema migrations can be authorized:
-1. **Monnify Written Endpoint Clarification:** Obtain written confirmation from Monnify Integration Support (`integration-support@monnify.com`) confirming whether `POST /api/v1/merchant/cards/charge` (two-stage) or `POST /api/v1/merchant/cards/charge-card-token` (flat) is the active production rail for tokenized card debits.
+Before any implementation code or database migrations can be authorized:
+1. **Monnify Written Endpoint Clarification:** Obtain written confirmation from Monnify Support (`integration-support@monnify.com`) on whether `POST /api/v1/merchant/cards/charge` (two-stage) or `POST /api/v1/merchant/cards/charge-card-token` (flat) is the active production rail.
 2. **Monnify Recurring Billing Merchant Activation:** Formal compliance verification and approval from Monnify Risk Operations.
 3. **Paystack Payment Session Timeout Audit:** Execute `GET /integration/payment_session_timeout` on the production Paystack integration key to verify the exact active timeout window.
 4. **Owner Policy Determinations:** Formal Project Owner decision on the 6 unresolved policy choices (Grace Period Duration, Suspension Scope, Processing Fee Absorption, Student Withdrawal Credit Policy, Retry Cadence, Card Brand Enforcement).
@@ -372,6 +449,6 @@ Before any implementation code or schema migrations can be authorized:
 ## 8. Verification Sign-Off & Explicit Stop Condition
 
 - **Git Commit:** Synchronized to current Git commit.
-- **Parent Commit:** `3c93d703f5c6697dfa7db3176bc19e2fd0bda6aa` (`3c93d70`)
+- **Parent Commit:** `f91eed89e24b1b8578d09571f08ef34b99179666` (`f91eed8`)
 - **Working Tree:** Pristine (untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved).
 - **Execution State:** **STRICTLY STOPPED.** No saved-card fallback implementation has been started, corporate GL has not been created, Finance Phase 2F has not been started, Portal Stage 3 is not commenced, and the agent awaits explicit Project Owner review and authorization.

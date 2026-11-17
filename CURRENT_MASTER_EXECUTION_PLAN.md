@@ -7213,20 +7213,22 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
    - *Exception-Only Over-Recovery:* Over-recovery suspense is strictly an exception handler for late payments on expired sessions, routing dual settlements to `GL 2065-PLATFORM School Over-Recovery & Credit Liability` and `GL 1310 Platform Credit Asset`.
 7. **Complete Saved-Card Provider Verification & Discrepancies:**
    - *Paystack:* Verified `POST https://api.paystack.co/transaction/charge_authorization`. Amount in integer kobo subunits. Requires original customer email matching token creation. Tokenization requires an initial 3DS transaction (recommended ₦50 validation charge with instant refund or statement credit; free zero-charge tokenization rejected). 3DS step-up challenges trigger `AUTH_REQUIRED` and interactive portal payment links.
-   - *Paystack Idempotency Correction:* Claims of an `idempotency-key` HTTP header with 24-hour cache guarantee are retracted; Paystack's documented idempotency mechanism for `charge_authorization` is the body `reference` parameter and verification queries (`GET /transaction/verify/:ref`).
+   - *Paystack Idempotency Classification:* Retracted claims of an HTTP `idempotency-key` header with 24h cache guarantee. Classified across 3 dimensions:
+     - Provider Capability: Unique transaction `reference` and duplicate-reference protections.
+     - Application Safeguard: Persist reference before dispatch; after ambiguous timeout, query `GET /transaction/verify/:ref` and never blindly resubmit.
+     - Residual Risk: No exactly-once guarantee claimed unless Paystack confirms endpoint semantics in writing; 404 polling requires 2-hour backoff.
    - *Monnify Discrepancy (Provider Confirmation Required):* Documented newer two-stage endpoint `POST /api/v1/merchant/cards/charge` (nested `card.cardToken`) vs legacy flat endpoint `POST /api/v1/merchant/cards/charge-card-token`. Amount in Naira decimal format. Merchant recurring billing enablement and PCI-DSS compliance verification required from Monnify operations; active production rail classified as **PROVIDER CONFIRMATION REQUIRED**.
    - *6-Tier Evidence Classification:* Formally distinguishes documented features from merchant-enabled, implemented, automated test verified, sandbox verified, and live production verified tiers. Test results in `finance-phase2e2-final-validation.test.js` prove split calculations and subledger logic under mocked conditions, NOT saved-card implementation.
 8. **Cardholder Consent & Mandate Governance:**
    - Legal ownership specified (Corporate card or Proprietor/Director personal card with institutional authorization).
    - Explicit mandate agreement capturing school identity, cardholder role, purpose, billing cap formula, termly frequency, authorization timestamp/IP, and revocation terms.
    - AES-256-GCM encryption at rest; PCI-DSS SAQ-A compliance (zero raw PAN, CVV, PIN storage).
-9. **Balanced Double-Entry Accounting Lifecycle & Corporate Ledger Reality:**
-   - Comprehensive 13-event matrix balanced across School Tenant and SchoolOS Corporate Ledgers.
-   - Distinguishes T+0 authorization clearing from T+1 bank cash payout.
-   - Corrected credit card accounting: credit card payments credit `2015 Corporate Credit Card Liability`, not operating bank accounts.
-   - Corrected chargeback accounting:
-     - Debit Card: `Dr 1010 School Bank ₦400 / Cr 2060 Platform Fee Payable ₦400` (bank credits school; payable reopens).
-     - Credit Card: `Dr 2015 Credit Card Liab ₦400 / Cr 2060 Platform Fee Payable ₦400` (issuer reverses liability; payable reopens).
+9. **Balanced Double-Entry Accounting Lifecycle & Cardholder Funding Sources:**
+   - Comprehensive matrix balanced across School Tenant and SchoolOS Corporate Ledgers for 4 cardholder funding sources:
+     - School-Owned Debit Card: `Dr 2060 / Cr 1010 School Bank` (chargeback: `Dr 1010 / Cr 2060`).
+     - School-Owned Credit Card: `Dr 2060 / Cr 2015 Corporate Credit Card Liab` (chargeback: `Dr 2015 / Cr 2060`).
+     - Proprietor Personal Debit Card: `Dr 2060 / Cr 2110 Due to Director Payable` (school cash unmoved; chargeback refunds owner personal bank; school executes `Dr 2110 / Cr 2060`).
+     - Proprietor Personal Credit Card: `Dr 2060 / Cr 2110 Due to Director Payable` (revolving personal debt; chargeback: `Dr 2110 / Cr 2060`).
      - SchoolOS Corporate (Design Only): `Dr 1200-P School AR ₦400`, `Dr 5050-P Dispute Exp ₦50` / `Cr 1010-P Corp Bank ₦450`.
    - Side-by-side original vs exact reversal journals documented for clerical reversals and chargebacks.
    - *Corporate Ledger Reality:* Codebase trace confirms SchoolOS corporate accounts (`1010-P`, `1015-P`, `1200-P`, `2030-P`, `2065-P`) exist only as response metadata in `recordPlatformFeeRemittance`; database corporate ledger tables remain **DESIGN ONLY — NOT IMPLEMENTED**.

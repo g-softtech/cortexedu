@@ -7191,31 +7191,37 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
 2. **SchoolOS Remittance Accounting Resolution (IFRS 15):** Resolved account discrepancy in `recordPlatformFeeRemittance`. The API returns `2030-PLATFORM Deferred Software Platform Revenue` reflecting unearned revenue on the corporate balance sheet for term licensing, while cash receipt clears `1200-PLATFORM School AR`. Under IFRS 15, revenue is earned ratably over the variable academic term (typically 70–110 days based on calendar dates: $₦1,000 \div \text{TermDays}$ per day) into `4010-PLATFORM Software License Revenue`.
 3. **Gateway Settlement Lifecycle Gaps Identified:** Evaluated 17 distinct operational events. Identified that while payment confirmation (`charge.success`) and manual batch reconciliation (`reconcileSettlementBatch`) are fully implemented and tested, gateway dispute/chargeback webhooks (`charge.dispute.*`), automated provider settlement webhooks (`settlement.create`), outbound gateway refunds, and saved-card charging functions are Category E / Design Only.
 4. **Provider Split Boundaries & Immutability Axiom:** Confirmed provider checkout split instructions are completely immutable once initialized: webhooks cannot reallocate funds after customer payment.
-5. **Unified Concurrency Architecture & Row-Level Locking:**
+5. **Unified Concurrency Architecture & Explicit State Machine:**
    - *Atomic DB Mutex:* Both gateway checkout initialization and saved-card fallback charge acquire an identical row-level lock (`SELECT ... FOR UPDATE` on `fin_platform_fee_assessments`).
    - *Post-Lock Calculation:* The recoverable fee is calculated strictly after acquiring the row lock, guaranteeing checkout initialization never uses a stale amount.
-   - *Pre-Allocation Persistence:* The chosen collection allocation is committed locally (`status: RESERVED`) before dispatching any external provider request.
-   - *No Blind Lease Expiry:* An uncertain card or checkout operation (`UNKNOWN` or `RECONCILIATION_REQUIRED`) is NEVER released merely because a 15-minute timer expired; it remains locked until an active status query verifies terminal state with the provider.
-   - *State Machine:* Formal states: `RESERVED`, `PENDING`, `UNKNOWN`, `RECONCILIATION_REQUIRED`, `SUCCEEDED`, `FAILED`, `SETTLED`, `REVERSED`, `EXPIRED`.
+   - *Pre-Allocation Persistence:* The chosen collection allocation is committed locally (`status: RESERVED_CREATED`) before dispatching any external provider request.
+   - *Crash Windows & Stale Session Protection:* Durable operation records with provider idempotency keys (`reference`, `idempotency-key`). Sweeper scans crash windows; uncertain transactions (`OUTCOME_UNKNOWN`) are NEVER released on timeout, but flagged for mandatory polling (`RECONCILIATION_REQUIRED`).
+   - *Explicit State Machine:* Formal 12-state model: `RESERVATION_CREATED`, `PROVIDER_DISPATCHED`, `OUTCOME_PENDING`, `OUTCOME_UNKNOWN`, `RECONCILIATION_REQUIRED`, `TRANSACTION_SUCCEEDED`, `TRANSACTION_FAILED`, `SETTLEMENT_PENDING`, `SETTLEMENT_CONFIRMED`, `REVERSED` / `REFUNDED`, `DISPUTED` / `CHARGED_BACK`, `RESERVATION_EXPIRED`.
+   - *State Machine Invariant:* Successful transactions never transition to failed states; reversals and chargebacks are tracked as subsequent financial events.
    - *Strict Block on Unresolved Outcomes:* No subsequent debit or split may allocate against an assessment with an unresolved in-flight outcome.
-6. **Deterministic Per-Child Attribution & Over-Recovery Suspense:**
-   - *Exception-Only Over-Recovery:* Over-recovery suspense is an exception handler for late payment on expired sessions, not the primary concurrency mechanism. Dual settlements route to `GL 2065-PLATFORM School Credit Liability` and `GL 1310 Platform Credit Asset`.
-   - *Deterministic Child Allocation:* Monolithic unallocated debits are prohibited. Fallback charges maintain an ordered list of students (`ORDER BY createdAt ASC, admissionNumber ASC`), creating individual child allocation records (`FinPlatformFeeAllocation`). Partial debits, refunds, and chargebacks map deterministically to individual child assessments.
+6. **Strict 1:1 Assessment-to-Charge Mapping (Aggregated Debits Formally Rejected):**
+   - *Preferred Baseline Enforced:* 1 Student Assessment $\iff$ 1 Distinct Provider Charge (₦1,000) $\iff$ 1 Unique Idempotency Reference.
+   - *Elimination of Contradictions:* Aggregated lump-sum debits and arbitrary reverse-order dispute allocations are formally rejected.
+   - *Discrete Failure Isolation:* If one card debit fails, other student charges proceed independently. Chargebacks and refunds map directly 1:1 to specific child assessments.
+   - *Exception-Only Over-Recovery:* Over-recovery suspense is strictly an exception handler for late payments on expired sessions, routing dual settlements to `GL 2065-PLATFORM School Over-Recovery & Credit Liability` and `GL 1310 Platform Credit Asset`.
 7. **Complete Saved-Card Provider Verification:**
-   - *Paystack:* Verified `POST https://api.paystack.co/transaction/charge_authorization`. Amount in integer kobo subunits. Requires original customer email matching token creation. Tokenization via ₦50 verification charge with instant refund. 3DS step-up challenges trigger `AUTH_REQUIRED` and interactive portal payment links.
-   - *Monnify:* Resolved endpoint discrepancy to canonical `POST https://api.monnify.com/api/v1/merchant/cards/charge-card-token` (requires `init-transaction` first). Amount in Naira decimal format. Merchant recurring billing enablement and PCI-DSS compliance verification required from Monnify operations.
-   - *5-Tier Evidence Classification:* Formally distinguishes documented features from merchant-enabled, implemented, sandbox-tested, and live-verified tiers.
+   - *Paystack:* Verified `POST https://api.paystack.co/transaction/charge_authorization`. Amount in integer kobo subunits. Requires original customer email matching token creation. Tokenization requires an initial 3DS transaction (recommended ₦50 validation charge with instant refund or statement credit; free zero-charge tokenization rejected). 3DS step-up challenges trigger `AUTH_REQUIRED` and interactive portal payment links.
+   - *Monnify:* Verified official published contract: `POST https://api.monnify.com/api/v1/merchant/cards/charge-card-token` using flat request payload (`cardToken`, `amount`, `customerName`, `customerEmail`, `paymentReference`, `paymentDescription`, `currencyCode`, `contractCode`, `apiKey`, `metaData`). Amount in Naira decimal format. Merchant recurring billing enablement and PCI-DSS compliance verification required from Monnify operations.
+   - *6-Tier Evidence Classification:* Formally distinguishes documented features from merchant-enabled, implemented, automated test verified, sandbox verified, and live production verified tiers. Test results in `finance-phase2e2-final-validation.test.js` prove split calculations and subledger logic under mocked conditions, NOT saved-card implementation.
 8. **Cardholder Consent & Mandate Governance:**
    - Legal ownership specified (Corporate card or Proprietor/Director personal card with institutional authorization).
    - Explicit mandate agreement capturing school identity, cardholder role, purpose, billing cap formula, termly frequency, authorization timestamp/IP, and revocation terms.
    - AES-256-GCM encryption at rest; PCI-DSS SAQ-A compliance (zero raw PAN, CVV, PIN storage).
 9. **Balanced Double-Entry Accounting Lifecycle:**
-   - 17 operational events balanced across School Tenant and SchoolOS Corporate Ledgers.
+   - Comprehensive 13-event matrix balanced across School Tenant and SchoolOS Corporate Ledgers.
    - Distinguishes T+0 authorization clearing from T+1 bank cash payout.
+   - Corrected credit card accounting: credit card payments credit `2015 Corporate Credit Card Liability`, not operating bank accounts.
    - Corrected chargeback accounting: chargebacks debit Platform Corporate Bank (`Cr 1010-P`), re-open School AR (`Dr 1200-P`), and re-open School Platform Payable (`Cr 2060`) without falsely increasing school cash.
+   - Side-by-side original vs exact reversal journals documented for clerical reversals and chargebacks.
 10. **IFRS 15 Performance Obligations & Qualifications:**
-    - Stand-ready SaaS service recognized over actual term duration.
-    - Contractual cutoff dates and refund policies separated from accounting standards.
+    - Stand-ready SaaS service provided to the school entity as a single performance obligation over the academic term.
+    - Billable student count is a variable transaction price metric, NOT distinct performance obligations to individual children.
+    - Student withdrawal does not alter the platform service delivered to the school; contractual refund/credit policies are commercial terms, not accounting mandates.
     - Contract liabilities (`2030-P`), refund liabilities (`2040-P`), and customer credit liabilities (`2065-P`) delineated.
     - Formal accountant and legal TOS review requirements documented.
 11. **Six Unresolved Policy Decisions Submitted for Owner Determination:**
@@ -7225,7 +7231,7 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
     - *Decision 4:* Student Withdrawal Credit Policy (Binary vs Daily Pro-Rata vs Strict No-Credit).
     - *Decision 5:* Provider Retry Cadence (Daily for 3 days vs Spaced intervals vs Manual trigger).
     - *Decision 6:* Card Brand Enforcement (Mastercard/Visa only vs Allow Verve with fallback link).
-12. **Final Verdict:** **SAVED-CARD FALLBACK SPECIFICATION FORMALLY SEALED & VERIFIED.** Zero calculation defects. Implementation blocked pending Owner decisions on the 6 policy choices and explicit authorization.
+12. **Final Verdict:** **SAVED-CARD FALLBACK SPECIFICATION FORMALLY RECONCILED, HONESTLY LABELED, AND SEALED.** Zero calculation defects. Implementation blocked pending Owner decisions on the 6 policy choices and explicit implementation authorization.
 
 #### Minimum Recommended Future Changes (Non-Breaking, Implementation Deferred):
 1. **Auto-Trigger Term Assessment on Billing Run:** Link `assessTermStudents` to execute automatically during the termly invoice billing run (`billing-engine.service.ts`).

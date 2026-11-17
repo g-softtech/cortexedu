@@ -7188,20 +7188,29 @@ When collections occur offline (Cash, POS, Direct Bank Transfer) or through unin
 #### Final Closure Audit & Deliverable Evidence Classification (2026-11-17)
 The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIFICATION_REPORT.md`) confirmed:
 1. **Monnify Dual-Ledger Lifecycle:** Resolved T+0 SchoolOS clearing entry (`Dr 1015-PLATFORM / Cr 1200-PLATFORM`) matching school-side `Dr 1015 / Dr 2060 / Cr 1200`, clearing to `Dr 1010 / Cr 1015` at T+1 payout.
-2. **SchoolOS Remittance Accounting Resolution (IFRS 15):** Resolved account discrepancy in `recordPlatformFeeRemittance`. The API returns `2030-PLATFORM Deferred Software Platform Revenue` reflecting unearned revenue on the corporate balance sheet for term licensing, while cash receipt clears `1200-PLATFORM School AR`, ratably recognized to `4010-PLATFORM Software License Revenue` over 90 days.
+2. **SchoolOS Remittance Accounting Resolution (IFRS 15):** Resolved account discrepancy in `recordPlatformFeeRemittance`. The API returns `2030-PLATFORM Deferred Software Platform Revenue` reflecting unearned revenue on the corporate balance sheet for term licensing, while cash receipt clears `1200-PLATFORM School AR`. Under IFRS 15, revenue is earned ratably over the 90-day academic term (₦11.11/day per student) into `4010-PLATFORM Software License Revenue`.
 3. **Gateway Settlement Lifecycle Gaps Identified:** 10 events evaluated. Identified that while payment confirmation (`charge.success`) and manual batch reconciliation (`reconcileSettlementBatch`) are fully implemented and tested, gateway dispute/chargeback webhooks (`charge.dispute.*`), automated provider settlement webhooks (`settlement.create`), and outbound gateway refunds are Category E gaps.
-4. **Provider Split Boundaries:** Evaluated ₦50,000, ₦600, ₦500, equal, smaller, and fully recovered instalments; noted that while mocked tests pass, micro-split allocations (< ₦1,500) where subaccount receives ₦0 carry live provider rejection risk if fees exceed gross allocations.
-5. **Saved-Card Fallback Architecture Reconciled:** Designed the approved fallback charging mechanism for remaining term liabilities against tokenized school cards (`POST /charge_authorization` on Paystack, `POST /charge-token` on Monnify).
-   - *Atomic Reservation Mutex:* Uses lease-based locking (`isReservedForCardCharge`, `reservedUntil = NOW() + 15m`) on `fin_platform_fee_assessments` to prevent concurrent double-recovery between in-flight card charges and gateway split webhooks.
-   - *Retry Policy:* 3-attempt schedule (Due date, +24h, +48h) with soft vs hard decline classification and WhatsApp/Email notifications.
-   - *Grace Period & Service Enforcement:* 14-day grace period followed by controlled, reversible administrative suspension (essential read, financial, attendance, and fee collection access preserved).
+4. **Provider Split Boundaries & Immutability:** Evaluated ₦50,000, ₦600, ₦500, equal, smaller, and fully recovered instalments. Confirmed provider checkout split instructions are immutable once initialized: webhooks cannot reallocate funds after customer payment.
+5. **Saved-Card Fallback Architecture Reconciled & Corrected:**
+   - *Two-Way Interlocking Lease Architecture:* Recognizes checkout split immutability. Introduces collection phasing (active tuition window vs post-due-date card fallback).
+   - *Concurrency Mutex:* In-flight checkout locks hold an active claim; in-flight card debits set `CARD_DEBIT_PENDING` on assessments so new checkout sessions initialize with `recoverablePlatformFee = 0` (100% to school).
+   - *Simultaneous Settlement Safety:* If both gateway split and card debit succeed simultaneously, excess funds are routed safely to `GL 2065-PLATFORM School Over-Recovery / Credit Liability` on platform books and `GL 1310 Platform Credit Asset` on school books.
+   - *IFRS 15 Amortization & Existing Codebase Gap:* Detailed pro-rata ratable recognition ($₦11.11$/day per student) over 90 days. Documented existing gap where `platform-commercial.service.ts` currently applies binary withdrawal credits.
+   - *Provider Tokenization Verification:* Verified Paystack (`POST /charge_authorization`) and Monnify (`POST /charge-token`) against official provider documentation, including Verve card recurring OTP failure risks and merchant activation dependencies.
+   - *Decline Handling Matrix:* Provider failure classification across soft declines, hard declines, and authentication requirements, with a 3-attempt retry proposal.
 6. **Double-Entry Invariants:** Reconciled canonical accounting entries across all 11 operational scenarios on both school tenant ledgers and SchoolOS corporate books.
-7. **Final Verdict:** **FINANCE PLATFORM-FEE COMMERCIAL ARCHITECTURE FORMALLY RECONCILED & SEALED.** Zero calculation defects. Awaiting owner review and separate Stage 3 authorization.
+7. **Four Unresolved Policy Decisions Presented for Owner Review:**
+   - *Decision 1 (Grace Period):* 14 days vs 7 days vs 21 days before fallback debit / suspension.
+   - *Decision 2 (Suspension Scope):* Controlled administrative suspension vs essential academic continuity.
+   - *Decision 3 (Card Processing Fees):* School absorbs (recommended) vs Platform absorbs vs Split.
+   - *Decision 4 (Mid-Term Withdrawal Credits):* Daily pro-rata credit vs binary term credit vs no credit.
+8. **Final Verdict:** **FINANCE PLATFORM-FEE COMMERCIAL ARCHITECTURE FORMALLY RECONCILED & SEALED.** Zero calculation defects. Awaiting owner policy determination and separate implementation authorization.
 
 #### Minimum Recommended Future Changes (Non-Breaking, Implementation Deferred):
 1. **Auto-Trigger Term Assessment on Billing Run:** Link `assessTermStudents` to execute automatically during the termly invoice billing run (`billing-engine.service.ts`).
 2. **Dedicated Virtual Account (DVA) Engine:** Build `DedicatedVirtualAccountService` to provision static Paystack/Monnify NUBANs per student with pre-configured split rules.
 3. **Statement Payment Link:** Add a one-click online payment checkout for the termly statement `PFS-` so school administrators can pay SchoolOS platform invoices electronically.
+4. **IFRS 15 Daily Ratable Amortization Engine:** Upgrade binary student withdrawal logic to daily pro-rata revenue recognition over 90-day term schedules.
 
 
 

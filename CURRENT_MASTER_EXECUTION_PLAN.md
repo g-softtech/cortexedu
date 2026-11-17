@@ -7190,18 +7190,22 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
 1. **Monnify Dual-Ledger Lifecycle:** Resolved T+0 SchoolOS clearing entry (`Dr 1015-PLATFORM / Cr 1200-PLATFORM`) matching school-side `Dr 1015 / Dr 2060 / Cr 1200`, clearing to `Dr 1010 / Cr 1015` at T+1 payout.
 2. **SchoolOS Remittance Accounting Resolution (IFRS 15):** Resolved account discrepancy in `recordPlatformFeeRemittance`. The API returns `2030-PLATFORM Deferred Software Platform Revenue` reflecting unearned revenue on the corporate balance sheet for term licensing, while cash receipt clears `1200-PLATFORM School AR`. Under IFRS 15, revenue is earned ratably over the variable academic term (typically 70–110 days based on calendar dates: $₦1,000 \div \text{TermDays}$ per day) into `4010-PLATFORM Software License Revenue`.
 3. **Gateway Settlement Lifecycle Gaps Identified:** Evaluated 17 distinct operational events. Identified that while payment confirmation (`charge.success`) and manual batch reconciliation (`reconcileSettlementBatch`) are fully implemented and tested, gateway dispute/chargeback webhooks (`charge.dispute.*`), automated provider settlement webhooks (`settlement.create`), outbound gateway refunds, and saved-card charging functions are Category E / Design Only.
-4. **Provider Split Boundaries & Immutability Axiom:** Confirmed provider checkout split instructions are completely immutable once initialized: webhooks cannot reallocate funds after customer payment.
+4. **Provider Split Boundaries & Checkout Session Cancellation Limitation:**
+   - *Split Immutability:* Provider checkout split instructions are completely immutable once initialized: webhooks cannot reallocate funds after customer payment.
+   - *Provider Session Cancellation Limitation:* Neither Paystack nor Monnify provides an API endpoint to programmatically cancel an in-flight checkout session.
+   - *Safe Fallback Policy:* Saved-card fallback is strictly barred from charging an assessment with an earlier checkout session until the provider holding window (Provider Max TTL 2 hours + 30 min buffer = 150 minutes) has fully elapsed AND provider status query (`GET /transaction/verify/:ref`) conclusively confirms the session is abandoned/failed. Local timeouts are never treated as proof of external session termination.
 5. **Unified Concurrency Architecture & Explicit State Machine:**
    - *Atomic DB Mutex:* Both gateway checkout initialization and saved-card fallback charge acquire an identical row-level lock (`SELECT ... FOR UPDATE` on `fin_platform_fee_assessments`).
    - *Post-Lock Calculation:* The recoverable fee is calculated strictly after acquiring the row lock, guaranteeing checkout initialization never uses a stale amount.
-   - *Pre-Allocation Persistence:* The chosen collection allocation is committed locally (`status: RESERVED_CREATED`) before dispatching any external provider request.
-   - *Crash Windows & Stale Session Protection:* Durable operation records with provider idempotency keys (`reference`, `idempotency-key`). Sweeper scans crash windows; uncertain transactions (`OUTCOME_UNKNOWN`) are NEVER released on timeout, but flagged for mandatory polling (`RECONCILIATION_REQUIRED`).
+   - *Pre-Allocation Persistence:* The chosen collection allocation is committed locally (`status: RESERVATION_CREATED`) before dispatching any external provider request.
+   - *Crash Windows & Idempotency:* Durable operation records with provider idempotency keys (`reference`, `idempotency-key`). Single 404 responses from provider verification queries are NEVER treated as terminal failure due to potential gateway replication lag; exponential backoff sweeps across 2 hours required before recording terminal failure. Uncertain transactions (`OUTCOME_UNKNOWN`) are NEVER released on timeout, but flagged for mandatory polling (`RECONCILIATION_REQUIRED`).
    - *Explicit State Machine:* Formal 12-state model: `RESERVATION_CREATED`, `PROVIDER_DISPATCHED`, `OUTCOME_PENDING`, `OUTCOME_UNKNOWN`, `RECONCILIATION_REQUIRED`, `TRANSACTION_SUCCEEDED`, `TRANSACTION_FAILED`, `SETTLEMENT_PENDING`, `SETTLEMENT_CONFIRMED`, `REVERSED` / `REFUNDED`, `DISPUTED` / `CHARGED_BACK`, `RESERVATION_EXPIRED`.
    - *State Machine Invariant:* Successful transactions never transition to failed states; reversals and chargebacks are tracked as subsequent financial events.
    - *Strict Block on Unresolved Outcomes:* No subsequent debit or split may allocate against an assessment with an unresolved in-flight outcome.
-6. **Strict 1:1 Assessment-to-Charge Mapping (Aggregated Debits Formally Rejected):**
-   - *Preferred Baseline Enforced:* 1 Student Assessment $\iff$ 1 Distinct Provider Charge (₦1,000) $\iff$ 1 Unique Idempotency Reference.
-   - *Elimination of Contradictions:* Aggregated lump-sum debits and arbitrary reverse-order dispute allocations are formally rejected.
+6. **Strict 1:1:1 Dynamic Partial Recovery Invariant (Aggregated Debits Rejected):**
+   - *Dynamic 1:1:1 Invariant:* 1 Student Assessment $\iff$ 1 Distinct Provider Charge (`amount = assessment.outstandingAmount`) $\iff$ 1 Unique Idempotency Reference.
+   - *Partial Recovery Handling:* Outstanding ₦1,000 $\rightarrow$ charge ₦1,000. Prior gateway recovery of ₦600 $\rightarrow$ charge ₦400. Outstanding ₦0 $\rightarrow$ zero charge (skipped). Unresolved transaction $\rightarrow$ blocked.
+   - *Elimination of Contradictions:* Aggregated lump-sum debits, hypothetical partial authorizations, and arbitrary reverse-order dispute allocations are formally rejected.
    - *Discrete Failure Isolation:* If one card debit fails, other student charges proceed independently. Chargebacks and refunds map directly 1:1 to specific child assessments.
    - *Exception-Only Over-Recovery:* Over-recovery suspense is strictly an exception handler for late payments on expired sessions, routing dual settlements to `GL 2065-PLATFORM School Over-Recovery & Credit Liability` and `GL 1310 Platform Credit Asset`.
 7. **Complete Saved-Card Provider Verification:**
@@ -7212,12 +7216,16 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
    - Legal ownership specified (Corporate card or Proprietor/Director personal card with institutional authorization).
    - Explicit mandate agreement capturing school identity, cardholder role, purpose, billing cap formula, termly frequency, authorization timestamp/IP, and revocation terms.
    - AES-256-GCM encryption at rest; PCI-DSS SAQ-A compliance (zero raw PAN, CVV, PIN storage).
-9. **Balanced Double-Entry Accounting Lifecycle:**
+9. **Balanced Double-Entry Accounting Lifecycle & Corporate Ledger Reality:**
    - Comprehensive 13-event matrix balanced across School Tenant and SchoolOS Corporate Ledgers.
    - Distinguishes T+0 authorization clearing from T+1 bank cash payout.
    - Corrected credit card accounting: credit card payments credit `2015 Corporate Credit Card Liability`, not operating bank accounts.
-   - Corrected chargeback accounting: chargebacks debit Platform Corporate Bank (`Cr 1010-P`), re-open School AR (`Dr 1200-P`), and re-open School Platform Payable (`Cr 2060`) without falsely increasing school cash.
+   - Corrected chargeback accounting:
+     - Debit Card: `Dr 1010 School Bank ₦1,000 / Cr 2060 Platform Fee Payable ₦1,000` (bank credits school; payable reopens).
+     - Credit Card: `Dr 2015 Credit Card Liab ₦1,000 / Cr 2060 Platform Fee Payable ₦1,000` (issuer reverses liability; payable reopens).
+     - SchoolOS Corporate: `Dr 1200-P School AR ₦1,000`, `Dr 5050-P Dispute Exp ₦50` / `Cr 1010-P Corp Bank ₦1,050`.
    - Side-by-side original vs exact reversal journals documented for clerical reversals and chargebacks.
+   - *Corporate Ledger Reality:* Codebase trace confirms SchoolOS corporate accounts (`1010-P`, `1015-P`, `1200-P`, `2030-P`, `2065-P`) exist only as response metadata in `recordPlatformFeeRemittance`; database corporate ledger tables remain **DESIGN ONLY — NOT IMPLEMENTED**.
 10. **IFRS 15 Performance Obligations & Qualifications:**
     - Stand-ready SaaS service provided to the school entity as a single performance obligation over the academic term.
     - Billable student count is a variable transaction price metric, NOT distinct performance obligations to individual children.

@@ -7190,15 +7190,18 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
 1. **Monnify Dual-Ledger Lifecycle:** Resolved T+0 SchoolOS clearing entry (`Dr 1015-PLATFORM / Cr 1200-PLATFORM`) matching school-side `Dr 1015 / Dr 2060 / Cr 1200`, clearing to `Dr 1010 / Cr 1015` at T+1 payout.
 2. **SchoolOS Remittance Accounting Resolution (IFRS 15):** Resolved account discrepancy in `recordPlatformFeeRemittance`. The API returns `2030-PLATFORM Deferred Software Platform Revenue` reflecting unearned revenue on the corporate balance sheet for term licensing, while cash receipt clears `1200-PLATFORM School AR`. Under IFRS 15, revenue is earned ratably over the variable academic term (typically 70–110 days based on calendar dates: $₦1,000 \div \text{TermDays}$ per day) into `4010-PLATFORM Software License Revenue`.
 3. **Gateway Settlement Lifecycle Gaps Identified:** Evaluated 17 distinct operational events. Identified that while payment confirmation (`charge.success`) and manual batch reconciliation (`reconcileSettlementBatch`) are fully implemented and tested, gateway dispute/chargeback webhooks (`charge.dispute.*`), automated provider settlement webhooks (`settlement.create`), outbound gateway refunds, and saved-card charging functions are Category E / Design Only.
-4. **Provider Split Boundaries & Checkout Session Cancellation Limitation:**
+4. **Provider Split Boundaries & Provider-Specific Holding-Window Rules:**
    - *Split Immutability:* Provider checkout split instructions are completely immutable once initialized: webhooks cannot reallocate funds after customer payment.
-   - *Provider Session Cancellation Limitation:* Neither Paystack nor Monnify provides an API endpoint to programmatically cancel an in-flight checkout session.
-   - *Safe Fallback Policy:* Saved-card fallback is strictly barred from charging an assessment with an earlier checkout session until the provider holding window (Provider Max TTL 2 hours + 30 min buffer = 150 minutes) has fully elapsed AND provider status query (`GET /transaction/verify/:ref`) conclusively confirms the session is abandoned/failed. Local timeouts are never treated as proof of external session termination.
+   - *No Cancellation API:* Neither Paystack nor Monnify provides an API endpoint to programmatically cancel an in-flight checkout session.
+   - *Provider-Specific Holding Window:* Universal 150-minute assumption replaced:
+     - Paystack: Dynamically fetched via `GET /integration/payment_session_timeout`. If set (e.g. 1800s), holding window = configured seconds + 1800s buffer. If `0` (disabled/unset), session carries NO automatic expiry and remains locked indefinitely until provider status query (`GET /transaction/verify/:ref`) explicitly returns terminal status (`abandoned` or `failed`).
+     - Monnify: Documented Hosted Checkout URL validity = 40 minutes (2400s) + 20 min buffer = 60 minutes. Applies strictly to dynamic Hosted Checkout sessions.
+     - Local timeouts, single 404s, or assumed TTLs never independently prove an old checkout cannot collect money; ambiguous sessions defer fallback charging.
 5. **Unified Concurrency Architecture & Explicit State Machine:**
    - *Atomic DB Mutex:* Both gateway checkout initialization and saved-card fallback charge acquire an identical row-level lock (`SELECT ... FOR UPDATE` on `fin_platform_fee_assessments`).
    - *Post-Lock Calculation:* The recoverable fee is calculated strictly after acquiring the row lock, guaranteeing checkout initialization never uses a stale amount.
    - *Pre-Allocation Persistence:* The chosen collection allocation is committed locally (`status: RESERVATION_CREATED`) before dispatching any external provider request.
-   - *Crash Windows & Idempotency:* Durable operation records with provider idempotency keys (`reference`, `idempotency-key`). Single 404 responses from provider verification queries are NEVER treated as terminal failure due to potential gateway replication lag; exponential backoff sweeps across 2 hours required before recording terminal failure. Uncertain transactions (`OUTCOME_UNKNOWN`) are NEVER released on timeout, but flagged for mandatory polling (`RECONCILIATION_REQUIRED`).
+   - *Crash Recovery & Idempotency Realities:* Durable operation records with client-generated unique `reference`. Single 404 responses from provider verification queries are NEVER treated as terminal failure due to gateway replication lag; exponential backoff sweeps across 2 hours required before recording terminal failure. Uncertain transactions (`OUTCOME_UNKNOWN`) are NEVER released on timeout, but flagged for mandatory polling (`RECONCILIATION_REQUIRED`).
    - *Explicit State Machine:* Formal 12-state model: `RESERVATION_CREATED`, `PROVIDER_DISPATCHED`, `OUTCOME_PENDING`, `OUTCOME_UNKNOWN`, `RECONCILIATION_REQUIRED`, `TRANSACTION_SUCCEEDED`, `TRANSACTION_FAILED`, `SETTLEMENT_PENDING`, `SETTLEMENT_CONFIRMED`, `REVERSED` / `REFUNDED`, `DISPUTED` / `CHARGED_BACK`, `RESERVATION_EXPIRED`.
    - *State Machine Invariant:* Successful transactions never transition to failed states; reversals and chargebacks are tracked as subsequent financial events.
    - *Strict Block on Unresolved Outcomes:* No subsequent debit or split may allocate against an assessment with an unresolved in-flight outcome.
@@ -7208,9 +7211,10 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
    - *Elimination of Contradictions:* Aggregated lump-sum debits, hypothetical partial authorizations, and arbitrary reverse-order dispute allocations are formally rejected.
    - *Discrete Failure Isolation:* If one card debit fails, other student charges proceed independently. Chargebacks and refunds map directly 1:1 to specific child assessments.
    - *Exception-Only Over-Recovery:* Over-recovery suspense is strictly an exception handler for late payments on expired sessions, routing dual settlements to `GL 2065-PLATFORM School Over-Recovery & Credit Liability` and `GL 1310 Platform Credit Asset`.
-7. **Complete Saved-Card Provider Verification:**
+7. **Complete Saved-Card Provider Verification & Discrepancies:**
    - *Paystack:* Verified `POST https://api.paystack.co/transaction/charge_authorization`. Amount in integer kobo subunits. Requires original customer email matching token creation. Tokenization requires an initial 3DS transaction (recommended ₦50 validation charge with instant refund or statement credit; free zero-charge tokenization rejected). 3DS step-up challenges trigger `AUTH_REQUIRED` and interactive portal payment links.
-   - *Monnify:* Verified official published contract: `POST https://api.monnify.com/api/v1/merchant/cards/charge-card-token` using flat request payload (`cardToken`, `amount`, `customerName`, `customerEmail`, `paymentReference`, `paymentDescription`, `currencyCode`, `contractCode`, `apiKey`, `metaData`). Amount in Naira decimal format. Merchant recurring billing enablement and PCI-DSS compliance verification required from Monnify operations.
+   - *Paystack Idempotency Correction:* Claims of an `idempotency-key` HTTP header with 24-hour cache guarantee are retracted; Paystack's documented idempotency mechanism for `charge_authorization` is the body `reference` parameter and verification queries (`GET /transaction/verify/:ref`).
+   - *Monnify Discrepancy (Provider Confirmation Required):* Documented newer two-stage endpoint `POST /api/v1/merchant/cards/charge` (nested `card.cardToken`) vs legacy flat endpoint `POST /api/v1/merchant/cards/charge-card-token`. Amount in Naira decimal format. Merchant recurring billing enablement and PCI-DSS compliance verification required from Monnify operations; active production rail classified as **PROVIDER CONFIRMATION REQUIRED**.
    - *6-Tier Evidence Classification:* Formally distinguishes documented features from merchant-enabled, implemented, automated test verified, sandbox verified, and live production verified tiers. Test results in `finance-phase2e2-final-validation.test.js` prove split calculations and subledger logic under mocked conditions, NOT saved-card implementation.
 8. **Cardholder Consent & Mandate Governance:**
    - Legal ownership specified (Corporate card or Proprietor/Director personal card with institutional authorization).
@@ -7221,11 +7225,12 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
    - Distinguishes T+0 authorization clearing from T+1 bank cash payout.
    - Corrected credit card accounting: credit card payments credit `2015 Corporate Credit Card Liability`, not operating bank accounts.
    - Corrected chargeback accounting:
-     - Debit Card: `Dr 1010 School Bank ₦1,000 / Cr 2060 Platform Fee Payable ₦1,000` (bank credits school; payable reopens).
-     - Credit Card: `Dr 2015 Credit Card Liab ₦1,000 / Cr 2060 Platform Fee Payable ₦1,000` (issuer reverses liability; payable reopens).
-     - SchoolOS Corporate: `Dr 1200-P School AR ₦1,000`, `Dr 5050-P Dispute Exp ₦50` / `Cr 1010-P Corp Bank ₦1,050`.
+     - Debit Card: `Dr 1010 School Bank ₦400 / Cr 2060 Platform Fee Payable ₦400` (bank credits school; payable reopens).
+     - Credit Card: `Dr 2015 Credit Card Liab ₦400 / Cr 2060 Platform Fee Payable ₦400` (issuer reverses liability; payable reopens).
+     - SchoolOS Corporate (Design Only): `Dr 1200-P School AR ₦400`, `Dr 5050-P Dispute Exp ₦50` / `Cr 1010-P Corp Bank ₦450`.
    - Side-by-side original vs exact reversal journals documented for clerical reversals and chargebacks.
    - *Corporate Ledger Reality:* Codebase trace confirms SchoolOS corporate accounts (`1010-P`, `1015-P`, `1200-P`, `2030-P`, `2065-P`) exist only as response metadata in `recordPlatformFeeRemittance`; database corporate ledger tables remain **DESIGN ONLY — NOT IMPLEMENTED**.
+   - Accounting design entries pending reconciliation against actual provider settlement statements and statutory audit.
 10. **IFRS 15 Performance Obligations & Qualifications:**
     - Stand-ready SaaS service provided to the school entity as a single performance obligation over the academic term.
     - Billable student count is a variable transaction price metric, NOT distinct performance obligations to individual children.

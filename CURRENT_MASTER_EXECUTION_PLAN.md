@@ -7319,7 +7319,79 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
        - Group 10: RBAC lockout rejecting non-financial users (403 Forbidden).
        - Group 11: Strict zero-charge execution boundary (zero live transactions, charges, or GL postings).
 - **Compilation & Build Status:** `@schoolos/database` (exit code 0), `@schoolos/api` (exit code 0).
-- **Explicit Stop Condition:** Phase 2E.6A complete. Phase 2E.6B/Phase 2E.7 (Multi-Allocation Subledger & Fallback Engine) remains strictly blocked pending Project Owner review and explicit implementation authorization.
+- **Status:** Phase 2E.6A complete and verified. Followed by Phase 2E.6B implementation and verification below.
+
+---
+
+### 12. Finance Phase 2E.6B: Payment Method Registration, Consent and Management Experience (Implemented & Verified)
+- **Authorization Date:** 17 November 2026
+- **Implementation Status:** **FULLY IMPLEMENTED & AUTOMATED TEST VERIFIED (20/20 ACCEPTANCE TESTS PASS, 100%; 5 CDP BROWSER ARTIFACTS CAPTURED)**
+- **Scope Boundary:** Front-end and backend registration, explicit cardholder consent capture, separate school institutional authorization, provider tokenization setup with replay protection, sensitive token redaction, and lifecycle management. Live charges, ₦50 verification charges, recurring debits, fee gross-up, and Model C aggregation remain strictly UNAPPROVED and NOT IMPLEMENTED.
+- **Critical Security Correction Implemented:**
+  - In Phase 2E.6A, `SCHOOL_OWNED` methods were previously initialized to `isChargeEligible = true`.
+  - In Phase 2E.6B, this was corrected. Under no circumstances does any payment method (`SCHOOL_OWNED`, `PROPRIETOR_PERSONAL`, `DIRECTOR_PERSONAL`) become charge-eligible merely because a token was registered.
+  - Implemented the rigorous 7-condition eligibility engine (`evaluateEligibility`):
+    1. Valid provider-issued reusable token/authorization.
+    2. Explicit, recorded cardholder consent (`cardholderConsentedAt !== null` with mandate snapshot).
+    3. Explicit school authorization (Board resolution reference, notes, document ref) for SchoolOS platform fee liability.
+    4. Valid, approved mandate version (`2026.1`).
+    5. Successful server-side verification of all required evidence (`verificationStatus === VERIFIED`).
+    6. Active, non-revoked, non-expired payment method.
+    7. No unresolved security, verification, or authorization restriction.
+  - Computes dynamic user-facing display status: `PENDING_REGISTRATION`, `PENDING_CONSENT`, `PENDING_AUTHORIZATION`, `PENDING_VERIFICATION`, `ACTIVE_UNAUTHORIZED`, `AUTHORIZED_FOR_FUTURE_USE`, `REVOKED`, `EXPIRED`, `SUSPENDED`.
+- **Key Deliverables & Architectural Components:**
+  1. *Backend Service & Controller (`apps/api`):*
+     - `PaymentMethodRegistryService.evaluateEligibility()` & `reevaluateAndSyncEligibility()`: atomic sync and audit logging of `ELIGIBILITY_CHANGED`.
+     - `initializeTokenizationSetup()`: generates unique setup references (`SETUP-PST-...` / `SETUP-MNF-...`) with replay tracking.
+     - `verifyTokenizationSetup()`: server-side verification of provider response, replay prevention (409 Conflict on replayed references), normalization via `ProviderTokenizationAdapter`, and registration with `isChargeEligible: false`.
+     - `recordCardholderConsent()`: captures digital consent with IP, user-agent, terms snapshot, SHA-256 audit checksum.
+     - `recordSchoolAuthorization()`: records Board resolution reference, document ref, and governing body notes.
+     - `verifyProviderToken()`: validates decrypted token and transitions `verificationStatus` to `VERIFIED`.
+     - `replacePaymentMethod()` & `revokePaymentMethod()`: atomic revocation and reference linking.
+     - REST Controller `FinancePaymentMethodController` exposing `/api/v1/finance/payment-methods` endpoints.
+  2. *School-Facing Management Interface (`apps/web`):*
+     - Responsive hub at `/dashboard/finance/payment-methods`.
+     - `PaymentMethodStatusBadge.tsx`: distinct color and icon for each of the 9 states.
+     - `RegisterPaymentMethodModal.tsx`: multi-step registration modal with ownership selection, provider selection, and mandate preview.
+     - `CardholderConsentModal.tsx`: digital consent capture modal with version `2026.1` terms agreement.
+     - `SchoolAuthorizationModal.tsx`: institutional Board resolution capture modal.
+     - `ReplacePaymentMethodModal.tsx` & `RevokePaymentMethodModal.tsx`: card replacement and revocation modals.
+     - `PaymentMethodAuditModal.tsx`: timeline view of immutable audit logs.
+  3. *Automated Backend Acceptance Tests (`apps/api/test/finance-phase2e6b-payment-methods-experience.test.js`):*
+     - 20/20 tests passing (100% pass rate):
+       - Test 1: School-owned card registration (ineligible pending verification).
+       - Test 2: Proprietor personal card registration (`PENDING_CONSENT`).
+       - Test 3: Director personal card registration (`PENDING_CONSENT`).
+       - Test 4: Explicit cardholder consent capture with digital signature metadata and audit log.
+       - Test 5: Separate school institutional authorization recorded with resolution ref.
+       - Test 6: Full 7-condition eligibility engine verification (`AUTHORIZED_FOR_FUTURE_USE`).
+       - Test 7: Provider tokenization success and failure handling (non-reusable tokens rejected).
+       - Test 8: Invalid or forged callback rejection.
+       - Test 9: Callback replay protection (409 Conflict on reused setup references).
+       - Test 10: Cardholder identity and token ownership alignment.
+       - Test 11: Mandate version (`2026.1`) and terms snapshot preservation with SHA-256 checksum.
+       - Test 12: Mandate consent revocation (immediate charge eligibility removal).
+       - Test 13: Payment method revocation audit trail (`METHOD_REVOKED`, `ELIGIBILITY_CHANGED`).
+       - Test 14: Payment method replacement lifecycle (atomic revocation and linking).
+       - Test 15: Multi-tenant anti-IDOR cross-school security rejection (403/404).
+       - Test 16: Role-based access control lockout rejecting non-financial users (403 Forbidden).
+       - Test 17: Sensitive token and card data redaction.
+       - Test 18: Strict raw PAN rejection at service boundary (PCI-DSS SAQ-A compliance).
+       - Test 19: Strict zero-charge execution boundary invariant.
+       - Test 20: Existing finance & payment gateway regression integrity.
+  4. *Headless Chrome CDP Browser Acceptance Artifacts:*
+     - `TC_FIN_PHASE2E6B_01_payment_methods_overview.png`: Management overview with metrics cards, operational invariant banner, search/filter bar, card list with status badges (`PENDING_VERIFICATION`, `PENDING_CONSENT`, `AUTHORIZED_FOR_FUTURE_USE`, `REVOKED`) and action triggers.
+     - `TC_FIN_PHASE2E6B_02_register_payment_method_modal.png`: Registration modal with ownership type buttons, provider selector, cardholder inputs, and mandate terms version `2026.1` preview.
+     - `TC_FIN_PHASE2E6B_03_cardholder_consent_modal.png`: Dedicated cardholder consent modal with legal terms confirmation, digital signature inputs, and IP capture notice.
+     - `TC_FIN_PHASE2E6B_04_school_authorization_modal.png`: Institutional school authorization modal with Board resolution reference input, document ref, and governing body notes.
+     - `TC_FIN_PHASE2E6B_05_audit_trail_modal.png`: Immutable audit trail modal showing chronological audit events (`METHOD_REGISTERED`, `MANDATE_CONSENT_RECORDED`, `SCHOOL_AUTHORIZED`, `METHOD_VERIFIED`, `ELIGIBILITY_CHANGED`).
+  5. *Mandatory Guardrails & Database Invariants:*
+     - Test operations executed strictly on `schoolos_v2_test` (84 tables).
+     - Baseline development database `schoolos_v2_dev` remained strictly frozen at 21 tables.
+     - Zero live transactions, charges, debits, or ₦50 verification pre-auth charges executed.
+     - Preserved untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+- **Compilation & Build Status:** `@schoolos/api` (exit code 0), `@schoolos/web` typecheck (exit code 0).
+- **Explicit Stop Condition:** Phase 2E.6B complete. Phase 2E.7 (Multi-Allocation Subledger & Fallback Engine) remains strictly blocked pending Project Owner review and explicit implementation authorization.
 
 
 

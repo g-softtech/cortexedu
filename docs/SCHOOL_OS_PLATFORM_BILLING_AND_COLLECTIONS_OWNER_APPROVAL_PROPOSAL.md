@@ -865,12 +865,41 @@ This section provides the rigorous, production-grade implementation roadmap stru
   6. Automated test suite `apps/api/test/finance-phase2e6a-payment-methods.test.js` (19/19 tests passing).
   7. Strict zero-charge execution boundary: verified zero live transactions, debits, or charges executed.
 
-### Phase 2E.6B: Onboarding Verification Pre-Auth & School Settings UI (Design / Pending Review)
-- **Status:** **PENDING LEGAL & OWNER REVIEW — NOT IMPLEMENTED**
-- **Deliverables:**
-  1. Onboarding verification service: ₦50 pre-authorization charge with automated instant reversal / statement credit.
-  2. School Settings UI component for payment method registration, card update, and mandate viewing.
-- **Entry Gate:** Project Owner approval of mandate legal terms and ₦50 pre-auth flow.
+### Phase 2E.6B: Payment Method Registration, Consent and Management Experience
+- **Implementation Status:** <badge color="success">IMPLEMENTED & VERIFIED</badge> (Completed 17 November 2026; 20/20 acceptance tests passing; 5 visual CDP browser artifacts captured).
+- **Strategic Objective:** Deliver the complete school-facing payment-method management experience, institutional authorization, explicit cardholder consent capture, provider tokenization integration, and secure lifecycle governance.
+- **Critical Security Correction Implemented:**
+  - Eliminated legacy rule that permitted `SCHOOL_OWNED` methods to become charge-eligible immediately upon registration.
+  - Implemented strict 7-condition eligibility engine (`evaluateEligibility`): No payment method, regardless of ownership type, is charge-eligible unless all 7 conditions are simultaneously satisfied (valid provider token, explicit cardholder consent, explicit school authorization reference/notes, approved mandate version `2026.1`, server verification status `VERIFIED`, active/non-revoked status, zero security blocks).
+- **Completed Deliverables:**
+  1. *School-Facing Management Interface (`apps/web`):*
+     - Payment methods management hub (`/dashboard/finance/payment-methods`).
+     - Multi-state status badge component (`PaymentMethodStatusBadge.tsx`) rendering all 9 statuses: `PENDING_REGISTRATION`, `PENDING_CONSENT`, `PENDING_AUTHORIZATION`, `PENDING_VERIFICATION`, `ACTIVE_UNAUTHORIZED`, `AUTHORIZED_FOR_FUTURE_USE`, `REVOKED`, `EXPIRED`, `SUSPENDED`.
+     - Multi-step registration modal (`RegisterPaymentMethodModal.tsx`) with ownership selection, provider selection, and mandate preview.
+     - Cardholder consent capture modal (`CardholderConsentModal.tsx`) with digital consent verification and audit metadata.
+     - School institutional authorization modal (`SchoolAuthorizationModal.tsx`) recording Board resolution references (`BR-2026-...`), document references, and governing body notes.
+     - Card replacement modal (`ReplacePaymentMethodModal.tsx`) and revocation modal (`RevokePaymentMethodModal.tsx`).
+     - Immutable audit trail timeline modal (`PaymentMethodAuditModal.tsx`).
+  2. *Backend Service & API Endpoints (`apps/api`):*
+     - `POST /api/v1/finance/payment-methods/initialize-setup`: tokenization setup initiation with unique replay-protected setup references (`SETUP-PST-...` / `SETUP-MNF-...`).
+     - `POST /api/v1/finance/payment-methods/verify-setup`: server-side provider response verification, replay prevention (409 Conflict), and registration with `isChargeEligible: false`.
+     - `POST /api/v1/finance/payment-methods/:id/consent`: captures digital cardholder consent with IP, user-agent, terms version snapshot, and SHA-256 audit checksum.
+     - `POST /api/v1/finance/payment-methods/:id/authorize-school`: records Board resolution reference and governance notes.
+     - `POST /api/v1/finance/payment-methods/:id/verify-token`: verifies decrypted token against provider adapter and transitions status to `VERIFIED`.
+     - `GET /api/v1/finance/payment-methods/:id/audit-history`: retrieves immutable chronological audit log.
+     - `POST /api/v1/finance/payment-methods/:id/replace`: atomically revokes old card, links replacement, and synchronizes eligibility.
+     - `DELETE /api/v1/finance/payment-methods/:id`: immediate revocation and removal of charge eligibility.
+  3. *Automated Test Verification (`apps/api/test/finance-phase2e6b-payment-methods-experience.test.js`):*
+     - 20/20 acceptance tests passing (100%), including ownership separation, mandate snapshot checksums, callback replay rejection (409), anti-IDOR multi-tenant security (403/404), RBAC lockout (403), sensitive token redaction, and raw PAN input rejection.
+  4. *Headless Chrome CDP Browser Acceptance:*
+     - 5 visual acceptance artifacts captured:
+       - `TC_FIN_PHASE2E6B_01_payment_methods_overview.png`
+       - `TC_FIN_PHASE2E6B_02_register_payment_method_modal.png`
+       - `TC_FIN_PHASE2E6B_03_cardholder_consent_modal.png`
+       - `TC_FIN_PHASE2E6B_04_school_authorization_modal.png`
+       - `TC_FIN_PHASE2E6B_05_audit_trail_modal.png`
+  5. *Strict Zero-Charge Execution Boundary:*
+     - Zero live transactions, charges, debits, or ₦50 verification pre-auth charges executed.
 
 ### Phase 2E.7: Multi-Allocation Subledger & Saved-Card Fallback Engine
 - **Strategic Objective:** Upgrade assessment recovery architecture to support multi-event allocations and execute off-session fallback charges.
@@ -994,13 +1023,13 @@ Every commercial, technical, legal, and operational dependency is cataloged belo
 | **Legal Mandate Sign-Off** | **PENDING LEGAL REVIEW** | Legal counsel sign-off on electronic mandate text. |
 | **Monnify Endpoint Confirmation** | **PENDING PROVIDER CONFIRMATION** | Written confirmation from Monnify Integration Support. |
 | **Phase 2E.6A (Tokenization Foundation)** | <badge color="success">IMPLEMENTED & VERIFIED</badge> | **Satisfied on 17 November 2026 (19/19 Tests Pass).** |
-| **Phase 2E.6B (Pre-Auth Verification & UI)** | **PENDING OWNER INSTRUCTION** | Awaiting formal owner instruction to commence Phase 2E.6B. |
+| **Phase 2E.6B (Consent & Management UI)** | <badge color="success">IMPLEMENTED & VERIFIED</badge> | **Satisfied on 17 November 2026 (20/20 Tests Pass, 5 Browser Artifacts Captured).** |
 | **Phase 2E.7 Authorization** | **STRICTLY BLOCKED** | Awaiting formal owner instruction to commence Phase 2E.7. |
 | **Unified Portal Stage 3** | **STRICTLY BLOCKED** | Unauthorized. Not commenced. |
 
 ---
 
 ### Verification Sign-Off
-- **Document Status:** Phase 2E.6A (Secure Card Tokenization Foundation) fully implemented and verified; subsequent phases sealed pending owner review.
+- **Document Status:** Phase 2E.6A and Phase 2E.6B fully implemented and verified; subsequent phases sealed pending owner review.
 - **Git Branch:** `main`
-- **Execution Guard:** **Phase 2E.6A implemented as authorized.** Zero live charges, debits, recurring charges, or fee gross-up executed. Local database `schoolos_v2_dev` frozen at 21 tables. Subsequent phases strictly blocked pending explicit Project Owner authorization.
+- **Execution Guard:** **Phase 2E.6A & 2E.6B implemented as authorized.** Zero live charges, debits, recurring charges, or fee gross-up executed. Local database `schoolos_v2_dev` frozen at 21 tables. Subsequent phases strictly blocked pending explicit Project Owner authorization.

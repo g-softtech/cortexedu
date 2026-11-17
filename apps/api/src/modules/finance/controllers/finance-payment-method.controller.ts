@@ -14,9 +14,13 @@ import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { PaymentMethodRegistryService } from "../services/payment-method-registry.service.js";
 import {
   RegisterPaymentMethodDto,
+  InitializeTokenizationSetupDto,
+  VerifyTokenizationSetupDto,
+  RecordCardholderConsentDto,
+  AuthorizePaymentMethodSchoolDto,
+  VerifyProviderTokenDto,
   ReplacePaymentMethodDto,
   RevokePaymentMethodDto,
-  AuthorizePersonalCardDto,
   QueryPaymentMethodsDto,
 } from "../dto/payment-method.dto.js";
 
@@ -29,6 +33,41 @@ export class FinancePaymentMethodController {
       ipAddress: req.ip || req.connection?.remoteAddress || req.headers["x-forwarded-for"] || "127.0.0.1",
       userAgent: req.headers["user-agent"] || "unknown",
     };
+  }
+
+  @Post("initialize-setup")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async initializeSetup(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: InitializeTokenizationSetupDto
+  ) {
+    const effectiveSchoolId = schoolId || req.user.schoolId;
+    const data = await this.registryService.initializeTokenizationSetup(
+      req.user.sub,
+      effectiveSchoolId,
+      dto
+    );
+    return { success: true, data };
+  }
+
+  @Post("verify-setup")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async verifySetup(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: VerifyTokenizationSetupDto
+  ) {
+    const effectiveSchoolId = schoolId || req.user.schoolId;
+    const data = await this.registryService.verifyTokenizationSetup(
+      req.user.sub,
+      effectiveSchoolId,
+      dto,
+      this.getRequestMeta(req)
+    );
+    return { success: true, data };
   }
 
   @Post()
@@ -81,6 +120,81 @@ export class FinancePaymentMethodController {
     return { success: true, data };
   }
 
+  @Post(":id/consent")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async recordCardholderConsent(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Param("id") methodId: string,
+    @Body() dto: RecordCardholderConsentDto
+  ) {
+    const effectiveSchoolId = schoolId || req.user.schoolId;
+    const data = await this.registryService.recordCardholderConsent(
+      req.user.sub,
+      effectiveSchoolId,
+      methodId,
+      dto,
+      this.getRequestMeta(req)
+    );
+    return { success: true, data };
+  }
+
+  @Post(":id/authorize-school")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async recordSchoolAuthorization(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Param("id") methodId: string,
+    @Body() dto: AuthorizePaymentMethodSchoolDto
+  ) {
+    const effectiveSchoolId = schoolId || req.user.schoolId;
+    const data = await this.registryService.recordSchoolAuthorization(
+      req.user.sub,
+      effectiveSchoolId,
+      methodId,
+      dto,
+      this.getRequestMeta(req)
+    );
+    return { success: true, data };
+  }
+
+  @Post(":id/verify-token")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async verifyProviderToken(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Param("id") methodId: string,
+    @Body() dto: VerifyProviderTokenDto
+  ) {
+    const effectiveSchoolId = schoolId || req.user.schoolId;
+    const data = await this.registryService.verifyProviderToken(
+      req.user.sub,
+      effectiveSchoolId,
+      methodId,
+      dto,
+      this.getRequestMeta(req)
+    );
+    return { success: true, data };
+  }
+
+  @Post(":id/evaluate-eligibility")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async evaluateEligibility(
+    @Req() req: any,
+    @Param("id") methodId: string
+  ) {
+    const data = await this.registryService.reevaluateAndSyncEligibility(
+      methodId,
+      req.user.sub,
+      this.getRequestMeta(req)
+    );
+    return { success: true, data };
+  }
+
   @Post(":id/replace")
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
@@ -121,27 +235,7 @@ export class FinancePaymentMethodController {
     return { success: true, data };
   }
 
-  @Post(":id/authorize-school")
-  @UseGuards(JwtAuthGuard)
-  @HttpCode(HttpStatus.OK)
-  async authorizePersonalCard(
-    @Req() req: any,
-    @Query("schoolId") schoolId: string,
-    @Param("id") methodId: string,
-    @Body() dto: AuthorizePersonalCardDto
-  ) {
-    const effectiveSchoolId = schoolId || req.user.schoolId;
-    const data = await this.registryService.authorizePersonalCard(
-      req.user.sub,
-      effectiveSchoolId,
-      methodId,
-      dto,
-      this.getRequestMeta(req)
-    );
-    return { success: true, data };
-  }
-
-  @Get(":id/audit")
+  @Get(":id/audit-history")
   @UseGuards(JwtAuthGuard)
   async getAuditHistory(
     @Req() req: any,

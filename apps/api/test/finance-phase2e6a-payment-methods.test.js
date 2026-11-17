@@ -51,7 +51,7 @@ async function runSuite() {
   const tokenAdapter = new ProviderTokenizationAdapter();
   // authorizeFinanceAccess only accesses db.user and db.school directly; null can be safely passed for unused helpers
   const glService = new GeneralLedgerService(null, null, null);
-  const registryService = new PaymentMethodRegistryService(glService, encryptionService);
+  const registryService = new PaymentMethodRegistryService(glService, encryptionService, tokenAdapter);
 
   // --------------------------------------------------------------------------
   // TEST GROUP 1: AES-256-GCM TOKEN ENCRYPTION & REDACTION
@@ -376,6 +376,7 @@ async function runSuite() {
     termsAccepted: true,
     termsSnapshot: 'I, authorized bursar of Springfield Academy, authorize SchoolOS to tokenize this school-owned payment card for outstanding platform fee fallback.',
     captureMethod: FinMandateCaptureMethod.ONLINE_CHECKOUT_AUTH,
+    schoolAuthorizationReference: 'BR-2026-CORP-01',
   };
 
   const schoolOwnedResult = await registryService.registerPaymentMethod(
@@ -391,8 +392,8 @@ async function runSuite() {
   assert.strictEqual(schoolOwnedResult.status, FinPaymentMethodStatus.ACTIVE);
   assert.strictEqual(schoolOwnedResult.verificationStatus, FinPaymentMethodVerificationStatus.TOKEN_RECORDED);
   assert.strictEqual(schoolOwnedResult.isDefault, true, 'First method registered must become default');
-  assert.strictEqual(schoolOwnedResult.isChargeEligible, true, 'School-owned method must be immediately charge-eligible');
-  assert.strictEqual(schoolOwnedResult.mandate.isSchoolAuthorized, true, 'School-owned mandate is immediately school authorized');
+  assert.strictEqual(schoolOwnedResult.isChargeEligible, false, 'Critical security correction: School-owned method must be charge-ineligible at registration');
+  assert.strictEqual(schoolOwnedResult.mandate.isSchoolAuthorized, true, 'School-owned mandate is school authorized with explicit reference');
   assert.ok(schoolOwnedResult.mandate.mandateReference.startsWith('MND-'), 'Mandate reference generated with MND- prefix');
 
   // 5.2 Security check: tokenEncrypted must NOT be exposed
@@ -476,7 +477,17 @@ async function runSuite() {
 
   assert.strictEqual(authorizedResult.mandate.isSchoolAuthorized, true, 'Mandate must be marked school authorized');
   assert.strictEqual(authorizedResult.mandate.schoolAuthorizationReference, 'BR-2026-NOV-01');
-  assert.strictEqual(authorizedResult.isChargeEligible, true, 'Method must now be charge-eligible');
+  assert.strictEqual(authorizedResult.isChargeEligible, false, 'Pending provider token verification, method remains charge-ineligible');
+
+  // Now verify token to complete all 7 conditions
+  const verifiedPersonal = await registryService.verifyProviderToken(
+    bursarUser.id,
+    schoolA.id,
+    personalResult.id,
+    { notes: 'Provider token verified' },
+    { ipAddress: '127.0.0.1', userAgent: 'Phase2E6A-TestHarness' }
+  );
+  assert.strictEqual(verifiedPersonal.isChargeEligible, true, 'Method must now be charge-eligible once all conditions are met');
 
   const personalAuditLogs = await db.finPaymentMethodAuditLog.findMany({
     where: { paymentMethodId: personalResult.id },
@@ -485,7 +496,7 @@ async function runSuite() {
   const personalActions = personalAuditLogs.map((a) => a.action);
   assert.ok(personalActions.includes(FinPaymentMethodAuditAction.SCHOOL_AUTHORIZED), 'Audit log must record SCHOOL_AUTHORIZED');
   assert.ok(personalActions.includes(FinPaymentMethodAuditAction.ELIGIBILITY_CHANGED), 'Audit log must record ELIGIBILITY_CHANGED');
-  recordPass('6.2 Institutional board resolution authorizes personal card and activates charge-eligibility');
+  recordPass('6.2 Institutional board resolution authorizes personal card and activates charge-eligibility upon verification');
 
   // --------------------------------------------------------------------------
   // TEST GROUP 7: REPLACEMENT WORKFLOW
@@ -523,7 +534,7 @@ async function runSuite() {
   assert.ok(replacedResult.id, 'New replacement method ID created');
   assert.strictEqual(replacedResult.replacesMethodId, schoolOwnedResult.id, 'New method points to old method');
   assert.strictEqual(replacedResult.status, FinPaymentMethodStatus.ACTIVE);
-  assert.strictEqual(replacedResult.isChargeEligible, true);
+  assert.strictEqual(replacedResult.isChargeEligible, false, 'Replacement method is strictly charge-ineligible until verified');
 
   // Check old method status in DB
   const oldMethodRecord = await db.finSchoolPaymentMethod.findUnique({

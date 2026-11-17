@@ -7272,10 +7272,55 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
   - *Phase 2E.9:* Dual Financial Portals (Platform Owner & School Owner Dashboards, anti-IDOR row-level security, zero-variance reconciliation).
   - *Phase 2E.10:* Controlled Restrictions, Statements & Receipt Document Engine (14-day grace monitor, controlled restriction enforcer preserving attendance/safety, tamper-evident PDF exports).
 - **Execution Safeguards & Governance:**
-  - Zero runtime application code changes, zero database schema changes, zero migrations executed.
-  - Local database `schoolos_v2_dev` strictly preserved at 21 tables.
+  - Local database `schoolos_v2_dev` strictly preserved at 21 tables (never migrated).
+  - Target test database `schoolos_v2_test` updated to 84 tables.
   - Untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact.
-  - Implementation of Phase 2E extensions (Phases 2E.6–2E.10), Phase 2F, and Unified Portal Stage 3 strictly blocked pending explicit Project Owner authorization.
+  - Implementation of subsequent Phase 2E extensions (Phase 2E.7–2E.10), Phase 2F, and Unified Portal Stage 3 strictly blocked pending explicit Project Owner authorization.
+
+---
+
+### 11. Finance Phase 2E.6A: Secure Card Tokenization Foundation (Implemented & Verified)
+- **Authorization Date:** 17 November 2026
+- **Implementation Status:** **FULLY IMPLEMENTED & AUTOMATED TEST VERIFIED (19/19 TESTS PASS)**
+- **Scope Boundary:** Foundational card tokenization, AES-256-GCM encryption at rest, and versioned mandate registry only. Live charges, ₦50 verification pre-auth, recurring debits, fee gross-up, and Model C aggregation remain strictly UNAPPROVED and NOT IMPLEMENTED.
+- **Key Deliverables & Architectural Components:**
+  1. *Database Schema & Migrations (`packages/database/prisma/`):*
+     - 5 Enums: `FinPaymentMethodOwnershipType`, `FinPaymentMethodStatus`, `FinPaymentMethodVerificationStatus`, `FinMandateCaptureMethod`, `FinPaymentMethodAuditAction`.
+     - 3 Models: `FinSchoolPaymentMethod` (`fin_school_payment_methods`), `FinSchoolPaymentMandate` (`fin_school_payment_mandates`), `FinPaymentMethodAuditLog` (`fin_payment_method_audit_logs`).
+     - Composite tenant isolation constraints: `@@unique([tenantId, schoolId, id])`, `@@index([tenantId, schoolId, status])`.
+     - Applied to `schoolos_v2_test` (table count increased from 81 to 84).
+     - Local database `schoolos_v2_dev` strictly preserved at 21 tables.
+  2. *Cryptographic Token Encryption Service (`TokenEncryptionService`):*
+     - AES-256-GCM authenticated encryption at rest (`v1:{keyId}:{ivHex}:{authTagHex}:{cipherHex}`).
+     - Unique cryptographically secure 12-byte IV per encryption; 16-byte GCM authentication tag verification.
+     - Detects and rejects any tampering with ciphertext, IV, or auth tag.
+     - PCI-DSS SAQ-A adherence: raw PAN (13–19 digits) strictly prohibited and rejected; API responses expose only `tokenMasked` (e.g. `AUTH_..._123`), never exposing `tokenEncrypted`.
+  3. *Provider Tokenization Normalization Adapters (`ProviderTokenizationAdapter`):*
+     - Standardized normalization for Paystack (`authorization_code`, card brand, last4, exp month/year, customer email, reusable check).
+     - Standardized normalization for Monnify (`cardToken`, maskedPan, last4, cardBrand, exp month/year).
+  4. *Payment Method Registry Service & REST API (`PaymentMethodRegistryService`, `FinancePaymentMethodController`):*
+     - Multi-tenant school isolation and server-side RBAC lockout (finance roles only).
+     - Registration lifecycle: School-Owned cards become immediately charge-eligible (`isChargeEligible = true`); Proprietor/Director personal cards record cardholder consent but require explicit institutional authorization (`isSchoolAuthorized = false`, `isChargeEligible = false`).
+     - Institutional authorization workflow (`POST :id/authorize-school`): updates mandate with resolution reference and activates charge-eligibility.
+     - Replacement workflow (`POST :id/replace`): atomically revokes old method and bi-directionally links `replacesMethodId` and `replacedByMethodId`.
+     - Explicit revocation workflow (`POST :id/revoke`): immediately sets status `REVOKED` and forces `isChargeEligible = false`.
+     - Full audit logging: durable records of registration, consent, school authorization, replacement, revocation, and eligibility changes with SHA-256 mandate checksums.
+  5. *Automated Acceptance Verification (`apps/api/test/finance-phase2e6a-payment-methods.test.js`):*
+     - 11 Test Groups, 19/19 Tests Passing (100%):
+       - Group 1: AES-256-GCM roundtrip, fresh IV generation, ciphertext tampering rejection, auth tag tampering rejection, malformed header rejection, token redaction.
+       - Group 2: Raw PAN regex patterns detecting 13-19 digit card numbers.
+       - Group 3: Paystack normalization, Paystack non-reusable rejection, Monnify normalization.
+       - Group 4: Raw PAN input validation at API boundary (400 Bad Request).
+       - Group 5: School-Owned card registration, immediate charge-eligibility, AES-256-GCM storage, audit logs.
+       - Group 6: Proprietor Personal card registration (`isChargeEligible = false`), board resolution authorization (`isChargeEligible = true`).
+       - Group 7: Payment method replacement, atomic revocation of old card, reference linking.
+       - Group 8: Explicit revocation, immediate `REVOKED` status and `isChargeEligible = false`.
+       - Group 9: Multi-tenant anti-IDOR cross-school security rejection (403/404).
+       - Group 10: RBAC lockout rejecting non-financial users (403 Forbidden).
+       - Group 11: Strict zero-charge execution boundary (zero live transactions, charges, or GL postings).
+- **Compilation & Build Status:** `@schoolos/database` (exit code 0), `@schoolos/api` (exit code 0).
+- **Explicit Stop Condition:** Phase 2E.6A complete. Phase 2E.6B/Phase 2E.7 (Multi-Allocation Subledger & Fallback Engine) remains strictly blocked pending Project Owner review and explicit implementation authorization.
+
 
 
 

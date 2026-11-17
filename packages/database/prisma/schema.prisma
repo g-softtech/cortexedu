@@ -395,6 +395,49 @@ enum FinPlatformFeeStatus {
 }
 
 // -------------------------------------------------------------
+// FINANCE: PAYMENT METHOD TOKENIZATION ENUMS (Phase 2E.6A)
+// -------------------------------------------------------------
+
+enum FinPaymentMethodOwnershipType {
+  SCHOOL_OWNED
+  PROPRIETOR_PERSONAL
+  DIRECTOR_PERSONAL
+}
+
+enum FinPaymentMethodStatus {
+  ACTIVE
+  INACTIVE
+  REVOKED
+  EXPIRED
+  SUSPENDED
+}
+
+enum FinPaymentMethodVerificationStatus {
+  UNVERIFIED
+  TOKEN_RECORDED
+  VERIFIED
+  FAILED
+}
+
+enum FinMandateCaptureMethod {
+  ONLINE_CHECKOUT_AUTH
+  DIGITAL_CONSENT_FORM
+  BOARD_RESOLUTION
+  MANUAL_DIRECTOR_MANDATE
+}
+
+enum FinPaymentMethodAuditAction {
+  METHOD_REGISTERED
+  MANDATE_CONSENT_RECORDED
+  SCHOOL_AUTHORIZED
+  METHOD_ACTIVATED
+  METHOD_REPLACED
+  METHOD_REVOKED
+  ELIGIBILITY_CHANGED
+  TOKEN_ROTATED
+}
+
+// -------------------------------------------------------------
 // IDENTITY & ACCOUNTS
 // -------------------------------------------------------------
 
@@ -430,6 +473,11 @@ model User {
   guardians          Guardian[]
   portalInvitationsCreated  PortalInvitation[] @relation("InvitationCreatedBy")
   portalInvitationsAccepted PortalInvitation[] @relation("InvitationAcceptedBy")
+  paymentMethodsRegistered    FinSchoolPaymentMethod[]   @relation("PaymentMethodRegisteredBy")
+  paymentMethodsRevoked       FinSchoolPaymentMethod[]   @relation("PaymentMethodRevokedBy")
+  paymentMandatesSchoolAuthorized FinSchoolPaymentMandate[] @relation("PaymentMandateSchoolAuthorizedBy")
+  paymentMandatesRevoked      FinSchoolPaymentMandate[]   @relation("PaymentMandateRevokedBy")
+  paymentMethodAuditLogs      FinPaymentMethodAuditLog[] @relation("PaymentMethodAuditPerformedBy")
 
   @@index([email])
   @@index([platformRole])
@@ -519,6 +567,9 @@ model Tenant {
   finGuardianNotificationPreferences FinGuardianNotificationPreference[]
   finNotificationTemplates           FinNotificationTemplate[]
   portalInvitations                  PortalInvitation[]
+  finSchoolPaymentMethods            FinSchoolPaymentMethod[]
+  finSchoolPaymentMandates           FinSchoolPaymentMandate[]
+  finPaymentMethodAuditLogs          FinPaymentMethodAuditLog[]
 
   @@index([slug])
   @@index([status])
@@ -599,6 +650,9 @@ model School {
   finGuardianNotificationPreferences FinGuardianNotificationPreference[]
   finNotificationTemplates           FinNotificationTemplate[]
   portalInvitations                  PortalInvitation[]
+  finSchoolPaymentMethods            FinSchoolPaymentMethod[]
+  finSchoolPaymentMandates           FinSchoolPaymentMandate[]
+  finPaymentMethodAuditLogs          FinPaymentMethodAuditLog[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -3264,4 +3318,119 @@ model FinNotificationTemplate {
   @@index([tenantId, schoolId])
   @@index([eventType, channel])
   @@map("fin_notification_templates")
+}
+
+// -------------------------------------------------------------
+// FINANCE: PHASE 2E.6A — SECURE PAYMENT METHOD TOKENIZATION FOUNDATION
+// -------------------------------------------------------------
+
+model FinSchoolPaymentMethod {
+  id                    String                             @id @default(uuid())
+  tenantId              String
+  schoolId              String
+  provider              FinGatewayProvider
+  ownershipType         FinPaymentMethodOwnershipType
+  cardholderName        String
+  cardholderEmail       String?
+  cardholderPhone       String?
+  cardholderRole        String                             // "PROPRIETOR", "DIRECTOR", "BURSAR", "FINANCE_OFFICER", "SCHOOL_ENTITY"
+  tokenEncrypted        String                             // AES-256-GCM encrypted provider token: v1:keyId:iv:authTag:cipher
+  keyId                 String                             @default("primary")
+  maskedPan             String?                            // e.g. "5399********1234"
+  last4                 String?                            // e.g. "1234"
+  cardBrand             String?                            // "MASTERCARD", "VISA", "VERVE", etc.
+  expiryMonth           Int?
+  expiryYear            Int?
+  status                FinPaymentMethodStatus             @default(ACTIVE)
+  verificationStatus    FinPaymentMethodVerificationStatus @default(TOKEN_RECORDED)
+  isDefault             Boolean                            @default(false)
+  isChargeEligible      Boolean                            @default(false)
+  replacesMethodId      String?
+  replacedByMethodId    String?
+  revokedAt             DateTime?
+  revokedReason         String?
+  revokedByUserId       String?
+  registeredByUserId    String
+  metadata              Json?
+  createdAt             DateTime                           @default(now())
+  updatedAt             DateTime                           @updatedAt
+
+  tenant       Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School                    @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  registeredBy User                      @relation("PaymentMethodRegisteredBy", fields: [registeredByUserId], references: [id], onDelete: Restrict)
+  revokedBy    User?                     @relation("PaymentMethodRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  mandates     FinSchoolPaymentMandate[]
+  auditLogs    FinPaymentMethodAuditLog[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId, schoolId])
+  @@index([schoolId, status])
+  @@index([schoolId, isChargeEligible])
+  @@index([provider])
+  @@map("fin_school_payment_methods")
+}
+
+model FinSchoolPaymentMandate {
+  id                             String                        @id @default(uuid())
+  tenantId                       String
+  schoolId                       String
+  paymentMethodId                String
+  mandateReference               String                        @unique // e.g. "MND-2026-000001"
+  mandateVersion                 Int                           @default(1)
+  ownershipType                  FinPaymentMethodOwnershipType
+  termsVersion                   String                        @default("2026.1")
+  termsSnapshot                  String                        @db.Text
+  scope                          String                        @default("TERM_PLATFORM_FEE_FALLBACK")
+  captureMethod                  FinMandateCaptureMethod       @default(DIGITAL_CONSENT_FORM)
+  termsAccepted                  Boolean                       @default(true)
+  cardholderConsentedAt          DateTime                      @default(now())
+  cardholderConsentIp            String?
+  cardholderConsentUserAgent     String?
+  isSchoolAuthorized             Boolean                       @default(false)
+  schoolAuthorizedAt             DateTime?
+  schoolAuthorizerUserId         String?
+  schoolAuthorizationReference   String?                       // e.g. Board resolution or Principal authorization ID
+  schoolAuthorizationDocumentRef String?
+  isRevoked                      Boolean                       @default(false)
+  revokedAt                      DateTime?
+  revocationReason               String?
+  revokedByUserId                String?
+  auditChecksum                  String?                       // SHA-256 hash of consent parameters
+  metadata                       Json?
+  createdAt                      DateTime                      @default(now())
+  updatedAt                      DateTime                      @updatedAt
+
+  tenant           Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school           School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  paymentMethod    FinSchoolPaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Cascade)
+  schoolAuthorizer User?                  @relation("PaymentMandateSchoolAuthorizedBy", fields: [schoolAuthorizerUserId], references: [id], onDelete: SetNull)
+  revokedBy        User?                  @relation("PaymentMandateRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId, schoolId])
+  @@index([paymentMethodId])
+  @@map("fin_school_payment_mandates")
+}
+
+model FinPaymentMethodAuditLog {
+  id                String                      @id @default(uuid())
+  tenantId          String
+  schoolId          String
+  paymentMethodId   String
+  action            FinPaymentMethodAuditAction
+  performedByUserId String
+  details           Json?
+  ipAddress         String?
+  userAgent         String?
+  createdAt         DateTime                    @default(now())
+
+  tenant        Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school        School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  paymentMethod FinSchoolPaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Cascade)
+  performedBy   User                   @relation("PaymentMethodAuditPerformedBy", fields: [performedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([paymentMethodId])
+  @@index([tenantId, schoolId])
+  @@index([action])
+  @@map("fin_payment_method_audit_logs")
 }

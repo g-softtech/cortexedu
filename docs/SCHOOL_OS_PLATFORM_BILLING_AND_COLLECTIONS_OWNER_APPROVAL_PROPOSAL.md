@@ -847,25 +847,30 @@ This section provides the rigorous, production-grade implementation roadmap stru
 +----------------------------------------------------------------------------------------------------+
 ```
 
-### Phase 2E.6: Card Tokenization Schema, Mandate Governance & Verification Engine
-- **Strategic Objective:** Establish PCI-DSS SAQ-A compliant card tokenization and legally binding electronic mandate agreements.
-- **Dependencies:** None (builds on accepted Phase 2E.5 foundation).
+### Phase 2E.6A: Secure Card Tokenization Foundation
+- **Implementation Status:** <badge color="success">IMPLEMENTED & VERIFIED</badge> (Completed 17 November 2026; 19/19 tests passing).
+- **Strategic Objective:** Establish PCI-DSS SAQ-A compliant card tokenization, AES-256-GCM authenticated encryption at rest, and legally binding versioned electronic mandate agreements without executing live financial charges.
+- **Completed Deliverables:**
+  1. Prisma schema migration adding `fin_school_payment_methods`, `fin_school_payment_mandates`, and `fin_payment_method_audit_logs`.
+  2. Cryptographic token encryption service (`TokenEncryptionService`) with AES-256-GCM, fresh 12-byte IV per encryption, 16-byte authentication tag verification, and token masking.
+  3. Strict PCI-DSS SAQ-A adherence: raw PAN strings (13-19 digits) strictly prohibited and rejected; API responses expose only `tokenMasked` (e.g. `AUTH_..._123`), never exposing `tokenEncrypted`.
+  4. Provider tokenization normalization adapters (`ProviderTokenizationAdapter`) for Paystack and Monnify.
+  5. Multi-tenant payment method registry service and REST API (`PaymentMethodRegistryService`, `FinancePaymentMethodController`) enforcing:
+     - School-owned cards are charge-eligible immediately upon registration by bursar/admin (`isChargeEligible = true`).
+     - Proprietor/Director personal cards record cardholder consent but require explicit institutional authorization reference (`isSchoolAuthorized = false`, `isChargeEligible = false` until authorized).
+     - Institutional authorization workflow (`POST :id/authorize-school`) activating charge-eligibility with resolution ref.
+     - Replacement workflow (`POST :id/replace`) with atomic revocation and bi-directional linking.
+     - Explicit revocation workflow (`POST :id/revoke`) immediately setting status `REVOKED` and `isChargeEligible = false`.
+     - Multi-tenant anti-IDOR protection and RBAC lockout for non-financial roles.
+  6. Automated test suite `apps/api/test/finance-phase2e6a-payment-methods.test.js` (19/19 tests passing).
+  7. Strict zero-charge execution boundary: verified zero live transactions, debits, or charges executed.
+
+### Phase 2E.6B: Onboarding Verification Pre-Auth & School Settings UI (Design / Pending Review)
+- **Status:** **PENDING LEGAL & OWNER REVIEW — NOT IMPLEMENTED**
 - **Deliverables:**
-  1. Prisma schema migration adding `fin_school_payment_methods` with AES-256-GCM encrypted token storage.
-  2. Onboarding verification service: ₦50 pre-authorization charge with automated instant reversal / statement credit.
-  3. Electronic mandate recording service capturing cardholder role, authorization timestamp, IP, and user-agent.
-  4. School Settings UI component for payment method registration, card update, and mandate viewing.
-- **Database & API Changes:**
-  - Table: `fin_school_payment_methods`.
-  - Endpoints: `POST /api/v1/finance/platform-billing/payment-methods/initialize-setup`, `POST /api/v1/finance/platform-billing/payment-methods/verify-setup`, `GET /api/v1/finance/platform-billing/payment-methods`.
-- **Security & Accounting Implications:** Zero raw PAN/CVV storage; secret keys stored in environment variables; zero P&L impact on verification charges (net ₦0.00 via instant reversal).
-- **Verification & Acceptance Criteria:**
-  - Unit tests verifying AES-256-GCM encryption/decryption roundtrip.
-  - Integration tests verifying Paystack and Monnify setup transaction webhooks.
-  - Playwright browser test verifying School Settings payment card registration modal.
-- **Rollback Strategy:** Database migration rollback dropping `fin_school_payment_methods`; feature flag disabling tokenization endpoints.
-- **Entry Gate:** Project Owner approval of mandate legal terms.
-- **Exit Gate:** 100% test pass on token encryption, mandate integrity hashes, and zero PAN leakage in logs.
+  1. Onboarding verification service: ₦50 pre-authorization charge with automated instant reversal / statement credit.
+  2. School Settings UI component for payment method registration, card update, and mandate viewing.
+- **Entry Gate:** Project Owner approval of mandate legal terms and ₦50 pre-auth flow.
 
 ### Phase 2E.7: Multi-Allocation Subledger & Saved-Card Fallback Engine
 - **Strategic Objective:** Upgrade assessment recovery architecture to support multi-event allocations and execute off-session fallback charges.
@@ -988,12 +993,14 @@ Every commercial, technical, legal, and operational dependency is cataloged belo
 | **Charging Model Approval (Model C)** | **PENDING OWNER DECISION** | Project Owner selection of Hybrid Aggregation Model. |
 | **Legal Mandate Sign-Off** | **PENDING LEGAL REVIEW** | Legal counsel sign-off on electronic mandate text. |
 | **Monnify Endpoint Confirmation** | **PENDING PROVIDER CONFIRMATION** | Written confirmation from Monnify Integration Support. |
-| **Phase 2E.6 Authorization** | **STRICTLY BLOCKED** | Awaiting formal owner instruction to commence Phase 2E.6. |
+| **Phase 2E.6A (Tokenization Foundation)** | <badge color="success">IMPLEMENTED & VERIFIED</badge> | **Satisfied on 17 November 2026 (19/19 Tests Pass).** |
+| **Phase 2E.6B (Pre-Auth Verification & UI)** | **PENDING OWNER INSTRUCTION** | Awaiting formal owner instruction to commence Phase 2E.6B. |
+| **Phase 2E.7 Authorization** | **STRICTLY BLOCKED** | Awaiting formal owner instruction to commence Phase 2E.7. |
 | **Unified Portal Stage 3** | **STRICTLY BLOCKED** | Unauthorized. Not commenced. |
 
 ---
 
 ### Verification Sign-Off
-- **Document Status:** Planning and implementation authorization plan complete; sealed for owner review.
+- **Document Status:** Phase 2E.6A (Secure Card Tokenization Foundation) fully implemented and verified; subsequent phases sealed pending owner review.
 - **Git Branch:** `main`
-- **Execution Guard:** **Zero runtime code or schema changes implemented.** Awaiting formal Project Owner authorization.
+- **Execution Guard:** **Phase 2E.6A implemented as authorized.** Zero live charges, debits, recurring charges, or fee gross-up executed. Local database `schoolos_v2_dev` frozen at 21 tables. Subsequent phases strictly blocked pending explicit Project Owner authorization.

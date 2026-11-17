@@ -7254,6 +7254,33 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
 3. **Statement Payment Link:** Add a one-click online payment checkout for the termly statement `PFS-` so school administrators can pay SchoolOS platform invoices electronically.
 4. **IFRS 15 Daily Ratable Amortization Engine:** Upgrade binary student withdrawal logic to daily pro-rata revenue recognition over actual academic term schedules.
 
+---
+
+### 10. Platform Billing & Collections Owner Approval Proposal Specification
+- **Proposal Document:** `docs/SCHOOL_OS_PLATFORM_BILLING_AND_COLLECTIONS_OWNER_APPROVAL_PROPOSAL.md`
+- **Document Status:** **PLANNING DOCUMENT COMPLETE — PENDING OWNER REVIEW AND EXPLICIT IMPLEMENTATION AUTHORIZATION**
+- **Core Scope:**
+  1. **Automated Platform-Fee Collection:** Gateway-First collection via Paystack Split Payments and Monnify Multi-Split settlement at source, paired with an authorized Saved-Card Fallback recurring charge engine for unpaid termly balances.
+  2. **Dual Financial Portals:**
+     - *Platform Owner Portal:* System-wide ARR/MRR dashboard, school collection health, aggregate billing status, cross-school receivables ledger, failure and retry queues, suspension controls, audit trails, and financial exports.
+     - *School Owner Portal:* School-specific termly statement (`PFS-`) management, enrolled student billing rosters, breakdown of recovered vs outstanding fees, authorized payment method token management, and one-click interactive payment fallback.
+  3. **Shared Ledger & Multi-Tenant Reconciliation:** Both portals operate as role-based projections of a single, immutable, tenant-isolated subledger (`fin_platform_fee_assessments`, `fin_platform_fee_statements`, `fin_gateway_transactions`). Reconciled to ₦0.00 variance across platform and school tenant views.
+  4. **Deterministic Dynamic 1:1:1 Invariant:** One student assessment $\iff$ One distinct provider charge (`amount = assessment.outstandingAmount`) $\iff$ One unique idempotency reference. Partial recovery dynamically charges only the uncollected remainder (e.g. ₦400 if ₦600 collected at gateway).
+  5. **Concurrency Safety & Provider Session Windows:** Zero arbitrary local timeouts; adherence to provider dynamic session holding windows (`GET /integration/payment_session_timeout` for Paystack; 40-minute Hosted Checkout TTL for Monnify); durable pre-dispatch reservation records (`RESERVATION_CREATED`); late checkout payments trapped to Over-Recovery Suspense (`GL 2065-P / GL 1310`).
+  6. **Balanced Double-Entry Accounting across 4 Cardholder Funding Sources:** Complete dual-ledger accounting for School Debit Card, School Corporate Credit Card, Proprietor Personal Debit Card (Director Advance via `GL 2110 Due to Director`; school bank cash unmoved), and Proprietor Personal Credit Card.
+- **Evidence-Based Implementation Classifications:**
+  - `VERIFIED EXISTING`: ₦1,000/child rate, school-borne commercial policy, gateway split execution, core subledger schema, multi-instalment recovery safeguards.
+  - `PARTIALLY IMPLEMENTED`: Termly statement generation (`PFS-`), corporate remittance journal metadata.
+  - `NOT IMPLEMENTED`: Saved-card recurring charge engine, dedicated virtual accounts (DVA), corporate general ledger database tables, Platform Owner Portal frontend, School Owner Portal frontend.
+  - `PROVIDER CONFIRMATION REQUIRED`: Monnify recurring tokenization API contract (`/api/v1/merchant/cards/charge` vs `/api/v1/merchant/cards/charge-card-token`), merchant recurring feature enablement, and PCI SAQ-A mandate.
+  - `OWNER DECISION REQUIRED`: 6 policy determinations submitted for Owner decision (Grace Period, Suspension Scope, Card Processing Fee Absorption, Student Withdrawal Credits, Provider Retry Cadence, Card Brand Scheme Support).
+- **Execution Safeguards & Governance:**
+  - Zero runtime application code changes, zero database schema changes, zero migrations executed.
+  - Local database `schoolos_v2_dev` strictly preserved at 21 tables.
+  - Untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact.
+  - Implementation of Phase 2E extensions (Phases 2E.6–2E.10), Phase 2F, and Unified Portal Stage 3 strictly blocked pending explicit Project Owner authorization.
+
+
 
 
 

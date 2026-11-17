@@ -7258,32 +7258,19 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
 
 ### 10. Platform Billing & Collections Owner Approval Proposal Specification
 - **Proposal Document:** `docs/SCHOOL_OS_PLATFORM_BILLING_AND_COLLECTIONS_OWNER_APPROVAL_PROPOSAL.md`
-- **Document Status:** **PLANNING DOCUMENT COMPLETE — PENDING OWNER REVIEW AND EXPLICIT IMPLEMENTATION AUTHORIZATION**
-- **Core Scope & Corrected Architecture:**
-  1. **Automated Platform-Fee Collection:** Gateway-First collection via Paystack Split Payments and Monnify Multi-Split settlement at source, paired with an authorized Saved-Card Fallback recurring charge engine for unpaid termly balances.
-  2. **Dual Financial Portals:**
-     - *Platform Owner Portal:* System-wide ARR/MRR dashboard, school collection health, aggregate billing status, cross-school receivables ledger, failure and retry queues, suspension controls, audit trails, and financial exports.
-     - *School Owner Portal:* School-specific termly statement (`PFS-`) management, enrolled student billing rosters, breakdown of recovered vs outstanding fees, authorized payment method token management, and one-click interactive payment fallback.
-  3. **Shared Ledger Audit & Corporate Boundaries:** Forensic schema inspection confirms `fin_gateway_transactions`, `fin_platform_fee_assessments`, and `fin_platform_fee_statements` exist in PostgreSQL scoped to `tenantId`/`schoolId`. School tenant subledgers do NOT automatically constitute a corporate platform general ledger (platform corporate accounts `1010-P`, `1200-P`, `2030-P` exist only as JSON response metadata in `recordPlatformFeeRemittance`).
-  4. **Corrected Recovery Cardinality & Idempotency Invariant:**
-     $$\text{One Child/Term Assessment} \longrightarrow \text{Zero or More Recovery Allocations / Attempts}$$
-     $$\sum \text{Valid Recoveries} + \sum \text{Approved Credits} \le \text{Assessed Liability} \quad (\text{unless explicit over-recovery state})$$
-     Each recovery attempt carries its own durable client reference, provider transaction ID, and idempotency protection. Multiple partial recoveries (e.g. ₦400 then ₦600) reconcile against the same assessment. Compares per-assessment charging with safe batch aggregation against statement `PFS-`.
-  5. **Card Processing Fee Gross-Up & Mandate Disclosures:** Platform fee liability remains strictly ₦1,000/child. Gross-up mechanics ($\text{Gross} = \frac{1000}{1-f}$) explain why ₦1,015.23 was purely illustrative based on local 1.5% without fixed fees; accounts for Paystack ₦100 flat fees on transactions > ₦2,500, international card rates (3.9%), and Monnify pricing. Requires explicit cardholder mandate disclosure under CBN consumer regulations.
-  6. **Student Lifecycle, Withdrawals & Credit Alternatives:** Distinguishes census enrollment snapshots, mid-term admissions, inter-campus transfers, clerical error corrections, and withdrawals. Rejects daily pro-rata as an approved baseline. Submits Strict No-Credit (Recommended), 14-day Census Cutoff, and Binary Platform Credit Note alternatives for Owner selection.
-  7. **Complete 10-Step Late-Payment & Over-Recovery Lifecycle:** Defines end-to-end tracing from expired checkout to delayed bank credit, detection, assessment attribution, over-recovery recording (`fin_platform_fee_over_recoveries`), automated resolution (credit note vs refund), portal synchronization, and immutable auditing, with explicit Platform Settlement Operations ownership.
-  8. **Balanced Double-Entry Accounting Across 4 Funding Sources:** Complete dual-ledger accounting for School Debit Card, School Corporate Credit Card, Proprietor Personal Debit Card (Owner Advance via `GL 2110 Due to Director`; school bank cash unmoved), and Proprietor Personal Credit Card. Qualified as conceptual design pending statutory Nigerian chartered accountant (ICAN / CITN) review.
-- **Evidence-Based Implementation Classifications:**
-  - `VERIFIED EXISTING`: ₦1,000/child rate, school-borne commercial policy, gateway split execution, core subledger schema, multi-instalment recovery safeguards.
-  - `PARTIALLY IMPLEMENTED`: Termly statement generation (`PFS-`), corporate remittance journal metadata.
-  - `NOT IMPLEMENTED`: Saved-card recurring charge engine, dedicated virtual accounts (DVA), corporate general ledger database tables, Platform Owner Portal frontend, School Owner Portal frontend.
-  - `PROVIDER CONFIRMATION REQUIRED`: Monnify recurring tokenization API contract (`/api/v1/merchant/cards/charge` vs `/api/v1/merchant/cards/charge-card-token`), merchant recurring feature enablement, and PCI SAQ-A mandate.
-  - `OWNER DECISION REQUIRED`: 3 policy determinations genuinely ready for Owner decision today (Grace Period, Suspension Scope, Student Withdrawal Credits).
-- **Reclassified Owner Decision Readiness:**
-  - *Ready for Owner Decision Today:* Decision 1 (Grace Period: 14 Days recommended), Decision 2 (Suspension Scope: Controlled Admin Lockout preserving student records, attendance, and fee collection), Decision 4 (Student Withdrawal Policy: Strict No-Credit baseline recommended).
-  - *Gated on Legal/Accounting Review:* Decision 3 (Card Processing Fee Absorption).
-  - *Gated on Technical Benchmarking:* Decision 5 (Provider Retry Cadence).
-  - *Gated on Provider Confirmation:* Decision 6 (Card Brand Scheme Policy).
+- **Milestone Status:** **THREE COMMERCIAL POLICY DECISIONS APPROVED — FINAL IMPLEMENTATION PLAN PENDING OWNER REVIEW — IMPLEMENTATION NOT AUTHORIZED**
+- **Formal Record of Project Owner Policy Approvals (17 November 2026):**
+  1. *Decision 1 — Outstanding Balance Grace Period:* **OWNER APPROVED: 14 Calendar Days** from formally communicated statement due date before any administrative restriction. Timestamps recorded, full notification history preserved, suspension barred during grace, debt remains active.
+  2. *Decision 2 — Suspension Scope & Operational Safeguards:* **OWNER APPROVED: Controlled Administrative Restriction**. Full portal lockout is strictly rejected. Strictly preserves: student attendance operations, student safety & safeguarding records, essential student and school records, financial history/statements/receipts, parent tuition payment collection (enabling split recovery to continue), and debt resolution access. Restrictions limited to explicitly approved non-essential capabilities after role-specific impact assessment. Restrictions affecting report cards, CBT, examinations, admissions, or teaching operations require explicit operational, contractual, and legal review.
+  3. *Decision 3 — Student Withdrawal Credit Policy:* **OWNER APPROVED: No automatic credit or refund following student withdrawal during a term.** Erroneous or duplicate assessments remain correctable. Discretionary adjustments require formal Platform Owner Credit Notes with full audit trail.
+- **Strict Demarcation of Unapproved Proposals:** Card fee gross-up, retry cadence, recurring Verve support, provider direct charge activation, legal mandate text, suspension escalation timing, aggregated school-level card charging, and corporate GL tables remain **UNAPPROVED** pending technical, provider, legal, or owner review.
+- **Aggregated Charge Design Evaluation:** Evaluates Per-Assessment (Model A), Aggregated Statement (Model B), and Hybrid (Model C) across 11 dimensions (consent, fees, rate limits, partial failure, partial recovery, duplicates, 504 timeouts, chargebacks, allocation, statements, auditability). Recommends **Model C (Hybrid Statement Aggregation with itemized allocation)** awaiting owner approval.
+- **Final Phased Implementation Authorization Plan (Phases 2E.6–2E.10):**
+  - *Phase 2E.6:* Card Tokenization Schema, Mandate Governance & Verification Engine (AES-256-GCM, ₦50 verification charge with instant refund, mandate records).
+  - *Phase 2E.7:* Multi-Allocation Subledger & Saved-Card Fallback Engine (`fin_platform_fee_allocations` supporting 1:Many events, row-level mutex, dynamic provider holding windows).
+  - *Phase 2E.8:* Over-Recovery Suspense, Dispute Reconciliation & Sweeper Engine (`fin_platform_fee_over_recoveries`, late-payment traps, 2-hour exponential backoff polling sweeper).
+  - *Phase 2E.9:* Dual Financial Portals (Platform Owner & School Owner Dashboards, anti-IDOR row-level security, zero-variance reconciliation).
+  - *Phase 2E.10:* Controlled Restrictions, Statements & Receipt Document Engine (14-day grace monitor, controlled restriction enforcer preserving attendance/safety, tamper-evident PDF exports).
 - **Execution Safeguards & Governance:**
   - Zero runtime application code changes, zero database schema changes, zero migrations executed.
   - Local database `schoolos_v2_dev` strictly preserved at 21 tables.

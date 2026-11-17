@@ -3,21 +3,72 @@
 **Document Reference:** `docs/SCHOOL_OS_PLATFORM_BILLING_AND_COLLECTIONS_OWNER_APPROVAL_PROPOSAL.md`  
 **Milestone:** Platform Commercial Architecture & Dual Financial Portals  
 **Repository:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`  
-**Baseline Checkpoint:** `e8319c9bbcaa6219b900b335f2d0d544eeb023c4` (`e8319c9`)  
-**Parent Checkpoint:** `666c34fdafbac180f254f56c13e8238600389586` (`666c34f`)  
+**Baseline Checkpoint:** `66ea9a43f5bf258c48ca7cabfbfdd1b22d592a8d` (`66ea9a4`)  
+**Parent Checkpoint:** `e8319c9bbcaa6219b900b335f2d0d544eeb023c4` (`e8319c9`)  
 **Branch:** `main`  
-**Status:** **PLANNING DOCUMENT COMPLETE — STRICTLY PENDING OWNER REVIEW AND EXPLICIT IMPLEMENTATION AUTHORIZATION**  
+**Formal Milestone Status:** **THREE COMMERCIAL POLICY DECISIONS APPROVED — FINAL IMPLEMENTATION PLAN PENDING OWNER REVIEW — IMPLEMENTATION NOT AUTHORIZED**  
 **Runtime Code Execution:** **ZERO APPLICATION RUNTIME CODE, DATABASE SCHEMA, OR MIGRATION MODIFICATIONS**  
 **Safeguards Preserved:** Local database `schoolos_v2_dev` frozen at 21 tables; untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact.
 
 ---
 
-## Revision Log & Correction History
+## Revision Log & Formal Owner Approval Record
 
-| Version | Date | Baseline / Trigger | Material Corrections & Revisions |
+| Version | Date | Status / Trigger | Key Updates & Decisions Recorded |
 | :--- | :---: | :--- | :--- |
 | **v1.0** | 2026-11-17 | Initial Synthesis | Consolidated 20-section proposal synthesized from Finance Phase 2E verification reports. |
-| **v2.0 (Current)** | 2026-11-17 | `e8319c9` Targeted Correction Pass | **1. Cardinality & Idempotency:** Corrected the flawed 1:1:1 model to a deterministic $1 \rightarrow 0..N$ model (`One Assessment → Many Recovery Events`). Each collection attempt carries its own durable unique reference, idempotency key, and concurrency lock.<br>**2. Shared Ledger Evidence:** Audited actual Prisma schema for `fin_gateway_transactions`, `fin_platform_fee_assessments`, and `fin_platform_fee_statements`. Proved exact fields, constraints, and confirmed that corporate platform GL accounts exist only as JSON response metadata; school tenant ledgers do not constitute a platform corporate ledger.<br>**3. Processing Fee Clarification:** Confirmed the approved platform liability is ₦1,000/child. Clarified that ₦1,015.23 was an illustrative 1.5% gross-up, not a static universal charge; explained fee schedules, mandate disclosures, and reclassified as `LEGAL/ACCOUNTING REVIEW REQUIRED FIRST`.<br>**4. Student Status & Credits:** Retracted daily pro-rata as an approved baseline. Formally distinguished enrollment snapshots, inter-campus transfers, clerical errors, and withdrawals. Presented commercial credit alternatives for explicit owner determination.<br>**5. Late-Payment & Over-Recovery Lifecycle:** Documented the complete 10-step lifecycle from expired checkout to over-recovery detection, attribution, resolution, and immutable auditing, with explicit exception ownership.<br>**6. Reclassified Owner Decisions:** Reclassified all 6 decisions into readiness categories; confirmed that only Decisions 1, 2, and 4 are genuinely ready for Owner decision today, while Decisions 3, 5, and 6 are gated on legal, technical, and provider inputs.<br>**7. Accounting Qualifications:** Formally qualified all accounting examples as conceptual designs pending statutory review by qualified Nigerian chartered accountants (ICAN / CITN). Emphasized that personal card payments never debit school operating bank cash. |
+| **v2.0** | 2026-11-17 | Forensic Correction Pass | Replaced 1:1:1 recovery model with multi-event model; audited actual database schema; clarified gross-up calculation; retracted pro-rata withdrawal baseline; documented 10-step late payment lifecycle. |
+| **v3.0 (Current)** | **17 November 2026** | **Formal Owner Policy Approvals & Authorization Plan** | **1. Formal Record of Three Approved Owner Decisions:** Recorded explicit owner approvals on Grace Period (14 days), Suspension Scope (Controlled Administrative Restriction preserving essential school operations), and Student Withdrawal Policy (No automatic credit or refund).<br>**2. Strict Demarcation of Unapproved Policies:** Formally segregated 8 unapproved design areas from approved policies.<br>**3. Aggregated Charge Design Resolution:** Produced an 11-dimension evaluation comparing per-assessment, aggregated school-statement, and hybrid models.<br>**4. Comprehensive Implementation Authorization Plan:** Formulated rigorous 5-phase engineering plan (Phases 2E.6–2E.10) with entry/exit gates, test plans, browser acceptance, and rollback protocols.<br>**5. Decision & Dependency Register:** Categorized all remaining technical, provider, legal, and commercial dependencies across the 20-section structure. |
+
+---
+
+## Formal Record of Project Owner Policy Approvals (17 November 2026)
+
+On **17 November 2026**, the Project Owner formally reviewed and approved the following three commercial and operational policies:
+
+### Decision 1 — Outstanding Balance Grace Period
+<badge color="success">OWNER APPROVED</badge>
+
+- **Approved Policy:** **14 Calendar Days**.
+- **Operational Requirements:**
+  1. The 14-day grace period commences strictly from the formally communicated payment due date established on the termly Platform Fee Statement (`PFS-`).
+  2. The system must record immutable timestamps for `dueDate`, `gracePeriodStartAt`, and `gracePeriodEndAt`.
+  3. The school bursar and proprietor must receive automated notification of their outstanding platform liability upon due date arrival.
+  4. Complete collection, notification, and reminder history must be preserved without gaps.
+  5. Under no circumstances may service restrictions or suspensions be initiated before the 14-day grace period has fully elapsed.
+  6. The grace period constitutes an operational settlement accommodation; it does **not** waive, extinguish, or cancel the underlying debt.
+
+### Decision 2 — Suspension Scope & Operational Safeguards
+<badge color="success">OWNER APPROVED</badge>
+
+- **Approved Policy:** **Controlled Administrative Restriction** (Full portal lockouts are **strictly rejected**).
+- **Mandatory Preserved Operational Capabilities (Never Restricted):**
+  1. *Student Attendance Operations:* Daily attendance marking, roll calls, and absence tracking.
+  2. *Student Safety & Safeguarding:* Access to emergency contact information, medical alerts, and pickup authorizations.
+  3. *Essential School Records:* Viewing student directories, class rosters, and institutional basic records.
+  4. *Financial History & Statements:* Access to historical receipts, audit trails, and platform fee statements.
+  5. *Payment Collection Facilities:* Parent/guardian online tuition payment checkout facilities and family wallet top-ups (enabling gateway splits to continue recovering revenue!).
+  6. *Debt Resolution Access:* Access to the School Owner billing center, payment card update modals, and manual remittance checkouts.
+  7. *Legally Essential Access:* Any operational facility required by statutory educational regulations.
+- **Permissible Administrative Restrictions (Subject to Contractual & Operational Review):**
+  - Restrictions may only target explicitly approved non-essential administrative capabilities, subject to role-specific impact assessments.
+  - *Explicit Restriction Boundary:* The system must **not** invent or automatically restrict additional features. In particular, restrictions affecting report card publishing, CBT exams, active admissions, or live teaching tools require explicit operational, contractual, and legal review prior to enforcement.
+- **Enforcement Protocols:**
+  - Any restriction must be preceded by formal advance notice (minimum 48 hours), stating the outstanding balance, reason, restricted features, clear settlement route, and instant restoration procedure.
+  - Restoration must occur automatically upon confirmed payment settlement or explicitly authorized discretionary credit application.
+
+### Decision 3 — Student Withdrawal Credit Policy
+<badge color="success">OWNER APPROVED</badge>
+
+- **Approved Baseline:** **No automatic credit or refund following student withdrawal during an academic term.**
+- **Operational Requirements:**
+  1. Student withdrawal alone does not reverse or cancel the platform fee assessment.
+  2. No automated daily pro-rata refunds.
+  3. No automated 14-day census window refunds.
+  4. *Clerical Correction Safeguard:* Erroneous student enrollments or duplicate assessments created by clerical error prior to census lock remain correctable via documented administrative voiding.
+  5. *Discretionary Credit Mechanism:* The Platform Owner retains sole authority to issue documented discretionary credits or adjustments via an auditable Credit Note process. Every credit note must specify the business reason, authorizing executive, affected student assessment, originating recovery transactions, and general ledger impact.
+  6. Historical assessments and collection journals must never be silently deleted or altered.
+  7. *Legal Caveat:* This policy is recognized as an approved operational baseline, not a legally established non-refundable statutory entitlement; formal legal and accounting review remains required before production contractual enforcement.
 
 ---
 
@@ -27,8 +78,8 @@ This proposal presents the comprehensive, production-grade architectural specifi
 
 SchoolOS licenses its multi-tenant educational operating system to primary and secondary schools under an institution-borne licensing model: **₦1,000 per enrolled child per academic term**. This proposal establishes a **Gateway-First Collection Engine** (automated split settlement from online parent tuition collections at source via Paystack Split Payments and Monnify Multi-Split) paired with an authorized **Saved-Card Fallback Engine** (automated recurring debit for remaining uncollected balances against an explicitly authorized school or proprietor card).
 
-### Core Architectural Pillars & Invariants
-1. **Commercial Policy Preservation:** ₦1,000 per billable student per term borne strictly by the adopting school; parent stored-value wallets are legally and architecturally immune; zero staff account surcharges; non-duplication across tuition instalments; clear policies for non-tuition schools.
+### Core Architectural Pillars
+1. **Commercial Policy Preservation:** ₦1,000 per billable student per term borne strictly by the adopting school; parent stored-value wallets are legally and architecturally immune; zero staff account surcharges; non-duplication across tuition instalments; non-tuition schools billed via direct statements.
 2. **Corrected Recovery Cardinality & Idempotency Model:**
    $$\text{One Child/Term Assessment} \longrightarrow \text{Zero or More Recovery Allocations / Attempts}$$
    $$\sum \text{Valid Recoveries} + \sum \text{Approved Credits} \le \text{Assessed Liability} \quad (\text{unless explicit over-recovery state})$$
@@ -42,9 +93,9 @@ SchoolOS licenses its multi-tenant educational operating system to primary and s
 
 ## 2. Commercial Policy
 
-The commercial baseline is locked and preserved across all billing operations:
+The commercial baseline is locked across all billing operations:
 
-| Policy Dimension | Specification | Implementation Status |
+| Policy Dimension | Specification | Governance Status |
 | :--- | :--- | :---: |
 | **Pricing Rate & Unit** | **₦1,000.00 per enrolled child per academic term.** | `VERIFIED EXISTING` |
 | **Payer Entity** | **Borne strictly by the adopting school** as operational software licensing overhead. It must never appear as an itemized parent fee or be deducted from family wallets. | `VERIFIED EXISTING` |
@@ -54,8 +105,21 @@ The commercial baseline is locked and preserved across all billing operations:
 | **Multi-Instalment Protection** | When parents pay tuition in instalments, gateway recovery recovers fee once up to outstanding amount; subsequent instalments deduct ₦0 platform fee. | `VERIFIED EXISTING` |
 | **Liability Persistence** | Any amount not recovered via gateway split remains an outstanding liability on the school's account statement (`PFS-`). | `VERIFIED EXISTING` |
 | **Pricing Governance** | Configurable, authorized, effective-dated, versioned, and auditable in `fin_platform_commercial_policies`. No silent retroactive repricing. | `VERIFIED EXISTING` |
-| **Financial Separation** | Platform fees are tracked separately from tuition receivables, gateway processing fees, and stored-value family wallets. | `VERIFIED EXISTING` |
-| **Non-Tuition / Annual Schools** | Schools charging zero tuition (e.g. philanthropic/free schools) or billing annually receive a direct termly platform fee statement (`PFS-`) payable via saved card fallback or direct corporate bank transfer. | `OWNER DECISION REQUIRED` |
+| **Grace Period** | **14 Calendar Days** from statement due date before any administrative restriction. | <badge color="success">OWNER APPROVED</badge> |
+| **Suspension Scope** | **Controlled Administrative Restriction** preserving attendance, safety, records, and parent payments. | <badge color="success">OWNER APPROVED</badge> |
+| **Student Withdrawals** | **No automatic refund or credit upon mid-term withdrawal.** Discretionary credits require formal Credit Notes. | <badge color="success">OWNER APPROVED</badge> |
+| **Non-Tuition / Annual Schools** | Schools charging zero tuition or billing annually receive a direct termly statement (`PFS-`) payable via card fallback or bank wire. | `OWNER DECISION REQUIRED` |
+
+### Strict Demarcation of Unapproved Proposals
+The following proposals remain **EXPLICITLY UNAPPROVED**:
+1. Card processing fee surcharging / gross-up.
+2. Automated retry cadence and attempt numbers.
+3. Supported recurring card schemes (e.g. Verve tokenization).
+4. Provider-specific recurring debit activation.
+5. Cardholder mandate contractual wording.
+6. Suspension timing beyond the approved 14-day grace period.
+7. Aggregated school-level card charging.
+8. Corporate GL database tables.
 
 ---
 
@@ -106,8 +170,9 @@ Forensic inspection of the SchoolOS v2 repository (`apps/api/src/modules/finance
 |  - Central assessment ledger reconciles all confirmed split recoveries.                            |
 |  - Identifies remaining unrecovered student liabilities (outstandingAmount > 0).                  |
 |  - Compiles termly Platform Fee Statement (PFS-YYYY-NNNNNN).                                       |
+|  - 14-DAY GRACE PERIOD COMMENCES (OWNER APPROVED).                                                 |
 +----------------------------------------------------------------------------------------------------+
-|  Phase 4: Saved-Card Fallback Window (Post-Due Date)                                               |
+|  Phase 4: Saved-Card Fallback Window (Post-Grace Period or Authorized Schedule)                     |
 |  - Executes off-session recurring debits against authorized school card tokens for exact debt.    |
 |  - Enforces atomic mutex locking, holding-window safety, and dynamic partial calculations.         |
 +----------------------------------------------------------------------------------------------------+
@@ -160,21 +225,39 @@ The recovery lifecycle for a student assessment must support multiple partial ev
    - Allocation 2 Updated: Status = TRANSACTION_SUCCEEDED, SettledAt = T+1.
 ```
 
-### 6.3 Recovery Cardinality: Per-Assessment vs Safe Aggregated Charging
+### 6.3 Rigorous Resolution of Aggregated-Charge Design
 
-A critical architectural decision for the Saved-Card Fallback engine is whether to charge card debits individually per student assessment or aggregate unrecovered balances into a single consolidated transaction:
+Before implementation authorization, the charging cardinality for saved-card fallback must be evaluated. We compare three distinct architectural models:
 
-| Dimension | Discrete Per-Assessment Charging | Safe Aggregated Statement Charging (Recommended) |
-| :--- | :--- | :--- |
-| **Charge Mechanism** | 1 provider charge per uncollected child assessment (e.g. 50 charges $\times$ ₦1,000). | 1 consolidated charge per school statement `PFS-` (e.g. 1 charge for ₦50,000). |
-| **Provider Rate Limits** | High risk of hitting API rate limits and card velocity checks on large schools. | **Zero rate limit risk**; exactly 1 API call per school. |
-| **Transaction Fees** | Incurs provider percentage fee per charge. Under ₦2,500, flat fees are waived on Paystack. | Subject to provider percentage + flat fee (₦100) on transactions over ₦2,500, capped at ₦2,000. |
-| **Failure Isolation** | Isolated: if one charge fails, others can still succeed. | All-or-nothing: if the charge fails, entire batch remains outstanding. |
-| **Dispute & Chargeback** | Maps 1:1 directly to the individual student record. | Requires deterministic subledger allocation rule (e.g. chronological FIFO by assessment date). |
-| **Recommendation** | Ideal for isolated, single-student ad-hoc adjustments. | **Recommended for automated termly fallback runs**, with pre-allocated itemized assessment links. |
+```
+MODEL A: Discrete Per-Assessment Charging (1 Charge : 1 Student Assessment)
+MODEL B: Aggregated School-Statement Charging (1 Charge : 1 School Statement PFS-)
+MODEL C: Hybrid Model (Aggregated Statement Fallback + Discrete Ad-Hoc Adjustments)
+```
 
-> [!NOTE]
-> **Owner Determination Required:** The selection between Pure Per-Assessment Charging and Safe Aggregated Statement Charging is submitted for Project Owner confirmation (Section 19).
+#### Detailed 11-Dimension Evaluation Matrix:
+
+| Evaluation Dimension | Model A: Discrete Per-Assessment | Model B: Aggregated School-Statement | Model C: Hybrid Model (Recommended) |
+| :--- | :--- | :--- | :--- |
+| **1. Cardholder Consent & Scope** | Mandate authorizes charging ₦1,000 per child individually. High notification fatigue (500 debit alerts for 500 students). | Mandate authorizes charging the net uncollected statement balance (`PFS-`) in a single consolidated charge. Clean consent. | Mandate authorizes termly statement balance debit, with explicit schedule itemizing student assessments. |
+| **2. Provider Limits & Fees** | Incurs provider percentage fee per charge. Under ₦2,500, Paystack flat fee (₦100) is waived. | Incurs percentage fee + flat ₦100 fee (on total > ₦2,500), but capped at ₦2,000 maximum fee. Highly cost-effective on large balances. | Inherits Model B fee cap benefits for bulk fallback runs; Model A fee structure for isolated adjustments. |
+| **3. Rate Limits & Anti-Fraud** | **Severe Risk:** Firing 500 API calls in seconds hits Paystack/Monnify rate limits and triggers bank anti-fraud card velocity freezes. | **Zero Risk:** Exactly 1 API call per school. Eliminates velocity triggers and rate-limit blocks entirely. | **Zero Risk for Bulk Runs:** Bulk run uses single transaction; ad-hoc charges are rate-limited and throttled. |
+| **4. Partial Failure Handling** | Granular: If student 1 fails, student 2 can still succeed. 400 charges succeed, 100 fail. | All-or-Nothing: If charge declines (e.g. daily bank limit), 100% of the school's debt remains outstanding. | All-or-nothing on initial batch; automated secondary waterfall splits failed batch into smaller clusters if card limit hit. |
+| **5. Partial Recovery Handling** | Trivial for single students: debit exact `outstandingAmount` (e.g. ₦400). | Supports partial recovery cleanly: debit total unrecovered debt (e.g. ₦30,000 for 50 students). | Full support across both bulk statement balances and partial student balances. |
+| **6. Duplicate Prevention** | Requires 500 separate atomic DB mutex locks and 500 unique idempotency references. | Requires 1 school-level statement lock and 1 unique idempotency reference (`clientReference = FLB-PFS-2026-0001`). | High concurrency safety: statement-level lock prevents concurrent overlapping batch runs. |
+| **7. Unresolved Outcomes (504s)** | 500 simultaneous polling queries required to resolve ambiguous timeouts across individual debits. | Exactly 1 transaction reference to poll via `GET /transaction/verify/:ref`. Rapid reconciliation. | Rapid reconciliation of single transaction reference on batch runs. |
+| **8. Refunds and Chargebacks** | Maps 1:1 directly to the specific student assessment. Trivial subledger tracking. | Requires a deterministic allocation rule (e.g. chronological FIFO by assessment date) to assign chargeback debt. | Pre-allocated student schedule links the single payment ID to itemized allocations, enabling deterministic reversal. |
+| **9. Assessment Allocation** | Direct 1:1 foreign key link. | Allocated in an atomic DB transaction across all unrecovered student assessment rows. | Database transaction allocates batch payout across student assessments via `FinPlatformFeeAllocation`. |
+| **10. Statements & Receipts** | 500 micro-receipts generated; statement cluttered with hundreds of transaction IDs. | 1 consolidated official tax receipt for statement `PFS-` with attached itemized student annexure. | Clean, professional commercial documentation for bursars and auditors. |
+| **11. Auditability & Integrity** | High audit trail volume; challenging for human bursars to reconcile against bank statements. | Perfect reconciliation: 1 debit on proprietor bank statement matches exactly 1 SchoolOS official receipt. | **Optimal Auditability:** Perfect match between commercial bank feeds, official receipts, and student subledgers. |
+
+#### Architectural Recommendation:
+> [!IMPORTANT]
+> **Recommended Decision for Owner Approval:** **Adopt Model C (Hybrid Model).**
+> - *Primary Mechanism:* Fallback charging executes as **One Aggregated School-Statement Charge** against the verified statement `PFS-` (capped at remaining unrecovered student liability), generating 1 bank transaction, 1 official receipt, and zero card velocity triggers.
+> - *Underlying Subledger Traceability:* The single provider transaction is atomically allocated across individual `FinPlatformFeeAssessment` records via itemized `FinPlatformFeeAllocation` rows.
+> - *Secondary Mechanism:* Discrete per-assessment charging is retained solely for manual ad-hoc exception handling.
+> - *Status:* **PENDING OWNER REVIEW AND EXPLICIT APPROVAL.**
 
 ### 6.4 Card Processing Fee Gross-Up Mechanics & Disclosures
 The approved commercial liability of the school is **₦1,000.00 per billable student per term**.
@@ -182,9 +265,8 @@ The approved commercial liability of the school is **₦1,000.00 per billable st
 If an operational policy is adopted where the school bears card processing fees on fallback debits:
 1. **Gross-Up Mathematical Formula:**
    $$\text{Gross Charge Amount} = \frac{\text{Net Desired Amount}}{1 - f}$$
-   where $f$ is the provider processing fee rate.
-   - For an illustrative local card fee of $f = 1.5\%$:
-     $$\text{Gross Charge} = \frac{₦1,000}{1 - 0.015} = \frac{₦1,000}{0.985} \approx ₦1,015.228 \longrightarrow ₦1,015.23$$
+   where $f$ is the provider processing fee rate. For an illustrative local card fee of $f = 1.5\%$:
+   $$\text{Gross Charge} = \frac{₦1,000}{1 - 0.015} = \frac{₦1,000}{0.985} \approx ₦1,015.228 \longrightarrow ₦1,015.23$$
 2. **Provider Pricing Realities (₦1,015.23 is NOT Universal):**
    - *Paystack Local Cards:* 1.5% + ₦100 (flat ₦100 waived for amounts < ₦2,500, capped at ₦2,000). For an aggregated charge of ₦50,000, fee is $(₦50,000 \times 1.5\%) + ₦100 = ₦850$.
    - *Paystack International Cards:* 3.9% + ₦100 flat fee.
@@ -194,6 +276,7 @@ If an operational policy is adopted where the school bears card processing fees 
    > *"The school authorizes SchoolOS to debit the registered card for outstanding platform software licensing fees (₦1,000/student) plus applicable payment gateway transaction processing surcharges."*
 4. **Reconciliation & Expense Allocation:** Provider deductions must be recorded on school/platform books as `Dr 5010 Gateway Processing Fee Expense` and reconciled against settlement statements.
 5. **Parent Protection:** Parents are never charged any portion of the school's fallback card surcharge.
+6. **Readiness Status:** `LEGAL / ACCOUNTING REVIEW REQUIRED FIRST`.
 
 ### 6.5 Concurrency Control & Crash Windows
 1. **Atomic DB Mutex:** Fallback charges acquire an exclusive row lock (`SELECT ... FOR UPDATE` on `fin_platform_fee_assessments`).
@@ -254,7 +337,7 @@ Step 10: Immutable audit log committed with SHA-256 integrity hash linking origi
 |  ├── Saved-Card Fallback Debits:  ₦11,800,000.00   |  Manual PFS- Bank Wire:   ₦500,000.00         |
 +----------------------------------------------------------------------------------------------------+
 |  OPERATIONAL EXCEPTION & ACTION QUEUES:                                                            |
-|  [!] 14 Schools with Overdue Liabilities (>14 Days Post-Due Date) ── [Review Statements]          |
+|  [!] 14 Schools in 14-Day Grace Period (Statement PFS- Overdue) ── [Monitor Countdown]            |
 |  [!] 8 Schools Without Registered Payment Card ────────────────────── [Send Onboarding Reminder]  |
 |  [!] 5 Card Debits in RECONCILIATION_REQUIRED (HTTP 504 Timeout) ──── [Trigger Verification Poll]  |
 |  [!] 2 Active Chargeback Disputes Pending Evidence Submission ─────── [Inspect Processor Notice]   |
@@ -358,8 +441,6 @@ The existing Prisma schema (`packages/database/prisma/schema.prisma`) contains t
   - Does not link to platform corporate GL or banking records.
 
 ### 9.2 Clear Distinction: Existing Subledgers vs Corporate Accounting Records
-To avoid architectural ambiguity, the system explicitly separates four layers of financial records:
-
 ```
 +----------------------------------------------------------------------------------------------------+
 |                                    FINANCIAL RECORD TAXONOMY                                        |
@@ -378,15 +459,12 @@ To avoid architectural ambiguity, the system explicitly separates four layers of
 |     - PlatformCorporateJournalEntry, PlatformCorporateJournalLine, PlatformSettlementBatch         |
 |     - Currently exist ONLY as informational JSON metadata in recordPlatformFeeRemittance.          |
 +----------------------------------------------------------------------------------------------------+
-|  4. New Extension Records Required for Fallback & Portals (PROPOSED IN SECTION 15):                |
+|  4. New Extension Records Required for Fallback & Portals (PROPOSED IN SECTION 16):                |
 |     - fin_school_payment_methods (encrypted card tokens, mandates, role metadata)                  |
 |     - fin_platform_fee_allocations (1:Many collection attempts, unique idempotency refs)           |
 |     - fin_platform_fee_over_recoveries (over-recovery suspense tracking and credit resolutions)   |
 +----------------------------------------------------------------------------------------------------+
 ```
-
-> [!IMPORTANT]
-> A school tenant's general ledger does NOT automatically constitute a platform-owner corporate general ledger. The Platform Owner Portal derives billing statistics by aggregating subledger records across tenants, but true double-entry corporate accounting requires dedicated corporate GL tables.
 
 ---
 
@@ -447,7 +525,7 @@ SchoolOS Platform Corporate General Ledger (DESIGN ONLY — NOT IMPLEMENTED):
    School Tenant:   Dr 1010 School Operating Bank Account           ₦400.00
                       Cr 2060 SchoolOS Platform Fee Payable           ₦400.00
    SchoolOS Corp:   Dr 1200-P School Accounts Receivable            ₦400.00
-                    Dr 5050-P Chargeback & Dispute Expense           ₦50.00  (Illustrative dispute fee)
+                    Dr 5050-P Chargeback & Dispute Expense           ₦50.00
                       Cr 1010-P Platform Corporate Bank Account       ₦450.00
 ```
 
@@ -530,20 +608,10 @@ To ensure commercial integrity, the platform distinguishes between eight student
 2. **Enrollment Date & Mid-Term Enrollments:** Students admitted during the term generate a platform assessment for that term upon enrollment.
 3. **Transfer Within Same School or Campus:** Internal reassignment between classes or arms of the same school retains original assessment (zero additional fee).
 4. **Transfer Between Campuses of the Same School:** If billing is centralized at the school entity level, the fee is assessed once. If campuses operate as distinct billing entities, an audit transfer record carries forward recovered/outstanding status without duplicate billing.
-5. **Withdrawal During a Term:** Does **NOT automatically trigger a refund or credit**. Every enrolled child is billable, including full-scholarship and sponsored students.
+5. **Withdrawal During a Term:** Does **NOT automatically trigger a refund or credit** (<badge color="success">OWNER APPROVED</badge>). Every enrolled child is billable, including full-scholarship and sponsored students.
 6. **Correction of Erroneous Assessment:** Administrative voiding of an assessment created due to clerical error prior to census lock.
 7. **Duplicate Assessment:** Automated prevention and deduplication via the compound unique index `uq_student_platform_fee_term`.
 8. **Approved Discretionary Credit:** Manual adjustment authorized by Platform Owner via an official Credit Note.
-
-### 11.2 Commercial Credit Policy Alternatives for Owner Determination
-The following commercial alternatives are submitted for Project Owner selection:
-
-| Option | Policy Model | Operational & Accounting Mechanics | Recommendation Status |
-| :---: | :--- | :--- | :---: |
-| **A** | **Strict No-Credit / No-Refund** | Platform fee is an earned, non-refundable term license overhead once the term begins. Student withdrawal generates ₦0 credit. | **Recommended Baseline** (Simple, transparent, zero gaming risk) |
-| **B** | **14-Day Census Cutoff Window** | 100% credit if withdrawal is finalized within first 14 calendar days of term; 0% credit thereafter. | Viable Alternative (Clean operational boundary) |
-| **C** | **Binary Credit / Cancellation** | If uncollected: cancel payable (`Dr 2060 / Cr 5040`). If already collected: issue platform credit note (`GL 1310`) for future terms. | Existing Code Baseline (Requires manual verification) |
-| **D** | **Daily Pro-Rata Amortization** | Amortize credit based on exact unserved days remaining in academic term. | **Deferred** (High complexity, rejected for initial release) |
 
 ---
 
@@ -561,13 +629,13 @@ All financial communications are multi-channel (In-App Portal Notification, Emai
 | `PFS-FLB-SUCC`  | Fallback card charge succeeds. | Proprietor, Bursar | Official payment receipt and updated statement balance (₦0.00). (Email, In-App). |
 | `PFS-FLB-FAIL`  | Fallback charge soft declines. | Proprietor, Bursar | Notice of decline reason (e.g. Insufficient Funds) and retry advisory. (Email, WhatsApp). |
 | `PFS-3DS-STEPUP`| Card charge requires 3DS challenge. | Cardholder | Interactive checkout payment link sent to authorize transaction. (SMS, WhatsApp). |
-| `PFS-GRACE-START`| Statement enters grace period. | Proprietor, Director | Grace period countdown advisory with administrative escalation notice. (Email, WhatsApp). |
+| `PFS-GRACE-START`| Statement enters grace period. | Proprietor, Director | 14-day countdown advisory (<badge color="success">OWNER APPROVED</badge>). (Email, WhatsApp). |
 | `PFS-SUSP-WARN` | 48h before service restriction. | Proprietor, Board | Final notice before controlled administrative restriction. (Email, Phone Alert). |
 | `PFS-SUSP-ACT`  | Controlled restriction activated. | School Admins | Notice of restricted features and 1-click instant restoration link. (In-App Banner). |
 
 ---
 
-## 13. Retry, Grace Period, and Suspension Governance
+## 13. Retry, Grace Period, and Suspension Policy Proposals
 
 ### 13.1 Retry Cadence & Gateway Safeguards
 To comply with provider rate limits and card scheme rules, automated retries must respect:
@@ -575,17 +643,17 @@ To comply with provider rate limits and card scheme rules, automated retries mus
 2. **Card Velocity & Anti-Fraud Triggers:** Successive rapid debits on the same card trigger issuing bank anti-fraud fraud freezes. Retries must be spaced (e.g. T+0, T+48h, T+7d).
 3. **Hard Declines:** Retries must immediately halt on hard declines (`card_expired`, `invalid_account`, `lost_or_stolen_card`).
 
-### 13.2 Controlled Suspension Scope (Essential Services Preserved)
+### 13.2 Controlled Suspension Scope (<badge color="success">OWNER APPROVED</badge>)
 To safeguard student records and legal compliance, full portal lockouts are strictly rejected:
 - **Strictly Preserved Operational Services:**
   1. Student Attendance Marking and Emergency Contact Lookups.
   2. Financial Accounting Ledger and Historical Receipt Printing.
   3. Parent Tuition Fee Collections (allowing gateway splits to continue recovering debt!).
   4. Platform Fee Statement Review and Online Remittance Checkouts.
-- **Temporarily Restricted Services:**
-  1. Batch Student Report Card Publishing and PDF Exporting.
-  2. Live Computer-Based Test (CBT) Exam Publishing.
-  3. New Student Admissions and Enrollment Processing.
+  5. Essential student directories, class rosters, and institutional basic records.
+- **Temporarily Restricted Services (Subject to Contractual & Legal Review):**
+  - Restrictions are limited strictly to explicitly approved non-essential administrative capabilities.
+  - Features such as batch report card exports, CBT exam publishing, and active admissions processing require explicit operational and legal review prior to enforcement.
 
 ---
 
@@ -750,26 +818,132 @@ model FinPlatformFeeOverRecovery {
 
 ---
 
-## 17. Phased Implementation Roadmap
+## 17. Phased Implementation Roadmap & Authorization Plan
 
-Implementation is structured into five isolated, sequential sub-phases. Each phase has discrete acceptance criteria, automated test suites, and rollback mechanisms:
+This section provides the rigorous, production-grade implementation roadmap structuring future engineering work into five sequential phases (**Phases 2E.6 through 2E.10**). 
+
+> [!CAUTION]
+> **Implementation Guard:** This roadmap is a planning document. **No coding, schema modification, or database execution is authorized until formal Project Owner sign-off.**
 
 ```
-[Phase 2E.6: Tokenization & Mandates] ──> [Phase 2E.7: Concurrency & Fallback Engine]
-                 │                                           │
-                 ▼                                           ▼
-[Phase 2E.8: Reconciliation & Exceptions] ──> [Phase 2E.9: Dual Portals (Platform & School)]
-                                                             │
-                                                             ▼
-                                              [Phase 2E.10: Statements & Receipts]
++----------------------------------------------------------------------------------------------------+
+|                               PHASED IMPLEMENTATION DEPENDENCY GRAPH                               |
++----------------------------------------------------------------------------------------------------+
+|                                                                                                    |
+|  [Phase 2E.6: Tokenization Schema & Mandates]                                                      |
+|         │                                                                                          |
+|         ▼                                                                                          |
+|  [Phase 2E.7: Multi-Allocation Ledger & Fallback Engine]                                           |
+|         │                                                                                          |
+|         ▼                                                                                          |
+|  [Phase 2E.8: Over-Recovery Suspense & Reconciliation Sweeper]                                     |
+|         │                                                                                          |
+|         ▼                                                                                          |
+|  [Phase 2E.9: Dual Financial Portals (Platform & School)]                                          |
+|         │                                                                                          |
+|         ▼                                                                                          |
+|  [Phase 2E.10: Controlled Restrictions, Statements & Receipt Engine]                               |
+|                                                                                                    |
++----------------------------------------------------------------------------------------------------+
 ```
 
-### Sub-Phase Breakdown:
-- **Phase 2E.6: Card Tokenization Schema & Mandate Capture:** Schema migrations, AES-256-GCM encryption helper, ₦50 onboarding authorization with instant refund, card management UI in School Settings.
-- **Phase 2E.7: Concurrency Mutex & Fallback Engine:** `SELECT ... FOR UPDATE` row locks, Paystack/Monnify dynamic holding window queries, fallback charge execution for exact `outstandingAmount`.
-- **Phase 2E.8: Reconciliation Sweeper & Decline Classifier:** Background verification worker for `RECONCILIATION_REQUIRED`, exponential backoff polling, soft vs hard decline handler.
-- **Phase 2E.9: Dual Financial Portals (Platform Owner & School Owner):** Shared ledger aggregation APIs, Platform Owner multi-tenant dashboard, School Owner billing center dashboard.
-- **Phase 2E.10: Statements, Notifications & PDF Receipt Generator:** Automated generation of `PFS-` statements, multi-channel notifications (email, WhatsApp, portal), printable receipt exports.
+### Phase 2E.6: Card Tokenization Schema, Mandate Governance & Verification Engine
+- **Strategic Objective:** Establish PCI-DSS SAQ-A compliant card tokenization and legally binding electronic mandate agreements.
+- **Dependencies:** None (builds on accepted Phase 2E.5 foundation).
+- **Deliverables:**
+  1. Prisma schema migration adding `fin_school_payment_methods` with AES-256-GCM encrypted token storage.
+  2. Onboarding verification service: ₦50 pre-authorization charge with automated instant reversal / statement credit.
+  3. Electronic mandate recording service capturing cardholder role, authorization timestamp, IP, and user-agent.
+  4. School Settings UI component for payment method registration, card update, and mandate viewing.
+- **Database & API Changes:**
+  - Table: `fin_school_payment_methods`.
+  - Endpoints: `POST /api/v1/finance/platform-billing/payment-methods/initialize-setup`, `POST /api/v1/finance/platform-billing/payment-methods/verify-setup`, `GET /api/v1/finance/platform-billing/payment-methods`.
+- **Security & Accounting Implications:** Zero raw PAN/CVV storage; secret keys stored in environment variables; zero P&L impact on verification charges (net ₦0.00 via instant reversal).
+- **Verification & Acceptance Criteria:**
+  - Unit tests verifying AES-256-GCM encryption/decryption roundtrip.
+  - Integration tests verifying Paystack and Monnify setup transaction webhooks.
+  - Playwright browser test verifying School Settings payment card registration modal.
+- **Rollback Strategy:** Database migration rollback dropping `fin_school_payment_methods`; feature flag disabling tokenization endpoints.
+- **Entry Gate:** Project Owner approval of mandate legal terms.
+- **Exit Gate:** 100% test pass on token encryption, mandate integrity hashes, and zero PAN leakage in logs.
+
+### Phase 2E.7: Multi-Allocation Subledger & Saved-Card Fallback Engine
+- **Strategic Objective:** Upgrade assessment recovery architecture to support multi-event allocations and execute off-session fallback charges.
+- **Dependencies:** Phase 2E.6 completion.
+- **Deliverables:**
+  1. Prisma schema migration adding `fin_platform_fee_allocations` supporting $1 \rightarrow 0..N$ allocations per assessment.
+  2. Concurrency mutex manager acquiring row-level locks (`SELECT ... FOR UPDATE`) on assessments.
+  3. Dynamic provider holding-window evaluator (`GET /integration/payment_session_timeout` for Paystack; 40 min TTL for Monnify).
+  4. Fallback execution engine implementing the approved charging model (Hybrid Statement Aggregation with itemized allocation).
+- **Database & API Changes:**
+  - Table: `fin_platform_fee_allocations`.
+  - Service: `PlatformFeeFallbackEngineService`.
+  - Endpoints: `POST /api/v1/finance/platform-billing/fallback/execute-batch`, `GET /api/v1/finance/platform-billing/assessments/:id/allocations`.
+- **Security & Accounting Implications:** Mutex prevents duplicate collections; strict balance cap prevents over-charging; journal entries distinguish school cards from proprietor advances (`GL 2110`).
+- **Verification & Acceptance Criteria:**
+  - Concurrent simulation testing: 50 concurrent checkout and fallback requests against the same assessment result in exactly ₦1,000 recovered (0% duplicate recovery).
+  - Fallback charges exact outstanding amount (e.g. ₦400 after ₦600 split).
+- **Rollback Strategy:** Revert fallback worker cron; fallback charges revert to manual statement advance remittance.
+- **Entry Gate:** Project Owner approval of Aggregated vs Per-Assessment Charging Model.
+- **Exit Gate:** Concurrency stress test passes with zero financial drift and ₦0.00 double-debit variance.
+
+### Phase 2E.8: Over-Recovery Suspense, Dispute Reconciliation & Sweeper Engine
+- **Strategic Objective:** Build robust handling for late-clearing checkouts, chargebacks, and un-webhooked provider transactions.
+- **Dependencies:** Phase 2E.7 completion.
+- **Deliverables:**
+  1. Prisma schema migration adding `fin_platform_fee_over_recoveries`.
+  2. Webhook late-payment trap diverting duplicate settlements to `OVER_RECOVERY_SUSPENSE` (`GL 2065-P / GL 1310`).
+  3. Background polling sweeper for transactions in `RECONCILIATION_REQUIRED` using exponential backoff over 2 hours.
+  4. Dispute and chargeback handler mapping processor debit notices back to child assessments.
+- **Database & API Changes:**
+  - Table: `fin_platform_fee_over_recoveries`.
+  - Service: `PlatformFeeReconciliationSweeperService`.
+  - Endpoints: `GET /api/v1/finance/platform-billing/exceptions/over-recoveries`, `POST /api/v1/finance/platform-billing/exceptions/over-recoveries/:id/resolve`.
+- **Security & Accounting Implications:** Suspense liabilities clearly isolated; automated credit notes generated; full audit trail for ICAN compliance.
+- **Verification & Acceptance Criteria:**
+  - Automated test simulating a checkout payment clearing 2 hours after fallback charge succeeded; confirms funds route to `GL 2065-P` without double crediting tuition.
+  - Polling sweeper resolves simulated HTTP 504 timeouts to terminal state.
+- **Rollback Strategy:** Disable automated resolution cron; route all exceptions to manual operations review queue.
+- **Entry Gate:** Technical validation of provider verification polling endpoints.
+- **Exit Gate:** 100% of simulated late checkouts and timeout exceptions resolve cleanly with zero stuck in-flight locks.
+
+### Phase 2E.9: Dual Financial Portals (Platform Owner & School Owner)
+- **Strategic Objective:** Deliver the dedicated financial dashboards providing complete self-service transparency and platform-wide oversight.
+- **Dependencies:** Phase 2E.8 completion.
+- **Deliverables:**
+  1. Platform Owner Portal UI: Executive ARR/MRR cards, settlement pipeline, school collection health, exception management queues.
+  2. School Owner Portal UI: School billing center, student-level audit table, payment method management, 1-click remittance checkout.
+  3. Shared Ledger Aggregation Engine: Subledger aggregation queries enforcing multi-tenant isolation and ₦0.00 cross-portal variance.
+- **Database & API Changes:**
+  - API Endpoints: `GET /api/v1/finance/platform-billing/portal/platform-overview`, `GET /api/v1/finance/platform-billing/portal/school-overview`, `GET /api/v1/finance/platform-billing/portal/students-roster`.
+  - Web UI Routes: `/admin/finance/platform-billing`, `/portal/school-billing`.
+- **Security & Accounting Implications:** Multi-tenant row-level security (`[tenantId, schoolId]`); cross-school IDOR attempts return 403 Forbidden.
+- **Verification & Acceptance Criteria:**
+  - Playwright browser tests verifying Platform Owner overview, drill-down into school rosters, and school billing center view.
+  - Zero-variance audit: Sum of individual school portal balances exactly equals platform portal total receivables.
+- **Rollback Strategy:** Portal routes gated behind feature flags; unauthenticated access denied.
+- **Entry Gate:** Design review of portal UX wireframes and role permissions.
+- **Exit Gate:** Full security and anti-IDOR audit passes; Playwright screenshot artifacts captured and verified.
+
+### Phase 2E.10: Controlled Restrictions, Statements & Receipt Document Engine
+- **Strategic Objective:** Implement the approved 14-day grace period monitor, controlled administrative restrictions, and printable PDF documents.
+- **Dependencies:** Phase 2E.9 completion.
+- **Deliverables:**
+  1. Grace Period & Governance Monitor: Tracks the approved 14-day window; triggers multi-channel advisories (`PFS-STMT-GEN`, `PFS-GRACE-START`, `PFS-SUSP-WARN`).
+  2. Controlled Restriction Enforcer: Enforces approved restrictions on non-essential features while strictly preserving attendance, safeguarding, financial records, and parent payments.
+  3. PDF Document Generator: Tamper-evident PDF export of official Platform Fee Statements (`PFS-`) and payment receipts.
+  4. Instant Restoration Webhook: Restores full access immediately upon verified payment or credit application.
+- **Database & API Changes:**
+  - Service: `PlatformFeeGovernanceService`, `PlatformFeePdfService`.
+  - Endpoints: `GET /api/v1/finance/platform-billing/statements/:id/pdf`, `GET /api/v1/finance/platform-billing/receipts/:id/pdf`.
+- **Security & Accounting Implications:** Guarantees child safety and attendance data remain accessible at all times; complies with Nigerian educational regulations.
+- **Verification & Acceptance Criteria:**
+  - Automated test verifying that during simulated restriction, student attendance marking and parent tuition checkout succeed with HTTP 200, while restricted export endpoints return HTTP 403 with remediation message.
+  - Instant restoration verified upon payment simulation.
+  - PDF export generates clean, printable documents matching SchoolOS design standards.
+- **Rollback Strategy:** Emergency global bypass switch restores all restricted features instantly across all schools.
+- **Entry Gate:** Project Owner acceptance of specific non-essential restricted feature list.
+- **Exit Gate:** End-to-end rehearsal of statement issuance, grace countdown, restriction activation, payment settlement, and instant restoration.
 
 ---
 
@@ -784,41 +958,42 @@ Implementation is structured into five isolated, sequential sub-phases. Each pha
 
 ---
 
-## 19. Reclassified Owner Decisions
+## 19. Owner Decision & Dependency Register
 
-The six proposed decisions have been re-evaluated and rigorously classified into their proper readiness states:
+Every commercial, technical, legal, and operational dependency is cataloged below with its current status and blocking impact:
 
-| # | Policy Dimension | Readiness Classification | Options & Proposed Direction | Next Prerequisite Action |
-| :-: | :--- | :---: | :--- | :--- |
-| **1** | **Grace Period Duration** | **READY FOR OWNER DECISION** | **Option A:** 7 Days<br>**Option B (Recommended):** 14 Days<br>**Option C:** 21 Days | Project Owner selects preferred duration. |
-| **2** | **Suspension Scope** | **READY FOR OWNER DECISION (WITH GOVERNANCE SAFEGUARDS)** | **Option A:** Full Lockout (Rejected)<br>**Option B (Recommended):** Controlled Administrative Restriction (Preserves student attendance & fee collection)<br>**Option C:** Warning Banner Only | Project Owner approves preservation boundaries. |
-| **3** | **Card Processing Fee Absorption** | **LEGAL / ACCOUNTING REVIEW REQUIRED FIRST** | **Option A:** Platform Absorbs (Net ₦985/student)<br>**Option B:** School Bears Fee (Variable gross-up based on card scheme)<br>**Option C:** 50/50 Cost Share | Legal counsel reviews mandate disclosure under CBN guidelines; tax accountant confirms VAT impact. |
-| **4** | **Student Withdrawal Credits** | **READY FOR OWNER DECISION** | **Option A (Recommended):** Strict No-Credit / Non-Refundable<br>**Option B:** 14-Day Census Window Credit<br>**Option C:** Binary Credit Note for Future Terms | Project Owner selects commercial credit term. |
-| **5** | **Provider Retry Cadence** | **TECHNICAL EVIDENCE REQUIRED FIRST** | **Option A:** Daily for 3 Days<br>**Option B:** Spaced Intervals (T+0, T+48h, T+7d)<br>**Option C:** Manual Trigger Only | Technical test of provider rate limits, velocity thresholds, and fraud freeze triggers. |
-| **6** | **Card Brand Scheme Support** | **PROVIDER CONFIRMATION REQUIRED FIRST** | **Option A:** Mastercard & Visa Only<br>**Option B:** Allow Verve with Link Fallback<br>**Option C:** All Schemes | Obtain written confirmation from Paystack and Monnify regarding recurring Verve token support. |
-
-### Summary of Decisions Genuinely Ready for Owner Approval:
-- **Decision 1:** Grace Period Duration (Recommended: **14 Calendar Days**).
-- **Decision 2:** Controlled Suspension Scope (Recommended: **Controlled Administrative Lockout** preserving student records, attendance, and tuition collection).
-- **Decision 4:** Student Withdrawal Policy (Recommended: **Strict No-Credit / Non-Refundable Baseline**).
+| Item / Dependency | Category | Status Classification | Blocking Status | Next Required Action |
+| :--- | :---: | :---: | :---: | :--- |
+| **Grace Period Duration (14 Days)** | Commercial | <badge color="success">OWNER APPROVED</badge> | **Resolved** | Locked in architecture. |
+| **Suspension Scope (Controlled Restriction)** | Operational | <badge color="success">OWNER APPROVED</badge> | **Resolved** | Essential operational services preserved. |
+| **Student Withdrawal Credit Policy** | Commercial | <badge color="success">OWNER APPROVED</badge> | **Resolved** | No automatic refunds; discretionary credits via Credit Notes. |
+| **Aggregated vs Per-Assessment Charging** | Architectural | **READY FOR OWNER DECISION** | **Blocks Phase 2E.7** | Project Owner approval of Hybrid Model (Model C). |
+| **Card Processing Fee Allocation (Gross-Up)** | Commercial / Legal | **LEGAL REVIEW REQUIRED** | **Blocks Phase 2E.7** | Legal counsel review of surcharge disclosure under CBN rules. |
+| **Cardholder Mandate Agreement Terms** | Legal / Governance | **LEGAL REVIEW REQUIRED** | **Blocks Phase 2E.6** | Legal sign-off on electronic mandate text. |
+| **Verve Recurring Card Tokenization** | Technical / Provider | **PROVIDER CONFIRMATION REQUIRED** | Non-Blocking (Phase 2E.6) | Written confirmation from Paystack/Monnify support. |
+| **Monnify Endpoint Contract Confirmation** | Technical / Provider | **PROVIDER CONFIRMATION REQUIRED** | Non-Blocking (Phase 2E.7) | Monnify confirmation of `/cards/charge` vs `/charge-card-token`. |
+| **Provider Automated Retry Limits** | Technical / Security | **TECHNICAL VALIDATION REQUIRED** | Non-Blocking (Phase 2E.8) | Benchmark card velocity triggers and rate limits. |
+| **Statutory VAT & Withholding Tax Review** | Accounting / Tax | **ACCOUNTING REVIEW REQUIRED** | Non-Blocking (Phase 2E.10) | Nigerian chartered accountant review (ICAN/CITN). |
+| **Corporate GL Database Tables** | Accounting | **DEFERRED (POST-LAUNCH)** | Non-Blocking | Subledger aggregates fulfill initial launch requirements. |
+| **Dedicated Virtual Accounts (DVA Engine)** | Architectural | **DEFERRED (POST-LAUNCH)** | Non-Blocking | Dynamic checkout accounts suffice for launch. |
 
 ---
 
 ## 20. Final Implementation Authorization Checklist
 
-| Milestone / Gate | Current Status | Prerequisite for Implementation |
+| Milestone / Gate | Current Status | Prerequisite for Implementation Authorization |
 | :--- | :---: | :--- |
-| **Proposal Review & Acceptance** | **PENDING OWNER REVIEW** | Formal approval of this corrected proposal document. |
-| **Policy Decisions (1, 2, 4)** | **PENDING OWNER DECISION** | Determination of the 3 decisions ready for owner approval. |
-| **Mandate Legal & Tax Review (3)** | **PENDING LEGAL REVIEW** | Legal counsel and chartered accountant sign-off on gross-up disclosures. |
-| **Retry & Velocity Testing (5)** | **PENDING TECHNICAL BENCHMARK** | Technical verification of provider card velocity rules. |
-| **Verve Recurring Confirmation (6)** | **PENDING PROVIDER CONFIRMATION** | Written confirmation from Paystack/Monnify support. |
+| **Three Policy Decisions (1, 2, 3)** | <badge color="success">OWNER APPROVED</badge> | **Fully Satisfied on 17 November 2026.** |
+| **Implementation Plan Review** | **PENDING OWNER REVIEW** | Formal review of Section 17 Implementation Plan. |
+| **Charging Model Approval (Model C)** | **PENDING OWNER DECISION** | Project Owner selection of Hybrid Aggregation Model. |
+| **Legal Mandate Sign-Off** | **PENDING LEGAL REVIEW** | Legal counsel sign-off on electronic mandate text. |
 | **Monnify Endpoint Confirmation** | **PENDING PROVIDER CONFIRMATION** | Written confirmation from Monnify Integration Support. |
+| **Phase 2E.6 Authorization** | **STRICTLY BLOCKED** | Awaiting formal owner instruction to commence Phase 2E.6. |
 | **Unified Portal Stage 3** | **STRICTLY BLOCKED** | Unauthorized. Not commenced. |
 
 ---
 
 ### Verification Sign-Off
-- **Document Status:** Planning and design proposal complete; sealed for owner review.
+- **Document Status:** Planning and implementation authorization plan complete; sealed for owner review.
 - **Git Branch:** `main`
 - **Execution Guard:** **Zero runtime code or schema changes implemented.** Awaiting formal Project Owner authorization.

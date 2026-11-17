@@ -118,10 +118,11 @@ export class PortalIdentityService {
 
     const roles = membership.roleAssignments.map((ra) => ra.role.code);
     const isTenantAdmin = roles.includes("TENANT_ADMIN");
+    const isSchoolAdmin = roles.includes("SCHOOL_ADMIN");
     const hasSchoolAccess = user.schoolAccess.length > 0;
 
-    if (!isTenantAdmin && !hasSchoolAccess) {
-      throw new ForbiddenException("User lacks authorization for this school");
+    if (!isTenantAdmin && !(isSchoolAdmin && hasSchoolAccess)) {
+      throw new ForbiddenException("User lacks administrative authorization for this school");
     }
 
     return { user, school, tenantId: school.tenantId };
@@ -415,15 +416,19 @@ export class PortalIdentityService {
         }
       }
 
-      // 6. Seal invitation
-      await tx.portalInvitation.update({
-        where: { id: invitation.id },
+      // 6. Seal invitation atomically (prevents concurrent double-acceptance race condition)
+      const sealed = await tx.portalInvitation.updateMany({
+        where: { id: invitation.id, status: InvitationStatus.PENDING },
         data: {
           status: InvitationStatus.ACCEPTED,
           acceptedAt: new Date(),
           acceptedByUserId: user.id,
         },
       });
+
+      if (sealed.count === 0) {
+        throw new ConflictException("This invitation has already been accepted or is no longer valid");
+      }
 
       // 7. Security audit log
       await tx.securityAuditLog.create({
@@ -780,15 +785,19 @@ export class PortalIdentityService {
         data: { userId: user.id },
       });
 
-      // 6. Seal slip
-      await tx.portalInvitation.update({
-        where: { id: slip.id },
+      // 6. Seal slip atomically (prevents concurrent double-acceptance race condition)
+      const sealed = await tx.portalInvitation.updateMany({
+        where: { id: slip.id, status: InvitationStatus.PENDING },
         data: {
           status: InvitationStatus.ACCEPTED,
           acceptedAt: new Date(),
           acceptedByUserId: user.id,
         },
       });
+
+      if (sealed.count === 0) {
+        throw new ConflictException("This activation slip has already been used or is no longer valid");
+      }
 
       // 7. Audit log
       await tx.securityAuditLog.create({

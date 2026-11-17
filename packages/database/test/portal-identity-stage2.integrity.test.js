@@ -450,6 +450,42 @@ async function runStage2Tests() {
         assert.ok(err.message.includes('revoked') || err.message.includes('no longer valid'), 'Must reject revoked token');
       }
       assert.strictEqual(revokedFailed, true, 'Revoked invitation token must be rejected');
+
+      // 4. Concurrency test: Simultaneous acceptance of the same token under race condition
+      const concurrentGuardian = await prisma.guardian.create({
+        data: {
+          tenantId: tenantA.id,
+          firstName: 'Concurrent',
+          lastName: 'Guardian',
+          phone: `+234807000${runId.toString().slice(-4)}`,
+          email: `concurrent-${runId}@example.com`,
+          userId: null,
+        },
+      });
+      const concRawToken = `conc-token-${runId}`;
+      const concHash = crypto.createHash('sha256').update(concRawToken).digest('hex');
+      await prisma.portalInvitation.create({
+        data: {
+          tenantId: tenantA.id,
+          targetType: PortalTargetType.GUARDIAN,
+          targetRecordId: concurrentGuardian.id,
+          recipientEmail: `concurrent-${runId}@example.com`,
+          tokenHash: concHash,
+          status: InvitationStatus.PENDING,
+          expiresAt: new Date(Date.now() + 86400000),
+          createdByUserId: tenantAdminUserA.id,
+        },
+      });
+
+      const [res1, res2] = await Promise.allSettled([
+        portalService.acceptGuardianInvitation({ token: concRawToken, password: 'Password123!' }),
+        portalService.acceptGuardianInvitation({ token: concRawToken, password: 'Password123!' }),
+      ]);
+
+      const fulfilled = [res1, res2].filter((r) => r.status === 'fulfilled');
+      const rejected = [res1, res2].filter((r) => r.status === 'rejected');
+      assert.strictEqual(fulfilled.length, 1, 'Exactly one concurrent acceptance request must succeed');
+      assert.strictEqual(rejected.length, 1, 'Concurrent double-acceptance request must be rejected');
     });
 
     // -----------------------------------------------------------
@@ -1306,6 +1342,37 @@ async function runStage2Tests() {
         assert.ok(err.message.includes('authorization') || err.message.includes('administrative') || err.message.includes('Forbidden') || err.name === 'ForbiddenException', 'Must reject IDOR cross-school operation');
       }
       assert.strictEqual(crossSchoolFailed, true, 'Cross-school admin operation must be rejected');
+
+      // 2. Non-admin staff member with school access attempting to provision student
+      const studentInA1 = await prisma.student.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA1.id,
+          studentNumber: `ADM-NONADMIN-${runId}`,
+          firstName: 'Target',
+          lastName: 'Student',
+          gender: Gender.MALE,
+          dateOfBirth: new Date('2014-05-05'),
+          status: StudentStatus.ACTIVE,
+        },
+      });
+
+      let nonAdminSchoolFailed = false;
+      try {
+        await portalService.provisionStudentAccess(
+          regularStaffUserA1.id, // Teacher with School A1 access, but NOT SCHOOL_ADMIN
+          schoolA1.id,
+          {
+            studentId: studentInA1.id,
+            initialPassword: 'Password123!',
+            customEmail: `nonadmin.${runId}@schoola.edu`,
+          }
+        );
+      } catch (err) {
+        nonAdminSchoolFailed = true;
+        assert.ok(err.message.includes('administrative') || err.message.includes('Forbidden'), 'Must reject staff without SCHOOL_ADMIN role');
+      }
+      assert.strictEqual(nonAdminSchoolFailed, true, 'Staff member without SCHOOL_ADMIN role must be rejected');
     });
 
     // -----------------------------------------------------------

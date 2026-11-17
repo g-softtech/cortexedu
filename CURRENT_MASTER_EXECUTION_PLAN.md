@@ -7118,6 +7118,39 @@ An exhaustive, independent verification script (`scripts/audit-finance-phase2e5-
      - Working Tree: Untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact.
      - Explicit Stop Condition: Stage 2 complete. Stage 3 (Portal API & Aggregation Engine) is NOT authorized and NOT commenced. Awaiting Owner authorization.
 
+---
+
+### 8. Final Forensic Security Audit and Acceptance Gate
+- **Audit Date:** 2026-11-17
+- **Audit Target Checkpoint:** `b675669074d2843ef996f0170a48b9f7a7c73ff6`
+- **Audit Categories & Forensic Findings:**
+  1. **Category A — Invitation and Activation Security:**
+     - *Token Entropy & Generation:* Tokens generated via `crypto.randomBytes(32).toString('hex')` providing 256 bits of cryptographic entropy.
+     - *Hash-Only Persistence:* Only SHA-256 token hashes are stored in `portal_invitations.tokenHash` (`@unique`). Raw tokens are returned exactly once upon creation.
+     - *Atomic Single-Use Concurrency Control (Hardened):* Fixed potential race condition in invitation redemption by replacing non-atomic updates with `updateMany({ where: { id, status: PENDING } })`. Concurrent double-acceptance requests are now strictly rejected with `409 Conflict`.
+     - *Email Deliverability vs Verification:* Deliverable emails are syntax-validated and enforced without synthetic fallbacks. Email mailbox ownership verification via OTP/magic link is marked as a Stage 3 portal communication enhancement; the bearer token issued by school administration acts as the initial possession factor.
+     - *Recipient Immutable Anchoring:* In `acceptGuardianInvitation`, recipient email is anchored strictly to `invitation.recipientEmail` and cannot be substituted by the caller.
+  2. **Category B — Authentication, Authorization & Suspension:**
+     - *Role Authorization Guard (Security Defect Resolved):* Identified and fixed a flaw in `authorizeSchoolAdmin` where any user with active `userSchoolAccess` (e.g. Teacher, Guardian) was permitted through without checking for `SCHOOL_ADMIN` or `TENANT_ADMIN` role. Enforced strict check: `isTenantAdmin || (isSchoolAdmin && hasSchoolAccess)`.
+     - *Anti-IDOR Boundaries:* Verified cross-tenant operations fail closed (Scenario 6) and cross-school administrative operations are rejected (Scenario 16).
+     - *Suspension & Reactivation Precision:* Domain suspension sets `userSchoolAccess.status` to `SUSPENDED` for ward schools and preserves the global `User` account and active staff roles. Reactivation restores only the intended ward schools.
+  3. **Category C — Identity Integrity & Recovery:**
+     - *Compound Uniqueness:* `[tenantId, userId]` on `Guardian` and `[schoolId, userId]` on `Student` prevent duplicate identity linking.
+     - *Historical Preservation on Transfer:* Inter-school transfers create distinct school-scoped student records sharing the same global `userId`, preserving past academic, CBT, and financial records in original schools.
+  4. **Category D — Database Integrity & Schema:**
+     - Polymorphic `targetRecordId` is validated at creation and redemption time against tenant and school boundaries. Deletion of students/guardians fails closed on redemption with `404 Not Found`.
+     - `schoolos_v2_test`: 39 active migrations, 81 tables.
+     - `schoolos_v2_dev`: strictly frozen at 21 tables (verified by attendance integrity test #52 and live query).
+  5. **Category E — Test Authenticity & Regression Coverage:**
+     - Test Layer Clarification: `portal-identity-stage2.integrity.test.js` exercises domain business logic and live database constraints against PostgreSQL. HTTP routing and `@UseGuards(JwtAuthGuard)` are mapped 1:1 in `PortalIdentityController`.
+     - Regressions Executed:
+       - `portal-identity-stage2.integrity.test.js`: 20/20 passed (100%), including concurrent race condition and non-admin school role rejection.
+       - `portal-identity-stage1.integrity.test.js`: 13/13 passed (100%).
+       - `finance-stage2d6.wallets.integrity.test.js`: 15/15 passed (100%).
+       - `attendance.integrity.test.js`: 52/52 passed (100%).
+       - `integrity.test.js`: 13/13 passed (100%).
+- **Audit Decision:** **ACCEPTANCE GATE PASSED (SEALED FOR OWNER REVIEW)**. Stage 3 remains unauthorized.
+
 
 
 

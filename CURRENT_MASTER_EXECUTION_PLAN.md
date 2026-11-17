@@ -7150,6 +7150,46 @@ An exhaustive, independent verification script (`scripts/audit-finance-phase2e5-
        - `attendance.integrity.test.js`: 52/52 passed (100%).
        - `integrity.test.js`: 13/13 passed (100%).
 - **Audit Decision:** **ACCEPTANCE GATE PASSED (SEALED FOR OWNER REVIEW)**. Stage 3 remains unauthorized.
+- **Mandatory Roadmap Limitations Carried Forward into Stage 3:**
+  1. *HTTP-Level Integration Testing:* Stage 3 implementation must include end-to-end HTTP integration tests executing real HTTP requests through NestJS controllers, route guards (`JwtAuthGuard`), and interceptors.
+  2. *Email Ownership Verification:* Out-of-band email mailbox ownership verification (via OTP or cryptographic email link) must be designed and implemented before claiming verified recipient mailbox ownership. Bearer token possession alone is an administrative handoff factor, not proof of mailbox ownership.
+
+---
+
+### 9. Technical Verification: ₦1,000 SchoolOS Platform-Fee Collection Across Payment Channels
+- **Investigation Date:** 2026-11-17
+- **Verification Type:** Read-only forensic technical reconciliation across Finance Phase 2E codebase, payment gateway services, database schema, and commercial policies.
+- **Agreed Commercial Policy:**
+  - ₦1,000 per enrolled child per academic term.
+  - Borne strictly by the school (operational software overhead); never billed to parent or deducted from family stored-value wallets.
+  - Assessed on every active enrolled student in the term, including scholarship and sponsored students.
+  - Recovered once from first eligible tuition collection; unpaid balances carry forward across terms; direct school statement fallback (`PFS-`) triggered if collections are offline or insufficient.
+  - Kept separate from payment gateway processing fees and school tuition.
+
+#### Channel-by-Channel Evidence Matrix
+
+| Payment Channel | Implementation Status | Fund Control & Settlement Mechanism | Platform Fee Recovery Feasibility | Evidence / Code Citations |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Paystack (Online Gateway)** | **SUPPORTED WITH SETTLEMENT CONDITIONS** | Funds processed through Paystack settlement engine. Requires Paystack Split Payments configuration where School is a subaccount and SchoolOS receives `transaction_charge`. | **YES (Automated at source).** In `initializePayment`, `pstPayload.transaction_charge` is set to recoverable fee (₦1,000) and `bearer: 'subaccount'`. On `charge.success` webhook, `recoverPlatformFeeFromCollection` marks assessment recovered and debits GL 2060. | `payment-gateway.service.ts` L417–430, L1526–1540; `platform-commercial.service.ts` L341–396; `finance-phase2e2-gateways-commercial.test.js`. |
+| **2. Monnify (Online Gateway)** | **SUPPORTED WITH SETTLEMENT CONDITIONS** | Funds processed through Monnify settlement engine. Requires Monnify `incomeSplitConfig` routing platform fee to platform subaccount (`MFY_SUB_SCHOOLOS_PLATFORM`). | **YES (Automated at source).** In `initializePayment`, `mnfPayload.incomeSplitConfig` routes ₦1,000 to platform subaccount and net tuition to school subaccount. On webhook, `recoverPlatformFeeFromCollection` clears assessment and debits GL 2060. | `payment-gateway.service.ts` L445–478, L1526–1540; `platform-commercial.service.ts` L341–396; `finance-phase2e2-gateways-commercial.test.js`. |
+| **3. Bank Transfers (Dynamic Checkout VA)** | **SUPPORTED WITH SETTLEMENT CONDITIONS** | Dynamic virtual accounts generated on the fly during Paystack/Monnify checkout sessions. Settlement engine routes funds via standard gateway split. | **YES (Automated via gateway checkout).** Handled identically to online card payments via gateway webhook matching checkout reference. | `payment-gateway.service.ts` L208, L246, L365, L412–478. |
+| **3b. Bank Transfers (Static Dedicated Virtual Accounts)** | **NOT CURRENTLY SUPPORTED** | Permanent dedicated NUBAN assignment per student is not yet built. Schema has `FinGatewayConfig.virtualAccountEnabled` flag, but outbound DVA provisioning API calls (`POST /dedicated_account`) are unbuilt. | **NO (Not yet operational).** Unbuilt static DVA webhook router cannot currently intercept transfers. | `packages/database/prisma/schema.prisma` L777; `payment-gateway.service.ts` L108, L123, L170. |
+| **4. POS Terminals (Front-Office Cashier Desk)** | **MANUAL RECONCILIATION ONLY** | Merchant POS terminals settle directly into the school's commercial bank account (Stanbic, Moniepoint, Opay). SchoolOS does not control POS acquiring funds. | **NO AUTOMATIC DEDUCTION.** 100% of funds go to school. Platform fee remains assessed in `fin_platform_fee_assessments` as `UNRECOVERED` (outstanding ₦1,000) and is billed via termly platform fee statement (`PFS-`). | `cashier-shifts.service.ts` L80–250; `payments.service.ts` L57–180; `platform-commercial.service.ts` L622–703; `finance-phase2e1-cashier-desk.test.js`. |
+| **5. Cash (Front-Office Bursary)** | **MANUAL RECONCILIATION ONLY** | Physical cash notes deposited into school's physical drawer/safe. SchoolOS has zero physical or settlement control. | **NO AUTOMATIC DEDUCTION.** Physical cash cannot be intercepted. Platform fee remains tracked on GL 2060 (`SchoolOS Platform Fee Payable`) and is settled when school remits payment for termly statement `PFS-`. | `cashier-shifts.service.ts` L80–250; `payments.service.ts` L57–180; `platform-commercial.service.ts` L622–760; `finance-phase2e1-cashier-desk.test.js`. |
+| **6. Direct Bank Transfers to School Bank Account** | **MANUAL RECONCILIATION ONLY** | Parents transfer funds directly to conventional commercial bank account (GTBank, Zenith). SchoolOS has no automated bank statement feed or Open Banking integration. | **NO AUTOMATIC DEDUCTION.** Bursar manually inspects bank statement and records payment. Platform fee liability remains accrued on GL 2060 and is collected via direct termly SchoolOS statement `PFS-`. | `payments.service.ts` L57–180; `platform-commercial.service.ts` L622–760 (`generateTermlyStatement`, `recordPlatformFeeRemittance`); `reconciliation-reports.service.ts`. |
+
+#### Fallback Mechanism & Offline Collection Treatment
+When collections occur offline (Cash, POS, Direct Bank Transfer) or through unintegrated channels:
+1. **Accrual at Term Inception:** Term enrollment creates `fin_platform_fee_assessments` for every student (₦1,000) and journals `Dr 5040 Platform License Expense`, `Cr 2060 SchoolOS Platform Fee Payable` on school books.
+2. **Offline Immunity:** Offline payments settle student invoice receivables (`Cr 1200 Student AR`) into school cash/bank (`Dr 1010 Bank` or `Dr 1020 Cash`) without deducting from the bursar.
+3. **Termly Statement Generation:** `platformCommercialService.generateTermlyStatement` compiles all unrecovered assessments into a formal platform statement `PFS-YYYY-NNNNNN`.
+4. **School Remittance:** School management remits the aggregated balance to SchoolOS via bank transfer, recorded in `recordPlatformFeeRemittance` (`Dr 2060 Platform Fee Payable`, `Cr 1010 Bank` on school books; `Dr 1010 Bank`, `Cr 1200 School AR` on platform books).
+
+#### Minimum Recommended Future Changes (Non-Breaking, Implementation Deferred):
+1. **Auto-Trigger Term Assessment on Billing Run:** Link `assessTermStudents` to execute automatically during the termly invoice billing run (`billing-engine.service.ts`).
+2. **Dedicated Virtual Account (DVA) Engine:** Build `DedicatedVirtualAccountService` to provision static Paystack/Monnify NUBANs per student with pre-configured split rules.
+3. **Statement Payment Link:** Add a one-click online payment checkout for the termly statement `PFS-` so school administrators can pay SchoolOS platform invoices electronically.
+
 
 
 

@@ -570,6 +570,8 @@ model Tenant {
   finSchoolPaymentMethods            FinSchoolPaymentMethod[]
   finSchoolPaymentMandates           FinSchoolPaymentMandate[]
   finPaymentMethodAuditLogs          FinPaymentMethodAuditLog[]
+  finPlatformFeeAllocations          FinPlatformFeeAllocation[]
+  finPlatformFeeRecoveryAttempts     FinPlatformFeeRecoveryAttempt[]
 
   @@index([slug])
   @@index([status])
@@ -653,6 +655,8 @@ model School {
   finSchoolPaymentMethods            FinSchoolPaymentMethod[]
   finSchoolPaymentMandates           FinSchoolPaymentMandate[]
   finPaymentMethodAuditLogs          FinPaymentMethodAuditLog[]
+  finPlatformFeeAllocations          FinPlatformFeeAllocation[]
+  finPlatformFeeRecoveryAttempts     FinPlatformFeeRecoveryAttempt[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -3142,6 +3146,7 @@ model FinPlatformFeeAssessment {
   student       Student      @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Restrict)
   firstPayment  FinPayment?  @relation(fields: [tenantId, schoolId, firstPaymentId], references: [tenantId, schoolId, id], onDelete: SetNull)
   directInvoice FinInvoice?  @relation(fields: [tenantId, schoolId, directInvoiceId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  allocations   FinPlatformFeeAllocation[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, academicTermId, studentId], name: "uq_student_platform_fee_term")
@@ -3359,8 +3364,10 @@ model FinSchoolPaymentMethod {
   school       School                    @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   registeredBy User                      @relation("PaymentMethodRegisteredBy", fields: [registeredByUserId], references: [id], onDelete: Restrict)
   revokedBy    User?                     @relation("PaymentMethodRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
-  mandates     FinSchoolPaymentMandate[]
-  auditLogs    FinPaymentMethodAuditLog[]
+  mandates         FinSchoolPaymentMandate[]
+  auditLogs        FinPaymentMethodAuditLog[]
+  allocations      FinPlatformFeeAllocation[]
+  recoveryAttempts FinPlatformFeeRecoveryAttempt[]
 
   @@unique([tenantId, schoolId, id])
   @@index([tenantId, schoolId])
@@ -3433,4 +3440,147 @@ model FinPaymentMethodAuditLog {
   @@index([tenantId, schoolId])
   @@index([action])
   @@map("fin_payment_method_audit_logs")
+}
+
+// -------------------------------------------------------------
+// FINANCE: PHASE 2E.7 — MULTI-ALLOCATION SUBLEDGER & RECOVERY ORCHESTRATION
+// -------------------------------------------------------------
+
+enum FinAllocationChannel {
+  GATEWAY_SPLIT
+  SAVED_CARD_FALLBACK
+  DIRECT_CHECKOUT_DVA
+  MANUAL_REMITTANCE
+  ADJUSTMENT_CREDIT
+}
+
+enum FinAllocationType {
+  RECOVERY
+  REVERSAL
+  REFUND
+  CHARGEBACK
+  ADJUSTMENT
+}
+
+enum FinAllocationStatus {
+  RESERVED_CREATED
+  PROVIDER_DISPATCHED
+  OUTCOME_PENDING
+  OUTCOME_UNKNOWN
+  RECONCILIATION_REQUIRED
+  TRANSACTION_SUCCEEDED
+  TRANSACTION_FAILED
+  SETTLEMENT_PENDING
+  SETTLEMENT_CONFIRMED
+  REVERSED
+  REFUNDED
+  DISPUTED
+  CHARGED_BACK
+  RESERVATION_EXPIRED
+}
+
+enum FinRecoveryStrategy {
+  PER_ASSESSMENT
+  AGGREGATED_STATEMENT
+  HYBRID_ITEMIZED
+}
+
+enum FinRecoveryAttemptStatus {
+  DECIDED_ELIGIBLE
+  REJECTED_INELIGIBLE
+  DISPATCH_PREPARED
+  DISPATCHED_SIMULATED
+  UNRESOLVED
+  COMPLETED
+  FAILED
+}
+
+model FinPlatformFeeAllocation {
+  id                       String                     @id @default(uuid())
+  tenantId                 String
+  schoolId                 String
+  assessmentId             String
+  studentId                String
+  academicTermId           String
+  paymentMethodId          String?
+  channel                  FinAllocationChannel
+  allocationType           FinAllocationType          @default(RECOVERY)
+  allocationBatchRef       String?                    // Shared across bulk allocations from 1 recovery event
+  clientReference          String                     @unique // Client-generated idempotency ref
+  providerReference        String?                    // Provider transaction ref (e.g. Paystack / Monnify ref)
+  providerPaymentId        String?                    // Internal provider transaction ID
+  allocatedAmount          Decimal                    @db.Decimal(12, 2)
+  assessmentAssessedAmount Decimal                    @db.Decimal(12, 2)
+  assessmentBalanceBefore  Decimal                    @db.Decimal(12, 2)
+  assessmentBalanceAfter   Decimal                    @db.Decimal(12, 2)
+  status                   FinAllocationStatus        @default(RESERVED_CREATED)
+  settlementStatus         FinPaymentSettlementStatus @default(INITIATED)
+  parentAllocationId       String?                    // Pointer to original allocation for reversals/refunds/chargebacks
+  compensatingAllocationId String?                    // Pointer to compensating entry
+  reversalReason           String?
+  disputeReference         String?
+  sourceEventId            String?
+  correlationId            String?
+  actorId                  String?
+  metadata                 Json?
+  dispatchedAt             DateTime?
+  settledAt                DateTime?
+  reversedAt               DateTime?
+  createdAt                DateTime                   @default(now())
+  updatedAt                DateTime                   @updatedAt
+
+  tenant           Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school           School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  assessment       FinPlatformFeeAssessment   @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  paymentMethod    FinSchoolPaymentMethod?    @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  parentAllocation FinPlatformFeeAllocation?  @relation("AllocationCompensations", fields: [parentAllocationId], references: [id], onDelete: SetNull)
+  childAllocations FinPlatformFeeAllocation[] @relation("AllocationCompensations")
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId, schoolId])
+  @@index([assessmentId])
+  @@index([studentId])
+  @@index([academicTermId])
+  @@index([clientReference])
+  @@index([providerReference])
+  @@index([allocationBatchRef])
+  @@index([status])
+  @@index([channel])
+  @@index([createdAt])
+  @@map("fin_platform_fee_allocations")
+}
+
+model FinPlatformFeeRecoveryAttempt {
+  id                String                   @id @default(uuid())
+  tenantId          String
+  schoolId          String
+  academicTermId    String?
+  paymentMethodId   String?
+  attemptReference  String                   @unique // e.g. "REC-ATT-2026-..."
+  strategy          FinRecoveryStrategy      @default(PER_ASSESSMENT)
+  requestedAmount   Decimal                  @db.Decimal(12, 2)
+  eligibleAmount    Decimal                  @db.Decimal(12, 2)
+  status            FinRecoveryAttemptStatus @default(DECIDED_ELIGIBLE)
+  rejectionReason   String?
+  missingConditions Json?                    // Array of reasons if ineligible
+  assessmentIds     Json?                    // Target assessment IDs
+  providerReference String?
+  providerResponse  Json?
+  idempotencyKey    String?
+  actorId           String?
+  metadata          Json?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  tenant        Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school        School                  @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  paymentMethod FinSchoolPaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId, schoolId])
+  @@index([status])
+  @@index([attemptReference])
+  @@index([paymentMethodId])
+  @@index([createdAt])
+  @@map("fin_platform_fee_recovery_attempts")
 }

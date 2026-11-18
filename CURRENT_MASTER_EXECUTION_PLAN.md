@@ -7391,7 +7391,57 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
      - Zero live transactions, charges, debits, or ₦50 verification pre-auth charges executed.
      - Preserved untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
 - **Compilation & Build Status:** `@schoolos/api` (exit code 0), `@schoolos/web` typecheck (exit code 0).
-- **Explicit Stop Condition:** Phase 2E.6B complete. Phase 2E.7 (Multi-Allocation Subledger & Fallback Engine) remains strictly blocked pending Project Owner review and explicit implementation authorization.
+- **Status:** Phase 2E.6B complete and verified. Followed by Phase 2E.7 implementation and verification below.
+
+### 13. Finance Phase 2E.7: Multi-Allocation Subledger & Saved-Card Fallback Engine (Implemented & Verified)
+- **Authorization Reference:** Explicitly authorized by Project Owner on 17 November 2026 under the approved Finance Phase 2E.6–2E.10 roadmap.
+- **Strategic Scope:**
+  - Build the secure, auditable financial foundation for allocating SchoolOS platform-fee recoveries across individual student assessments.
+  - Implement the authoritative, immutable multi-allocation subledger (`fin_platform_fee_allocations`) supporting $1 \rightarrow 0..N$ allocations per assessment (one recovery allocated across multiple assessments, multiple recoveries allocated to one assessment).
+  - Implement atomic allocation and balance updates with row-level mutex (`SELECT ... FOR UPDATE`).
+  - Implement idempotency and uniqueness on `clientReference` (replays return existing allocation; altered replays return `409 Conflict`).
+  - Implement compensating entry pattern for reversals, refunds, chargebacks, and adjustments (never mutate historical entries; restore assessment balance and link parent/child).
+  - Enforce separation between transaction status and settlement status (`INITIATED`, `PENDING_CLEARANCE`, `CONFIRMED`, `FAILED`, `CANCELLED`).
+  - Implement the recovery orchestration and saved-card fallback decision engine evaluating authoritative outstanding balances dynamically from the subledger.
+  - Enforce zero-balance fallback rejection (`INELIGIBLE_ZERO_BALANCE`) and active unresolved transaction mutex (`BLOCKED_UNRESOLVED_TRANSACTION_EXISTS`).
+  - Enforce the full 7-condition eligibility engine from Phase 2E.6B before preparing any fallback attempt.
+  - Strategy Agnosticism: Subledger and orchestration architecture natively support Model A (Per-Assessment), Model B (Aggregated Statement), or Model C (Hybrid Itemized) without altering the underlying subledger.
+  - **Strict Execution Boundary:** Decisioning and safe orchestration ONLY. **Zero live charges, debits, or gateway charge endpoints are invoked.**
+- **Key Deliverables Delivered:**
+  1. *Database Schema & Migrations (`packages/database`):*
+     - Models: `FinPlatformFeeAllocation` (`fin_platform_fee_allocations`), `FinPlatformFeeRecoveryAttempt` (`fin_platform_fee_recovery_attempts`).
+     - Enums: `FinAllocationChannel`, `FinAllocationType`, `FinAllocationStatus`, `FinRecoveryStrategy`, `FinRecoveryAttemptStatus`.
+     - Migration: `20261117220000_add_finance_phase2e7_multi_allocation_subledger` applied strictly to `schoolos_v2_test` (86 tables). `schoolos_v2_dev` verified strictly frozen at 21 tables.
+  2. *Backend Subledger & Fallback Engine Services (`apps/api`):*
+     - `PlatformFeeAllocationSubledgerService`: Row-level pessimistic concurrency locking (`SELECT ... FOR UPDATE`), atomic balance calculation, batch allocation, compensating entry generation, settlement confirmation, authoritative school liability reconciliation, and multi-tenant anti-IDOR barriers.
+     - `PlatformFeeFallbackEngineService`: Exact outstanding liability calculation, zero-balance rejection, active attempt mutex, 7-condition eligibility enforcement via `PaymentMethodRegistryService`, attempt preparation (`DISPATCH_PREPARED`), and simulated outcome resolution.
+     - `PlatformFeeAllocationController`: Registered at `/api/v1/finance/platform-billing/*` with strict JWT auth and role guards.
+  3. *Administrative Inspection UI (`apps/web`):*
+     - Dedicated Platform Billing page at `/dashboard/finance/platform-billing`.
+     - KPIs: Total Assessed, Confirmed Recovered, Authoritative Outstanding Liability, Fallback Status.
+     - Tab 1: Multi-Allocation Subledger (searchable, filterable by channel, status badges, balance before/after impact).
+     - Tab 2: Student Assessments (itemized student breakdown, assessed/recovered/outstanding balances, view allocations modal).
+     - Tab 3: Fallback Decision Engine & Scorecard (7-condition checklist, eligible recovery amount card, simulated fallback orchestration trigger button `#btn-simulate-fallback`).
+     - Modal: Itemized assessment allocations history.
+  4. *Automated Backend Acceptance Test Suite (25/25 PASS - 100%):*
+     - Executed via `node apps/api/test/finance-phase2e7-multi-allocation-subledger.test.js`.
+     - All 25 acceptance scenarios verified and passing (1:Many batch, Many:1 recoveries, partial recoveries, balance derivation, zero-balance rejection, unresolved mutex, idempotency replay, concurrency mutex, reversals, chargebacks, refunds, over-recovery rejection, anti-IDOR boundaries, RBAC lockout, 7-condition eligibility checks, zero-live-charge boundary).
+  5. *Regression Test Integrity (100% Green):*
+     - `finance-phase2e6a-payment-methods.test.js`: 19/19 PASS.
+     - `finance-phase2e6b-payment-methods-experience.test.js`: 20/20 PASS.
+     - Total regression & subledger suite: 64/64 tests passing.
+  6. *Headless Chrome CDP Browser Acceptance Artifacts:*
+     - `TC_FIN_PHASE2E7_01_platform_billing_subledger.png`: Subledger view with KPI cards, operational guard banner, search/filter bar, and allocation ledger rows.
+     - `TC_FIN_PHASE2E7_02_assessment_itemized_allocations_modal.png`: Assessment allocations history modal showing Bart Simpson's multi-channel recovery history (split ₦600 + fallback ₦400 = ₦1,000 fully recovered).
+     - `TC_FIN_PHASE2E7_03_fallback_decision_scorecard.png`: Fallback decision engine tab showing all 7 governance conditions satisfied, current liability derivation (₦1,250), target card, and recovery console.
+     - `TC_FIN_PHASE2E7_04_simulated_attempt_prepared.png`: Action notification banner showing successful simulated fallback orchestration attempt preparation (`REC-ATT-...`) with zero live debits.
+  7. *Mandatory Guardrails & Database Invariants:*
+     - Test operations executed strictly on `schoolos_v2_test` (86 tables).
+     - Baseline development database `schoolos_v2_dev` remained strictly frozen at exactly 21 tables.
+     - Zero live transactions, charges, debits, or gateway charge API endpoints invoked.
+     - Preserved untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+- **Compilation & Build Status:** `@schoolos/api` (exit code 0), `@schoolos/web` typecheck (exit code 0).
+- **Explicit Stop Condition:** Phase 2E.7 complete. Phase 2E.8 (Over-Recovery Suspense, Dispute Reconciliation & Sweeper Engine) remains strictly blocked pending Project Owner review and explicit implementation authorization.
 
 
 

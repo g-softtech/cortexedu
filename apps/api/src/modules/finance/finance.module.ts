@@ -16,6 +16,7 @@ import { FinanceCommercialController } from "./controllers/finance-commercial.co
 import { GuardianFinanceController } from "./controllers/guardian-finance.controller.js";
 import { FinanceNotificationsController } from "./controllers/finance-notifications.controller.js";
 import { FinancePaymentMethodController } from "./controllers/finance-payment-method.controller.js";
+import { PlatformFeeAllocationController } from "./controllers/platform-fee-allocation.controller.js";
 import { FinanceRepository } from "./repositories/finance.repository.js";
 import { BillingRunsRepository } from "./repositories/billing-runs.repository.js";
 import { InvoicesRepository } from "./repositories/invoices.repository.js";
@@ -45,6 +46,8 @@ import { FinancePdfEngineService } from "./services/finance-pdf-engine.service.j
 import { TokenEncryptionService } from "./services/token-encryption.service.js";
 import { ProviderTokenizationAdapter } from "./adapters/provider-tokenization.adapter.js";
 import { PaymentMethodRegistryService } from "./services/payment-method-registry.service.js";
+import { PlatformFeeAllocationSubledgerService } from "./services/platform-fee-allocation-subledger.service.js";
+import { PlatformFeeFallbackEngineService } from "./services/platform-fee-fallback-engine.service.js";
 import { EmailAdapter } from "./notifications/adapters/email.adapter.js";
 import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
 
@@ -67,6 +70,7 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     GuardianFinanceController,
     FinanceNotificationsController,
     FinancePaymentMethodController,
+    PlatformFeeAllocationController,
   ],
   providers: [
     FinanceRepository,
@@ -100,6 +104,8 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     TokenEncryptionService,
     ProviderTokenizationAdapter,
     PaymentMethodRegistryService,
+    PlatformFeeAllocationSubledgerService,
+    PlatformFeeFallbackEngineService,
   ],
   exports: [
     FinanceRepository,
@@ -133,6 +139,8 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     TokenEncryptionService,
     ProviderTokenizationAdapter,
     PaymentMethodRegistryService,
+    PlatformFeeAllocationSubledgerService,
+    PlatformFeeFallbackEngineService,
   ],
 })
 export class FinanceModule {}

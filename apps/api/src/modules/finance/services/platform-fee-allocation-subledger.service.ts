@@ -1,0 +1,610 @@
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+  ConflictException,
+} from "@nestjs/common";
+import {
+  db,
+  Prisma,
+  FinAllocationChannel,
+  FinAllocationType,
+  FinAllocationStatus,
+  FinPaymentSettlementStatus,
+  FinPlatformFeeStatus,
+  FinRecoveryAttemptStatus,
+} from "@schoolos/database";
+import {
+  AllocateRecoveryDto,
+  BatchAllocateRecoveryDto,
+  CompensateAllocationDto,
+} from "../dto/platform-fee-allocation.dto.js";
+
+export interface AllocationExecutionResult {
+  allocation: any;
+  assessmentBefore: { assessedAmount: number; outstandingAmount: number; recoveredAmount: number };
+  assessmentAfter: { assessedAmount: number; outstandingAmount: number; recoveredAmount: number; status: string };
+}
+
+export interface BatchAllocationResult {
+  batchReference: string;
+  totalAllocated: number;
+  allocationsCount: number;
+  allocations: any[];
+}
+
+@Injectable()
+export class PlatformFeeAllocationSubledgerService {
+  /**
+   * Row-level locking helper: acquires exclusive row lock on assessment
+   * to guarantee zero race conditions during concurrent recovery allocations.
+   */
+  private async lockAssessment(
+    tx: Prisma.TransactionClient,
+    assessmentId: string,
+    schoolId: string
+  ) {
+    const rows = await tx.$queryRaw<any[]>`
+      SELECT id, "tenantId", "schoolId", "academicTermId", "studentId",
+             "assessedAmount", "recoveredAmount", "outstandingAmount", status
+      FROM fin_platform_fee_assessments
+      WHERE id = ${assessmentId} AND "schoolId" = ${schoolId}
+      FOR UPDATE;
+    `;
+
+    if (!rows || rows.length === 0) {
+      throw new NotFoundException(`Assessment ${assessmentId} not found in school ${schoolId}`);
+    }
+    return rows[0];
+  }
+
+  /**
+   * Allocate a single platform-fee recovery atomically to one assessment.
+   */
+  async allocateRecovery(
+    userId: string,
+    schoolId: string,
+    dto: AllocateRecoveryDto
+  ): Promise<AllocationExecutionResult> {
+    return db.$transaction(async (tx) => {
+      // 1. Idempotency check: if clientReference exists, enforce duplicate policy
+      const existing = await tx.finPlatformFeeAllocation.findUnique({
+        where: { clientReference: dto.clientReference },
+      });
+
+      if (existing) {
+        if (
+          existing.assessmentId === dto.assessmentId &&
+          Number(existing.allocatedAmount) === dto.allocatedAmount &&
+          existing.channel === dto.channel
+        ) {
+          // Idempotent replay: return existing allocation record
+          const assessment = await tx.finPlatformFeeAssessment.findUnique({
+            where: { id: existing.assessmentId },
+          });
+          return {
+            allocation: existing,
+            assessmentBefore: {
+              assessedAmount: Number(existing.assessmentAssessedAmount),
+              outstandingAmount: Number(existing.assessmentBalanceBefore),
+              recoveredAmount: Number(existing.assessmentAssessedAmount) - Number(existing.assessmentBalanceBefore),
+            },
+            assessmentAfter: {
+              assessedAmount: Number(assessment?.assessedAmount || 0),
+              outstandingAmount: Number(assessment?.outstandingAmount || 0),
+              recoveredAmount: Number(assessment?.recoveredAmount || 0),
+              status: assessment?.status || "UNKNOWN",
+            },
+          };
+        }
+        throw new ConflictException(
+          `Allocation clientReference '${dto.clientReference}' already exists with different parameters.`
+        );
+      }
+
+      // 2. Lock target assessment for exclusive update
+      const assessmentRow = await this.lockAssessment(tx, dto.assessmentId, schoolId);
+
+      // Verify school boundary
+      if (assessmentRow.schoolId !== schoolId) {
+        throw new ForbiddenException("Cross-school allocation access strictly prohibited.");
+      }
+
+      const assessedAmount = Number(assessmentRow.assessedAmount);
+      const currentOutstanding = Number(assessmentRow.outstandingAmount);
+      const currentRecovered = Number(assessmentRow.recoveredAmount);
+
+      // 3. Prevent over-allocation
+      if (dto.allocatedAmount <= 0) {
+        throw new BadRequestException("Allocated amount must be greater than zero.");
+      }
+
+      if (dto.allocatedAmount > currentOutstanding) {
+        throw new BadRequestException(
+          `Allocation amount ₦${dto.allocatedAmount.toLocaleString()} exceeds outstanding assessment balance ₦${currentOutstanding.toLocaleString()}. Over-allocation is strictly prohibited.`
+        );
+      }
+
+      // 4. Calculate new balances
+      const newOutstanding = Math.round((currentOutstanding - dto.allocatedAmount) * 100) / 100;
+      const newRecovered = Math.round((currentRecovered + dto.allocatedAmount) * 100) / 100;
+      const newStatus =
+        newOutstanding === 0
+          ? FinPlatformFeeStatus.FULLY_RECOVERED
+          : FinPlatformFeeStatus.PARTIALLY_RECOVERED;
+
+      // 5. Update assessment record
+      await tx.finPlatformFeeAssessment.update({
+        where: { id: dto.assessmentId },
+        data: {
+          recoveredAmount: newRecovered,
+          outstandingAmount: newOutstanding,
+          status: newStatus,
+          recoveredAt: new Date(),
+        },
+      });
+
+      // 6. Create immutable allocation entry
+      const initialStatus = dto.initialStatus || FinAllocationStatus.TRANSACTION_SUCCEEDED;
+      const initialSettlement =
+        dto.initialSettlementStatus ||
+        (initialStatus === FinAllocationStatus.SETTLEMENT_CONFIRMED
+          ? FinPaymentSettlementStatus.CONFIRMED
+          : FinPaymentSettlementStatus.INITIATED);
+
+      const allocation = await tx.finPlatformFeeAllocation.create({
+        data: {
+          tenantId: assessmentRow.tenantId,
+          schoolId: assessmentRow.schoolId,
+          assessmentId: dto.assessmentId,
+          studentId: assessmentRow.studentId,
+          academicTermId: assessmentRow.academicTermId,
+          paymentMethodId: dto.paymentMethodId || null,
+          channel: dto.channel,
+          allocationType: FinAllocationType.RECOVERY,
+          allocationBatchRef: dto.allocationBatchRef || null,
+          clientReference: dto.clientReference,
+          providerReference: dto.providerReference || null,
+          providerPaymentId: dto.providerPaymentId || null,
+          allocatedAmount: dto.allocatedAmount,
+          assessmentAssessedAmount: assessedAmount,
+          assessmentBalanceBefore: currentOutstanding,
+          assessmentBalanceAfter: newOutstanding,
+          status: initialStatus,
+          settlementStatus: initialSettlement,
+          sourceEventId: dto.sourceEventId || null,
+          correlationId: dto.correlationId || null,
+          actorId: userId,
+          metadata: dto.notes ? { notes: dto.notes } : undefined,
+          dispatchedAt: initialStatus === FinAllocationStatus.PROVIDER_DISPATCHED ? new Date() : null,
+          settledAt: initialStatus === FinAllocationStatus.SETTLEMENT_CONFIRMED ? new Date() : null,
+        },
+      });
+
+      return {
+        allocation,
+        assessmentBefore: {
+          assessedAmount,
+          outstandingAmount: currentOutstanding,
+          recoveredAmount: currentRecovered,
+        },
+        assessmentAfter: {
+          assessedAmount,
+          outstandingAmount: newOutstanding,
+          recoveredAmount: newRecovered,
+          status: newStatus,
+        },
+      };
+    });
+  }
+
+  /**
+   * Batch allocate a single collection event across multiple outstanding assessments (1:Many).
+   */
+  async batchAllocateRecovery(
+    userId: string,
+    schoolId: string,
+    dto: BatchAllocateRecoveryDto
+  ): Promise<BatchAllocationResult> {
+    return db.$transaction(async (tx) => {
+      let totalAllocated = 0;
+      const createdAllocations: any[] = [];
+
+      for (let i = 0; i < dto.allocations.length; i++) {
+        const item = dto.allocations[i];
+        const clientRef = `${dto.batchReference}_ITEM_${i + 1}`;
+
+        // Lock target assessment
+        const assessmentRow = await this.lockAssessment(tx, item.assessmentId, schoolId);
+
+        if (assessmentRow.schoolId !== schoolId) {
+          throw new ForbiddenException("Cross-school allocation strictly prohibited.");
+        }
+
+        const currentOutstanding = Number(assessmentRow.outstandingAmount);
+        const currentRecovered = Number(assessmentRow.recoveredAmount);
+        const assessedAmount = Number(assessmentRow.assessedAmount);
+
+        if (item.amount > currentOutstanding) {
+          throw new BadRequestException(
+            `Item ${i + 1}: Allocation ₦${item.amount} exceeds outstanding assessment balance ₦${currentOutstanding}.`
+          );
+        }
+
+        const newOutstanding = Math.round((currentOutstanding - item.amount) * 100) / 100;
+        const newRecovered = Math.round((currentRecovered + item.amount) * 100) / 100;
+        const newStatus =
+          newOutstanding === 0
+            ? FinPlatformFeeStatus.FULLY_RECOVERED
+            : FinPlatformFeeStatus.PARTIALLY_RECOVERED;
+
+        await tx.finPlatformFeeAssessment.update({
+          where: { id: item.assessmentId },
+          data: {
+            recoveredAmount: newRecovered,
+            outstandingAmount: newOutstanding,
+            status: newStatus,
+            recoveredAt: new Date(),
+          },
+        });
+
+        const allocation = await tx.finPlatformFeeAllocation.create({
+          data: {
+            tenantId: assessmentRow.tenantId,
+            schoolId: assessmentRow.schoolId,
+            assessmentId: item.assessmentId,
+            studentId: assessmentRow.studentId,
+            academicTermId: assessmentRow.academicTermId,
+            paymentMethodId: dto.paymentMethodId || null,
+            channel: dto.channel,
+            allocationType: FinAllocationType.RECOVERY,
+            allocationBatchRef: dto.batchReference,
+            clientReference: clientRef,
+            providerReference: dto.providerReference || null,
+            allocatedAmount: item.amount,
+            assessmentAssessedAmount: assessedAmount,
+            assessmentBalanceBefore: currentOutstanding,
+            assessmentBalanceAfter: newOutstanding,
+            status: FinAllocationStatus.TRANSACTION_SUCCEEDED,
+            settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+            sourceEventId: dto.sourceEventId || null,
+            correlationId: dto.correlationId || null,
+            actorId: userId,
+            metadata: dto.notes ? { notes: dto.notes } : undefined,
+            settledAt: new Date(),
+          },
+        });
+
+        totalAllocated += item.amount;
+        createdAllocations.push(allocation);
+      }
+
+      return {
+        batchReference: dto.batchReference,
+        totalAllocated: Math.round(totalAllocated * 100) / 100,
+        allocationsCount: createdAllocations.length,
+        allocations: createdAllocations,
+      };
+    });
+  }
+
+  /**
+   * Record a compensating allocation entry (Reversal, Refund, Chargeback, or Adjustment).
+   * Restores outstanding liability to the assessment and preserves complete audit history.
+   */
+  async recordCompensatingEntry(
+    userId: string,
+    schoolId: string,
+    originalAllocationId: string,
+    dto: CompensateAllocationDto
+  ) {
+    return db.$transaction(async (tx) => {
+      // 1. Idempotency check for compensating reference
+      const existingComp = await tx.finPlatformFeeAllocation.findUnique({
+        where: { clientReference: dto.clientReference },
+      });
+      if (existingComp) {
+        return existingComp;
+      }
+
+      // 2. Fetch original allocation
+      const original = await tx.finPlatformFeeAllocation.findUnique({
+        where: { id: originalAllocationId },
+        include: { assessment: true },
+      });
+
+      if (!original) {
+        throw new NotFoundException(`Original allocation ${originalAllocationId} not found.`);
+      }
+
+      if (original.schoolId !== schoolId) {
+        throw new ForbiddenException("Cross-school allocation access strictly prohibited.");
+      }
+
+      if (original.allocationType !== FinAllocationType.RECOVERY) {
+        throw new BadRequestException("Only original RECOVERY allocations can be compensated.");
+      }
+
+      if (dto.amount <= 0 || dto.amount > Number(original.allocatedAmount)) {
+        throw new BadRequestException(
+          `Compensating amount ₦${dto.amount} cannot exceed original allocation ₦${original.allocatedAmount}.`
+        );
+      }
+
+      // 3. Lock target assessment
+      const assessmentRow = await this.lockAssessment(tx, original.assessmentId, schoolId);
+
+      const assessedAmount = Number(assessmentRow.assessedAmount);
+      const currentOutstanding = Number(assessmentRow.outstandingAmount);
+      const currentRecovered = Number(assessmentRow.recoveredAmount);
+
+      // 4. Restore assessment balance (compensating entry restores outstanding amount)
+      const newOutstanding = Math.min(assessedAmount, Math.round((currentOutstanding + dto.amount) * 100) / 100);
+      const newRecovered = Math.max(0, Math.round((currentRecovered - dto.amount) * 100) / 100);
+
+      const newStatus =
+        newOutstanding === assessedAmount
+          ? FinPlatformFeeStatus.ASSESSED
+          : newOutstanding === 0
+          ? FinPlatformFeeStatus.FULLY_RECOVERED
+          : FinPlatformFeeStatus.PARTIALLY_RECOVERED;
+
+      await tx.finPlatformFeeAssessment.update({
+        where: { id: original.assessmentId },
+        data: {
+          recoveredAmount: newRecovered,
+          outstandingAmount: newOutstanding,
+          status: newStatus,
+        },
+      });
+
+      // 5. Determine compensation status
+      let compensatingStatus: FinAllocationStatus = FinAllocationStatus.REVERSED;
+      if (dto.compensationType === FinAllocationType.REFUND) {
+        compensatingStatus = FinAllocationStatus.REFUNDED;
+      } else if (dto.compensationType === FinAllocationType.CHARGEBACK) {
+        compensatingStatus = FinAllocationStatus.CHARGED_BACK;
+      } else if (dto.compensationType === FinAllocationType.ADJUSTMENT) {
+        compensatingStatus = FinAllocationStatus.RECONCILIATION_REQUIRED;
+      }
+
+      // 6. Create compensating allocation record
+      const compensatingAllocation = await tx.finPlatformFeeAllocation.create({
+        data: {
+          tenantId: assessmentRow.tenantId,
+          schoolId: assessmentRow.schoolId,
+          assessmentId: original.assessmentId,
+          studentId: assessmentRow.studentId,
+          academicTermId: assessmentRow.academicTermId,
+          paymentMethodId: original.paymentMethodId,
+          channel: original.channel,
+          allocationType: dto.compensationType,
+          clientReference: dto.clientReference,
+          providerReference: original.providerReference,
+          allocatedAmount: dto.amount,
+          assessmentAssessedAmount: assessedAmount,
+          assessmentBalanceBefore: currentOutstanding,
+          assessmentBalanceAfter: newOutstanding,
+          status: compensatingStatus,
+          settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+          parentAllocationId: original.id,
+          reversalReason: dto.reason,
+          disputeReference: dto.disputeReference || null,
+          sourceEventId: dto.sourceEventId || null,
+          correlationId: dto.correlationId || null,
+          actorId: userId,
+          metadata: dto.notes ? { notes: dto.notes } : undefined,
+          reversedAt: new Date(),
+        },
+      });
+
+      // 7. Update original allocation record to link compensation
+      await tx.finPlatformFeeAllocation.update({
+        where: { id: original.id },
+        data: {
+          compensatingAllocationId: compensatingAllocation.id,
+          status: compensatingStatus,
+        },
+      });
+
+      return compensatingAllocation;
+    });
+  }
+
+  /**
+   * Confirm settlement of an in-flight allocation.
+   */
+  async confirmSettlement(
+    schoolId: string,
+    allocationId: string,
+    providerSettlementRef?: string
+  ) {
+    const allocation = await db.finPlatformFeeAllocation.findUnique({
+      where: { id: allocationId },
+    });
+
+    if (!allocation) {
+      throw new NotFoundException(`Allocation ${allocationId} not found.`);
+    }
+
+    if (allocation.schoolId !== schoolId) {
+      throw new ForbiddenException("Cross-school access strictly prohibited.");
+    }
+
+    return db.finPlatformFeeAllocation.update({
+      where: { id: allocationId },
+      data: {
+        status: FinAllocationStatus.SETTLEMENT_CONFIRMED,
+        settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+        providerReference: providerSettlementRef || allocation.providerReference,
+        settledAt: new Date(),
+      },
+    });
+  }
+
+  /**
+   * Calculate authoritative school liability and recovery reconciliation.
+   */
+  async getAuthoritativeSchoolLiability(schoolId: string, academicTermId?: string) {
+    const whereAssessment: Prisma.FinPlatformFeeAssessmentWhereInput = { schoolId };
+    if (academicTermId) {
+      whereAssessment.academicTermId = academicTermId;
+    }
+
+    const assessments = await db.finPlatformFeeAssessment.findMany({
+      where: whereAssessment,
+      include: {
+        student: { select: { id: true, firstName: true, lastName: true, studentNumber: true } },
+        allocations: {
+          orderBy: { createdAt: "desc" },
+        },
+      },
+    });
+
+    const whereAllocations: Prisma.FinPlatformFeeAllocationWhereInput = { schoolId };
+    if (academicTermId) {
+      whereAllocations.academicTermId = academicTermId;
+    }
+
+    const allocations = await db.finPlatformFeeAllocation.findMany({
+      where: whereAllocations,
+      orderBy: { createdAt: "desc" },
+    });
+
+    let totalAssessed = 0;
+    let totalRecovered = 0;
+    let totalOutstanding = 0;
+
+    for (const a of assessments) {
+      totalAssessed += Number(a.assessedAmount);
+      totalRecovered += Number(a.recoveredAmount);
+      totalOutstanding += Number(a.outstandingAmount);
+    }
+
+    // Allocation ledger breakdown
+    let totalAllocatedRecoveries = 0;
+    let totalConfirmedRecoveries = 0;
+    let totalPendingSettlement = 0;
+    let totalUnresolved = 0;
+    let totalCompensatingReversals = 0;
+
+    for (const alloc of allocations) {
+      const amount = Number(alloc.allocatedAmount);
+
+      if (alloc.allocationType === FinAllocationType.RECOVERY) {
+        totalAllocatedRecoveries += amount;
+
+        if (
+          alloc.status === FinAllocationStatus.SETTLEMENT_CONFIRMED ||
+          alloc.status === FinAllocationStatus.TRANSACTION_SUCCEEDED
+        ) {
+          totalConfirmedRecoveries += amount;
+        } else if (
+          alloc.status === FinAllocationStatus.SETTLEMENT_PENDING ||
+          alloc.status === FinAllocationStatus.PROVIDER_DISPATCHED
+        ) {
+          totalPendingSettlement += amount;
+        } else if (
+          alloc.status === FinAllocationStatus.OUTCOME_UNKNOWN ||
+          alloc.status === FinAllocationStatus.RECONCILIATION_REQUIRED
+        ) {
+          totalUnresolved += amount;
+        }
+      } else {
+        // Compensating entries (Reversals, Refunds, Chargebacks)
+        totalCompensatingReversals += amount;
+      }
+    }
+
+    // Active unresolved attempt check
+    const unresolvedAttempt = await db.finPlatformFeeRecoveryAttempt.findFirst({
+      where: {
+        schoolId,
+        status: { in: [FinRecoveryAttemptStatus.DISPATCH_PREPARED, FinRecoveryAttemptStatus.DISPATCHED_SIMULATED, FinRecoveryAttemptStatus.UNRESOLVED] },
+      },
+    });
+
+    return {
+      schoolId,
+      academicTermId: academicTermId || null,
+      assessmentsCount: assessments.length,
+      totalAssessed: Math.round(totalAssessed * 100) / 100,
+      totalRecovered: Math.round(totalRecovered * 100) / 100,
+      totalOutstanding: Math.round(totalOutstanding * 100) / 100,
+      authoritativeOutstanding: Math.round(totalOutstanding * 100) / 100,
+      ledgerBreakdown: {
+        totalAllocatedRecoveries: Math.round(totalAllocatedRecoveries * 100) / 100,
+        totalConfirmedRecoveries: Math.round(totalConfirmedRecoveries * 100) / 100,
+        totalPendingSettlement: Math.round(totalPendingSettlement * 100) / 100,
+        totalUnresolved: Math.round(totalUnresolved * 100) / 100,
+        totalCompensatingReversals: Math.round(totalCompensatingReversals * 100) / 100,
+        allocationsCount: allocations.length,
+      },
+      hasUnresolvedAttempts: Boolean(unresolvedAttempt),
+      unresolvedAttemptReference: unresolvedAttempt?.attemptReference || null,
+      assessments,
+    };
+  }
+
+  /**
+   * Get allocations for an assessment.
+   */
+  async getAssessmentAllocations(schoolId: string, assessmentId: string) {
+    const assessment = await db.finPlatformFeeAssessment.findUnique({
+      where: { id: assessmentId },
+    });
+
+    if (!assessment) {
+      throw new NotFoundException(`Assessment ${assessmentId} not found.`);
+    }
+
+    if (assessment.schoolId !== schoolId) {
+      throw new ForbiddenException("Cross-school access strictly prohibited.");
+    }
+
+    return db.finPlatformFeeAllocation.findMany({
+      where: { assessmentId },
+      include: {
+        paymentMethod: {
+          select: { id: true, cardBrand: true, last4: true, ownershipType: true, cardholderName: true },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+  }
+
+  /**
+   * Get paginated school allocation ledger entries.
+   */
+  async getSchoolAllocations(schoolId: string, query?: { limit?: number; offset?: number; channel?: FinAllocationChannel; status?: FinAllocationStatus }) {
+    const limit = query?.limit ? Math.min(100, Math.max(1, query.limit)) : 50;
+    const offset = query?.offset ? Math.max(0, query.offset) : 0;
+
+    const where: Prisma.FinPlatformFeeAllocationWhereInput = { schoolId };
+    if (query?.channel) where.channel = query.channel;
+    if (query?.status) where.status = query.status;
+
+    const [items, total] = await Promise.all([
+      db.finPlatformFeeAllocation.findMany({
+        where,
+        take: limit,
+        skip: offset,
+        include: {
+          assessment: {
+            include: {
+              student: { select: { id: true, firstName: true, lastName: true, studentNumber: true } },
+            },
+          },
+          paymentMethod: {
+            select: { id: true, cardBrand: true, last4: true, ownershipType: true, cardholderName: true },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      db.finPlatformFeeAllocation.count({ where }),
+    ]);
+
+    return { items, total, limit, offset };
+  }
+}

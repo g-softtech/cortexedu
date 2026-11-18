@@ -7539,7 +7539,7 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
      - Database-backed anti-IDOR validation across all API endpoints blocking cross-school access with `403 Forbidden`.
      - Platform role guards (`PLATFORM_OPERATOR`, `SUPER_ADMIN`) strictly barring school bursars and admins from platform-wide overviews, directory, reports, suspense resolutions, and manual remittance verifications.
      - Sensitive data protection: Zero unencrypted card tokens, ciphertexts, or gateway secrets returned in API payloads.
-     - Accounting checksum: `variance = Math.abs(totalAssessed - (totalRecovered + totalOutstanding))`, where `isZeroVariance = variance === 0.00`.
+     - Accounting checksum: Independent dual-source reconciliation computing `variance = Math.max(subledgerToAssessmentVariance, subledgerBalanceVariance, rowArithmeticVariance)`, where `isZeroVariance = (variance === 0.00)`, cross-checking `FinPlatformFeeAssessment` debit balances against `FinPlatformFeeAllocation` subledger credit/reversal rows.
      - Settlement separation: Distinction maintained between gross confirmed collections, provider settled recoveries, and quarantined disputed funds.
      - Manual remittances enter `PENDING_VERIFICATION` upon submission; debt liability is reduced only after Platform Operator verifies bank statement credit evidence.
 

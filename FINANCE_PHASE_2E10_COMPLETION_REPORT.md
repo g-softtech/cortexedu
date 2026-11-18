@@ -12,7 +12,7 @@
 
 ## 1. Executive Summary
 
-Finance Phase 2E.10 completes the statutory platform fee financial accounting system for SchoolOS v2. This phase establishes official server-side binary PDF document generation, payment receipts and transaction evidence, consolidated platform-wide audit reports, 14-calendar-day grace period monitoring, and a controlled restrictions engine designed to protect educational continuity.
+Finance Phase 2E.10 completes the platform fee financial accounting system for SchoolOS v2. This phase establishes official server-side binary PDF document generation, payment receipts and transaction evidence, consolidated platform-wide audit reports, 14-calendar-day grace period monitoring, and a controlled restrictions engine designed to protect educational continuity.
 
 Crucially, this phase enforces the **Educational Continuity & Safety Invariant**: regardless of term grace expiration or debt balances, core student attendance recording, student safety and security operations, academic classroom teaching, and student report card viewing remain strictly allowed and can never be locked down or disabled.
 
@@ -64,7 +64,7 @@ Located at: `apps/api/src/modules/finance/services/platform-fee-document.service
 Implemented via `evaluateGraceAndRestrictionStatus(schoolId)` in `PlatformFeeDocumentService`.
 
 - **Grace Timeline Logic:**
-  - Evaluates calendar days elapsed from term inception / assessment date against the 14-day statutory grace policy.
+  - Evaluates calendar days elapsed from term inception / assessment date against the approved 14-calendar-day platform grace policy.
   - Computes `daysRemaining` and `isGraceExpired`.
   - Determines operational compliance status: `HEALTHY` (no debt), `GRACE_PERIOD` (active grace), or `RESTRICTED_PORTAL_ONLY` (grace expired with outstanding debt).
 - **Immutable Safety Invariants:**

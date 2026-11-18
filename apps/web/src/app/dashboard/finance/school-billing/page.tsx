@@ -372,7 +372,7 @@ export default function SchoolBillingPortalPage() {
               )}
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.25rem' }}>
-              Authoritative accounting for statutory platform fee assessments (₦1,000/child/term), recovery allocations, remittances, and statements.
+              Authoritative accounting for approved platform fee assessments (₦1,000/child/term), recovery allocations, remittances, and statements.
             </p>
           </div>
         </div>
@@ -537,7 +537,7 @@ export default function SchoolBillingPortalPage() {
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'overview' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          {/* Top Statutory Metrics Grid */}
+          {/* Top Platform Billing Metrics Grid */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
             <div className="glass-panel" style={{ padding: '1.25rem', borderLeft: '4px solid #3B82F6' }}>
               <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Billable Enrolled Children</span>
@@ -1433,7 +1433,7 @@ export default function SchoolBillingPortalPage() {
                   Record Direct Bank Remittance
                 </h3>
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-                  Submit details of bank transfer for statutory platform fee debt settlement.
+                  Submit details of bank transfer for platform fee debt settlement.
                 </p>
               </div>
               <button

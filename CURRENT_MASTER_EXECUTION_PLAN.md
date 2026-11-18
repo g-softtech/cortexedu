@@ -7577,14 +7577,17 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
 
 - **Explicit Halting Condition:**
   - Finance Phase 2E.9 is **FORMALLY TECHNICALLY CLOSED**.
-  - Finance Phase 2E.10 (Controlled Restrictions, Statements & Receipt Document Engine) is authorized and technically closed below.
+  - Finance Phase 2E.10 (Controlled Restrictions, Statements & Receipt Document Engine) is formally technically closed below.
 
 ---
 
 ### 15. Finance Phase 2E.10: Controlled Restrictions, Statements & Receipt Document Engine (Formally Technically Closed)
 - **Authorization Date:** 18 November 2026
 - **Implementation Status:** **FORMALLY TECHNICALLY CLOSED (30/30 ACCEPTANCE TESTS PASS, 168/168 CUMULATIVE FINANCE REGRESSION PASS, 4 SCREENSHOT ARTIFACTS PERSISTED, ZERO DEFECTS)**
-- **Scope Boundary:** Final authorized deliverable of the Finance Phase 2E series. Implements official server-side binary PDF document generation (`PlatformFeeDocumentService`), payment receipts and transaction evidence, consolidated platform-wide audit reports, 14-day grace monitoring, and controlled restrictions engine preserving core child attendance, safety, classroom teaching, and report cards. Zero live charges, card debits, background cron schedulers, or corporate GL leakage.
+- **Scope Boundary:** Final authorized deliverable of the Finance Phase 2E series. Implements official server-side binary PDF document generation (`PlatformFeeDocumentService`), payment receipts and transaction evidence, consolidated platform-wide audit reports, 14-calendar-day platform grace monitoring, and controlled restrictions engine preserving core child attendance, safety, classroom teaching, and report cards. Zero live charges, card debits, background cron schedulers, or corporate GL leakage.
+- **Grace-Period Governance Wording & Educational Continuity Invariant:**
+  - *Governance Status:* The 14-calendar-day grace period is an **approved SchoolOS platform commercial policy and billing terms rule** established in Project Owner directives. There is no documented statutory basis under Nigerian or general commercial law; all references to "statutory" have been reconciled and removed across the codebase, portal UI, and documentation.
+  - *Educational Continuity Invariant:* Under both active grace and expired grace states (`RESTRICTED_PORTAL_ONLY`), core student attendance recording, student safety and security operations, academic classroom teaching, and student report card viewing are strictly allowed (`true`) and can NEVER be restricted or disabled.
 - **Key Deliverables & Architectural Components:**
   1. *Server-Side Binary PDF Engine (`PlatformFeeDocumentService`):*
      - `generatePlatformFeeStatementPdf(schoolId, academicTermId)`: Streams official school statements with school branding, term dates, itemized allocations with explicit settlement status flags (`CONFIRMED` vs `PENDING_CLEARANCE`), quarantined dispute and suspense balances, and SHA-256 cryptographic verification fingerprint.
@@ -7611,11 +7614,13 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
     * Phase 2E.8 (Suspense, Disputes & Sweeper): 30/30 PASS
     * Phase 2E.9 (Dual Financial Portals): 30/30 PASS
     * Phase 2E.10 (Official Documents & Grace Engine): 30/30 PASS
-- **Chrome CDP Browser Acceptance Artifacts:**
-  - `TC_FIN_PHASE2E10_01_school_owner_grace_and_safety_banner.png` (154,363 bytes)
-  - `TC_FIN_PHASE2E10_02_school_owner_statement_pdf_modal.png` (168,651 bytes)
-  - `TC_FIN_PHASE2E10_03_school_owner_receipt_pdf_in_allocations.png` (173,691 bytes)
-  - `TC_FIN_PHASE2E10_04_platform_owner_consolidated_pdf_export.png` (183,876 bytes)
+- **Chrome CDP Browser Acceptance Evidence & E2E Distinction:**
+  - Four browser acceptance screenshot artifacts captured via headless Chrome CDP:
+    * `TC_FIN_PHASE2E10_01_school_owner_grace_and_safety_banner.png` (154,363 bytes)
+    * `TC_FIN_PHASE2E10_02_school_owner_statement_pdf_modal.png` (168,651 bytes)
+    * `TC_FIN_PHASE2E10_03_school_owner_receipt_pdf_in_allocations.png` (173,691 bytes)
+    * `TC_FIN_PHASE2E10_04_platform_owner_consolidated_pdf_export.png` (183,876 bytes)
+  - *Distinction:* These screenshot artifacts demonstrate technical browser verification and component rendering. Final comprehensive Owner Manual E2E Acceptance remains scheduled for after the unified Guardian/Student Portal and connected workflows are fully completed.
 - **Monorepo Build Verification:**
   - `@schoolos/database`: `tsc -b` exit code 0.
   - `@schoolos/api`: `tsc` exit code 0.
@@ -7626,10 +7631,16 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
   - Test database (`schoolos_v2_test`): verified at 90 tables and 42 applied migrations.
   - Zero live charges, card debits, or payment provider charge calls.
   - Untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved completely untouched.
-  - Zero git remotes configured; 0 commits pushed.
+- **Git State & Remote Invariant:**
+  - Primary Phase 2E.10 commit `b4a8f9c` on branch `main`.
+  - Zero Git remotes configured (`git remote -v` empty); zero commits pushed.
+- **Reconciliation of Earlier Phase 2E Sequence & Next Major Stage:**
+  - Statuses of earlier phases (2E.1 through 2E.5) remain preserved as previously recorded in this plan (2E.1/2E.2 core assessments, 2E.3 Guardian self-service portal, 2E.4 notifications & delivery tracking, 2E.5 PDF engine foundation).
+  - Phases 2E.6A through 2E.10 are formally technically closed.
+  - With Phase 2E.10 technically closed, the Finance Phase 2E implementation sequence is complete.
+  - **Agreed Next Major Stage:** Complete implementation of the unified Guardian/Student Portal (Unified Portal Stage 3), followed by connected role experiences and comprehensive platform-wide E2E testing.
 - **Explicit Halting Condition:**
   - Finance Phase 2E.10 is **FORMALLY TECHNICALLY CLOSED**.
-  - All deliverables across the entire Finance Phase 2E series (2E.1 through 2E.10) are **COMPLETE**.
   - All automated execution strictly HALTS. No speculative features or unapproved phases are initiated.
 
 

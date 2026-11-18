@@ -7452,7 +7452,55 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
      - Zero live transactions, charges, debits, or gateway charge API endpoints invoked.
      - Preserved untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
 - **Compilation & Build Status:** `@schoolos/api` (exit code 0), `@schoolos/web` typecheck (exit code 0).
-- **Explicit Stop Condition:** Phase 2E.7 complete, audited, and remediated. Phase 2E.8 (Over-Recovery Suspense, Dispute Reconciliation & Sweeper Engine) remains strictly blocked pending Project Owner review of this audit and explicit implementation authorization.
+- **Phase 2E.7 Status:** Complete, audited, and remediated.
+
+#### 15. Finance Phase 2E.8: Over-Recovery Suspense, Dispute Reconciliation & Sweeper Engine (COMPLETED 18 NOVEMBER 2026)
+- **Authorization Reference:** Explicitly directed by Project Owner following Phase 2E.7 audit remediation.
+- **Implemented Scope & Delivered Capabilities:**
+  1. *Over-Recovery Suspense Engine:*
+     - Added `fin_platform_fee_suspense_entries` to Prisma schema.
+     - Automatically routes recovery amounts exceeding assessment balance to suspense (`OVER_RECOVERY_EXCESS`).
+     - Safely diverts duplicate provider collection references to suspense (`DUPLICATE_PROVIDER_COLLECTION`).
+     - Restricted suspense resolution (refund, reallocation to another assessment, credit balance) strictly to `PLATFORM_OPERATOR` / `SUPER_ADMIN`.
+  2. *Dispute & Reversal Reconciliation Engine:*
+     - Added `fin_platform_fee_disputes` to Prisma schema.
+     - Formally tracks chargebacks, fraud disputes, and bank reversals with evidence deadlines.
+     - Immediately flags allocations as `DISPUTED` and deducts them from `freelySettledRecoveries`.
+     - Dispute acceptance atomically creates compensating subledger entries and restores student assessment liability without deleting historical records.
+  3. *Reconciliation Sweeper & Exception Queue:*
+     - Added `fin_reconciliation_exceptions` to Prisma schema.
+     - Background sweeper engine inspects stale pending transactions (> 40 min), unsettled successes (> 24 hr), unresolved recovery attempts (> 60 min), and unlinked reversals.
+     - Strictly enforces non-destructive invariant: ambiguous or 404 gateway responses never auto-fail transactions or release locks; routed safely to `ROUTED_TO_INVESTIGATION`.
+     - Idempotent execution: repeated or concurrent sweeper runs create zero duplicate exception records.
+  4. *Manual Remittance Verification Hardening:*
+     - Added `fin_manual_remittance_claims` to Prisma schema.
+     - Enforces strict two-party workflow: bursar submits claim with authentic bank evidence in `PENDING_VERIFICATION` (zero liability clearance upon submission).
+     - Only independent Platform Operator verification against authentic bank statement lines can allocate recovery and clear school liability.
+     - Duplicate teller reference replay protection (`409 Conflict`).
+  5. *Operational Billing UI Extension:*
+     - Extended `/dashboard/finance/platform-billing` with dedicated tabs: Suspense Ledger, Disputes & Chargebacks, Manual Remittances, and Sweeper & Reconciliation Queue.
+  6. *Automated Backend Acceptance Test Suite (28/28 PASS — 100%):*
+     - Executed via `node apps/api/test/finance-phase2e8-suspense-dispute-sweeper.test.js`.
+     - All 28 acceptance scenarios verified and passing.
+  7. *Full Regression Test Battery (106/106 Tests Green):*
+     - `finance-phase2e6a-payment-methods.test.js`: 19/19 PASS.
+     - `finance-phase2e6b-payment-methods-experience.test.js`: 20/20 PASS.
+     - `finance-phase2e7-multi-allocation-subledger.test.js`: 25/25 PASS.
+     - `finance-phase2e7-forensic-audit-remediation.test.js`: 14/14 PASS.
+     - `finance-phase2e8-suspense-dispute-sweeper.test.js`: 28/28 PASS.
+     - Total: 106/106 tests passing (100%).
+  8. *Headless Chrome CDP Browser Acceptance Artifacts:*
+     - `TC_FIN_PHASE2E8_01_suspense_and_over_recovery.png`: Suspense Ledger view showing open suspense balances, resolved refund entries, and operator action controls.
+     - `TC_FIN_PHASE2E8_02_dispute_and_chargeback_management.png`: Disputes view showing active chargeback investigations, evidence deadlines, and quarantined disputed funds.
+     - `TC_FIN_PHASE2E8_03_manual_remittance_verification_workflow.png`: Manual Remittances view demonstrating liability preservation until independent verification.
+     - `TC_FIN_PHASE2E8_04_sweeper_and_reconciliation_queue.png`: Sweeper queue view with manual sweep trigger, detected exceptions table, and investigation routings.
+  9. *Database Invariant & Execution Boundaries:*
+     - Migration applied strictly to `schoolos_v2_test` (table count increased from 86 to 90).
+     - Baseline development database `schoolos_v2_dev` remained strictly frozen at 21 tables.
+     - Zero live charges, debits, or payment gateway charge endpoints executed.
+     - Preserved untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+- **Compilation & Build Status:** `@schoolos/api` (exit code 0), `@schoolos/web` (exit code 0).
+- **Explicit Stop Condition:** Phase 2E.8 is complete, verified, and closed. Finance Phase 2E.9 (Dual Financial Portals) remains strictly UNAUTHORIZED until Project Owner review and explicit written instruction.
 
 
 

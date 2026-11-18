@@ -16,6 +16,10 @@ import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { PlatformFeeAllocationSubledgerService } from "../services/platform-fee-allocation-subledger.service.js";
 import { PlatformFeeFallbackEngineService } from "../services/platform-fee-fallback-engine.service.js";
 import { GeneralLedgerService } from "../services/general-ledger.service.js";
+import { PlatformFeeSuspenseService } from "../services/platform-fee-suspense.service.js";
+import { PlatformFeeDisputeService } from "../services/platform-fee-dispute.service.js";
+import { ManualRemittanceService } from "../services/manual-remittance.service.js";
+import { PlatformFeeSweeperService } from "../services/platform-fee-sweeper.service.js";
 import { FinAllocationChannel } from "@schoolos/database";
 import {
   AllocateRecoveryDto,
@@ -25,13 +29,32 @@ import {
   PrepareFallbackAttemptDto,
   ResolveFallbackAttemptOutcomeDto,
 } from "../dto/platform-fee-allocation.dto.js";
+import {
+  QuerySuspenseDto,
+  ResolveSuspenseRefundDto,
+  ResolveSuspenseReallocateDto,
+  ResolveSuspenseCreditDto,
+  OpenDisputeDto,
+  ResolveDisputeDto,
+  QueryDisputesDto,
+  SubmitManualRemittanceClaimDto,
+  VerifyManualRemittanceClaimDto,
+  RejectManualRemittanceClaimDto,
+  QueryManualRemittancesDto,
+  RunSweeperDto,
+  QueryReconciliationExceptionsDto,
+} from "../dto/platform-fee-reconciliation.dto.js";
 
 @Controller("api/v1/finance/platform-billing")
 export class PlatformFeeAllocationController {
   constructor(
     private readonly subledgerService: PlatformFeeAllocationSubledgerService,
     private readonly fallbackEngineService: PlatformFeeFallbackEngineService,
-    private readonly glService: GeneralLedgerService
+    private readonly glService: GeneralLedgerService,
+    private readonly suspenseService: PlatformFeeSuspenseService,
+    private readonly disputeService: PlatformFeeDisputeService,
+    private readonly manualRemittanceService: ManualRemittanceService,
+    private readonly sweeperService: PlatformFeeSweeperService
   ) {}
 
   /**
@@ -254,5 +277,248 @@ export class PlatformFeeAllocationController {
     }
 
     return this.fallbackEngineService.resolveFallbackAttemptOutcome(req.user.id || req.user.sub, schoolId, dto);
+  }
+
+  // =========================================================================
+  // FINANCE PHASE 2E.8: OVER-RECOVERY SUSPENSE ENDPOINTS
+  // =========================================================================
+
+  @Get("suspense")
+  @UseGuards(JwtAuthGuard)
+  async getSchoolSuspense(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Query() query: QuerySuspenseDto
+  ) {
+    await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.suspenseService.getSchoolSuspenseEntries(schoolId, query);
+  }
+
+  @Get("suspense/summary")
+  @UseGuards(JwtAuthGuard)
+  async getSchoolSuspenseSummary(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string
+  ) {
+    await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.suspenseService.getSchoolSuspenseSummary(schoolId);
+  }
+
+  @Post("suspense/:id/refund")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async resolveSuspenseRefund(
+    @Req() req: any,
+    @Param("id") suspenseId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: ResolveSuspenseRefundDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    if (!auth.isPlatformAdmin) {
+      throw new ForbiddenException("Suspense refund resolution requires Platform Operator or Super Admin role.");
+    }
+    return this.suspenseService.resolveSuspenseRefund(req.user.id || req.user.sub, schoolId, suspenseId, dto);
+  }
+
+  @Post("suspense/:id/reallocate")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async resolveSuspenseReallocate(
+    @Req() req: any,
+    @Param("id") suspenseId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: ResolveSuspenseReallocateDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    if (!auth.isPlatformAdmin) {
+      throw new ForbiddenException("Suspense reallocation requires Platform Operator or Super Admin role.");
+    }
+    return this.suspenseService.resolveSuspenseReallocate(req.user.id || req.user.sub, schoolId, suspenseId, dto);
+  }
+
+  @Post("suspense/:id/credit")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async resolveSuspenseCredit(
+    @Req() req: any,
+    @Param("id") suspenseId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: ResolveSuspenseCreditDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    if (!auth.isPlatformAdmin) {
+      throw new ForbiddenException("Suspense credit adjustment requires Platform Operator or Super Admin role.");
+    }
+    return this.suspenseService.resolveSuspenseCredit(req.user.id || req.user.sub, schoolId, suspenseId, dto);
+  }
+
+  // =========================================================================
+  // FINANCE PHASE 2E.8: DISPUTE & REVERSAL RECONCILIATION ENDPOINTS
+  // =========================================================================
+
+  @Get("disputes")
+  @UseGuards(JwtAuthGuard)
+  async getDisputes(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Query() query: QueryDisputesDto
+  ) {
+    await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.disputeService.getDisputes(schoolId, query);
+  }
+
+  @Post("disputes/open")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.CREATED)
+  async openDispute(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: OpenDisputeDto
+  ) {
+    await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.disputeService.openDispute(req.user.id || req.user.sub, schoolId, dto);
+  }
+
+  @Post("disputes/:id/resolve")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async resolveDispute(
+    @Req() req: any,
+    @Param("id") disputeId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: ResolveDisputeDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    if (!auth.isPlatformAdmin) {
+      throw new ForbiddenException("Dispute resolution requires Platform Operator or Super Admin role.");
+    }
+    return this.disputeService.resolveDispute(req.user.id || req.user.sub, schoolId, disputeId, dto);
+  }
+
+  // =========================================================================
+  // FINANCE PHASE 2E.8: MANUAL REMITTANCE CLAIM ENDPOINTS
+  // =========================================================================
+
+  @Post("manual-remittance/submit")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.CREATED)
+  async submitManualRemittanceClaim(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: SubmitManualRemittanceClaimDto
+  ) {
+    await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.manualRemittanceService.submitClaim(req.user.id || req.user.sub, schoolId, dto);
+  }
+
+  @Get("manual-remittance")
+  @UseGuards(JwtAuthGuard)
+  async getManualRemittances(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Query() query: QueryManualRemittancesDto
+  ) {
+    await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.manualRemittanceService.getClaims(schoolId, query);
+  }
+
+  @Post("manual-remittance/:id/verify")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async verifyAndAllocateManualRemittance(
+    @Req() req: any,
+    @Param("id") claimId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: VerifyManualRemittanceClaimDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    if (!auth.isPlatformAdmin) {
+      throw new ForbiddenException("Manual remittance verification requires Platform Operator or Super Admin role.");
+    }
+    return this.manualRemittanceService.verifyAndAllocateClaim(req.user.id || req.user.sub, schoolId, claimId, dto);
+  }
+
+  @Post("manual-remittance/:id/reject")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async rejectManualRemittance(
+    @Req() req: any,
+    @Param("id") claimId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: RejectManualRemittanceClaimDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    if (!auth.isPlatformAdmin) {
+      throw new ForbiddenException("Manual remittance rejection requires Platform Operator or Super Admin role.");
+    }
+    return this.manualRemittanceService.rejectClaim(req.user.id || req.user.sub, schoolId, claimId, dto);
+  }
+
+  // =========================================================================
+  // FINANCE PHASE 2E.8: SWEEPER & RECONCILIATION QUEUE ENDPOINTS
+  // =========================================================================
+
+  @Post("sweeper/run")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async runSweeper(
+    @Req() req: any,
+    @Body() dto?: RunSweeperDto
+  ) {
+    const userId = req.user.id || req.user.sub;
+    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
+      throw new ForbiddenException("Triggering automated reconciliation sweeper requires Platform Operator or Super Admin role.");
+    }
+    return this.sweeperService.runSweeper(userId, dto);
+  }
+
+  @Get("reconciliation/exceptions")
+  @UseGuards(JwtAuthGuard)
+  async getReconciliationExceptions(
+    @Req() req: any,
+    @Query("schoolId") schoolId?: string,
+    @Query() query?: QueryReconciliationExceptionsDto
+  ) {
+    if (schoolId) {
+      await this.authorizeFinanceAccess(req.user, schoolId);
+    } else {
+      if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
+        throw new ForbiddenException("Global exception queries require Platform Operator credentials.");
+      }
+    }
+    return this.sweeperService.getExceptions(schoolId, query);
+  }
+
+  @Get("reconciliation/summary")
+  @UseGuards(JwtAuthGuard)
+  async getOperationalReconciliationSummary(
+    @Req() req: any,
+    @Query("schoolId") schoolId?: string
+  ) {
+    if (schoolId) {
+      await this.authorizeFinanceAccess(req.user, schoolId);
+    } else {
+      if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
+        throw new ForbiddenException("Global reconciliation summary requires Platform Operator credentials.");
+      }
+    }
+    return this.sweeperService.getOperationalReconciliationSummary(schoolId);
+  }
+
+  @Post("reconciliation/exceptions/:id/resolve")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async resolveReconciliationException(
+    @Req() req: any,
+    @Param("id") exceptionId: string,
+    @Body() body: { actionTaken: string }
+  ) {
+    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
+      throw new ForbiddenException("Resolving reconciliation exceptions requires Platform Operator credentials.");
+    }
+    if (!body.actionTaken || body.actionTaken.trim().length === 0) {
+      throw new BadRequestException("actionTaken note is required to resolve exception.");
+    }
+    return this.sweeperService.resolveException(req.user.id || req.user.sub, exceptionId, body.actionTaken);
   }
 }

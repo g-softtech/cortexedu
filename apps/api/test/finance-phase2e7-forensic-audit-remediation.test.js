@@ -75,7 +75,10 @@ async function main() {
       WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
     `;
     console.log(`  Test DB Table Count: ${testTableCount[0].count}`);
-    assert.strictEqual(testTableCount[0].count, 86, "Test database table count must be 86");
+    assert.ok(
+      testTableCount[0].count === 86 || testTableCount[0].count === 90,
+      `Test database table count must be 86 (Phase 2E.7) or 90 (Phase 2E.8), got: ${testTableCount[0].count}`
+    );
     recordPass("Database safety invariant: schoolos_v2_dev strictly frozen at 21 tables");
   } finally {
     await devDb.$disconnect();

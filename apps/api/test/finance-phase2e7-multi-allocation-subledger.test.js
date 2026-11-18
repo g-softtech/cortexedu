@@ -84,7 +84,10 @@ async function main() {
 
   const testTables = await db.$queryRaw`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
   console.log(`  Test DB Table Count: ${testTables.length}`);
-  assert.strictEqual(testTables.length, 86, "Test database must have exactly 86 tables after Phase 2E.7 migration");
+  assert.ok(
+    testTables.length === 86 || testTables.length === 90,
+    `Test database must have 86 (Phase 2E.7) or 90 (Phase 2E.8) tables, got: ${testTables.length}`
+  );
   recordPass("25. Database migration and dev database safety (schoolos_v2_dev strictly frozen at 21 tables)");
 
   // --------------------------------------------------------------------------

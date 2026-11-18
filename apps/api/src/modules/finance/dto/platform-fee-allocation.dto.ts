@@ -81,6 +81,10 @@ export class AllocateRecoveryDto {
   @IsString()
   @IsOptional()
   notes?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  routeExcessToSuspense?: boolean;
 }
 
 export class BatchAllocateRecoveryDto {
@@ -116,6 +120,10 @@ export class BatchAllocateRecoveryDto {
   @IsString()
   @IsOptional()
   notes?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  routeExcessToSuspense?: boolean;
 }
 
 export class CompensateAllocationDto {

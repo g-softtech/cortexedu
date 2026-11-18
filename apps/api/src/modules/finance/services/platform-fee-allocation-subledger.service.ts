@@ -14,6 +14,10 @@ import {
   FinPaymentSettlementStatus,
   FinPlatformFeeStatus,
   FinRecoveryAttemptStatus,
+  FinSuspenseReason,
+  FinSuspenseStatus,
+  FinDisputeStatus,
+  FinManualRemittanceStatus,
 } from "@schoolos/database";
 import {
   AllocateRecoveryDto,
@@ -23,6 +27,7 @@ import {
 
 export interface AllocationExecutionResult {
   allocation: any;
+  suspenseEntry?: any;
   assessmentBefore: { assessedAmount: number; outstandingAmount: number; recoveredAmount: number };
   assessmentAfter: { assessedAmount: number; outstandingAmount: number; recoveredAmount: number; status: string };
 }
@@ -65,42 +70,45 @@ export class PlatformFeeAllocationSubledgerService {
   async allocateRecovery(
     userId: string,
     schoolId: string,
-    dto: AllocateRecoveryDto
+    dto: AllocateRecoveryDto,
+    prismaTx?: Prisma.TransactionClient
   ): Promise<AllocationExecutionResult> {
-    return db.$transaction(async (tx) => {
+    const handler = async (tx: Prisma.TransactionClient) => {
       // 1. Idempotency check: if clientReference exists, enforce duplicate policy
-      const existing = await tx.finPlatformFeeAllocation.findUnique({
-        where: { clientReference: dto.clientReference },
-      });
+      if (dto.clientReference) {
+        const existing = await tx.finPlatformFeeAllocation.findUnique({
+          where: { clientReference: dto.clientReference },
+        });
 
-      if (existing) {
-        if (
-          existing.assessmentId === dto.assessmentId &&
-          Number(existing.allocatedAmount) === dto.allocatedAmount &&
-          existing.channel === dto.channel
-        ) {
-          // Idempotent replay: return existing allocation record
-          const assessment = await tx.finPlatformFeeAssessment.findUnique({
-            where: { id: existing.assessmentId },
-          });
-          return {
-            allocation: existing,
-            assessmentBefore: {
-              assessedAmount: Number(existing.assessmentAssessedAmount),
-              outstandingAmount: Number(existing.assessmentBalanceBefore),
-              recoveredAmount: Number(existing.assessmentAssessedAmount) - Number(existing.assessmentBalanceBefore),
-            },
-            assessmentAfter: {
-              assessedAmount: Number(assessment?.assessedAmount || 0),
-              outstandingAmount: Number(assessment?.outstandingAmount || 0),
-              recoveredAmount: Number(assessment?.recoveredAmount || 0),
-              status: assessment?.status || "UNKNOWN",
-            },
-          };
+        if (existing) {
+          if (
+            existing.assessmentId === dto.assessmentId &&
+            Number(existing.allocatedAmount) === dto.allocatedAmount &&
+            existing.channel === dto.channel
+          ) {
+            // Idempotent replay: return existing allocation record
+            const assessment = await tx.finPlatformFeeAssessment.findUnique({
+              where: { id: existing.assessmentId },
+            });
+            return {
+              allocation: existing,
+              assessmentBefore: {
+                assessedAmount: Number(existing.assessmentAssessedAmount),
+                outstandingAmount: Number(existing.assessmentBalanceBefore),
+                recoveredAmount: Number(existing.assessmentAssessedAmount) - Number(existing.assessmentBalanceBefore),
+              },
+              assessmentAfter: {
+                assessedAmount: Number(assessment?.assessedAmount || 0),
+                outstandingAmount: Number(assessment?.outstandingAmount || 0),
+                recoveredAmount: Number(assessment?.recoveredAmount || 0),
+                status: assessment?.status || "UNKNOWN",
+              },
+            };
+          }
+          throw new ConflictException(
+            `Allocation clientReference '${dto.clientReference}' already exists with different parameters.`
+          );
         }
-        throw new ConflictException(
-          `Allocation clientReference '${dto.clientReference}' already exists with different parameters.`
-        );
       }
 
       // 2. Lock target assessment for exclusive update
@@ -120,7 +128,7 @@ export class PlatformFeeAllocationSubledgerService {
         throw new BadRequestException("Allocated amount must be greater than zero.");
       }
 
-      // 3b. Prevent duplicate providerReference on the same assessment
+      // 3b. Duplicate providerReference handling
       if (dto.providerReference && dto.providerReference.trim().length > 0) {
         const duplicateProviderAlloc = await tx.finPlatformFeeAllocation.findFirst({
           where: {
@@ -131,76 +139,171 @@ export class PlatformFeeAllocationSubledgerService {
           },
         });
         if (duplicateProviderAlloc) {
-          throw new ConflictException(
-            `Provider transaction reference '${dto.providerReference}' has already been allocated to this assessment (${duplicateProviderAlloc.clientReference}). Duplicate provider recovery is strictly rejected.`
+          if (dto.routeExcessToSuspense) {
+            // Route entire duplicate collection to suspense
+            const suspRef = `SUSP-DUP-${dto.clientReference}`;
+            const existingSusp = await tx.finPlatformFeeSuspenseEntry.findUnique({
+              where: { suspenseReference: suspRef },
+            });
+            if (existingSusp) {
+              return {
+                allocation: duplicateProviderAlloc,
+                suspenseEntry: existingSusp,
+                assessmentBefore: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered },
+                assessmentAfter: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered, status: assessmentRow.status },
+              };
+            }
+            const suspenseEntry = await tx.finPlatformFeeSuspenseEntry.create({
+              data: {
+                tenantId: assessmentRow.tenantId,
+                schoolId: assessmentRow.schoolId,
+                academicTermId: assessmentRow.academicTermId,
+                assessmentId: dto.assessmentId,
+                originatingAllocationId: duplicateProviderAlloc.id,
+                suspenseReference: suspRef,
+                providerReference: dto.providerReference.trim(),
+                channel: dto.channel,
+                amount: dto.allocatedAmount,
+                currency: "NGN",
+                reason: FinSuspenseReason.DUPLICATE_PROVIDER_COLLECTION,
+                status: FinSuspenseStatus.OPEN_PENDING_INVESTIGATION,
+                metadata: {
+                  duplicateOfClientRef: duplicateProviderAlloc.clientReference,
+                  duplicateProviderRef: dto.providerReference,
+                },
+              },
+            });
+            return {
+              allocation: duplicateProviderAlloc,
+              suspenseEntry,
+              assessmentBefore: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered },
+              assessmentAfter: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered, status: assessmentRow.status },
+            };
+          } else {
+            throw new ConflictException(
+              `Provider transaction reference '${dto.providerReference}' has already been allocated to this assessment (${duplicateProviderAlloc.clientReference}). Duplicate provider recovery is strictly rejected.`
+            );
+          }
+        }
+      }
+
+      let legitimateAmount = dto.allocatedAmount;
+      let excessToSuspense = 0;
+
+      if (dto.allocatedAmount > currentOutstanding) {
+        if (dto.routeExcessToSuspense) {
+          legitimateAmount = currentOutstanding;
+          excessToSuspense = Math.round((dto.allocatedAmount - currentOutstanding) * 100) / 100;
+        } else {
+          throw new BadRequestException(
+            `Allocation amount ₦${dto.allocatedAmount.toLocaleString()} exceeds outstanding assessment balance ₦${currentOutstanding.toLocaleString()}. Over-allocation is strictly prohibited.`
           );
         }
       }
 
-      if (dto.allocatedAmount > currentOutstanding) {
-        throw new BadRequestException(
-          `Allocation amount ₦${dto.allocatedAmount.toLocaleString()} exceeds outstanding assessment balance ₦${currentOutstanding.toLocaleString()}. Over-allocation is strictly prohibited.`
-        );
-      }
-
       // 4. Calculate new balances
-      const newOutstanding = Math.round((currentOutstanding - dto.allocatedAmount) * 100) / 100;
-      const newRecovered = Math.round((currentRecovered + dto.allocatedAmount) * 100) / 100;
+      const newOutstanding = Math.round((currentOutstanding - legitimateAmount) * 100) / 100;
+      const newRecovered = Math.round((currentRecovered + legitimateAmount) * 100) / 100;
       const newStatus =
         newOutstanding === 0
           ? FinPlatformFeeStatus.FULLY_RECOVERED
           : FinPlatformFeeStatus.PARTIALLY_RECOVERED;
 
-      // 5. Update assessment record
-      await tx.finPlatformFeeAssessment.update({
-        where: { id: dto.assessmentId },
-        data: {
-          recoveredAmount: newRecovered,
-          outstandingAmount: newOutstanding,
-          status: newStatus,
-          recoveredAt: new Date(),
-        },
-      });
+      // 5. Update assessment record if legitimate allocation > 0
+      if (legitimateAmount > 0) {
+        await tx.finPlatformFeeAssessment.update({
+          where: { id: dto.assessmentId },
+          data: {
+            recoveredAmount: newRecovered,
+            outstandingAmount: newOutstanding,
+            status: newStatus,
+            recoveredAt: new Date(),
+          },
+        });
+      }
 
-      // 6. Create immutable allocation entry
-      const initialStatus = dto.initialStatus || FinAllocationStatus.TRANSACTION_SUCCEEDED;
-      const initialSettlement =
-        dto.initialSettlementStatus ||
-        (initialStatus === FinAllocationStatus.SETTLEMENT_CONFIRMED
-          ? FinPaymentSettlementStatus.CONFIRMED
-          : FinPaymentSettlementStatus.INITIATED);
+      // 6. Create immutable allocation entry if legitimate amount > 0
+      let allocation: any = null;
+      if (legitimateAmount > 0) {
+        const initialStatus = dto.initialStatus || FinAllocationStatus.TRANSACTION_SUCCEEDED;
+        const initialSettlement =
+          dto.initialSettlementStatus ||
+          (initialStatus === FinAllocationStatus.SETTLEMENT_CONFIRMED
+            ? FinPaymentSettlementStatus.CONFIRMED
+            : FinPaymentSettlementStatus.INITIATED);
 
-      const allocation = await tx.finPlatformFeeAllocation.create({
-        data: {
-          tenantId: assessmentRow.tenantId,
-          schoolId: assessmentRow.schoolId,
-          assessmentId: dto.assessmentId,
-          studentId: assessmentRow.studentId,
-          academicTermId: assessmentRow.academicTermId,
-          paymentMethodId: dto.paymentMethodId || null,
-          channel: dto.channel,
-          allocationType: FinAllocationType.RECOVERY,
-          allocationBatchRef: dto.allocationBatchRef || null,
-          clientReference: dto.clientReference,
-          providerReference: dto.providerReference || null,
-          providerPaymentId: dto.providerPaymentId || null,
-          allocatedAmount: dto.allocatedAmount,
-          assessmentAssessedAmount: assessedAmount,
-          assessmentBalanceBefore: currentOutstanding,
-          assessmentBalanceAfter: newOutstanding,
-          status: initialStatus,
-          settlementStatus: initialSettlement,
-          sourceEventId: dto.sourceEventId || null,
-          correlationId: dto.correlationId || null,
-          actorId: userId,
-          metadata: dto.notes ? { notes: dto.notes } : undefined,
-          dispatchedAt: initialStatus === FinAllocationStatus.PROVIDER_DISPATCHED ? new Date() : null,
-          settledAt: initialStatus === FinAllocationStatus.SETTLEMENT_CONFIRMED ? new Date() : null,
-        },
-      });
+        allocation = await tx.finPlatformFeeAllocation.create({
+          data: {
+            tenantId: assessmentRow.tenantId,
+            schoolId: assessmentRow.schoolId,
+            assessmentId: dto.assessmentId,
+            studentId: assessmentRow.studentId,
+            academicTermId: assessmentRow.academicTermId,
+            paymentMethodId: dto.paymentMethodId || null,
+            channel: dto.channel,
+            allocationType: FinAllocationType.RECOVERY,
+            allocationBatchRef: dto.allocationBatchRef || null,
+            clientReference:
+              dto.clientReference ||
+              `ALLOC_${Date.now()}_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
+            providerReference: dto.providerReference || null,
+            providerPaymentId: dto.providerPaymentId || null,
+            allocatedAmount: legitimateAmount,
+            assessmentAssessedAmount: assessedAmount,
+            assessmentBalanceBefore: currentOutstanding,
+            assessmentBalanceAfter: newOutstanding,
+            status: initialStatus,
+            settlementStatus: initialSettlement,
+            sourceEventId: dto.sourceEventId || null,
+            correlationId: dto.correlationId || null,
+            actorId: userId,
+            metadata: dto.notes ? { notes: dto.notes } : undefined,
+            dispatchedAt: initialStatus === FinAllocationStatus.PROVIDER_DISPATCHED ? new Date() : null,
+            settledAt: initialStatus === FinAllocationStatus.SETTLEMENT_CONFIRMED ? new Date() : null,
+          },
+        });
+      }
+
+      // 7. Route excess to suspense if applicable
+      let suspenseEntry: any = null;
+      if (excessToSuspense > 0) {
+        const suspRef = `SUSP-EXCESS-${dto.clientReference}`;
+        const existingSusp = await tx.finPlatformFeeSuspenseEntry.findUnique({
+          where: { suspenseReference: suspRef },
+        });
+        if (existingSusp) {
+          suspenseEntry = existingSusp;
+        } else {
+          suspenseEntry = await tx.finPlatformFeeSuspenseEntry.create({
+            data: {
+              tenantId: assessmentRow.tenantId,
+              schoolId: assessmentRow.schoolId,
+              academicTermId: assessmentRow.academicTermId,
+              assessmentId: dto.assessmentId,
+              originatingAllocationId: allocation?.id || null,
+              suspenseReference: suspRef,
+              providerReference: dto.providerReference || null,
+              channel: dto.channel,
+              amount: excessToSuspense,
+              currency: "NGN",
+              reason:
+                legitimateAmount > 0
+                  ? FinSuspenseReason.OVER_RECOVERY_EXCESS
+                  : FinSuspenseReason.SETTLED_LIABILITY_OVERPAYMENT,
+              status: FinSuspenseStatus.OPEN_PENDING_INVESTIGATION,
+              metadata: {
+                originalRequestedAmount: dto.allocatedAmount,
+                legitimateAllocatedAmount: legitimateAmount,
+                excessSuspenseAmount: excessToSuspense,
+              },
+            },
+          });
+        }
+      }
 
       return {
-        allocation,
+        allocation: allocation || { id: null, clientReference: dto.clientReference, allocatedAmount: 0 },
+        suspenseEntry,
         assessmentBefore: {
           assessedAmount,
           outstandingAmount: currentOutstanding,
@@ -213,7 +316,12 @@ export class PlatformFeeAllocationSubledgerService {
           status: newStatus,
         },
       };
-    });
+    };
+
+    if (prismaTx) {
+      return handler(prismaTx);
+    }
+    return db.$transaction(handler);
   }
 
   /**
@@ -325,11 +433,13 @@ export class PlatformFeeAllocationSubledgerService {
   ) {
     return db.$transaction(async (tx) => {
       // 1. Idempotency check for compensating reference
-      const existingComp = await tx.finPlatformFeeAllocation.findUnique({
-        where: { clientReference: dto.clientReference },
-      });
-      if (existingComp) {
-        return existingComp;
+      if (dto.clientReference) {
+        const existingComp = await tx.finPlatformFeeAllocation.findUnique({
+          where: { clientReference: dto.clientReference },
+        });
+        if (existingComp) {
+          return existingComp;
+        }
       }
 
       // 2. Fetch original allocation
@@ -404,7 +514,9 @@ export class PlatformFeeAllocationSubledgerService {
           paymentMethodId: original.paymentMethodId,
           channel: original.channel,
           allocationType: dto.compensationType,
-          clientReference: dto.clientReference,
+          clientReference:
+            dto.clientReference ||
+            `COMP_${Date.now()}_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
           providerReference: original.providerReference,
           allocatedAmount: dto.amount,
           assessmentAssessedAmount: assessedAmount,
@@ -560,6 +672,24 @@ export class PlatformFeeAllocationSubledgerService {
       },
     });
 
+    // Phase 2E.8: Suspense, Dispute, and Pending Remittance Queries
+    const [openSuspenseEntries, activeDisputes, pendingRemittances] = await Promise.all([
+      db.finPlatformFeeSuspenseEntry.findMany({
+        where: { schoolId, status: FinSuspenseStatus.OPEN_PENDING_INVESTIGATION },
+      }),
+      db.finPlatformFeeDispute.findMany({
+        where: { schoolId, status: { in: [FinDisputeStatus.OPEN_UNDER_REVIEW, FinDisputeStatus.EVIDENCE_SUBMITTED] } },
+      }),
+      db.finManualRemittanceClaim.findMany({
+        where: { schoolId, status: FinManualRemittanceStatus.PENDING_VERIFICATION },
+      }),
+    ]);
+
+    const totalOpenSuspense = openSuspenseEntries.reduce((sum, s) => sum + Number(s.amount), 0);
+    const totalDisputedAmount = activeDisputes.reduce((sum, d) => sum + Number(d.disputedAmount), 0);
+    const totalPendingRemittanceAmount = pendingRemittances.reduce((sum, r) => sum + Number(r.claimedAmount), 0);
+    const freelySettledRecoveries = Math.max(0, netConfirmedRecoveries - totalDisputedAmount);
+
     return {
       schoolId,
       academicTermId: academicTermId || null,
@@ -576,6 +706,10 @@ export class PlatformFeeAllocationSubledgerService {
         totalPendingSettlement: Math.round(totalPendingSettlement * 100) / 100,
         totalUnresolved: Math.round(totalUnresolved * 100) / 100,
         totalCompensatingReversals: Math.round(totalCompensatingReversals * 100) / 100,
+        totalOpenSuspense: Math.round(totalOpenSuspense * 100) / 100,
+        totalDisputedAmount: Math.round(totalDisputedAmount * 100) / 100,
+        totalPendingRemittanceAmount: Math.round(totalPendingRemittanceAmount * 100) / 100,
+        freelySettledRecoveries: Math.round(freelySettledRecoveries * 100) / 100,
         allocationsCount: allocations.length,
         isZeroDrift: Math.abs((totalAssessed - netConfirmedRecoveries) - totalOutstanding) < 0.001,
         reconciliationFormula: `Total Assessed (₦${totalAssessed}) - Gross Confirmed (₦${grossConfirmedRecoveries}) + Compensated Reversals (₦${totalCompensatingReversals}) = ₦${totalOutstanding} (Net Outstanding)`,

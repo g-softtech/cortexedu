@@ -1025,12 +1025,13 @@ Every commercial, technical, legal, and operational dependency is cataloged belo
 | **Phase 2E.6A (Tokenization Foundation)** | <badge color="success">IMPLEMENTED & VERIFIED</badge> | **Satisfied on 17 November 2026 (19/19 Tests Pass).** |
 | **Phase 2E.6B (Consent & Management UI)** | <badge color="success">IMPLEMENTED & VERIFIED</badge> | **Satisfied on 17 November 2026 (20/20 Tests Pass, 5 Browser Artifacts Captured).** |
 | **Phase 2E.7 (Multi-Allocation Subledger & Fallback Engine)** | <badge color="success">AUDITED, REMEDIATED & VERIFIED</badge> | **Satisfied on 18 November 2026 (78/78 Suite Tests Pass, 4 Browser Artifacts Captured, Production Simulation Locked Down).** |
-| **Phase 2E.8 Authorization** | **STRICTLY BLOCKED** | Awaiting formal owner instruction to commence Phase 2E.8. |
+| **Phase 2E.8 (Suspense, Disputes & Sweeper Engine)** | <badge color="success">IMPLEMENTED & VERIFIED</badge> | **Satisfied on 18 November 2026 (28/28 Suite Tests Pass, 106/106 Full Regression Pass, 4 Browser Artifacts Captured).** |
+| **Phase 2E.9 Authorization** | **STRICTLY BLOCKED** | Awaiting formal owner instruction to commence Phase 2E.9. |
 | **Unified Portal Stage 3** | **STRICTLY BLOCKED** | Unauthorized. Not commenced. |
 
 ---
 
 ### Verification Sign-Off
-- **Document Status:** Phase 2E.6A, Phase 2E.6B, and Phase 2E.7 fully implemented and verified; subsequent phases sealed pending owner review.
+- **Document Status:** Phase 2E.6A, Phase 2E.6B, Phase 2E.7, and Phase 2E.8 fully implemented and verified; subsequent phases sealed pending owner review.
 - **Git Branch:** `main`
 - **Execution Guard:** **Phase 2E.6A, 2E.6B & 2E.7 implemented as authorized.** Zero live charges, debits, recurring charges, or fee gross-up executed. Local database `schoolos_v2_dev` frozen at 21 tables. Subsequent phases strictly blocked pending explicit Project Owner authorization.

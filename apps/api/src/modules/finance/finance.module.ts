@@ -48,6 +48,10 @@ import { ProviderTokenizationAdapter } from "./adapters/provider-tokenization.ad
 import { PaymentMethodRegistryService } from "./services/payment-method-registry.service.js";
 import { PlatformFeeAllocationSubledgerService } from "./services/platform-fee-allocation-subledger.service.js";
 import { PlatformFeeFallbackEngineService } from "./services/platform-fee-fallback-engine.service.js";
+import { PlatformFeeSuspenseService } from "./services/platform-fee-suspense.service.js";
+import { PlatformFeeDisputeService } from "./services/platform-fee-dispute.service.js";
+import { ManualRemittanceService } from "./services/manual-remittance.service.js";
+import { PlatformFeeSweeperService } from "./services/platform-fee-sweeper.service.js";
 import { EmailAdapter } from "./notifications/adapters/email.adapter.js";
 import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
 
@@ -106,6 +110,10 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     PaymentMethodRegistryService,
     PlatformFeeAllocationSubledgerService,
     PlatformFeeFallbackEngineService,
+    PlatformFeeSuspenseService,
+    PlatformFeeDisputeService,
+    ManualRemittanceService,
+    PlatformFeeSweeperService,
   ],
   exports: [
     FinanceRepository,
@@ -141,6 +149,10 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     PaymentMethodRegistryService,
     PlatformFeeAllocationSubledgerService,
     PlatformFeeFallbackEngineService,
+    PlatformFeeSuspenseService,
+    PlatformFeeDisputeService,
+    ManualRemittanceService,
+    PlatformFeeSweeperService,
   ],
 })
 export class FinanceModule {}

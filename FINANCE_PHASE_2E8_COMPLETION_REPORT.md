@@ -84,7 +84,15 @@ When a dispute is opened against an allocation:
 ## 4. Sweeper Engine & Exception Queue
 
 The sweeper service (`PlatformFeeSweeperService`) runs background inspection across all school billing records:
-- **Scheduler Architecture & Status:** The sweeper is implemented as an on-demand, operator-triggered service (`POST /api/v1/finance/platform-billing/sweeper/run` and dashboard UI trigger). **No production background `@Cron` scheduler is currently configured.** It can be safely wired to an infrastructure cron runner without code alterations.
+- **Scheduler Architecture & Status Disclosure:**
+  - **Existing Operational Controls:** The sweeper is strictly an **on-demand, operator-triggered service** exposed via API endpoint (`POST /api/v1/finance/platform-billing/sweeper/run`) and the billing dashboard UI trigger button (`/dashboard/finance/platform-billing`).
+  - **Production Status:** **Automatic scheduled production execution is NOT currently active.** Zero NestJS `@Cron` decorators or background cron runners were installed or configured as part of Phase 2E.8.
+  - **Operational Dependencies for Infrastructure Scheduler:** Connecting an automated background runner requires external infrastructure scheduling (such as an AWS EventBridge rule, Kubernetes CronJob, or Cloud Tasks dispatcher) invoking the sweeper endpoint on a controlled interval (e.g. hourly).
+  - **Prerequisites for Future Scheduled Connection:**
+    * *Authentication:* Must use mutual TLS, a dedicated service account token with secret rotation, or HMAC-SHA256 request signatures.
+    * *Authorization:* Must be mapped strictly to an internal system service actor identity with `PLATFORM_OPERATOR` role scope.
+    * *Monitoring & Alerting:* Must emit structured OpenTelemetry traces and trigger Prometheus/PagerDuty alerts whenever `CRITICAL` exceptions (such as provider reference collisions or unlinked reversals) are flagged.
+    * *Idempotency & Concurrency:* Must rely on the deterministic `exceptionReference` format (`EXC-<CATEGORY>-<ENTITY_ID>`) and database-level upsert mutexes so overlapping or repeated cron runs never duplicate exception records or corrupt ledger states.
 - **Stale Transaction Detection (> 40 min):** Flags allocations remaining in `PROVIDER_DISPATCHED`, `OUTCOME_PENDING`, or `OUTCOME_UNKNOWN` for longer than the configured threshold.
 - **Unsettled Provider Success (> 24 hr):** Flags collections marked successful by a gateway where payout settlement remains `INITIATED` past the provider clearing window.
 - **Unresolved Recovery Attempts (> 60 min):** Detects attempts holding mutual exclusion locks (`DISPATCH_PREPARED`).
@@ -119,7 +127,7 @@ Rigorous security controls and anti-IDOR barriers were tested across all endpoin
 
 ---
 
-## 7. Acceptance Test Matrix (29/28 PASS — 100%)
+## 7. Acceptance Test Matrix (30/30 PASS — 100%)
 
 Suite executed via `node apps/api/test/finance-phase2e8-suspense-dispute-sweeper.test.js` against `schoolos_v2_test`:
 
@@ -154,10 +162,11 @@ Suite executed via `node apps/api/test/finance-phase2e8-suspense-dispute-sweeper
 | **27** | Zero live debit and zero charge endpoint execution | PASS | Exactly 0 live gateway charges or debits executed |
 | **28** | Database and migration safety | PASS | `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 90 tables |
 | **29** | Row-Level Concurrency Mutex Defense | PASS | `SELECT ... FOR UPDATE` row locks eliminate double-refund, double-allocation, and double-verification races |
+| **30** | Authenticated Second-Collection Evidence Defense | PASS | Claims lacking distinct providerPaymentId or independent evidence rejected (400); school users blocked (403) |
 
 ---
 
-## 8. Full Regression Suite (107/107 Tests Green)
+## 8. Full Regression Suite (108/108 Tests Green)
 
 All 5 Finance test suites pass with 100% green integrity:
 
@@ -169,9 +178,9 @@ All 5 Finance test suites pass with 100% green integrity:
   2. finance-phase2e6b-payment-methods-experience.test.js   : 20/20 PASS (100%)
   3. finance-phase2e7-multi-allocation-subledger.test.js     : 25/25 PASS (100%)
   4. finance-phase2e7-forensic-audit-remediation.test.js     : 14/14 PASS (100%)
-  5. finance-phase2e8-suspense-dispute-sweeper.test.js      : 29/28 PASS (100%)
+  5. finance-phase2e8-suspense-dispute-sweeper.test.js      : 30/30 PASS (100%)
 -----------------------------------------------------------------------------------
-  TOTAL COMPREHENSIVE FINANCE VERTICAL TEST SUITE           : 107/107 PASS (100%)
+  TOTAL COMPREHENSIVE FINANCE VERTICAL TEST SUITE           : 108/108 PASS (100%)
 ===================================================================================
 ```
 

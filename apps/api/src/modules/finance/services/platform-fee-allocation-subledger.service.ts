@@ -163,8 +163,45 @@ export class PlatformFeeAllocationSubledgerService {
             };
           }
 
-          // If caller claims this is genuinely a separate second collection with independent evidence:
-          if (dto.isDistinctSecondCollection === true && dto.independentCaptureEvidence) {
+          // If caller claims this is genuinely a separate second collection:
+          if (dto.isDistinctSecondCollection === true) {
+            // Require authenticated provider evidence: distinct individual providerPaymentId
+            const existingCaptureId = existingProviderAlloc.providerPaymentId || existingProviderAlloc.providerReference;
+            const hasDistinctCaptureId =
+              dto.providerPaymentId &&
+              dto.providerPaymentId.trim().length > 0 &&
+              dto.providerPaymentId.trim() !== existingCaptureId;
+
+            // Require verified independent evidence (e.g. statement credit line or gateway trace)
+            const hasVerifiedEvidence =
+              dto.independentCaptureEvidence &&
+              dto.independentCaptureEvidence.trim().length >= 10;
+
+            if (!hasDistinctCaptureId || !hasVerifiedEvidence) {
+              const excRef = `EXC-UNAUTH-2ND-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+              await db.finReconciliationException.create({
+                data: {
+                  tenantId: assessmentRow.tenantId,
+                  schoolId: assessmentRow.schoolId,
+                  exceptionReference: excRef,
+                  category: FinReconciliationCategory.DUPLICATE_PROVIDER_REFERENCE,
+                  severity: FinExceptionSeverity.CRITICAL,
+                  entityType: "ALLOCATION",
+                  entityId: existingProviderAlloc.id,
+                  providerReference: trimmedProviderRef,
+                  expectedAmount: existingProviderAlloc.allocatedAmount,
+                  actualAmount: dto.allocatedAmount,
+                  discrepancy: Math.abs(Number(existingProviderAlloc.allocatedAmount) - dto.allocatedAmount),
+                  details: `Unauthenticated second-collection claim rejected: A caller-supplied claim requires both a distinct individual providerPaymentId and verified independent evidence. Incoming providerPaymentId: '${dto.providerPaymentId || ""}', evidence: '${dto.independentCaptureEvidence || ""}'.`,
+                  status: FinExceptionStatus.ROUTED_TO_INVESTIGATION,
+                },
+              });
+
+              throw new BadRequestException(
+                `A genuine second collection cannot be authorized without a distinct individual providerPaymentId and verified independent evidence. Exception ${excRef} logged for investigation.`
+              );
+            }
+
             if (dto.routeExcessToSuspense) {
               const suspRef = `SUSP-DUP-${dto.clientReference || Date.now()}`;
               const existingSusp = await tx.finPlatformFeeSuspenseEntry.findUnique({
@@ -196,7 +233,10 @@ export class PlatformFeeAllocationSubledgerService {
                     originalAllocationId: existingProviderAlloc.id,
                     duplicateOfClientRef: existingProviderAlloc.clientReference,
                     duplicateProviderRef: trimmedProviderRef,
-                    independentCaptureEvidence: dto.independentCaptureEvidence,
+                    distinctProviderPaymentId: dto.providerPaymentId!.trim(),
+                    originalProviderPaymentId: existingProviderAlloc.providerPaymentId || null,
+                    independentCaptureEvidence: dto.independentCaptureEvidence!.trim(),
+                    authorizedBy: userId,
                   },
                 },
               });

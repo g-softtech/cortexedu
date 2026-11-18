@@ -7474,7 +7474,8 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
   3. *Reconciliation Sweeper & Exception Queue:*
      - Added `fin_reconciliation_exceptions` to Prisma schema.
      - Sweeper engine inspects stale pending transactions (> 40 min), unsettled successes (> 24 hr), unresolved recovery attempts (> 60 min), and unlinked reversals.
-     - Operational status: On-demand/operator-triggered service via API and dashboard button (no production `@Cron` scheduler configured).
+     - Operational status: On-demand/operator-triggered service via API (`POST /api/v1/finance/platform-billing/sweeper/run`) and dashboard UI button. Automatic scheduled production execution is not yet active (zero `@Cron` configured).
+     - Future scheduler connection requires authenticated external runner (AWS EventBridge, K8s CronJob), mutual TLS/service-token auth, Platform Operator role scope, OpenTelemetry observability, and deterministic exception idempotency.
      - Strictly enforces non-destructive invariant: ambiguous or 404 gateway responses never auto-fail transactions or release locks; routed safely to `ROUTED_TO_INVESTIGATION`.
      - Idempotent execution: repeated or concurrent sweeper runs create zero duplicate exception records.
   4. *Manual Remittance Verification Hardening:*
@@ -7486,16 +7487,16 @@ The final evidence-based closure audit (`docs/FINANCE_PLATFORM_FEE_CHANNEL_VERIF
      - Duplicate teller reference replay protection (`409 Conflict`).
   5. *Operational Billing UI Extension:*
      - Extended `/dashboard/finance/platform-billing` with dedicated tabs: Suspense Ledger, Disputes & Chargebacks, Manual Remittances, and Sweeper & Reconciliation Queue.
-  6. *Automated Backend Acceptance Test Suite (29/28 PASS — 100%):*
+  6. *Automated Backend Acceptance Test Suite (30/30 PASS — 100%):*
      - Executed via `node apps/api/test/finance-phase2e8-suspense-dispute-sweeper.test.js`.
-     - All 28 acceptance scenarios plus Test 29 (row-level concurrency mutex verification) passing.
-  7. *Full Regression Test Battery (107/107 Tests Green):*
+     - All 30 acceptance scenarios verified and passing (including row-level mutex defense and authenticated second-collection evidence validation).
+  7. *Full Regression Test Battery (108/108 Tests Green):*
      - `finance-phase2e6a-payment-methods.test.js`: 19/19 PASS.
      - `finance-phase2e6b-payment-methods-experience.test.js`: 20/20 PASS.
      - `finance-phase2e7-multi-allocation-subledger.test.js`: 25/25 PASS.
      - `finance-phase2e7-forensic-audit-remediation.test.js`: 14/14 PASS.
-     - `finance-phase2e8-suspense-dispute-sweeper.test.js`: 29/28 PASS.
-     - Total: 107/107 tests passing (100%).
+     - `finance-phase2e8-suspense-dispute-sweeper.test.js`: 30/30 PASS.
+     - Total: 108/108 tests passing (100%).
   8. *Headless Chrome CDP Browser Acceptance Artifacts:*
      - `TC_FIN_PHASE2E8_01_suspense_and_over_recovery.png`: Suspense Ledger view showing open suspense balances, resolved refund entries, and operator action controls.
      - `TC_FIN_PHASE2E8_02_dispute_and_chargeback_management.png`: Disputes view showing active chargeback investigations, evidence deadlines, and quarantined disputed funds.

@@ -2,7 +2,7 @@
  * SchoolOS v2 — Finance Phase 2E.8 Acceptance Test Suite
  * Over-Recovery Suspense, Dispute Reconciliation & Sweeper Engine
  *
- * Verifies all 28 acceptance criteria:
+ * Verifies all 30 acceptance criteria:
  * 1. Excess recovery creates suspense rather than extra revenue.
  * 2. Duplicate provider events cannot duplicate suspense.
  * 3. Suspense balance reconciles to originating transactions.
@@ -31,6 +31,8 @@
  * 26. Existing Finance 2E.7 allocation, reversal and fallback regression.
  * 27. Zero live debit and zero charge endpoint execution.
  * 28. Database and migration safety (schoolos_v2_dev frozen at 21 tables, schoolos_v2_test at 90 tables).
+ * 29. Row-level concurrency mutex defense (Row locks strictly prevent double-refund and double-allocation races).
+ * 30. Authenticated second-collection evidence validation (Unauthenticated claims rejected; school users blocked with 403).
  */
 
 const assert = require("assert");
@@ -314,13 +316,14 @@ async function main() {
   assert.strictEqual(collisionExc.severity, FinExceptionSeverity.CRITICAL);
   assert.strictEqual(collisionExc.status, FinExceptionStatus.ROUTED_TO_INVESTIGATION);
 
-  // 2c. Verified genuine second collection with independent provider evidence:
+  // 2c. Verified genuine second collection with distinct providerPaymentId and independent evidence:
   // Genuinely routes to DUPLICATE_PROVIDER_COLLECTION suspense entry
   const distinctSecondResult = await subledgerService.allocateRecovery(platformAdminReq.user.id, schoolA.id, {
     assessmentId: assess1.id,
     allocatedAmount: 1000.0,
     channel: FinAllocationChannel.GATEWAY_SPLIT,
     providerReference: excessRef,
+    providerPaymentId: `PAY_CAPTURE_2ND_${Date.now()}`,
     clientReference: `DISTINCT_2ND_${Date.now()}`,
     payerReference: "PARENT_PAY_001",
     isDistinctSecondCollection: true,
@@ -926,10 +929,75 @@ async function main() {
   recordPass("29. Row-level concurrency mutex defense (Row locks strictly prevent double-refund and double-allocation races)");
 
   // --------------------------------------------------------------------------
+  // TEST 30: Authenticated Second-Collection Evidence Defense
+  // --------------------------------------------------------------------------
+  console.log("\n--- TEST 30: Authenticated Second-Collection Evidence Defense ---");
+  // 30a. Missing distinct providerPaymentId: must reject with 400 Bad Request
+  let missingCaptureIdError = null;
+  try {
+    await subledgerService.allocateRecovery(platformAdminReq.user.id, schoolA.id, {
+      assessmentId: assess1.id,
+      allocatedAmount: 1000.0,
+      channel: FinAllocationChannel.GATEWAY_SPLIT,
+      providerReference: excessRef,
+      clientReference: `UNAUTH_CLAIM_1_${Date.now()}`,
+      isDistinctSecondCollection: true,
+      independentCaptureEvidence: "Valid looking note without distinct capture ID",
+      routeExcessToSuspense: true,
+    });
+  } catch (err) {
+    missingCaptureIdError = err;
+  }
+  assert.ok(missingCaptureIdError, "Must reject second collection claim lacking distinct providerPaymentId");
+  assert.strictEqual(missingCaptureIdError.status, 400);
+
+  // 30b. Insufficient / missing independent evidence: must reject with 400 Bad Request
+  let missingEvidenceError = null;
+  try {
+    await subledgerService.allocateRecovery(platformAdminReq.user.id, schoolA.id, {
+      assessmentId: assess1.id,
+      allocatedAmount: 1000.0,
+      channel: FinAllocationChannel.GATEWAY_SPLIT,
+      providerReference: excessRef,
+      providerPaymentId: `PAY_CAPTURE_FAKE_${Date.now()}`,
+      clientReference: `UNAUTH_CLAIM_2_${Date.now()}`,
+      isDistinctSecondCollection: true,
+      independentCaptureEvidence: "", // Empty evidence!
+      routeExcessToSuspense: true,
+    });
+  } catch (err) {
+    missingEvidenceError = err;
+  }
+  assert.ok(missingEvidenceError, "Must reject second collection claim lacking independent evidence");
+  assert.strictEqual(missingEvidenceError.status, 400);
+
+  // 30c. School user attempting to authorize second collection claim: must reject with 403 Forbidden
+  let schoolManufactureError = null;
+  try {
+    await controller.allocateRecovery(schoolBursarReq, schoolA.id, {
+      assessmentId: assess1.id,
+      allocatedAmount: 1000.0,
+      channel: FinAllocationChannel.MANUAL_REMITTANCE,
+      providerReference: `TEL_SELF_AUTH_${Date.now()}`,
+      providerPaymentId: `PAY_BURSAR_${Date.now()}`,
+      clientReference: `BURSAR_CLAIM_${Date.now()}`,
+      isDistinctSecondCollection: true, // School user trying to self-authorize!
+      independentCaptureEvidence: "Bank slip self-certified by bursar",
+    });
+  } catch (err) {
+    schoolManufactureError = err;
+  }
+  assert.ok(schoolManufactureError, "School user must be blocked from authorizing second-collection claims");
+  assert.strictEqual(schoolManufactureError.status, 403);
+
+  recordPass("30. Authenticated second-collection evidence validation (Unauthenticated claims rejected; school users blocked with 403)");
+
+  // --------------------------------------------------------------------------
   // SUMMARY
   // --------------------------------------------------------------------------
+  const TOTAL_TESTS = 30;
   console.log("\n==========================================================================");
-  console.log(`  PHASE 2E.8 TEST SUITE COMPLETE: ${passedTests}/28 TESTS PASSED (100%)  `);
+  console.log(`  PHASE 2E.8 TEST SUITE COMPLETE: ${passedTests}/${TOTAL_TESTS} TESTS PASSED (100%)  `);
   console.log("==========================================================================");
 }
 

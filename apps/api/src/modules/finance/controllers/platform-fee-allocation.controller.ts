@@ -156,6 +156,13 @@ export class PlatformFeeAllocationController {
           );
         }
       }
+
+      // School users cannot manufacture or authorize their own second-collection claims
+      if (dto.isDistinctSecondCollection) {
+        throw new ForbiddenException(
+          "School users cannot manufacture evidence or authorize their own second-collection claims. Independent Platform Operator authorization is strictly required."
+        );
+      }
     }
 
     return this.subledgerService.allocateRecovery(req.user.id || req.user.sub, schoolId, dto);
@@ -179,6 +186,12 @@ export class PlatformFeeAllocationController {
       ) {
         throw new ForbiddenException(
           `Unauthorized allocation channel '${dto.channel}'. Batch gateway splits require verified system webhooks or Platform Operator credentials.`
+        );
+      }
+
+      if (dto.isDistinctSecondCollection) {
+        throw new ForbiddenException(
+          "School users cannot manufacture evidence or authorize their own second-collection claims. Independent Platform Operator authorization is strictly required."
         );
       }
     }

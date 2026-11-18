@@ -271,6 +271,27 @@ export default function PlatformBillingPortalPage() {
     }
   };
 
+  const downloadPdf = async (url: string, filename: string) => {
+    try {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token') : null;
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+      const blob = await res.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(blobUrl);
+    } catch (err: any) {
+      alert(`Failed to download PDF: ${err.message}`);
+    }
+  };
+
   if (authLoading) {
     return (
       <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -391,7 +412,20 @@ export default function PlatformBillingPortalPage() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button
+            onClick={() => {
+              downloadPdf(
+                '/api/v1/finance/platform-billing/reports/platform/pdf',
+                'Platform_Consolidated_Reconciliation_Report.pdf'
+              );
+            }}
+            className="btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1rem' }}
+          >
+            <Download size={14} />
+            <span>Download Audit PDF</span>
+          </button>
           <button
             onClick={handleRunSweeper}
             disabled={runningSweeper}

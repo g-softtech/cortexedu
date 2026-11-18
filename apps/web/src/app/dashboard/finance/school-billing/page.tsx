@@ -75,6 +75,7 @@ export default function SchoolBillingPortalPage() {
   const [remittanceClaims, setRemittanceClaims] = useState<any[]>([]);
   const [disputesData, setDisputesData] = useState<any[]>([]);
   const [suspenseData, setSuspenseData] = useState<any[]>([]);
+  const [graceStatus, setGraceStatus] = useState<any | null>(null);
 
   // Assessment allocations modal
   const [selectedAssessment, setSelectedAssessment] = useState<any | null>(null);
@@ -116,6 +117,7 @@ export default function SchoolBillingPortalPage() {
       apiFetch<any>(`/api/v1/finance/platform-billing/manual-remittance?schoolId=${schoolId}`),
       apiFetch<any>(`/api/v1/finance/platform-billing/disputes?schoolId=${schoolId}`),
       apiFetch<any>(`/api/v1/finance/platform-billing/suspense?schoolId=${schoolId}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/compliance/grace-status?schoolId=${schoolId}`),
     ])
       .then(
         ([
@@ -126,6 +128,7 @@ export default function SchoolBillingPortalPage() {
           remittances,
           disputes,
           suspense,
+          grace,
         ]) => {
           setLiabilityData(liability?.data || liability);
           setAllocationsData(allocations?.data?.items || (allocations as any)?.items || []);
@@ -135,6 +138,7 @@ export default function SchoolBillingPortalPage() {
           setRemittanceClaims(remittances?.data?.claims || (remittances as any)?.claims || []);
           setDisputesData(disputes?.data?.disputes || (disputes as any)?.disputes || []);
           setSuspenseData(suspense?.data?.entries || (suspense as any)?.entries || []);
+          setGraceStatus(grace?.data || grace);
         }
       )
       .catch((err) => {
@@ -175,6 +179,27 @@ export default function SchoolBillingPortalPage() {
       setActionMessage({ text: 'Failed to generate financial statement.', type: 'error' });
     } finally {
       setGeneratingStatement(false);
+    }
+  };
+
+  const downloadPdf = async (url: string, filename: string) => {
+    try {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token') : null;
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+      const blob = await res.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(blobUrl);
+    } catch (err: any) {
+      alert(`Failed to download PDF: ${err.message}`);
     }
   };
 
@@ -405,6 +430,67 @@ export default function SchoolBillingPortalPage() {
           >
             <X size={16} />
           </button>
+        </div>
+      )}
+
+      {/* 14-Day Grace & Controlled Restriction Banner */}
+      {graceStatus && (
+        <div
+          style={{
+            padding: '1rem 1.25rem',
+            borderRadius: '10px',
+            background: graceStatus.isGraceExpired
+              ? 'rgba(239, 68, 68, 0.1)'
+              : 'rgba(3, 151, 113, 0.1)',
+            border: `1px solid ${graceStatus.isGraceExpired ? 'rgba(239, 68, 68, 0.3)' : 'rgba(3, 151, 113, 0.3)'}`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '1rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+            <div
+              style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: '8px',
+                background: graceStatus.isGraceExpired ? 'rgba(239, 68, 68, 0.2)' : 'rgba(3, 151, 113, 0.2)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: graceStatus.isGraceExpired ? '#F87171' : '#34D399',
+              }}
+            >
+              <ShieldCheck size={20} />
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#F8FAFC' }}>
+                  {graceStatus.isGraceExpired ? 'Term Grace Period Expired — Controlled Administrative Restrictions Active' : '14-Day Term Grace Active'}
+                </span>
+                <span
+                  style={{
+                    fontSize: '0.7rem',
+                    padding: '2px 8px',
+                    borderRadius: '12px',
+                    background: graceStatus.isGraceExpired ? 'rgba(239, 68, 68, 0.25)' : 'rgba(3, 151, 113, 0.25)',
+                    color: graceStatus.isGraceExpired ? '#FCA5A5' : '#6EE7B7',
+                    fontWeight: 600,
+                  }}
+                >
+                  {graceStatus.daysRemaining > 0 ? `${graceStatus.daysRemaining} days remaining` : `${graceStatus.daysElapsed} days elapsed`}
+                </span>
+              </div>
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                {graceStatus.protectionNotice}
+              </p>
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', color: '#93C5FD' }}>
+            <span>Protected: Core Attendance &bull; Student Safety &bull; Classroom Teaching &bull; Report Cards</span>
+          </div>
         </div>
       )}
 
@@ -1278,11 +1364,35 @@ export default function SchoolBillingPortalPage() {
                         Channel: <strong>{alloc.channel}</strong> &bull; {new Date(alloc.createdAt).toLocaleDateString()}
                       </p>
                     </div>
-                    <div style={{ textAlign: 'right' }}>
+                    <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
                       <p style={{ fontSize: '1rem', fontWeight: 700, color: '#34D399' }}>
                         ₦{Number(alloc.allocatedAmount).toFixed(2)}
                       </p>
                       <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{alloc.status}</span>
+                      <button
+                        onClick={() => {
+                          downloadPdf(
+                            `/api/v1/finance/platform-billing/allocations/${alloc.id}/receipt/pdf?schoolId=${schoolId}`,
+                            `Platform_Fee_Receipt_${alloc.id.slice(-8)}.pdf`
+                          );
+                        }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          background: 'rgba(59, 130, 246, 0.15)',
+                          border: '1px solid rgba(59, 130, 246, 0.3)',
+                          color: '#93C5FD',
+                          borderRadius: '4px',
+                          padding: '3px 8px',
+                          fontSize: '0.72rem',
+                          cursor: 'pointer',
+                          marginTop: '2px',
+                        }}
+                      >
+                        <Download size={11} />
+                        <span>Receipt PDF</span>
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -1608,7 +1718,27 @@ export default function SchoolBillingPortalPage() {
                 </div>
 
                 {/* Footer Controls */}
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                  <button
+                    onClick={() => {
+                      downloadPdf(
+                        `/api/v1/finance/platform-billing/reports/statement/pdf?schoolId=${schoolId}&academicTermId=${statementData?.term?.id || ''}`,
+                        `School_Platform_Statement_${statementData?.statementNumber || schoolId}.pdf`
+                      );
+                    }}
+                    className="btn-primary"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      padding: '0.6rem 1.25rem',
+                      background: 'linear-gradient(135deg, #1E40AF 0%, #1D4ED8 100%)',
+                      color: '#fff',
+                    }}
+                  >
+                    <Download size={14} />
+                    <span>Download Official PDF</span>
+                  </button>
                   <button
                     onClick={() => {
                       const jsonStr = JSON.stringify(statementData, null, 2);

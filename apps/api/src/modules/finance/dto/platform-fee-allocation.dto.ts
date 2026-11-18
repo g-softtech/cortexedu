@@ -305,3 +305,25 @@ export class QuerySchoolStatementReportDto {
   @IsOptional()
   format?: "json" | "csv";
 }
+
+export class QuerySchoolStatementPdfDto {
+  @IsUUID()
+  @IsOptional()
+  schoolId?: string;
+
+  @IsUUID()
+  @IsOptional()
+  academicTermId?: string;
+}
+
+export class QueryAllocationReceiptPdfDto {
+  @IsUUID()
+  @IsOptional()
+  schoolId?: string;
+}
+
+export class QueryGraceStatusDto {
+  @IsUUID()
+  @IsOptional()
+  schoolId?: string;
+}

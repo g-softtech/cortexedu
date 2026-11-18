@@ -6,12 +6,14 @@ import {
   Param,
   Query,
   Req,
+  Res,
   UseGuards,
   HttpCode,
   HttpStatus,
   ForbiddenException,
   BadRequestException,
 } from "@nestjs/common";
+import { Response } from "express";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { PlatformFeeAllocationSubledgerService } from "../services/platform-fee-allocation-subledger.service.js";
 import { PlatformFeeFallbackEngineService } from "../services/platform-fee-fallback-engine.service.js";
@@ -21,6 +23,7 @@ import { PlatformFeeDisputeService } from "../services/platform-fee-dispute.serv
 import { ManualRemittanceService } from "../services/manual-remittance.service.js";
 import { PlatformFeeSweeperService } from "../services/platform-fee-sweeper.service.js";
 import { PlatformFeePortalService } from "../services/platform-fee-portal.service.js";
+import { PlatformFeeDocumentService } from "../services/platform-fee-document.service.js";
 import { FinAllocationChannel } from "@schoolos/database";
 import {
   AllocateRecoveryDto,
@@ -33,6 +36,9 @@ import {
   QueryPlatformSchoolsDirectoryDto,
   QuerySchoolAssessmentsDto,
   QuerySchoolStatementReportDto,
+  QuerySchoolStatementPdfDto,
+  QueryAllocationReceiptPdfDto,
+  QueryGraceStatusDto,
 } from "../dto/platform-fee-allocation.dto.js";
 import {
   QuerySuspenseDto,
@@ -60,7 +66,8 @@ export class PlatformFeeAllocationController {
     private readonly disputeService: PlatformFeeDisputeService,
     private readonly manualRemittanceService: ManualRemittanceService,
     private readonly sweeperService: PlatformFeeSweeperService,
-    private readonly portalService: PlatformFeePortalService
+    private readonly portalService: PlatformFeePortalService,
+    private readonly documentService: PlatformFeeDocumentService
   ) {}
 
   /**
@@ -637,5 +644,104 @@ export class PlatformFeeAllocationController {
       throw new ForbiddenException("Access denied: Platform-wide report is restricted to Platform Operators.");
     }
     return this.portalService.getPlatformWideOverview(academicTermId);
+  }
+
+  // =========================================================================
+  // FINANCE PHASE 2E.10: OFFICIAL DOCUMENTS & CONTROLLED RESTRICTIONS ENGINE
+  // =========================================================================
+
+  /**
+   * Official Platform-Fee Financial Statement PDF
+   * Sourced directly from authoritative server-side dual-reconciled ledger.
+   * Authorized for School Owner (own school) and Platform Operator (any school).
+   * Cross-school requests strictly rejected with 403 Forbidden.
+   */
+  @Get("reports/statement/pdf")
+  @UseGuards(JwtAuthGuard)
+  async getSchoolFinancialStatementPdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Query() query: QuerySchoolStatementPdfDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, query.schoolId);
+    const result = await this.documentService.generatePlatformFeeStatementPdf(
+      auth.schoolId,
+      query.academicTermId
+    );
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
+    res.setHeader("X-Document-Checksum-Sha256", result.checksumSha256);
+    res.setHeader("X-Document-Reference", result.documentRef);
+    res.end(result.buffer);
+  }
+
+  /**
+   * Official Platform-Fee Payment Receipt PDF
+   * Authoritative transaction details, channel, settlement status, and cryptographic seal.
+   * Authorized for School Owner (own school) and Platform Operator (any school).
+   */
+  @Get("allocations/:id/receipt/pdf")
+  @UseGuards(JwtAuthGuard)
+  async getAllocationReceiptPdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Param("id") allocationId: string,
+    @Query() query: QueryAllocationReceiptPdfDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, query.schoolId);
+    const result = await this.documentService.generatePlatformFeeReceiptPdf(
+      auth.schoolId,
+      allocationId
+    );
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
+    res.setHeader("X-Document-Checksum-Sha256", result.checksumSha256);
+    res.setHeader("X-Document-Reference", result.documentRef);
+    res.end(result.buffer);
+  }
+
+  /**
+   * Platform-Wide Financial Reconciliation Audit PDF
+   * Consolidated multi-school audit report.
+   * Strictly restricted to PLATFORM_OPERATOR and SUPER_ADMIN.
+   */
+  @Get("reports/platform/pdf")
+  @UseGuards(JwtAuthGuard)
+  async getPlatformFinancialReportPdf(
+    @Req() req: any,
+    @Res() res: Response,
+    @Query("academicTermId") academicTermId?: string
+  ) {
+    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
+      throw new ForbiddenException(
+        "Access denied: Platform-wide audit report PDF is restricted to Platform Operators."
+      );
+    }
+    const result = await this.documentService.generatePlatformReconciliationReportPdf(
+      academicTermId
+    );
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
+    res.setHeader("X-Document-Checksum-Sha256", result.checksumSha256);
+    res.setHeader("X-Document-Reference", result.documentRef);
+    res.end(result.buffer);
+  }
+
+  /**
+   * 14-Day Grace Monitor & Controlled Restrictions Status
+   * Evaluates grace period timeline and returns allowed operations ensuring
+   * attendance and child safety are strictly preserved.
+   */
+  @Get("compliance/grace-status")
+  @UseGuards(JwtAuthGuard)
+  async getGraceAndRestrictionStatus(
+    @Req() req: any,
+    @Query() query: QueryGraceStatusDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, query.schoolId);
+    return this.documentService.evaluateGraceAndRestrictionStatus(auth.schoolId);
   }
 }

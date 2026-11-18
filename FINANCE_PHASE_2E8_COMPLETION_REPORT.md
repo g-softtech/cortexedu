@@ -3,10 +3,15 @@
 
 **Project:** SchoolOS v2 (`schoolos-v2`)  
 **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`  
-**Authorization Reference:** Project Owner Directive for Finance Phase 2E.8  
+**Authorization Reference:** Project Owner Directives for Finance Phase 2E.8 Implementation, Forensic Remediation, and Formal Technical Closeout  
 **Execution Date:** 18 November 2026  
-**Status:** COMPLETED & FULLY VERIFIED  
+**Status:** FORMALLY TECHNICALLY CLOSED  
 **Branch:** `main`
+
+### Implementation & Remediation Commits
+- **Implementation Checkpoint:** `77d46fb` (`feat(finance): Phase 2E.8 over-recovery suspense, dispute reconciliation & sweeper engine`)
+- **Forensic Remediation Checkpoint:** `8d5b6b4` (`fix(finance): Phase 2E.8 forensic financial integrity, duplicate event defense & row mutexes`)
+- **Authenticated Evidence & Concurrency Checkpoint:** `135c1fb` (`fix(finance): Phase 2E.8 authenticated second-collection validation, exact test metrics & scheduler prerequisites`)
 
 ---
 
@@ -17,7 +22,7 @@ Finance Phase 2E.8 builds the authoritative financial control layer for SchoolOS
 The objective of Phase 2E.8 is to protect platform revenue integrity and school accounting accuracy in real-world operating conditions:
 1. **Over-Recovery Suspense Engine:** Excess collections over current student liability, late gateway webhooks, and duplicate provider collection events are routed to an auditable suspense ledger (`fin_platform_fee_suspense_entries`) rather than being mistakenly recognized as platform income or causing balance corruption.
 2. **Dispute & Chargeback Reconciliation:** Cardholder chargebacks, fraud disputes, and bank reversals are formally tracked in `fin_platform_fee_disputes`. Disputed amounts are quarantined from freely settled funds in real-time. Authorized dispute acceptance restores outstanding student liabilities via immutable compensating subledger entries without deleting history.
-3. **Sweeper & Exception Queue:** A background sweeper engine detects stale transactions (> 40 min), unsettled provider successes (> 24 hr), unresolved recovery attempts, open suspense balances (> 48 hr), and unlinked reversals. In accordance with strict financial safety invariants, ambiguous transactions or 404 responses are routed to `ROUTED_TO_INVESTIGATION` with an exception record (`fin_reconciliation_exceptions`) and never blindly failed or released from concurrency locks.
+3. **Sweeper & Exception Queue:** An on-demand sweeper engine detects stale transactions (> 40 min), unsettled provider successes (> 24 hr), unresolved recovery attempts, open suspense balances (> 48 hr), and unlinked reversals. In accordance with strict financial safety invariants, ambiguous transactions or 404 responses are routed to `ROUTED_TO_INVESTIGATION` with an exception record (`fin_reconciliation_exceptions`) and never blindly failed or released from concurrency locks.
 4. **Hardened Manual Remittance Workflow:** School bursars submitting direct bank transfers must provide authentic bank evidence. Remittance claims remain strictly in `PENDING_VERIFICATION` without altering assessment balances or clearing school liability until an authorized Platform Operator verifies authentic bank clearing.
 5. **Operational UI & Zero-Charge Boundary:** The billing console at `/dashboard/finance/platform-billing` has been extended with 4 dedicated management tabs. Throughout all tests, **zero live card charges or provider debits were initiated**.
 
@@ -29,8 +34,9 @@ The database layer was updated via a clean Prisma migration applied strictly to 
 
 - **Migration:** `20261118120000_add_finance_phase2e8_suspense_dispute_sweeper`
 - **Database Safety Invariant:**
-  - `schoolos_v2_dev`: Strictly frozen at **21 tables** (unmodified, verified before and after all test suites).
-  - `schoolos_v2_test`: Exactly **90 tables** (86 from Phase 2E.7 + 4 new Phase 2E.8 tables).
+  - `schoolos_v2_dev`: Strictly frozen at **21 tables** and **5 applied migrations** (unmodified, verified before and after all test suites).
+  - `schoolos_v2_test`: Exactly **90 tables** and **42 applied migrations** (86 from Phase 2E.7 + 4 new Phase 2E.8 tables).
+- **Git Remote Status:** Zero Git remotes configured (`git remote -v` empty); zero commits pushed. Untracked design file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved completely untouched.
 
 ### New Database Tables
 
@@ -38,6 +44,8 @@ The database layer was updated via a clean Prisma migration applied strictly to 
 | :--- | :--- | :--- |
 | `fin_platform_fee_suspense_entries` | `FinPlatformFeeSuspenseEntry` | Auditable suspense ledger for excess collections, duplicate provider collections, and unmatched remittances. |
 | `fin_platform_fee_disputes` | `FinPlatformFeeDispute` | Chargeback, fraud claim, and bank reversal lifecycle tracking with evidence deadlines and operator decisions. |
+| `fin_reconciliation_exceptions` | `FinReconciliationException` | Idempotent reconciliation exception queue flagged by the sweeper for human or automated review. |
+| `fin_manual_remittance_claims` | `FinManualRemittanceClaim` | Two-party remittance workflow tracking claims from submission through independent bank verification. |
 | `fin_reconciliation_exceptions` | `FinReconciliationException` | Idempotent reconciliation exception queue flagged by the sweeper for human or automated review. |
 | `fin_manual_remittance_claims` | `FinManualRemittanceClaim` | Two-party remittance workflow tracking claims from submission through independent bank verification. |
 
@@ -65,7 +73,11 @@ When a collection arrives where `allocatedAmount > currentOutstanding`:
 3. **Forensic Distinction: Duplicate Webhooks vs Genuine Second Collections:**
    - **Identical Webhook Replay / Network Retry:** If the same `providerReference` arrives with identical `allocatedAmount`, `channel`, and `assessmentId`, and no distinct second collection claim is made, the subledger returns the existing allocation record idempotently (`isIdempotentReplay: true`). Crucially, **ZERO suspense entry is created**, strictly prohibiting the creation of fictitious suspense money.
    - **Provider Reference Collision / Conflicting Payload:** If an incoming request attempts to claim an already allocated `providerReference` with conflicting parameters (mismatched amount, channel, or different assessment), a `CRITICAL` `FinReconciliationException` (`DUPLICATE_PROVIDER_REFERENCE`) is immediately logged to the audit queue with status `ROUTED_TO_INVESTIGATION`, and the request is rejected with `409 Conflict`.
-   - **Verified Genuine Second Collection:** If the cardholder was genuinely debited twice by the provider under the same reference batch, the caller must supply `isDistinctSecondCollection: true` alongside independent proof (`independentCaptureEvidence`). Only then is the second collection routed to suspense under `DUPLICATE_PROVIDER_COLLECTION`.
+   - **Verified Genuine Second Collection & Evidence Architecture:**
+     * If the cardholder was genuinely debited twice by the provider under the same reference batch, the caller must supply `isDistinctSecondCollection: true` alongside independent proof (`independentCaptureEvidence`) and an individual `providerPaymentId` distinct from the existing allocation's capture identifier.
+     * **Manual Operator Verification Reality:** Second-collection evidence validation relies on **manual independent verification by an authorized Platform Operator** against authentic bank statement credit lines or payment gateway clearing batches. It is **NOT** automated cryptographic or real-time third-party provider-API authentication.
+     * **Clarification on String-Length Validation:** The service-level check requiring `independentCaptureEvidence.trim().length >= 10` is strictly an **input validation guard** (preventing blank, whitespace, or token strings), **NOT proof of authenticity**.
+     * **RBAC Defense:** School bursars and tenant administrators cannot assert or authorize their own second-collection claims (`PlatformFeeAllocationController` blocks them with `403 Forbidden`). Only an authorized `PLATFORM_OPERATOR` / `SUPER_ADMIN` can submit a verified claim, routing it to suspense under `DUPLICATE_PROVIDER_COLLECTION`.
 4. **Row-Level Mutex on Resolutions:** Suspense resolution methods (`resolveSuspenseRefund`, `resolveSuspenseReallocate`, and `resolveSuspenseCredit`) execute `SELECT ... FOR UPDATE` row locks within database transactions. Concurrent resolution attempts are serialized, preventing race conditions or double-payouts.
 5. Suspense resolution is strictly restricted to authorized Platform Operators via:
    - **Refund:** Payout back to payer with auditable bank/provider reference.
@@ -197,17 +209,64 @@ All 4 operational UI scenarios were verified on the live Next.js billing console
 
 ---
 
-## 10. Preserved Invariants & Guardrails
+## 10. Compilation, Build & Monorepo Typecheck Verification
 
-- **Zero Live Debit Invariant:** Preserved without exception. Fallback attempts remain non-executing.
-- **Database Safety Invariant:** Baseline `schoolos_v2_dev` remained frozen at **21 tables**. `schoolos_v2_test` expanded from 86 to **90 tables**.
-- **Untracked File Invariant:** Preserved untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` intact and uncommitted.
-- **No Direct GL Pollution:** All entries operate strictly within authoritative subledger and reconciliation tables without prematurely inserting into corporate general ledger tables.
+All monorepo packages compiled and typechecked cleanly with exit code 0:
+
+| Package | Check | Command | Exit Code | Verified Evidence |
+| :--- | :--- | :--- | :---: | :--- |
+| `@schoolos/database` | Monorepo Types | `pnpm --filter @schoolos/database exec tsc -b` | 0 | 0 errors; prisma client generated |
+| `@schoolos/api` | NestJS Backend | `pnpm --filter @schoolos/api exec tsc` | 0 | 0 errors across controllers, services, guards |
+| `@schoolos/web` | Next.js Types | `pnpm --filter @schoolos/web exec tsc --noEmit` | 0 | 0 errors across 4 new billing tabs & components |
+| `@schoolos/web` | Production Build | `pnpm --filter @schoolos/web run build` | 0 | 31/31 static & SSG routes compiled cleanly |
 
 ---
 
-## 11. Next Phase Status & Authorization Boundary
+## 11. Preserved Invariants & Guardrails
 
-- **Finance Phase 2E.8 is complete, verified, and closed.**
+- **Zero Live Debit Invariant:** Preserved without exception. Fallback attempts remain non-executing.
+- **Database Safety Invariant:** Baseline `schoolos_v2_dev` remained strictly frozen at **21 tables** and **5 migrations**. `schoolos_v2_test` updated cleanly to **90 tables** and **42 migrations**.
+- **Untracked File Invariant:** Preserved untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` intact and uncommitted.
+- **No Direct GL Pollution:** All entries operate strictly within authoritative subledger and reconciliation tables without prematurely inserting into corporate general ledger tables.
+- **Git Remote Invariant:** Zero Git remotes configured (`git remote -v` empty); zero commits pushed.
+
+---
+
+## 12. Governance Reconciliation & Boundary Distinctions
+
+To ensure complete transparency and prevent conflation of different system maturity tiers, the architecture enforces strict boundaries across four distinct domains:
+
+### 1. Technical Acceptance (Fully Delivered & Automated)
+- **Status:** Complete, sealed, and verified by 30/30 dedicated acceptance tests and 108/108 combined Finance vertical regression tests.
+- **Capabilities Delivered:** Over-recovery excess routing to suspense, duplicate webhook idempotency, conflicting reference detection, row-level concurrency mutexes (`SELECT ... FOR UPDATE`), dispute quarantine and liability restoration, on-demand sweeper inspection with non-destructive exception routing, and manual remittance state transitions.
+- **Verification:** 100% automated test execution against PostgreSQL `schoolos_v2_test` and headless Chrome CDP browser acceptance testing on `/dashboard/finance/platform-billing`.
+
+### 2. Manual Operational Controls (Human-in-the-Loop Safeguards)
+- **Second-Collection Claims:** Authenticity is established via manual independent verification by an authorized Platform Operator against authentic bank statement credit lines or gateway clearing reports. It is **not** automated cryptographic or provider-API authentication. The string-length check (`.length >= 10`) is solely an input validation guard preventing empty fields.
+- **Suspense Resolutions:** Refund approvals, assessment reallocations, and credit adjustments are strictly restricted to authorized Platform Operators via server-side RBAC (`PLATFORM_OPERATOR` / `SUPER_ADMIN`). School users are blocked (`403 Forbidden`).
+- **Manual Remittances:** Remittance claims remain in `PENDING_VERIFICATION` with zero liability reduction until a Platform Operator verifies genuine bank settlement.
+
+### 3. Future Production Infrastructure Prerequisites (Outstanding Engineering Requirements)
+- **Sweeper Scheduling:** The sweeper currently operates on demand only via API endpoint and UI action button. Zero background cron jobs (`@Cron`) or schedulers are deployed.
+- **Production Scheduler Prerequisites:**
+  - Dedicated external infrastructure scheduler (AWS EventBridge, Kubernetes CronJob, or Cloud Tasks).
+  - Mutual TLS (mTLS) or signed short-lived service-token authentication.
+  - Dedicated service actor identity with `PLATFORM_OPERATOR` role scope.
+  - Distributed concurrency lock (e.g. Postgres advisory lock or Redis Redlock) to prevent multi-instance race conditions.
+  - OpenTelemetry structured metrics and Prometheus/PagerDuty alerts for critical exceptions.
+  - Deterministic upsert idempotency (`EXC-<CATEGORY>-<ENTITY_ID>`).
+
+### 4. Commercial-Policy Decisions Not Yet Authorized (Strictly Prohibited Scope)
+- **Live Saved-Card Charges:** Strictly prohibited; zero automated or live debit transactions may be initiated.
+- **Fee Gross-Up:** Card processing fee gross-up policy remains unauthorized.
+- **Aggregated Model C Charging:** The aggregated charging strategy remains unauthorized.
+- **Corporate GL Posting:** Live posting to corporate General Ledger tables remains unauthorized.
+- **Dual Financial Portals (Phase 2E.9):** Dual portals for Platform Owners and School Owners remain strictly unauthorized.
+
+---
+
+## 13. Next Phase Status & Authorization Boundary
+
+- **Finance Phase 2E.8 is formally technically closed.**
 - **Finance Phase 2E.9 (Dual Financial Portals) remains strictly UNAUTHORIZED.**
 - The implementation agent will halt immediately and await explicit Project Owner review and written authorization before commencing Phase 2E.9.

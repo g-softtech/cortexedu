@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import {
   db,
+  Prisma,
   FinRecoveryStrategy,
   FinRecoveryAttemptStatus,
   FinAllocationChannel,
@@ -134,7 +135,14 @@ export class PlatformFeeFallbackEngineService {
     }
 
     // 5. Evaluate the full 7-condition eligibility engine from Phase 2E.6B
-    const eligibility = this.paymentMethodRegistryService.evaluateEligibility(paymentMethod);
+    const activeMandate =
+      paymentMethod.mandates?.find((m: any) => !m.isRevoked) ||
+      paymentMethod.mandates?.[0] ||
+      null;
+    const eligibility = this.paymentMethodRegistryService.evaluateEligibility(
+      paymentMethod,
+      activeMandate
+    );
 
     if (!eligibility.isEligible) {
       return {
@@ -283,19 +291,32 @@ export class PlatformFeeFallbackEngineService {
       }
 
       if (dto.outcomeStatus === FinAllocationStatus.TRANSACTION_SUCCEEDED || dto.outcomeStatus === FinAllocationStatus.SETTLEMENT_CONFIRMED) {
+        // CRITICAL INVARIANT: A simulated success must NEVER create real financial recovery or clear liability in production.
+        // Live fallback charging is not authorized in Phase 2E.7. Production fallback attempts remain non-executing (DISPATCH_PREPARED).
+        if (process.env.NODE_ENV !== "test") {
+          throw new ForbiddenException(
+            "Security violation: Simulated recovery completion is strictly disabled in production. Fallback attempts remain non-executing (DISPATCH_PREPARED) until live charging is formally authorized."
+          );
+        }
+
         // Success: allocate recovered funds across target assessments
-        const targetIds = (attempt.assessmentIds as string[]) || [];
+        // Deterministically sort assessment IDs ascending to prevent lock acquisition deadlocks
+        const rawTargetIds = (attempt.assessmentIds as string[]) || [];
+        const targetIds = [...rawTargetIds].sort((a, b) => a.localeCompare(b));
         let remainingToAllocate = Number(attempt.eligibleAmount);
         const createdAllocations: any[] = [];
 
         for (let i = 0; i < targetIds.length && remainingToAllocate > 0; i++) {
           const assessmentId = targetIds[i];
 
+          // Revalidate assessment against attempt tenant, school, and academic term
           const rows = await tx.$queryRaw<any[]>`
             SELECT id, "tenantId", "schoolId", "academicTermId", "studentId",
                    "assessedAmount", "recoveredAmount", "outstandingAmount", status
             FROM fin_platform_fee_assessments
-            WHERE id = ${assessmentId} AND "schoolId" = ${schoolId}
+            WHERE id = ${assessmentId} 
+              AND "schoolId" = ${schoolId}
+              AND "tenantId" = ${attempt.tenantId}
             FOR UPDATE;
           `;
 

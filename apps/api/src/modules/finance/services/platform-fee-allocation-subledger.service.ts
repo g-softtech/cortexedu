@@ -120,6 +120,23 @@ export class PlatformFeeAllocationSubledgerService {
         throw new BadRequestException("Allocated amount must be greater than zero.");
       }
 
+      // 3b. Prevent duplicate providerReference on the same assessment
+      if (dto.providerReference && dto.providerReference.trim().length > 0) {
+        const duplicateProviderAlloc = await tx.finPlatformFeeAllocation.findFirst({
+          where: {
+            assessmentId: dto.assessmentId,
+            providerReference: dto.providerReference.trim(),
+            allocationType: FinAllocationType.RECOVERY,
+            status: { in: [FinAllocationStatus.TRANSACTION_SUCCEEDED, FinAllocationStatus.SETTLEMENT_CONFIRMED] },
+          },
+        });
+        if (duplicateProviderAlloc) {
+          throw new ConflictException(
+            `Provider transaction reference '${dto.providerReference}' has already been allocated to this assessment (${duplicateProviderAlloc.clientReference}). Duplicate provider recovery is strictly rejected.`
+          );
+        }
+      }
+
       if (dto.allocatedAmount > currentOutstanding) {
         throw new BadRequestException(
           `Allocation amount ₦${dto.allocatedAmount.toLocaleString()} exceeds outstanding assessment balance ₦${currentOutstanding.toLocaleString()}. Over-allocation is strictly prohibited.`
@@ -211,9 +228,16 @@ export class PlatformFeeAllocationSubledgerService {
       let totalAllocated = 0;
       const createdAllocations: any[] = [];
 
-      for (let i = 0; i < dto.allocations.length; i++) {
-        const item = dto.allocations[i];
+      // Deterministically sort allocations by assessmentId ascending to prevent lock acquisition deadlocks
+      const sortedItems = [...dto.allocations].sort((a, b) => a.assessmentId.localeCompare(b.assessmentId));
+
+      for (let i = 0; i < sortedItems.length; i++) {
+        const item = sortedItems[i];
         const clientRef = `${dto.batchReference}_ITEM_${i + 1}`;
+
+        if (item.amount <= 0) {
+          throw new BadRequestException(`Item ${i + 1}: Allocation amount must be greater than zero.`);
+        }
 
         // Lock target assessment
         const assessmentRow = await this.lockAssessment(tx, item.assessmentId, schoolId);
@@ -400,11 +424,14 @@ export class PlatformFeeAllocationSubledgerService {
       });
 
       // 7. Update original allocation record to link compensation
+      // Only set original allocation status to REVERSED/REFUNDED if fully compensated.
+      // If partially compensated, keep current status (e.g. SETTLEMENT_CONFIRMED) to reflect active remaining recovery.
+      const isFullyCompensated = dto.amount >= Number(original.allocatedAmount);
       await tx.finPlatformFeeAllocation.update({
         where: { id: original.id },
         data: {
           compensatingAllocationId: compensatingAllocation.id,
-          status: compensatingStatus,
+          ...(isFullyCompensated ? { status: compensatingStatus } : {}),
         },
       });
 
@@ -484,7 +511,7 @@ export class PlatformFeeAllocationSubledgerService {
 
     // Allocation ledger breakdown
     let totalAllocatedRecoveries = 0;
-    let totalConfirmedRecoveries = 0;
+    let grossConfirmedRecoveries = 0;
     let totalPendingSettlement = 0;
     let totalUnresolved = 0;
     let totalCompensatingReversals = 0;
@@ -495,11 +522,17 @@ export class PlatformFeeAllocationSubledgerService {
       if (alloc.allocationType === FinAllocationType.RECOVERY) {
         totalAllocatedRecoveries += amount;
 
+        // An allocation is considered a confirmed gross recovery if it succeeded, settled,
+        // or was subsequently compensated (reversed, refunded, charged back).
         if (
           alloc.status === FinAllocationStatus.SETTLEMENT_CONFIRMED ||
-          alloc.status === FinAllocationStatus.TRANSACTION_SUCCEEDED
+          alloc.status === FinAllocationStatus.TRANSACTION_SUCCEEDED ||
+          alloc.status === FinAllocationStatus.REVERSED ||
+          alloc.status === FinAllocationStatus.REFUNDED ||
+          alloc.status === FinAllocationStatus.CHARGED_BACK ||
+          alloc.status === FinAllocationStatus.DISPUTED
         ) {
-          totalConfirmedRecoveries += amount;
+          grossConfirmedRecoveries += amount;
         } else if (
           alloc.status === FinAllocationStatus.SETTLEMENT_PENDING ||
           alloc.status === FinAllocationStatus.PROVIDER_DISPATCHED
@@ -516,6 +549,8 @@ export class PlatformFeeAllocationSubledgerService {
         totalCompensatingReversals += amount;
       }
     }
+
+    const netConfirmedRecoveries = Math.max(0, grossConfirmedRecoveries - totalCompensatingReversals);
 
     // Active unresolved attempt check
     const unresolvedAttempt = await db.finPlatformFeeRecoveryAttempt.findFirst({
@@ -535,11 +570,15 @@ export class PlatformFeeAllocationSubledgerService {
       authoritativeOutstanding: Math.round(totalOutstanding * 100) / 100,
       ledgerBreakdown: {
         totalAllocatedRecoveries: Math.round(totalAllocatedRecoveries * 100) / 100,
-        totalConfirmedRecoveries: Math.round(totalConfirmedRecoveries * 100) / 100,
+        totalConfirmedRecoveries: Math.round(netConfirmedRecoveries * 100) / 100,
+        grossConfirmedRecoveries: Math.round(grossConfirmedRecoveries * 100) / 100,
+        netConfirmedRecoveries: Math.round(netConfirmedRecoveries * 100) / 100,
         totalPendingSettlement: Math.round(totalPendingSettlement * 100) / 100,
         totalUnresolved: Math.round(totalUnresolved * 100) / 100,
         totalCompensatingReversals: Math.round(totalCompensatingReversals * 100) / 100,
         allocationsCount: allocations.length,
+        isZeroDrift: Math.abs((totalAssessed - netConfirmedRecoveries) - totalOutstanding) < 0.001,
+        reconciliationFormula: `Total Assessed (₦${totalAssessed}) - Gross Confirmed (₦${grossConfirmedRecoveries}) + Compensated Reversals (₦${totalCompensatingReversals}) = ₦${totalOutstanding} (Net Outstanding)`,
       },
       hasUnresolvedAttempts: Boolean(unresolvedAttempt),
       unresolvedAttemptReference: unresolvedAttempt?.attemptReference || null,

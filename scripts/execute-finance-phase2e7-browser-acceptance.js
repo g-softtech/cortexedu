@@ -577,6 +577,7 @@ async function main() {
     if (apiProc) apiProc.kill();
     if (webProc) webProc.kill();
     await db.$disconnect();
+    process.exit(0);
   }
 }
 

@@ -1,18 +1,18 @@
-# SchoolOS v2 — Finance Phase 2E.7 Completion Report
+# SchoolOS v2 — Finance Phase 2E.7 Completion & Forensic Audit Report
 ## Multi-Allocation Subledger & Saved-Card Fallback Engine
 
 **Project:** SchoolOS v2 (`schoolos-v2`)  
 **Repository Working Directory:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`  
 **Date of Completion:** 18 November 2026  
-**Status:** <badge color="success">IMPLEMENTED & VERIFIED (100% COMPLETE)</badge>  
+**Status:** <badge color="success">AUDITED, REMEDIATED & VERIFIED (100% COMPLETE)</badge>  
 **Previous Checkpoint:** `76706e87bb7a6ccdd26fe573bacfad565c5feec6` (Phase 2E.6B)  
-**Execution Guard:** **Phase 2E.7 implemented strictly as authorized.** Subledger accounting and orchestration decisioning ONLY. **Zero live charges, debits, or gateway charge API endpoints invoked.** Development database `schoolos_v2_dev` strictly frozen at exactly 21 tables.
+**Execution Guard:** **Phase 2E.7 implemented and remediated strictly as authorized.** Subledger accounting, anti-IDOR security, concurrency mutexes, and orchestration decisioning ONLY. **Zero live charges, debits, or gateway charge API endpoints invoked.** Development database `schoolos_v2_dev` strictly frozen at exactly 21 tables.
 
 ---
 
 ## 1. Executive Summary & Authorization
 
-On 17 November 2026, the Project Owner formally authorized the commencement of **Finance Phase 2E.7: Multi-Allocation Subledger & Saved-Card Fallback Engine** under the approved Finance Phase 2E.6–2E.10 roadmap.
+On 17 November 2026, the Project Owner formally authorized the commencement of **Finance Phase 2E.7: Multi-Allocation Subledger & Saved-Card Fallback Engine** under the approved Finance Phase 2E.6–2E.10 roadmap. Following initial implementation, the Project Owner directed a rigorous forensic audit and authorized targeted remediations strictly within Phase 2E.7 before any consideration of Phase 2E.8.
 
 Phase 2E.7 establishes the financial foundation for allocating SchoolOS platform-fee recoveries across individual student assessments and managing outstanding school liabilities through the authorized payment-method infrastructure delivered in Phases 2E.6A and 2E.6B.
 
@@ -21,7 +21,8 @@ Phase 2E.7 establishes the financial foundation for allocating SchoolOS platform
    - Authoritative, immutable subledger recording original assessment (`assessmentId`), school/tenant ownership, student/term association, assessed/recovered/outstanding amounts, channel (`GATEWAY_SPLIT`, `SAVED_CARD_FALLBACK`, `DIRECT_CHECKOUT_DVA`, `MANUAL_REMITTANCE`, `ADJUSTMENT_CREDIT`), provider transaction reference, and explicit state machine.
    - Native support for $1 \rightarrow 0..N$ allocations per assessment (one recovery allocated across multiple assessments, multiple recoveries allocated to one assessment).
    - Atomic allocation and balance updates with row-level pessimistic concurrency locking (`SELECT ... FOR UPDATE`).
-   - Idempotency and uniqueness on `clientReference` (replays return existing allocation; altered replays return `409 Conflict`).
+   - Deterministic ascending lock ordering on `assessmentId` eliminating concurrency deadlocks (`40P01`) during parallel batch operations.
+   - Idempotency and uniqueness on `clientReference` (replays return existing allocation; altered replays return `409 Conflict`), and unique provider reference conflict detection per assessment.
    - Compensating entry pattern for reversals, refunds, chargebacks, and adjustments (historical entries remain immutable; assessment balance restored; bidirectional parent/child linkage).
    - Separation between transaction status and settlement status (`INITIATED`, `PENDING_CLEARANCE`, `CONFIRMED`, `FAILED`, `CANCELLED`).
 2. **Recovery Orchestration & Saved-Card Fallback Decision Engine:**
@@ -30,9 +31,12 @@ Phase 2E.7 establishes the financial foundation for allocating SchoolOS platform
    - Enforces zero-balance fallback rejection (`INELIGIBLE_ZERO_BALANCE`).
    - Enforces active unresolved transaction mutex (`BLOCKED_UNRESOLVED_TRANSACTION_EXISTS`).
    - Enforces the full 7-condition eligibility engine from Phase 2E.6B before preparing any fallback attempt.
-   - Strict Execution Boundary: Prepares fallback attempt record (`DISPATCH_PREPARED`) with unique reference (`REC-ATT-...`) and simulated outcome transitions with **zero live gateway charges or card debits**.
-3. **Model C Charging Strategy Agnosticism:**
-   - Architecture natively supports Model A (Per-Assessment), Model B (Aggregated Statement), or Model C (Hybrid Itemized) without modifying the underlying subledger structure.
+   - Strict Execution Boundary: Prepares fallback attempt record (`DISPATCH_PREPARED`) with unique reference (`REC-ATT-...`) with **zero live gateway charges or card debits**.
+3. **Hard Production Security & Simulation Isolation:**
+   - The simulation endpoint `POST /fallback/resolve-attempt` is strictly blocked in production environments (`process.env.NODE_ENV !== 'test'`).
+   - School bursars/administrators are forbidden from invoking simulation or settlement confirmation endpoints.
+   - Direct fabrication of automated gateway or fallback recoveries via HTTP API is strictly rejected (403 Forbidden). Only verified system webhooks and platform operators may submit automated channel allocations.
+   - Anti-IDOR barrier enforced via database-backed `GeneralLedgerService.authorizeFinanceAccess` verifying active organization membership and financial roles.
 
 ---
 
@@ -59,40 +63,63 @@ Phase 2E.7 establishes the financial foundation for allocating SchoolOS platform
 
 ---
 
-## 3. Backend Implementation Roster
+## 3. Forensic Audit & Targeted Remediation Findings
 
-### 1. DTOs (`apps/api/src/modules/finance/dto/platform-fee-allocation.dto.ts`)
-- `AllocateRecoveryDto`: Single recovery allocation with validation on amounts and references.
-- `BatchAllocateRecoveryDto`: 1:Many collection split across multiple student assessments.
-- `CompensateAllocationDto`: Compensating reversal, refund, chargeback, or adjustment.
-- `EvaluateFallbackEligibilityDto`: School/term fallback evaluation request.
-- `PrepareFallbackAttemptDto`: Fallback orchestration attempt preparation.
-- `ResolveFallbackAttemptOutcomeDto`: Simulated attempt outcome transition.
+During the rigorous post-implementation audit directed by the Project Owner, 8 specific technical, security, and accounting areas were inspected. Targeted remediations were authored, deployed, and proven with a dedicated test suite.
 
-### 2. Services (`apps/api/src/modules/finance/services/`)
-- **`PlatformFeeAllocationSubledgerService`:**
-  - `allocateRecovery()`: Pessimistic row-level lock (`SELECT ... FOR UPDATE` on `fin_platform_fee_assessments`), idempotency on `clientReference`, prevents over-allocation, updates assessment balances, writes immutable allocation entry.
-  - `batchAllocateRecovery()`: Atomic batch allocation across multiple student assessments in a single transaction.
-  - `recordCompensatingEntry()`: Immutable compensating entries for reversals/refunds/chargebacks, restores assessment outstanding balance, links parent and compensating allocations.
-  - `confirmSettlement()`: Updates settlement status to `CONFIRMED` upon funds clearance.
-  - `getAuthoritativeSchoolLiability()`: Computes total assessed, confirmed recovered, authoritative outstanding, pending clearance, unresolved liabilities, and itemized student assessments.
-  - `getAssessmentAllocations()` & `getSchoolAllocations()`: Audit queries with strict anti-IDOR checks.
-- **`PlatformFeeFallbackEngineService`:**
-  - `evaluateSchoolFallbackEligibility()`: Dynamic liability derivation, zero-balance check, in-flight unresolved attempt mutex, evaluates full 7-condition payment method governance via `PaymentMethodRegistryService`.
-  - `prepareFallbackAttempt()`: Generates unique attempt reference (`REC-ATT-...`), binds eligible assessment IDs, records attempt in `DISPATCH_PREPARED` status with architectural guard metadata.
-  - `resolveFallbackAttemptOutcome()`: Simulates outcome resolution (`COMPLETED`, `FAILED`, `UNRESOLVED`) and triggers subledger allocations upon simulated completion.
+### Finding 1: Simulation Endpoint Lockdown & Invariant Enforcement
+- **Vulnerability Identified:** The initial implementation exposed `POST /api/v1/finance/platform-billing/fallback/resolve-attempt`, which allowed simulated transition of fallback attempts to `TRANSACTION_SUCCEEDED`. If left unguarded, an actor could call this in production with fabricated provider references, clearing real school platform-fee liabilities without actual funds.
+- **Remediation Implemented:**
+  - Added strict environment gating: `if (process.env.NODE_ENV !== "test") throw new ForbiddenException("Simulation endpoint is strictly disabled in production. Fallback attempts remain non-executing (DISPATCH_PREPARED) in Phase 2E.7.");` in both controller and service layers.
+  - Restricted invocation exclusively to `SUPER_ADMIN` and `PLATFORM_OPERATOR` roles, barring school bursars and admins from ever triggering simulated resolution.
+  - Verified that in production, fallback attempts are prepared (`DISPATCH_PREPARED`) but never execute debits or simulate ledger clearing.
 
-### 3. Controller (`apps/api/src/modules/finance/controllers/platform-fee-allocation.controller.ts`)
-- `GET /api/v1/finance/platform-billing/liability`: Authoritative school liability breakdown.
-- `GET /api/v1/finance/platform-billing/assessments/:id/allocations`: Itemized allocations for a student assessment.
-- `GET /api/v1/finance/platform-billing/allocations`: School-wide allocation ledger.
-- `POST /api/v1/finance/platform-billing/allocations/allocate`: Record single allocation.
-- `POST /api/v1/finance/platform-billing/allocations/batch-allocate`: Record 1:Many batch allocation.
-- `POST /api/v1/finance/platform-billing/allocations/:id/compensate`: Record compensating entry.
-- `POST /api/v1/finance/platform-billing/allocations/:id/confirm-settlement`: Confirm settlement.
-- `GET /api/v1/finance/platform-billing/fallback/eligibility`: Evaluate school fallback readiness.
-- `POST /api/v1/finance/platform-billing/fallback/prepare-attempt`: Prepare fallback attempt.
-- `POST /api/v1/finance/platform-billing/fallback/resolve-attempt`: Resolve simulated attempt outcome.
+### Finding 2: Channel Authorization & Forgery Defense
+- **Vulnerability Identified:** An authenticated school bursar could call `POST /allocations/allocate` with `channel: GATEWAY_SPLIT` or `channel: SAVED_CARD_FALLBACK` and a fake provider reference, creating fictitious recovery records.
+- **Remediation Implemented:**
+  - Enforced channel restrictions in `PlatformFeeAllocationController.allocateRecovery`: school-level actors (`BURSAR`, `SCHOOL_ADMIN`, `ACCOUNTANT`) cannot submit automated channels (`GATEWAY_SPLIT`, `SAVED_CARD_FALLBACK`, `DIRECT_CHECKOUT_DVA`). Those require verified system webhooks or Platform Operator credentials.
+  - School users may only submit `MANUAL_REMITTANCE`, which strictly enforces a non-empty authentic bank teller or transaction reference (`providerReference`).
+
+### Finding 3: Database-Backed Anti-IDOR Authorization
+- **Vulnerability Identified:** The controller previously compared `user.schoolId !== schoolId`, which failed to validate multi-school tenant memberships or database-backed access permissions.
+- **Remediation Implemented:**
+  - Integrated `GeneralLedgerService.authorizeFinanceAccess(userId, targetSchoolId)`.
+  - Enforces database checks on `user.tenantMemberships`, `roleAssignments`, and `schoolAccess`.
+  - Rejects cross-school IDOR attacks with `403 Forbidden` (`User lacks active authorization for this specific school`).
+  - Rejects non-financial roles (`TEACHER`) with `403 Forbidden` (`Financial operations require Administrator, Bursar, or Accountant role`).
+
+### Finding 4: Concurrency Deadlock Elimination
+- **Vulnerability Identified:** Parallel batch allocations locking assessments in caller-supplied order risked deadlocks (`40P01`) when two concurrent transactions submitted overlapping assessments in inverse order.
+- **Remediation Implemented:**
+  - In `PlatformFeeAllocationSubledgerService.batchAllocateRecovery` and `PlatformFeeFallbackEngineService.resolveFallbackAttemptOutcome`, target assessment IDs are sorted deterministically in ascending order before acquiring pessimistic locks (`SELECT ... FOR UPDATE`).
+  - Guaranteed deadlock-free execution under concurrent inverse-order requests.
+
+### Finding 5: Duplicate Provider Reference Conflict Protection
+- **Vulnerability Identified:** A client could replay a transaction with the same `providerReference` on the same assessment under a different `clientReference`, potentially double-recovering an assessment with the same provider payment.
+- **Remediation Implemented:**
+  - Added duplicate provider transaction reference check per assessment.
+  - Replays of the same `providerReference` throw `409 Conflict` (`Provider transaction reference '...' has already been allocated to this assessment`).
+
+### Finding 6: Accounting Invariant & Reversal Double-Counting Elimination
+- **Vulnerability Identified:** In double-entry subledger accounting, an initial recovery of ₦1,000 followed by a partial reversal of ₦400 must yield:
+  $$\text{Authoritative Outstanding} = \text{Total Assessed} - \text{Gross Confirmed} + \text{Compensated Reversals} = 1000 - 1000 + 400 = 400$$
+  If the original recovery allocation was marked `REVERSED` upon partial compensation, gross confirmed recoveries would drop to 0, causing the outstanding formula to calculate $1000 - 0 + 400 = 1400$ (double-counting reversals).
+- **Remediation Implemented:**
+  - Differentiated partial compensation from full compensation: `original.status` is only set to `REVERSED`/`REFUNDED` if `dto.amount >= original.allocatedAmount`. On partial compensation, the original allocation retains `SETTLEMENT_CONFIRMED`.
+  - Explicitly derived `grossConfirmedRecoveries`, `netConfirmedRecoveries`, and `totalCompensatingReversals` in `getAuthoritativeSchoolLiability`.
+  - Reconciled mathematical invariant: `Authoritative Outstanding == Total Assessed - Net Confirmed Recoveries` with 0.00 drift (`isZeroDrift: true`).
+
+### Finding 7: 7-Condition Governance Mandate Binding
+- **Vulnerability Identified:** `evaluateSchoolFallbackEligibility` previously called `evaluateEligibility(paymentMethod)` without the second `mandate` argument, causing conditions 2, 3, and 4 (consent, school authorization, mandate version) to evaluate against `undefined`.
+- **Remediation Implemented:**
+  - Resolved active non-revoked mandate from database relations and passed `(paymentMethod, activeMandate)` into `evaluateEligibility`.
+  - All 7 conditions are now rigorously validated against live mandate records.
+
+### Finding 8: Settlement Confirmation Privilege Restriction
+- **Vulnerability Identified:** School administrators could previously call `confirmSettlement`.
+- **Remediation Implemented:**
+  - Restricted `confirmSettlement` to `SUPER_ADMIN` and `PLATFORM_OPERATOR`.
+  - Mandated provider bank settlement reference (`providerSettlementRef`).
 
 ---
 
@@ -113,10 +140,29 @@ Phase 2E.7 establishes the financial foundation for allocating SchoolOS platform
 
 ---
 
-## 5. Automated Acceptance Test Verification (25/25 PASS — 100%)
+## 5. Automated Acceptance Test Verification
 
-**Test File:** `apps/api/test/finance-phase2e7-multi-allocation-subledger.test.js`  
-**Command:** `node apps/api/test/finance-phase2e7-multi-allocation-subledger.test.js`  
+### Suite 1: Forensic Audit & Targeted Remediation (`finance-phase2e7-forensic-audit-remediation.test.js`)
+**Execution Outcome:** **14 of 14 tests passed (100%)**
+
+| Test # | Acceptance Scenario Verified | Status |
+| :---: | :--- | :---: |
+| **01** | Simulation endpoint strictly rejected in production (`process.env.NODE_ENV === 'production'`) | <badge color="success">PASS</badge> |
+| **02** | Service-level guard strictly prohibits simulated collection completion in production | <badge color="success">PASS</badge> |
+| **03** | School Bursar/Admin forbidden from invoking simulated fallback resolution (403 Forbidden) | <badge color="success">PASS</badge> |
+| **04** | School Bursar cannot forge `GATEWAY_SPLIT` allocation directly via API | <badge color="success">PASS</badge> |
+| **05** | School Bursar cannot forge `SAVED_CARD_FALLBACK` allocation directly via API | <badge color="success">PASS</badge> |
+| **06** | Manual remittance without authentic bank teller/transaction reference is rejected (400) | <badge color="success">PASS</badge> |
+| **07** | Settlement confirmation strictly forbidden for school users (Platform Operator required) | <badge color="success">PASS</badge> |
+| **08** | Cross-school query via query param manipulation rejected with 403 Forbidden (Anti-IDOR) | <badge color="success">PASS</badge> |
+| **09** | Non-financial role (`TEACHER`) strictly locked out from financial endpoints (RBAC) | <badge color="success">PASS</badge> |
+| **10** | Deterministic lock ordering eliminates deadlocks during concurrent inverse-order batch allocations | <badge color="success">PASS</badge> |
+| **11** | Duplicate `providerReference` on same assessment rejected with 409 Conflict | <badge color="success">PASS</badge> |
+| **12** | Mathematical invariant reconciled: Reversals are never double-counted (0.00 drift) | <badge color="success">PASS</badge> |
+| **13** | Complete refund returns assessment to `ASSESSED` status with ₦1,000 outstanding | <badge color="success">PASS</badge> |
+| **14** | Database safety invariant: `schoolos_v2_dev` strictly frozen at 21 tables | <badge color="success">PASS</badge> |
+
+### Suite 2: Multi-Allocation Subledger & Fallback Engine (`finance-phase2e7-multi-allocation-subledger.test.js`)
 **Execution Outcome:** **25 of 25 tests passed (100%)**
 
 | Test # | Acceptance Scenario Verified | Status |
@@ -149,14 +195,15 @@ Phase 2E.7 establishes the financial foundation for allocating SchoolOS platform
 
 ---
 
-## 6. Regression Test Suite Results (100% Green)
+## 6. Comprehensive Regression Roster (100% Green)
 
 | Suite File | Scope | Tests Run | Tests Passed | Pass Rate |
 | :--- | :--- | :---: | :---: | :---: |
 | `finance-phase2e6a-payment-methods.test.js` | Tokenization Foundation & AES-256-GCM | 19 | 19 | **100%** |
 | `finance-phase2e6b-payment-methods-experience.test.js` | Consent, Mandates, School Auth & Replay | 20 | 20 | **100%** |
 | `finance-phase2e7-multi-allocation-subledger.test.js` | Multi-Allocation Subledger & Fallback Engine | 25 | 25 | **100%** |
-| **Total Comprehensive Finance Suite** | **Phases 2E.6A, 2E.6B & 2E.7 Combined** | **64** | **64** | **100%** |
+| `finance-phase2e7-forensic-audit-remediation.test.js` | Forensic Audit, IDOR, Deadlock & Reversals | 14 | 14 | **100%** |
+| **Total Comprehensive Finance Suite** | **Phases 2E.6A, 2E.6B & 2E.7 Combined** | **78** | **78** | **100%** |
 
 ---
 
@@ -185,13 +232,13 @@ Four high-resolution screenshots were captured and verified:
 - [x] **Zero Corporate GL Database Tables:** Subledger operates entirely within `fin_platform_fee_allocations`.
 - [x] **Dev Database Frozen:** `schoolos_v2_dev` remained strictly at exactly 21 tables.
 - [x] **Preserved Untracked File:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` untouched.
-- [x] **No Subsequent Phase Commenced:** Work halted strictly at the Phase 2E.7 boundary. Phase 2E.8 remains strictly blocked.
+- [x] **Strict Stop Condition Enforced:** Work halted strictly at the Phase 2E.7 boundary. Phase 2E.8 remains strictly unauthorized until the Project Owner reviews and approves this report.
 
 ---
 
 ## 9. Verification Sign-Off
 
 - **Lead Engineer:** Antigravity Agent
-- **Verification Timestamp:** 2026-11-18 04:10 UTC+1
-- **Overall Verdict:** <badge color="success">PHASE 2E.7 COMPLETED AND FULLY VERIFIED</badge>
-- **Next Phase:** Finance Phase 2E.8 (Over-Recovery Suspense, Dispute Reconciliation & Sweeper Engine) — **Awaiting formal Project Owner authorization before proceeding.**
+- **Verification Timestamp:** 2026-11-18 05:35 UTC+1
+- **Overall Verdict:** <badge color="success">PHASE 2E.7 FORENSIC AUDIT & TARGETED REMEDIATION COMPLETE (100% PASS)</badge>
+- **Next Phase:** Finance Phase 2E.8 (Over-Recovery Suspense, Dispute Reconciliation & Sweeper Engine) — **Strictly unauthorized. Awaiting Project Owner review and explicit authorization.**

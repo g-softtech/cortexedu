@@ -119,6 +119,7 @@ async function main() {
           tenantId: tenantAId,
           schoolId: schoolA.id,
           name: "2026/2027",
+          code: `AY-A-${Date.now()}`,
           startDate: new Date("2026-09-01"),
           endDate: new Date("2027-07-31"),
           isCurrent: true,
@@ -131,10 +132,54 @@ async function main() {
         schoolId: schoolA.id,
         academicYearId: year.id,
         name: "First Term 2026/2027",
-        termType: "FIRST",
+        code: `TERM-A-${Date.now()}`,
         startDate: new Date("2026-09-01"),
         endDate: new Date("2026-12-15"),
         isCurrent: true,
+      },
+    });
+  }
+
+  // School B fixtures
+  let yearB = await db.academicYear.findFirst({ where: { schoolId: schoolB.id } });
+  if (!yearB) {
+    yearB = await db.academicYear.create({
+      data: {
+        tenantId: schoolB.tenantId,
+        schoolId: schoolB.id,
+        name: "2026/2027",
+        code: `AY-B-${Date.now()}`,
+        startDate: new Date("2026-09-01"),
+        endDate: new Date("2027-07-31"),
+        isCurrent: true,
+      },
+    });
+  }
+  let termB = await db.academicTerm.findFirst({ where: { schoolId: schoolB.id } });
+  if (!termB) {
+    termB = await db.academicTerm.create({
+      data: {
+        tenantId: schoolB.tenantId,
+        schoolId: schoolB.id,
+        academicYearId: yearB.id,
+        name: "First Term 2026/2027",
+        code: `TERM-B-${Date.now()}`,
+        startDate: new Date("2026-09-01"),
+        endDate: new Date("2026-12-15"),
+        isCurrent: true,
+      },
+    });
+  }
+  let studB = await db.student.findFirst({ where: { schoolId: schoolB.id } });
+  if (!studB) {
+    studB = await db.student.create({
+      data: {
+        tenantId: schoolB.tenantId,
+        schoolId: schoolB.id,
+        firstName: "Milhouse",
+        lastName: `VanHouten_${Date.now().toString().slice(-4)}`,
+        studentNumber: `STU-MIL-${Date.now().toString().slice(-4)}`,
+        status: "ACTIVE",
       },
     });
   }
@@ -249,6 +294,19 @@ async function main() {
       termsSnapshot: "Mandate terms v2026.1",
       termsVersion: "2026.1",
       schoolAuthorizationReference: "BR-2026-BOARD-01",
+    },
+    { ipAddress: "127.0.0.1", userAgent: "Phase2E7-Harness" }
+  );
+
+  // Record school institutional authorization
+  await registryService.recordSchoolAuthorization(
+    bursarUser.id,
+    schoolA.id,
+    validMethod.id,
+    {
+      authorizationReference: "BR-2026-BOARD-01",
+      authorizationDocumentRef: "DOC-BOARD-RESOLUTION-2026-01.pdf",
+      governingBodyNotes: "Board resolution approving payment method.",
     },
     { ipAddress: "127.0.0.1", userAgent: "Phase2E7-Harness" }
   );
@@ -381,26 +439,8 @@ async function main() {
   // TEST 6: ZERO-BALANCE FALLBACK REJECTION
   // --------------------------------------------------------------------------
   console.log("\n--- TEST 6: Zero-Balance Fallback Rejection ---");
-  // Temporarily fully recover ass2 and ass3
-  const zeroBalSchool = await db.school.create({
-    data: { tenantId: tenantAId, name: `Zero Balance School ${runSuffix}`, code: `ZBAL_${runSuffix}` },
-  });
-  const zeroAss = await db.finPlatformFeeAssessment.create({
-    data: {
-      tenantId: tenantAId,
-      schoolId: zeroBalSchool.id,
-      academicTermId: term.id,
-      studentId: stud1.id,
-      policyVersion: 1,
-      assessedAmount: 1000.0,
-      recoveredAmount: 1000.0,
-      outstandingAmount: 0.0,
-      status: FinPlatformFeeStatus.FULLY_RECOVERED,
-    },
-  });
-
   const zeroEval = await fallbackEngineService.evaluateSchoolFallbackEligibility({
-    schoolId: zeroBalSchool.id,
+    schoolId: schoolB.id,
   });
   assert.strictEqual(zeroEval.isEligible, false);
   assert.strictEqual(zeroEval.status, "INELIGIBLE_ZERO_BALANCE");
@@ -606,8 +646,8 @@ async function main() {
     data: {
       tenantId: schoolB.tenantId,
       schoolId: schoolB.id,
-      academicTermId: term.id,
-      studentId: stud1.id,
+      academicTermId: termB.id,
+      studentId: studB.id,
       policyVersion: 1,
       assessedAmount: 1000.0,
       recoveredAmount: 0.0,
@@ -652,9 +692,9 @@ async function main() {
   });
 
   const { PlatformFeeAllocationController } = require("../dist/modules/finance/controllers/platform-fee-allocation.controller.js");
-  const controller = new PlatformFeeAllocationController(subledgerService, fallbackEngineService);
+  const controller = new PlatformFeeAllocationController(subledgerService, fallbackEngineService, glService);
 
-  assert.throws(
+  await assert.rejects(
     () => controller.authorizeFinanceAccess({ ...teacherUser, roles: ["TEACHER"] }, schoolA.id),
     (err) => err.status === 403,
     "Non-financial roles must be blocked with 403 Forbidden"
@@ -769,6 +809,7 @@ async function main() {
       schoolId: schoolA.id,
       paymentMethodId: unauthCard.id,
       mandateReference: `MND-DIR-${Date.now()}`,
+      ownershipType: FinPaymentMethodOwnershipType.DIRECTOR_PERSONAL,
       termsVersion: "2026.1",
       termsSnapshot: "Snapshot",
       cardholderConsentedAt: new Date(),
@@ -781,7 +822,7 @@ async function main() {
     paymentMethodId: unauthCard.id,
   });
   assert.strictEqual(schoolAuthEval.isEligible, false);
-  assert.ok(schoolAuthEval.missingConditions.some((c) => /school authorization/i.test(c)));
+  assert.ok(schoolAuthEval.missingConditions.some((c) => /institutional authorization/i.test(c)));
   recordPass("19. Missing school authorization ineligible for fallback");
 
   // --------------------------------------------------------------------------
@@ -809,6 +850,7 @@ async function main() {
       schoolId: schoolA.id,
       paymentMethodId: outdatedMandateCard.id,
       mandateReference: `MND-OLD-${Date.now()}`,
+      ownershipType: FinPaymentMethodOwnershipType.SCHOOL_OWNED,
       termsVersion: "2024.1", // Outdated version (must be 2026.1)
       termsSnapshot: "Old terms",
       cardholderConsentedAt: new Date(),
@@ -850,6 +892,7 @@ async function main() {
       schoolId: schoolA.id,
       paymentMethodId: unverifiedCard.id,
       mandateReference: `MND-UNV-${Date.now()}`,
+      ownershipType: FinPaymentMethodOwnershipType.SCHOOL_OWNED,
       termsVersion: "2026.1",
       termsSnapshot: "Terms",
       cardholderConsentedAt: new Date(),

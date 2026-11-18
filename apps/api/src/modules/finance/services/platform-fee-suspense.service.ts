@@ -45,6 +45,29 @@ export class PlatformFeeSuspenseService {
   ) {}
 
   /**
+   * Row-level locking helper: acquires exclusive row lock on suspense entry
+   * to guarantee zero race conditions during concurrent resolutions.
+   */
+  private async lockSuspenseEntry(
+    tx: Prisma.TransactionClient,
+    suspenseId: string,
+    schoolId: string
+  ) {
+    const rows = await tx.$queryRaw<any[]>`
+      SELECT id, "tenantId", "schoolId", "academicTermId", "originatingAllocationId",
+             "assessmentId", "suspenseReference", "providerReference", channel,
+             amount, status
+      FROM fin_platform_fee_suspense_entries
+      WHERE id = ${suspenseId} AND "schoolId" = ${schoolId}
+      FOR UPDATE;
+    `;
+    if (!rows || rows.length === 0) {
+      throw new NotFoundException(`Suspense entry ${suspenseId} not found in school ${schoolId}.`);
+    }
+    return rows[0];
+  }
+
+  /**
    * Record excess or unallocated funds in the auditable suspense ledger.
    * Ensures excess money is never silently classified as platform revenue.
    */
@@ -192,17 +215,7 @@ export class PlatformFeeSuspenseService {
     dto: ResolveSuspenseRefundDto
   ) {
     return db.$transaction(async (tx) => {
-      const entry = await tx.finPlatformFeeSuspenseEntry.findUnique({
-        where: { id: suspenseId },
-      });
-
-      if (!entry) {
-        throw new NotFoundException(`Suspense entry ${suspenseId} not found.`);
-      }
-
-      if (entry.schoolId !== schoolId) {
-        throw new ForbiddenException("Cross-school suspense resolution is strictly forbidden.");
-      }
+      const entry = await this.lockSuspenseEntry(tx, suspenseId, schoolId);
 
       if (entry.status !== FinSuspenseStatus.OPEN_PENDING_INVESTIGATION) {
         throw new BadRequestException(
@@ -243,17 +256,7 @@ export class PlatformFeeSuspenseService {
     dto: ResolveSuspenseReallocateDto
   ) {
     return db.$transaction(async (tx) => {
-      const entry = await tx.finPlatformFeeSuspenseEntry.findUnique({
-        where: { id: suspenseId },
-      });
-
-      if (!entry) {
-        throw new NotFoundException(`Suspense entry ${suspenseId} not found.`);
-      }
-
-      if (entry.schoolId !== schoolId) {
-        throw new ForbiddenException("Cross-school suspense reallocation is strictly forbidden.");
-      }
+      const entry = await this.lockSuspenseEntry(tx, suspenseId, schoolId);
 
       if (entry.status !== FinSuspenseStatus.OPEN_PENDING_INVESTIGATION) {
         throw new BadRequestException(
@@ -317,17 +320,7 @@ export class PlatformFeeSuspenseService {
     dto: ResolveSuspenseCreditDto
   ) {
     return db.$transaction(async (tx) => {
-      const entry = await tx.finPlatformFeeSuspenseEntry.findUnique({
-        where: { id: suspenseId },
-      });
-
-      if (!entry) {
-        throw new NotFoundException(`Suspense entry ${suspenseId} not found.`);
-      }
-
-      if (entry.schoolId !== schoolId) {
-        throw new ForbiddenException("Cross-school suspense credit is strictly forbidden.");
-      }
+      const entry = await this.lockSuspenseEntry(tx, suspenseId, schoolId);
 
       if (entry.status !== FinSuspenseStatus.OPEN_PENDING_INVESTIGATION) {
         throw new BadRequestException(

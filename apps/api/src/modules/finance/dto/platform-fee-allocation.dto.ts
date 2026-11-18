@@ -85,6 +85,14 @@ export class AllocateRecoveryDto {
   @IsBoolean()
   @IsOptional()
   routeExcessToSuspense?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  isDistinctSecondCollection?: boolean;
+
+  @IsString()
+  @IsOptional()
+  independentCaptureEvidence?: string;
 }
 
 export class BatchAllocateRecoveryDto {
@@ -124,6 +132,14 @@ export class BatchAllocateRecoveryDto {
   @IsBoolean()
   @IsOptional()
   routeExcessToSuspense?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  isDistinctSecondCollection?: boolean;
+
+  @IsString()
+  @IsOptional()
+  independentCaptureEvidence?: string;
 }
 
 export class CompensateAllocationDto {

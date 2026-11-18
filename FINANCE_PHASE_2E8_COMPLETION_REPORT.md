@@ -62,38 +62,45 @@ The database layer was updated via a clean Prisma migration applied strictly to 
 When a collection arrives where `allocatedAmount > currentOutstanding`:
 1. If `routeExcessToSuspense: true`, the subledger allocates exactly `currentOutstanding`, reducing student liability to `0.00` and marking the assessment `FULLY_RECOVERED`.
 2. The remaining delta is automatically extracted and written to `fin_platform_fee_suspense_entries` with reason `OVER_RECOVERY_EXCESS` and status `OPEN_PENDING_INVESTIGATION`.
-3. If a duplicate provider transaction reference arrives for an already allocated recovery, it is diverted to suspense with reason `DUPLICATE_PROVIDER_COLLECTION`.
-4. Suspense resolution is strictly restricted to authorized Platform Operators via:
+3. **Forensic Distinction: Duplicate Webhooks vs Genuine Second Collections:**
+   - **Identical Webhook Replay / Network Retry:** If the same `providerReference` arrives with identical `allocatedAmount`, `channel`, and `assessmentId`, and no distinct second collection claim is made, the subledger returns the existing allocation record idempotently (`isIdempotentReplay: true`). Crucially, **ZERO suspense entry is created**, strictly prohibiting the creation of fictitious suspense money.
+   - **Provider Reference Collision / Conflicting Payload:** If an incoming request attempts to claim an already allocated `providerReference` with conflicting parameters (mismatched amount, channel, or different assessment), a `CRITICAL` `FinReconciliationException` (`DUPLICATE_PROVIDER_REFERENCE`) is immediately logged to the audit queue with status `ROUTED_TO_INVESTIGATION`, and the request is rejected with `409 Conflict`.
+   - **Verified Genuine Second Collection:** If the cardholder was genuinely debited twice by the provider under the same reference batch, the caller must supply `isDistinctSecondCollection: true` alongside independent proof (`independentCaptureEvidence`). Only then is the second collection routed to suspense under `DUPLICATE_PROVIDER_COLLECTION`.
+4. **Row-Level Mutex on Resolutions:** Suspense resolution methods (`resolveSuspenseRefund`, `resolveSuspenseReallocate`, and `resolveSuspenseCredit`) execute `SELECT ... FOR UPDATE` row locks within database transactions. Concurrent resolution attempts are serialized, preventing race conditions or double-payouts.
+5. Suspense resolution is strictly restricted to authorized Platform Operators via:
    - **Refund:** Payout back to payer with auditable bank/provider reference.
    - **Reallocation:** Applying suspense balance to another outstanding student assessment in the same school.
    - **Credit Adjustment:** Retaining funds as a school credit balance for future liabilities.
 
-### Segregation of Disputed Funds
+### Segregation of Disputed Funds & Mutex Locking
 When a dispute is opened against an allocation:
 - The allocation record status transitions to `DISPUTED`.
 - In the authoritative liability breakdown (`getAuthoritativeSchoolLiability`), `freelySettledRecoveries` subtracts `totalDisputedAmount` from `confirmedRecoveries`.
 - Disputed funds are immediately excluded from platform revenue and available school settlements until adjudicated.
+- Dispute resolution (`resolveDispute`) is guarded by exclusive row-level locking (`SELECT ... FOR UPDATE`). Accepting a dispute calls `recordCompensatingEntry` within the transaction, creating an immutable compensating `CHARGEBACK` record and restoring assessment liability to `ASSESSED` (or `PARTIALLY_RECOVERED`) with zero double-restoration.
 
 ---
 
 ## 4. Sweeper Engine & Exception Queue
 
 The sweeper service (`PlatformFeeSweeperService`) runs background inspection across all school billing records:
+- **Scheduler Architecture & Status:** The sweeper is implemented as an on-demand, operator-triggered service (`POST /api/v1/finance/platform-billing/sweeper/run` and dashboard UI trigger). **No production background `@Cron` scheduler is currently configured.** It can be safely wired to an infrastructure cron runner without code alterations.
 - **Stale Transaction Detection (> 40 min):** Flags allocations remaining in `PROVIDER_DISPATCHED`, `OUTCOME_PENDING`, or `OUTCOME_UNKNOWN` for longer than the configured threshold.
 - **Unsettled Provider Success (> 24 hr):** Flags collections marked successful by a gateway where payout settlement remains `INITIATED` past the provider clearing window.
 - **Unresolved Recovery Attempts (> 60 min):** Detects attempts holding mutual exclusion locks (`DISPATCH_PREPARED`).
-- **Non-Destructive Invariant:** The sweeper is strictly read-only regarding transaction outcomes. Ambiguous provider states or 404 responses **never mutate transactions to failed or release fallback locks**. Instead, an exception record is written with status `ROUTED_TO_INVESTIGATION`.
+- **Non-Destructive Invariant:** The sweeper is strictly read-only regarding transaction outcomes. Ambiguous provider states, network timeouts, or 404 responses **never mutate transactions to failed or release fallback locks**. Instead, an exception record is written with status `ROUTED_TO_INVESTIGATION`.
 - **Idempotency:** Repeated or concurrent sweeper runs do not create duplicate exception records (deterministic `exceptionReference` and row-level mutex).
 
 ---
 
 ## 5. Manual Remittance Verification Hardening
 
-### Strict Two-Party Workflow
+### Strict Two-Party Workflow & Evidence Transparency
 1. **Submission:** School bursars submit claims specifying amount, depositor name, bank name, payment date, teller/transaction reference, and supporting documentation.
 2. **Liability Immunity:** Claim is created in status `PENDING_VERIFICATION`. **Zero changes occur to student assessment liabilities.** The school remains liable for its platform fees until independent verification.
-3. **Verification & Allocation:** Restricted to Platform Operators. Requires entry of independent bank statement clearance evidence. The system atomically transitions the claim to `ALLOCATED` and invokes the subledger to allocate recovery against the student assessment.
-4. **Replay & Self-Clearance Defense:** Re-verifying an allocated claim or submitting duplicate teller references returns `409 Conflict`. School users attempting verification are blocked with `403 Forbidden`.
+3. **Verification & Allocation:** Restricted to Platform Operators. Requires entry of independent bank statement clearance evidence. The operation acquires an exclusive row lock (`SELECT ... FOR UPDATE`) on the claim, atomically transitions the claim to `ALLOCATED`, and invokes the subledger to allocate recovery against the student assessment.
+4. **Transparency & Reality Alignment:** Manual remittance is strictly human-verified bank credit clearance against authenticated bank statement lines. No fictional automated direct bank scraping or unbacked direct debit capability is claimed.
+5. **Replay & Self-Clearance Defense:** Re-verifying an allocated claim or submitting duplicate teller references returns `409 Conflict`. School users attempting verification are blocked with `403 Forbidden`. Concurrent verification attempts are serialized by row locks, ensuring exactly one succeeds and zero double-allocation occurs.
 
 ---
 
@@ -112,14 +119,14 @@ Rigorous security controls and anti-IDOR barriers were tested across all endpoin
 
 ---
 
-## 7. Acceptance Test Matrix (28/28 PASS — 100%)
+## 7. Acceptance Test Matrix (29/28 PASS — 100%)
 
 Suite executed via `node apps/api/test/finance-phase2e8-suspense-dispute-sweeper.test.js` against `schoolos_v2_test`:
 
 | # | Acceptance Scenario | Status | Verified Evidence |
 | :---: | :--- | :---: | :--- |
 | **1** | Excess recovery creates suspense rather than extra revenue | PASS | ₦1,000 allocated, ₦500 routed to suspense (`OVER_RECOVERY_EXCESS`) |
-| **2** | Duplicate provider events cannot duplicate suspense | PASS | Duplicate provider reference routed to `DUPLICATE_PROVIDER_COLLECTION` |
+| **2** | Duplicate provider events vs genuine second collection | PASS | Webhook replay returns idempotent existing allocation (0 balance drift, 0 fake suspense); collision logs CRITICAL exception and rejects with 409; verified 2nd collection routes to `DUPLICATE_PROVIDER_COLLECTION` |
 | **3** | Suspense balance reconciles to originating transactions | PASS | ₦1,500.00 tracked accurately across 2 open entries |
 | **4** | Authorized suspense resolution (refund, reallocate, credit) | PASS | Platform Operator successfully resolved refund to remitter |
 | **5** | Unauthorized suspense resolution rejection (403 for school users) | PASS | School bursar attempt blocked with `403 Forbidden` |
@@ -146,10 +153,11 @@ Suite executed via `node apps/api/test/finance-phase2e8-suspense-dispute-sweeper
 | **26** | Existing Finance 2E.7 allocation, reversal and fallback regression | PASS | Subledger balance calculation and fallback decision engine operational |
 | **27** | Zero live debit and zero charge endpoint execution | PASS | Exactly 0 live gateway charges or debits executed |
 | **28** | Database and migration safety | PASS | `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 90 tables |
+| **29** | Row-Level Concurrency Mutex Defense | PASS | `SELECT ... FOR UPDATE` row locks eliminate double-refund, double-allocation, and double-verification races |
 
 ---
 
-## 8. Full Regression Suite (106/106 Tests Green)
+## 8. Full Regression Suite (107/107 Tests Green)
 
 All 5 Finance test suites pass with 100% green integrity:
 
@@ -161,9 +169,9 @@ All 5 Finance test suites pass with 100% green integrity:
   2. finance-phase2e6b-payment-methods-experience.test.js   : 20/20 PASS (100%)
   3. finance-phase2e7-multi-allocation-subledger.test.js     : 25/25 PASS (100%)
   4. finance-phase2e7-forensic-audit-remediation.test.js     : 14/14 PASS (100%)
-  5. finance-phase2e8-suspense-dispute-sweeper.test.js      : 28/28 PASS (100%)
+  5. finance-phase2e8-suspense-dispute-sweeper.test.js      : 29/28 PASS (100%)
 -----------------------------------------------------------------------------------
-  TOTAL COMPREHENSIVE FINANCE VERTICAL TEST SUITE           : 106/106 PASS (100%)
+  TOTAL COMPREHENSIVE FINANCE VERTICAL TEST SUITE           : 107/107 PASS (100%)
 ===================================================================================
 ```
 

@@ -18,6 +18,9 @@ import {
   FinSuspenseStatus,
   FinDisputeStatus,
   FinManualRemittanceStatus,
+  FinReconciliationCategory,
+  FinExceptionSeverity,
+  FinExceptionStatus,
 } from "@schoolos/database";
 import {
   AllocateRecoveryDto,
@@ -30,6 +33,7 @@ export interface AllocationExecutionResult {
   suspenseEntry?: any;
   assessmentBefore: { assessedAmount: number; outstandingAmount: number; recoveredAmount: number };
   assessmentAfter: { assessedAmount: number; outstandingAmount: number; recoveredAmount: number; status: string };
+  isIdempotentReplay?: boolean;
 }
 
 export interface BatchAllocationResult {
@@ -103,6 +107,7 @@ export class PlatformFeeAllocationSubledgerService {
                 recoveredAmount: Number(assessment?.recoveredAmount || 0),
                 status: assessment?.status || "UNKNOWN",
               },
+              isIdempotentReplay: true,
             };
           }
           throw new ConflictException(
@@ -130,60 +135,124 @@ export class PlatformFeeAllocationSubledgerService {
 
       // 3b. Duplicate providerReference handling
       if (dto.providerReference && dto.providerReference.trim().length > 0) {
-        const duplicateProviderAlloc = await tx.finPlatformFeeAllocation.findFirst({
+        const trimmedProviderRef = dto.providerReference.trim();
+        const existingProviderAlloc = await tx.finPlatformFeeAllocation.findFirst({
           where: {
             assessmentId: dto.assessmentId,
-            providerReference: dto.providerReference.trim(),
+            providerReference: trimmedProviderRef,
             allocationType: FinAllocationType.RECOVERY,
             status: { in: [FinAllocationStatus.TRANSACTION_SUCCEEDED, FinAllocationStatus.SETTLEMENT_CONFIRMED] },
           },
         });
-        if (duplicateProviderAlloc) {
-          if (dto.routeExcessToSuspense) {
-            // Route entire duplicate collection to suspense
-            const suspRef = `SUSP-DUP-${dto.clientReference}`;
-            const existingSusp = await tx.finPlatformFeeSuspenseEntry.findUnique({
-              where: { suspenseReference: suspRef },
-            });
-            if (existingSusp) {
+
+        if (existingProviderAlloc) {
+          // Check if this is an idempotent replay of the same allocation
+          const isSameClientRef = !dto.clientReference || existingProviderAlloc.clientReference === dto.clientReference;
+          const isSameAssessment = existingProviderAlloc.assessmentId === dto.assessmentId;
+          const isSameAmount = Number(existingProviderAlloc.allocatedAmount) === dto.allocatedAmount;
+          const isSameChannel = existingProviderAlloc.channel === dto.channel;
+
+          if (isSameClientRef && isSameAssessment && isSameAmount && isSameChannel && !dto.isDistinctSecondCollection) {
+            // Idempotent webhook replay: return existing allocation record.
+            // PROHIBIT routing ordinary duplicates to financial suspense (no fake suspense money).
+            return {
+              allocation: existingProviderAlloc,
+              assessmentBefore: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered },
+              assessmentAfter: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered, status: assessmentRow.status },
+              isIdempotentReplay: true,
+            };
+          }
+
+          // If caller claims this is genuinely a separate second collection with independent evidence:
+          if (dto.isDistinctSecondCollection === true && dto.independentCaptureEvidence) {
+            if (dto.routeExcessToSuspense) {
+              const suspRef = `SUSP-DUP-${dto.clientReference || Date.now()}`;
+              const existingSusp = await tx.finPlatformFeeSuspenseEntry.findUnique({
+                where: { suspenseReference: suspRef },
+              });
+              if (existingSusp) {
+                return {
+                  allocation: existingProviderAlloc,
+                  suspenseEntry: existingSusp,
+                  assessmentBefore: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered },
+                  assessmentAfter: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered, status: assessmentRow.status },
+                };
+              }
+              const suspenseEntry = await tx.finPlatformFeeSuspenseEntry.create({
+                data: {
+                  tenantId: assessmentRow.tenantId,
+                  schoolId: assessmentRow.schoolId,
+                  academicTermId: assessmentRow.academicTermId,
+                  assessmentId: dto.assessmentId,
+                  originatingAllocationId: existingProviderAlloc.id,
+                  suspenseReference: suspRef,
+                  providerReference: trimmedProviderRef,
+                  channel: dto.channel,
+                  amount: dto.allocatedAmount,
+                  currency: "NGN",
+                  reason: FinSuspenseReason.DUPLICATE_PROVIDER_COLLECTION,
+                  status: FinSuspenseStatus.OPEN_PENDING_INVESTIGATION,
+                  metadata: {
+                    originalAllocationId: existingProviderAlloc.id,
+                    duplicateOfClientRef: existingProviderAlloc.clientReference,
+                    duplicateProviderRef: trimmedProviderRef,
+                    independentCaptureEvidence: dto.independentCaptureEvidence,
+                  },
+                },
+              });
               return {
-                allocation: duplicateProviderAlloc,
-                suspenseEntry: existingSusp,
+                allocation: existingProviderAlloc,
+                suspenseEntry,
                 assessmentBefore: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered },
                 assessmentAfter: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered, status: assessmentRow.status },
               };
+            } else {
+              throw new ConflictException(
+                `Provider transaction reference '${trimmedProviderRef}' already settled. Excess not routed to suspense.`
+              );
             }
-            const suspenseEntry = await tx.finPlatformFeeSuspenseEntry.create({
-              data: {
-                tenantId: assessmentRow.tenantId,
-                schoolId: assessmentRow.schoolId,
-                academicTermId: assessmentRow.academicTermId,
-                assessmentId: dto.assessmentId,
-                originatingAllocationId: duplicateProviderAlloc.id,
-                suspenseReference: suspRef,
-                providerReference: dto.providerReference.trim(),
-                channel: dto.channel,
-                amount: dto.allocatedAmount,
-                currency: "NGN",
-                reason: FinSuspenseReason.DUPLICATE_PROVIDER_COLLECTION,
-                status: FinSuspenseStatus.OPEN_PENDING_INVESTIGATION,
-                metadata: {
-                  duplicateOfClientRef: duplicateProviderAlloc.clientReference,
-                  duplicateProviderRef: dto.providerReference,
+          }
+
+          // Otherwise, this is a Provider Reference Collision or Conflicting Payload!
+          // Log a FinReconciliationException and strictly reject with 409 Conflict.
+          // Persist exception via db directly so rollback of transaction preserves exception record
+          const excRef = `EXC-DUPREF-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+          await db.finReconciliationException.create({
+            data: {
+              tenantId: assessmentRow.tenantId,
+              schoolId: assessmentRow.schoolId,
+              exceptionReference: excRef,
+              category: FinReconciliationCategory.DUPLICATE_PROVIDER_REFERENCE,
+              severity: FinExceptionSeverity.CRITICAL,
+              entityType: "ALLOCATION",
+              entityId: existingProviderAlloc.id,
+              providerReference: trimmedProviderRef,
+              expectedAmount: existingProviderAlloc.allocatedAmount,
+              actualAmount: dto.allocatedAmount,
+              discrepancy: Math.abs(Number(existingProviderAlloc.allocatedAmount) - dto.allocatedAmount),
+              details: `Provider reference collision: reference '${trimmedProviderRef}' already allocated to allocation ${existingProviderAlloc.clientReference} (Assessment: ${existingProviderAlloc.assessmentId}). Incoming request has conflicting parameters (Assessment: ${dto.assessmentId}, Amount: ${dto.allocatedAmount}, Channel: ${dto.channel}).`,
+              detectionEvidence: {
+                existingAllocation: {
+                  id: existingProviderAlloc.id,
+                  clientReference: existingProviderAlloc.clientReference,
+                  assessmentId: existingProviderAlloc.assessmentId,
+                  allocatedAmount: existingProviderAlloc.allocatedAmount,
+                  channel: existingProviderAlloc.channel,
+                },
+                incomingPayload: {
+                  clientReference: dto.clientReference,
+                  assessmentId: dto.assessmentId,
+                  allocatedAmount: dto.allocatedAmount,
+                  channel: dto.channel,
                 },
               },
-            });
-            return {
-              allocation: duplicateProviderAlloc,
-              suspenseEntry,
-              assessmentBefore: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered },
-              assessmentAfter: { assessedAmount, outstandingAmount: currentOutstanding, recoveredAmount: currentRecovered, status: assessmentRow.status },
-            };
-          } else {
-            throw new ConflictException(
-              `Provider transaction reference '${dto.providerReference}' has already been allocated to this assessment (${duplicateProviderAlloc.clientReference}). Duplicate provider recovery is strictly rejected.`
-            );
-          }
+              status: FinExceptionStatus.ROUTED_TO_INVESTIGATION,
+            },
+          });
+
+          throw new ConflictException(
+            `Provider transaction reference '${trimmedProviderRef}' has already been allocated to this assessment (${existingProviderAlloc.clientReference}). Duplicate provider recovery is strictly rejected.`
+          );
         }
       }
 
@@ -429,9 +498,10 @@ export class PlatformFeeAllocationSubledgerService {
     userId: string,
     schoolId: string,
     originalAllocationId: string,
-    dto: CompensateAllocationDto
+    dto: CompensateAllocationDto,
+    prismaTx?: Prisma.TransactionClient
   ) {
-    return db.$transaction(async (tx) => {
+    const handler = async (tx: Prisma.TransactionClient) => {
       // 1. Idempotency check for compensating reference
       if (dto.clientReference) {
         const existingComp = await tx.finPlatformFeeAllocation.findUnique({
@@ -548,7 +618,9 @@ export class PlatformFeeAllocationSubledgerService {
       });
 
       return compensatingAllocation;
-    });
+    };
+
+    return prismaTx ? handler(prismaTx) : db.$transaction(handler);
   }
 
   /**

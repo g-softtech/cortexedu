@@ -273,22 +273,63 @@ async function main() {
   recordPass("1. Excess recovery creates suspense rather than extra revenue (₦1,000 allocated, ₦500 to suspense)");
 
   // --------------------------------------------------------------------------
-  // TEST 2: Duplicate provider events cannot duplicate suspense
+  // TEST 2: Duplicate provider events vs genuine second collection
   // --------------------------------------------------------------------------
-  console.log("\n--- TEST 2: Duplicate Provider Event Idempotency ---");
-  // Subledger allocates same providerReference again with routeExcessToSuspense
-  const duplicateResult = await subledgerService.allocateRecovery(platformAdminReq.user.id, schoolA.id, {
+  console.log("\n--- TEST 2: Duplicate Provider Event Idempotency & Collision Handling ---");
+  // 2a. Identical webhook replay for existing provider reference:
+  // Must return existing allocation idempotently. ZERO new suspense entry! PROHIBITS fake suspense money!
+  const replayResult = await subledgerService.allocateRecovery(platformAdminReq.user.id, schoolA.id, {
     assessmentId: assess1.id,
     allocatedAmount: 1000.0,
     channel: FinAllocationChannel.GATEWAY_SPLIT,
-    providerReference: excessRef, // duplicate provider reference
+    providerReference: excessRef, // identical provider reference
+    clientReference: excessResult.allocation.clientReference, // identical client reference for webhook replay
     payerReference: "PARENT_PAY_001",
     routeExcessToSuspense: true,
   });
-  // It routes duplicate provider reference to suspense rather than double-allocating
-  assert.ok(duplicateResult.suspenseEntry, "Duplicate provider event routed to suspense");
-  assert.strictEqual(duplicateResult.suspenseEntry.reason, FinSuspenseReason.DUPLICATE_PROVIDER_COLLECTION);
-  recordPass("2. Duplicate provider events cannot duplicate suspense (Safely routed to DUPLICATE_PROVIDER_COLLECTION)");
+  assert.strictEqual(replayResult.isIdempotentReplay, true, "Must be flagged as idempotent replay");
+  assert.strictEqual(replayResult.suspenseEntry, undefined, "Ordinary duplicate webhook replay MUST NOT create suspense entry");
+  assert.strictEqual(Number(replayResult.assessmentAfter.outstandingAmount), 0.0, "Zero assessment balance drift");
+
+  // 2b. Provider reference collision with conflicting parameters:
+  // Must create FinReconciliationException (DUPLICATE_PROVIDER_REFERENCE, CRITICAL, ROUTED_TO_INVESTIGATION) and throw 409 Conflict.
+  let collisionError = null;
+  try {
+    await subledgerService.allocateRecovery(platformAdminReq.user.id, schoolA.id, {
+      assessmentId: assess1.id,
+      allocatedAmount: 750.0, // conflicting amount (original was 1000.0)
+      channel: FinAllocationChannel.GATEWAY_SPLIT,
+      providerReference: excessRef,
+      clientReference: `COLLISION_${Date.now()}`,
+    });
+  } catch (err) {
+    collisionError = err;
+  }
+  assert.ok(collisionError, "Conflicting provider reference payload must throw ConflictException");
+  assert.strictEqual(collisionError.status, 409, "Must return 409 Conflict");
+  const collisionExc = await db.finReconciliationException.findFirst({
+    where: { category: FinReconciliationCategory.DUPLICATE_PROVIDER_REFERENCE, providerReference: excessRef },
+  });
+  assert.ok(collisionExc, "Reconciliation exception must be recorded for collision");
+  assert.strictEqual(collisionExc.severity, FinExceptionSeverity.CRITICAL);
+  assert.strictEqual(collisionExc.status, FinExceptionStatus.ROUTED_TO_INVESTIGATION);
+
+  // 2c. Verified genuine second collection with independent provider evidence:
+  // Genuinely routes to DUPLICATE_PROVIDER_COLLECTION suspense entry
+  const distinctSecondResult = await subledgerService.allocateRecovery(platformAdminReq.user.id, schoolA.id, {
+    assessmentId: assess1.id,
+    allocatedAmount: 1000.0,
+    channel: FinAllocationChannel.GATEWAY_SPLIT,
+    providerReference: excessRef,
+    clientReference: `DISTINCT_2ND_${Date.now()}`,
+    payerReference: "PARENT_PAY_001",
+    isDistinctSecondCollection: true,
+    independentCaptureEvidence: "Bank CBN NIBSS Settlement Ref: CBN-NIBSS-2026-X889",
+    routeExcessToSuspense: true,
+  });
+  assert.ok(distinctSecondResult.suspenseEntry, "Verified second collection routed to suspense");
+  assert.strictEqual(distinctSecondResult.suspenseEntry.reason, FinSuspenseReason.DUPLICATE_PROVIDER_COLLECTION);
+  recordPass("2. Duplicate provider events cannot duplicate suspense (Replays are idempotent, collisions log CRITICAL exception, verified 2nd collection routes to DUPLICATE_PROVIDER_COLLECTION)");
 
   // --------------------------------------------------------------------------
   // TEST 3: Suspense balance reconciles to originating transactions
@@ -814,6 +855,75 @@ async function main() {
   });
   assert.strictEqual(liveChargeCount, 0, "Zero live gateway charges or debits executed");
   recordPass("27. Zero live debit and zero charge endpoint execution (Strict non-executing boundary confirmed)");
+
+  // --------------------------------------------------------------------------
+  // TEST 29: Row-Level Concurrency Mutex (Race Condition Defense)
+  // --------------------------------------------------------------------------
+  console.log("\n--- TEST 29: Row-Level Concurrency Mutex Defense ---");
+  // A. Concurrent Suspense Resolution Race Test
+  const raceSuspense = await suspenseService.recordSuspenseEntry({
+    tenantId: tenantAId,
+    schoolId: schoolA.id,
+    academicTermId: termA.id,
+    amount: 600.0,
+    channel: FinAllocationChannel.MANUAL_REMITTANCE,
+    reason: FinSuspenseReason.OVER_RECOVERY_EXCESS,
+    suspenseReference: `SUSP-RACE-${Date.now()}`,
+    providerReference: `PROV_RACE_${Date.now()}`,
+  });
+
+  const [raceSuspenseRes1, raceSuspenseRes2] = await Promise.allSettled([
+    controller.resolveSuspenseRefund(platformAdminReq, raceSuspense.id, schoolA.id, {
+      refundAmount: 600.0,
+      refundReference: `REF_RACE_1_${Date.now()}`,
+      reasonNotes: "Concurrent resolution attempt 1",
+    }),
+    controller.resolveSuspenseRefund(platformAdminReq, raceSuspense.id, schoolA.id, {
+      refundAmount: 600.0,
+      refundReference: `REF_RACE_2_${Date.now()}`,
+      reasonNotes: "Concurrent resolution attempt 2",
+    }),
+  ]);
+
+  const suspenseSuccessCount = (raceSuspenseRes1.status === "fulfilled" ? 1 : 0) + (raceSuspenseRes2.status === "fulfilled" ? 1 : 0);
+  const suspenseRejectedCount = (raceSuspenseRes1.status === "rejected" ? 1 : 0) + (raceSuspenseRes2.status === "rejected" ? 1 : 0);
+  assert.strictEqual(suspenseSuccessCount, 1, "Exactly one concurrent suspense resolution must succeed");
+  assert.strictEqual(suspenseRejectedCount, 1, "The second concurrent resolution must be rejected cleanly by row lock");
+
+  // B. Concurrent Remittance Verification Race Test
+  const assessRace = await createTestAssessment(3000.0);
+  const raceClaim = await manualRemittanceService.submitClaim(schoolBursarReq.user.id, schoolA.id, {
+    assessmentId: assessRace.id,
+    claimedAmount: 3000.0,
+    bankName: "Guaranty Trust Bank",
+    tellerOrTransactionRef: `TEL_RACE_${Date.now()}`,
+    depositorName: "Springfield Proprietor",
+    paymentDate: "2026-11-18",
+    notes: "Race condition test claim",
+  });
+
+  const [raceClaimRes1, raceClaimRes2] = await Promise.allSettled([
+    controller.verifyAndAllocateManualRemittance(platformAdminReq, raceClaim.claim.id, schoolA.id, {
+      verificationEvidence: "Bank cleared ref A",
+      notes: "Concurrent verify 1",
+    }),
+    controller.verifyAndAllocateManualRemittance(platformAdminReq, raceClaim.claim.id, schoolA.id, {
+      verificationEvidence: "Bank cleared ref B",
+      notes: "Concurrent verify 2",
+    }),
+  ]);
+
+  const claimSuccessCount = (raceClaimRes1.status === "fulfilled" ? 1 : 0) + (raceClaimRes2.status === "fulfilled" ? 1 : 0);
+  const claimRejectedCount = (raceClaimRes1.status === "rejected" ? 1 : 0) + (raceClaimRes2.status === "rejected" ? 1 : 0);
+  assert.strictEqual(claimSuccessCount, 1, "Exactly one concurrent remittance verification must succeed");
+  assert.strictEqual(claimRejectedCount, 1, "The second concurrent verification must be rejected cleanly by row lock");
+
+  // Verify assessment balance was reduced by 3,000 exactly once (outstanding = 0, NOT -3000)
+  const assessRaceCheck = await db.finPlatformFeeAssessment.findUnique({ where: { id: assessRace.id } });
+  assert.strictEqual(Number(assessRaceCheck.outstandingAmount), 0.0, "Zero double-allocation: outstanding is 0.00");
+  assert.strictEqual(Number(assessRaceCheck.recoveredAmount), 3000.0, "Recovered amount exactly 3,000.00");
+
+  recordPass("29. Row-level concurrency mutex defense (Row locks strictly prevent double-refund and double-allocation races)");
 
   // --------------------------------------------------------------------------
   // SUMMARY

@@ -27,6 +27,29 @@ export class PlatformFeeDisputeService {
   ) {}
 
   /**
+   * Row-level locking helper: acquires exclusive row lock on dispute
+   * to guarantee zero race conditions during concurrent resolutions.
+   */
+  private async lockDispute(
+    tx: Prisma.TransactionClient,
+    disputeId: string,
+    schoolId: string
+  ) {
+    const rows = await tx.$queryRaw<any[]>`
+      SELECT id, "tenantId", "schoolId", "allocationId", "assessmentId",
+             "disputeReference", "providerDisputeRef", provider, "disputeType",
+             "disputedAmount", status
+      FROM fin_platform_fee_disputes
+      WHERE id = ${disputeId} AND "schoolId" = ${schoolId}
+      FOR UPDATE;
+    `;
+    if (!rows || rows.length === 0) {
+      throw new NotFoundException(`Dispute ${disputeId} not found in school ${schoolId}.`);
+    }
+    return rows[0];
+  }
+
+  /**
    * Open a formal payment dispute or chargeback investigation.
    * Immediately flags the allocation as DISPUTED, segregating funds from freely available settlement.
    */
@@ -168,65 +191,55 @@ export class PlatformFeeDisputeService {
     disputeId: string,
     dto: ResolveDisputeDto
   ) {
-    const dispute = await db.finPlatformFeeDispute.findUnique({
-      where: { id: disputeId },
-      include: { allocation: true },
-    });
+    return db.$transaction(async (tx) => {
+      const dispute = await this.lockDispute(tx, disputeId, schoolId);
 
-    if (!dispute) {
-      throw new NotFoundException(`Dispute ${disputeId} not found.`);
-    }
+      if (
+        dispute.status === FinDisputeStatus.ACCEPTED_REVERSED ||
+        dispute.status === FinDisputeStatus.REJECTED_DEFENDED ||
+        dispute.status === FinDisputeStatus.SETTLED
+      ) {
+        throw new BadRequestException(
+          `Dispute ${dispute.disputeReference} is already resolved with status '${dispute.status}'.`
+        );
+      }
 
-    if (dispute.schoolId !== schoolId) {
-      throw new ForbiddenException("Cross-school dispute resolution is strictly forbidden.");
-    }
+      if (dto.decision === FinDisputeDecision.ACCEPT_LIABILITY_RESTORED) {
+        // 1. Accept dispute: record compensating chargeback entry and restore assessment liability
+        const compClientRef = dto.compensatingClientRef || `CB-DISP-${dispute.disputeReference}-${Date.now()}`;
+        const compensatingAllocation = await this.subledgerService.recordCompensatingEntry(
+          userId,
+          schoolId,
+          dispute.allocationId,
+          {
+            compensationType: FinAllocationType.CHARGEBACK,
+            amount: Number(dispute.disputedAmount),
+            clientReference: compClientRef,
+            reason: `Dispute accepted: ${dto.resolutionNotes}`,
+            disputeReference: dispute.disputeReference,
+          },
+          tx
+        );
 
-    if (
-      dispute.status === FinDisputeStatus.ACCEPTED_REVERSED ||
-      dispute.status === FinDisputeStatus.REJECTED_DEFENDED ||
-      dispute.status === FinDisputeStatus.SETTLED
-    ) {
-      throw new BadRequestException(
-        `Dispute ${dispute.disputeReference} is already resolved with status '${dispute.status}'.`
-      );
-    }
+        const updatedDispute = await tx.finPlatformFeeDispute.update({
+          where: { id: disputeId },
+          data: {
+            status: FinDisputeStatus.ACCEPTED_REVERSED,
+            decision: FinDisputeDecision.ACCEPT_LIABILITY_RESTORED,
+            decisionAt: new Date(),
+            decisionBy: userId,
+            resolutionNotes: dto.resolutionNotes,
+            compensatingAllocationId: compensatingAllocation.id,
+          },
+        });
 
-    if (dto.decision === FinDisputeDecision.ACCEPT_LIABILITY_RESTORED) {
-      // 1. Accept dispute: record compensating chargeback entry and restore assessment liability
-      const compClientRef = dto.compensatingClientRef || `CB-DISP-${dispute.disputeReference}-${Date.now()}`;
-      const compensatingAllocation = await this.subledgerService.recordCompensatingEntry(
-        userId,
-        schoolId,
-        dispute.allocationId,
-        {
-          compensationType: FinAllocationType.CHARGEBACK,
-          amount: Number(dispute.disputedAmount),
-          clientReference: compClientRef,
-          reason: `Dispute accepted: ${dto.resolutionNotes}`,
-          disputeReference: dispute.disputeReference,
-        }
-      );
-
-      const updatedDispute = await db.finPlatformFeeDispute.update({
-        where: { id: disputeId },
-        data: {
-          status: FinDisputeStatus.ACCEPTED_REVERSED,
+        return {
+          dispute: updatedDispute,
           decision: FinDisputeDecision.ACCEPT_LIABILITY_RESTORED,
-          decisionAt: new Date(),
-          decisionBy: userId,
-          resolutionNotes: dto.resolutionNotes,
-          compensatingAllocationId: compensatingAllocation.id,
-        },
-      });
-
-      return {
-        dispute: updatedDispute,
-        decision: FinDisputeDecision.ACCEPT_LIABILITY_RESTORED,
-        compensatingAllocation,
-      };
-    } else {
-      // 2. Reject dispute (defended successfully): restore allocation to settled status
-      await db.$transaction(async (tx) => {
+          compensatingAllocation,
+        };
+      } else {
+        // 2. Reject dispute (defended successfully): restore allocation to settled status
         await tx.finPlatformFeeAllocation.update({
           where: { id: dispute.allocationId },
           data: {
@@ -234,7 +247,7 @@ export class PlatformFeeDisputeService {
           },
         });
 
-        await tx.finPlatformFeeDispute.update({
+        const updatedDispute = await tx.finPlatformFeeDispute.update({
           where: { id: disputeId },
           data: {
             status: FinDisputeStatus.REJECTED_DEFENDED,
@@ -244,16 +257,12 @@ export class PlatformFeeDisputeService {
             resolutionNotes: dto.resolutionNotes,
           },
         });
-      });
 
-      const updatedDispute = await db.finPlatformFeeDispute.findUnique({
-        where: { id: disputeId },
-      });
-
-      return {
-        dispute: updatedDispute,
-        decision: FinDisputeDecision.REJECT_MAINTAIN_RECOVERY,
-      };
-    }
+        return {
+          dispute: updatedDispute,
+          decision: FinDisputeDecision.REJECT_MAINTAIN_RECOVERY,
+        };
+      }
+    });
   }
 }

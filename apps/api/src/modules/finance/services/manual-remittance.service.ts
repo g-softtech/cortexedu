@@ -26,6 +26,29 @@ export class ManualRemittanceService {
   ) {}
 
   /**
+   * Row-level locking helper: acquires exclusive row lock on remittance claim
+   * to guarantee zero race conditions during concurrent verification.
+   */
+  private async lockClaim(
+    tx: Prisma.TransactionClient,
+    claimId: string,
+    schoolId: string
+  ) {
+    const rows = await tx.$queryRaw<any[]>`
+      SELECT id, "tenantId", "schoolId", "claimReference", "assessmentId",
+             "academicTermId", "claimedAmount", currency, "depositorName",
+             "bankName", "tellerOrTransactionRef", "paymentDate", status
+      FROM fin_manual_remittance_claims
+      WHERE id = ${claimId} AND "schoolId" = ${schoolId}
+      FOR UPDATE;
+    `;
+    if (!rows || rows.length === 0) {
+      throw new NotFoundException(`Remittance claim ${claimId} not found in school ${schoolId}.`);
+    }
+    return rows[0];
+  }
+
+  /**
    * School user submits a manual bank remittance claim.
    * STRICT GOVERNANCE INVARIANT:
    * The claim is placed in PENDING_VERIFICATION.
@@ -137,17 +160,7 @@ export class ManualRemittanceService {
     dto: VerifyManualRemittanceClaimDto
   ) {
     return db.$transaction(async (tx) => {
-      const claim = await tx.finManualRemittanceClaim.findUnique({
-        where: { id: claimId },
-      });
-
-      if (!claim) {
-        throw new NotFoundException(`Remittance claim ${claimId} not found.`);
-      }
-
-      if (claim.schoolId !== schoolId) {
-        throw new ForbiddenException("Cross-school remittance verification is strictly forbidden.");
-      }
+      const claim = await this.lockClaim(tx, claimId, schoolId);
 
       if (claim.status === FinManualRemittanceStatus.ALLOCATED) {
         throw new ConflictException(
@@ -229,37 +242,29 @@ export class ManualRemittanceService {
     claimId: string,
     dto: RejectManualRemittanceClaimDto
   ) {
-    const claim = await db.finManualRemittanceClaim.findUnique({
-      where: { id: claimId },
+    return db.$transaction(async (tx) => {
+      const claim = await this.lockClaim(tx, claimId, schoolId);
+
+      if (claim.status === FinManualRemittanceStatus.ALLOCATED) {
+        throw new BadRequestException(
+          `Cannot reject an already ALLOCATED remittance claim (${claim.claimReference}).`
+        );
+      }
+
+      const updatedClaim = await tx.finManualRemittanceClaim.update({
+        where: { id: claimId },
+        data: {
+          status: FinManualRemittanceStatus.REJECTED,
+          verifiedBy: userId,
+          verifiedAt: new Date(),
+          rejectionReason: dto.rejectionReason,
+        },
+      });
+
+      return {
+        claim: updatedClaim,
+        message: "Remittance claim has been formally rejected.",
+      };
     });
-
-    if (!claim) {
-      throw new NotFoundException(`Remittance claim ${claimId} not found.`);
-    }
-
-    if (claim.schoolId !== schoolId) {
-      throw new ForbiddenException("Cross-school remittance rejection is strictly forbidden.");
-    }
-
-    if (claim.status === FinManualRemittanceStatus.ALLOCATED) {
-      throw new BadRequestException(
-        `Cannot reject an already ALLOCATED remittance claim (${claim.claimReference}).`
-      );
-    }
-
-    const updatedClaim = await db.finManualRemittanceClaim.update({
-      where: { id: claimId },
-      data: {
-        status: FinManualRemittanceStatus.REJECTED,
-        verifiedBy: userId,
-        verifiedAt: new Date(),
-        rejectionReason: dto.rejectionReason,
-      },
-    });
-
-    return {
-      claim: updatedClaim,
-      message: "Remittance claim has been formally rejected.",
-    };
   }
 }

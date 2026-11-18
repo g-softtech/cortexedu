@@ -29,11 +29,23 @@ import {
   RotateCcw,
   PlusCircle,
   FileCheck,
+  Download,
+  Info,
+  ExternalLink,
+  ChevronRight,
+  Shield,
+  Eye,
+  Activity,
+  Globe,
 } from 'lucide-react';
 
-export default function PlatformBillingAllocationsPage() {
+export default function PlatformBillingPortalPage() {
   const router = useRouter();
   const { user, activeWorkspace, workspaces, isLoading: authLoading } = useAuth();
+
+  const isPlatformAdmin = useMemo(() => {
+    return user?.platformRole === 'SUPER_ADMIN' || user?.platformRole === 'PLATFORM_OPERATOR';
+  }, [user]);
 
   const schoolId =
     activeWorkspace?.schoolId ||
@@ -42,30 +54,27 @@ export default function PlatformBillingAllocationsPage() {
     (workspaces?.[0] as any)?.schoolId ||
     '';
 
-  const isPlatformAdmin = useMemo(() => {
-    return user?.platformRole === 'SUPER_ADMIN' || user?.platformRole === 'PLATFORM_OPERATOR';
-  }, [user]);
-
-  const isAuthorized = useMemo(() => {
-    if (!user) return false;
-    if (isPlatformAdmin) return true;
-    const roles = (user.roles || []).map((r: any) => (typeof r === 'string' ? r : r.code));
-    return (
-      roles.includes('TENANT_ADMIN') ||
-      roles.includes('SCHOOL_ADMIN') ||
-      roles.includes('BURSAR') ||
-      roles.includes('ACCOUNTANT')
-    );
-  }, [user, isPlatformAdmin]);
-
   const [activeTab, setActiveTab] = useState<
-    'subledger' | 'assessments' | 'fallback' | 'suspense' | 'disputes' | 'remittance' | 'sweeper'
-  >('subledger');
+    'overview' | 'schools' | 'subledger' | 'suspense' | 'disputes' | 'remittance' | 'sweeper'
+  >('overview');
 
   const [loading, setLoading] = useState(true);
-  const [liabilityData, setLiabilityData] = useState<any>(null);
+  const [platformOverview, setPlatformOverview] = useState<any>(null);
+  const [schoolsDirectory, setSchoolsDirectory] = useState<any[]>([]);
+  const [schoolsTotal, setSchoolsTotal] = useState(0);
+  const [schoolsSearch, setSchoolsSearch] = useState('');
+  const [schoolsStatusFilter, setSchoolsStatusFilter] = useState('ALL');
+
+  // Selected school inspection modal
+  const [inspectedSchool, setInspectedSchool] = useState<any | null>(null);
+  const [schoolLiability, setSchoolLiability] = useState<any | null>(null);
+  const [inspectModalOpen, setInspectModalOpen] = useState(false);
+
+  // Allocations & recoveries
   const [allocationsData, setAllocationsData] = useState<any[]>([]);
-  const [fallbackEligibility, setFallbackEligibility] = useState<any>(null);
+  const [selectedChannelFilter, setSelectedChannelFilter] = useState('ALL');
+
+  // Suspense, disputes, remittances, exceptions
   const [suspenseData, setSuspenseData] = useState<any[]>([]);
   const [suspenseSummary, setSuspenseSummary] = useState<any>(null);
   const [disputesData, setDisputesData] = useState<any[]>([]);
@@ -73,746 +82,822 @@ export default function PlatformBillingAllocationsPage() {
   const [exceptionsData, setExceptionsData] = useState<any[]>([]);
   const [reconciliationSummary, setReconciliationSummary] = useState<any>(null);
 
-  const [selectedAssessment, setSelectedAssessment] = useState<any | null>(null);
-  const [assessmentAllocations, setAssessmentAllocations] = useState<any[]>([]);
-  const [assessmentModalOpen, setAssessmentModalOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedChannelFilter, setSelectedChannelFilter] = useState('ALL');
+  // Modals & Action States
   const [actionMessage, setActionMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
-  const [simulating, setSimulating] = useState(false);
   const [runningSweeper, setRunningSweeper] = useState(false);
 
-  // New Remittance Claim Form Modal State
-  const [remitModalOpen, setRemitModalOpen] = useState(false);
-  const [remitForm, setRemitForm] = useState({
-    claimedAmount: '',
-    depositorName: '',
-    bankName: '',
-    tellerOrTransactionRef: '',
-    paymentDate: new Date().toISOString().split('T')[0],
-    notes: '',
-  });
+  // Suspense Resolution Modal
+  const [selectedSuspense, setSelectedSuspense] = useState<any | null>(null);
+  const [suspenseResolutionModalOpen, setSuspenseResolutionModalOpen] = useState(false);
+  const [suspenseActionType, setSuspenseActionType] = useState<'refund' | 'reallocate' | 'credit'>('refund');
+  const [suspenseNotes, setSuspenseNotes] = useState('');
+  const [suspensePayerRef, setSuspensePayerRef] = useState('');
+  const [suspenseTargetAssessmentId, setSuspenseTargetAssessmentId] = useState('');
 
-  const fetchData = useCallback(() => {
-    if (!schoolId) return;
+  // Dispute Resolution Modal
+  const [selectedDispute, setSelectedDispute] = useState<any | null>(null);
+  const [disputeModalOpen, setDisputeModalOpen] = useState(false);
+  const [disputeDecision, setDisputeDecision] = useState<'ACCEPT_LIABILITY_RESTORED' | 'REJECT_MAINTAIN_RECOVERY'>('ACCEPT_LIABILITY_RESTORED');
+  const [disputeNotes, setDisputeNotes] = useState('');
+
+  // Remittance Verification Modal
+  const [selectedRemittance, setSelectedRemittance] = useState<any | null>(null);
+  const [remittanceVerifyModalOpen, setRemittanceVerifyModalOpen] = useState(false);
+  const [bankStatementCreditRef, setBankStatementCreditRef] = useState('');
+  const [remittanceTargetAssessmentId, setRemittanceTargetAssessmentId] = useState('');
+  const [remitRejectReason, setRemitRejectReason] = useState('');
+
+  const fetchPlatformData = useCallback(() => {
+    if (!isPlatformAdmin) return;
     setLoading(true);
 
     Promise.all([
-      apiFetch<any>(`/api/v1/finance/platform-billing/liability?schoolId=${schoolId}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/allocations?schoolId=${schoolId}&limit=100`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/fallback/eligibility?schoolId=${schoolId}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/suspense?schoolId=${schoolId}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/suspense/summary?schoolId=${schoolId}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/disputes?schoolId=${schoolId}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/manual-remittance?schoolId=${schoolId}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/reconciliation/summary?schoolId=${schoolId}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/reconciliation/exceptions?schoolId=${schoolId}`),
+      apiFetch<any>('/api/v1/finance/platform-billing/platform/overview'),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/schools?searchQuery=${schoolsSearch}&status=${schoolsStatusFilter}&limit=100`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/allocations?limit=100${schoolId ? `&schoolId=${schoolId}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/suspense${schoolId ? `?schoolId=${schoolId}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/suspense/summary${schoolId ? `?schoolId=${schoolId}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/disputes${schoolId ? `?schoolId=${schoolId}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/manual-remittance${schoolId ? `?schoolId=${schoolId}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/reconciliation/exceptions${schoolId ? `?schoolId=${schoolId}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/reconciliation/summary${schoolId ? `?schoolId=${schoolId}` : ''}`),
     ])
       .then(
         ([
-          liability,
+          overview,
+          schools,
           allocations,
-          eligibility,
           suspense,
           suspSummary,
           disputes,
           remittances,
-          reconSummary,
           exceptions,
+          reconSummary,
         ]) => {
-          setLiabilityData(liability?.data || liability);
+          setPlatformOverview(overview?.data || overview);
+          setSchoolsDirectory(schools?.data?.items || (schools as any)?.items || []);
+          setSchoolsTotal(schools?.data?.total || (schools as any)?.total || 0);
           setAllocationsData(allocations?.data?.items || (allocations as any)?.items || []);
-          setFallbackEligibility(eligibility?.data || eligibility);
           setSuspenseData(suspense?.data?.entries || (suspense as any)?.entries || []);
           setSuspenseSummary(suspSummary?.data || suspSummary);
           setDisputesData(disputes?.data?.disputes || (disputes as any)?.disputes || []);
           setRemittanceClaims(remittances?.data?.claims || (remittances as any)?.claims || []);
-          setReconciliationSummary(reconSummary?.data || reconSummary);
           setExceptionsData(exceptions?.data?.exceptions || (exceptions as any)?.exceptions || []);
+          setReconciliationSummary(reconSummary?.data || reconSummary);
         }
       )
       .catch((err) => {
-        console.error('Failed to load platform billing data:', err);
+        console.error('Failed to load platform owner data:', err);
       })
       .finally(() => {
         setLoading(false);
       });
-  }, [schoolId]);
+  }, [isPlatformAdmin, schoolId, schoolsSearch, schoolsStatusFilter]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    fetchPlatformData();
+  }, [fetchPlatformData]);
 
-  const handleOpenAssessmentModal = async (assessment: any) => {
-    setSelectedAssessment(assessment);
-    setAssessmentModalOpen(true);
+  const handleInspectSchool = async (school: any) => {
+    setInspectedSchool(school);
+    setInspectModalOpen(true);
     try {
-      const res = await apiFetch<any>(
-        `/api/v1/finance/platform-billing/assessments/${assessment.id}/allocations?schoolId=${schoolId}`
-      );
-      setAssessmentAllocations(res?.data || res || []);
+      const res = await apiFetch<any>(`/api/v1/finance/platform-billing/liability?schoolId=${school.schoolId}`);
+      setSchoolLiability(res?.data || res);
     } catch (err) {
-      console.error('Failed to load assessment allocations:', err);
-    }
-  };
-
-  const handleSimulateFallbackAttempt = async () => {
-    if (!fallbackEligibility?.isEligible) return;
-    setSimulating(true);
-    try {
-      const res = await apiFetch<any>(`/api/v1/finance/platform-billing/fallback/prepare-attempt`, {
-        method: 'POST',
-        body: JSON.stringify({
-          schoolId,
-          strategy: 'HYBRID_ITEMIZED',
-          notes: 'Simulated fallback orchestration prepared from admin console',
-        }),
-      });
-      const attempt = res?.data || res;
-      setActionMessage({
-        text: `Fallback attempt prepared successfully (${attempt.attemptReference}) for ₦${Number(
-          attempt.eligibleAmount
-        ).toLocaleString()}. Live debit execution strictly disabled.`,
-        type: 'success',
-      });
-      fetchData();
-    } catch (err: any) {
-      setActionMessage({ text: err.message || 'Failed to prepare fallback attempt', type: 'error' });
-    } finally {
-      setSimulating(false);
+      console.error('Failed to inspect school liability:', err);
     }
   };
 
   const handleRunSweeper = async () => {
     setRunningSweeper(true);
+    setActionMessage(null);
     try {
-      const res = await apiFetch<any>(`/api/v1/finance/platform-billing/sweeper/run`, {
+      const res = await apiFetch<any>('/api/v1/finance/platform-billing/sweeper/run', {
         method: 'POST',
-        body: JSON.stringify({ schoolId }),
+        body: JSON.stringify({ lookbackHours: 48 }),
       });
-      const result = res?.data || res;
+      const data = res?.data || res;
       setActionMessage({
-        text: `Sweeper execution completed successfully. Scanned: ${
-          result.scannedAllocations + result.scannedAttempts
-        } records. Detected exceptions: ${result.detectedExceptionsCount}.`,
+        text: `Sweeper executed successfully! Inspected ${data.inspectedAllocations || 0} allocations, flagged ${data.staleTransactionsFlagged || 0} stale, ${data.unresolvedAttemptsFlagged || 0} unresolved attempts. (Execution is strictly on demand; zero production cron active).`,
         type: 'success',
       });
-      fetchData();
+      fetchPlatformData();
     } catch (err: any) {
-      setActionMessage({ text: err.message || 'Failed to execute sweeper', type: 'error' });
+      setActionMessage({ text: err.message || 'Sweeper execution failed', type: 'error' });
     } finally {
       setRunningSweeper(false);
     }
   };
 
-  const handleSubmitRemittance = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleResolveSuspense = async () => {
+    if (!selectedSuspense) return;
     try {
-      await apiFetch<any>(`/api/v1/finance/platform-billing/manual-remittance/submit?schoolId=${schoolId}`, {
+      const endpoint =
+        suspenseActionType === 'refund'
+          ? `/api/v1/finance/platform-billing/suspense/${selectedSuspense.id}/refund`
+          : suspenseActionType === 'reallocate'
+          ? `/api/v1/finance/platform-billing/suspense/${selectedSuspense.id}/reallocate`
+          : `/api/v1/finance/platform-billing/suspense/${selectedSuspense.id}/credit`;
+
+      const body: any = { notes: suspenseNotes };
+      if (suspenseActionType === 'refund') body.payerRefundReference = suspensePayerRef;
+      if (suspenseActionType === 'reallocate') body.targetAssessmentId = suspenseTargetAssessmentId;
+
+      await apiFetch<any>(endpoint, {
         method: 'POST',
-        body: JSON.stringify({
-          ...remitForm,
-          claimedAmount: parseFloat(remitForm.claimedAmount),
-        }),
+        body: JSON.stringify(body),
       });
+
       setActionMessage({
-        text: 'Manual remittance claim submitted successfully in PENDING_VERIFICATION status. School liability remains unchanged until verified by Platform Operator.',
+        text: `Suspense entry ${selectedSuspense.suspenseReference} resolved via ${suspenseActionType.toUpperCase()}!`,
         type: 'success',
       });
-      setRemitModalOpen(false);
-      setRemitForm({
-        claimedAmount: '',
-        depositorName: '',
-        bankName: '',
-        tellerOrTransactionRef: '',
-        paymentDate: new Date().toISOString().split('T')[0],
-        notes: '',
-      });
-      fetchData();
+      setSuspenseResolutionModalOpen(false);
+      setSelectedSuspense(null);
+      fetchPlatformData();
     } catch (err: any) {
-      setActionMessage({ text: err.message || 'Failed to submit remittance claim', type: 'error' });
+      setActionMessage({ text: err.message || 'Failed to resolve suspense entry', type: 'error' });
     }
   };
 
-  const filteredAllocations = useMemo(() => {
-    return allocationsData.filter((a) => {
-      const matchesChannel = selectedChannelFilter === 'ALL' || a.channel === selectedChannelFilter;
-      const matchesSearch =
-        searchQuery === '' ||
-        a.clientReference?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        a.providerReference?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        a.student?.firstName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        a.student?.lastName?.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesChannel && matchesSearch;
-    });
-  }, [allocationsData, selectedChannelFilter, searchQuery]);
+  const handleResolveDispute = async () => {
+    if (!selectedDispute) return;
+    try {
+      await apiFetch<any>(`/api/v1/finance/platform-billing/disputes/${selectedDispute.id}/resolve`, {
+        method: 'POST',
+        body: JSON.stringify({
+          decision: disputeDecision,
+          resolutionNotes: disputeNotes,
+        }),
+      });
+
+      setActionMessage({
+        text: `Dispute ${selectedDispute.disputeReference} adjudicated as ${disputeDecision}!`,
+        type: 'success',
+      });
+      setDisputeModalOpen(false);
+      setSelectedDispute(null);
+      fetchPlatformData();
+    } catch (err: any) {
+      setActionMessage({ text: err.message || 'Failed to adjudicate dispute', type: 'error' });
+    }
+  };
+
+  const handleVerifyRemittance = async (isReject: boolean = false) => {
+    if (!selectedRemittance) return;
+    try {
+      if (isReject) {
+        await apiFetch<any>(`/api/v1/finance/platform-billing/manual-remittance/${selectedRemittance.id}/reject`, {
+          method: 'POST',
+          body: JSON.stringify({ rejectionReason: remitRejectReason }),
+        });
+        setActionMessage({ text: `Remittance claim ${selectedRemittance.claimReference} rejected.`, type: 'success' });
+      } else {
+        await apiFetch<any>(`/api/v1/finance/platform-billing/manual-remittance/${selectedRemittance.id}/verify`, {
+          method: 'POST',
+          body: JSON.stringify({
+            bankStatementCreditReference: bankStatementCreditRef,
+            targetAssessmentId: remittanceTargetAssessmentId || undefined,
+          }),
+        });
+        setActionMessage({ text: `Remittance claim ${selectedRemittance.claimReference} verified & allocated!`, type: 'success' });
+      }
+      setRemittanceVerifyModalOpen(false);
+      setSelectedRemittance(null);
+      fetchPlatformData();
+    } catch (err: any) {
+      setActionMessage({ text: err.message || 'Failed to process remittance action', type: 'error' });
+    }
+  };
 
   if (authLoading) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <RefreshCw className="w-8 h-8 animate-spin text-indigo-600" />
+      <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+        <RefreshCw className="animate-spin" size={24} style={{ margin: '0 auto 1rem' }} />
+        <p>Loading Platform Owner financial console...</p>
       </div>
     );
   }
 
-  if (!isAuthorized) {
+  // School user non-platform redirection guard
+  if (!isPlatformAdmin) {
     return (
-      <div className="p-8 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
-        <AlertCircle className="w-12 h-12 text-rose-500 mx-auto mb-4" />
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Access Restricted</h2>
-        <p className="text-sm text-slate-500 max-w-md mx-auto">
-          Financial platform-billing subledger inspection requires Bursar, School Admin, or Platform Officer privileges.
+      <div className="glass-panel" style={{ padding: '2.5rem', textAlign: 'center', maxWidth: '650px', margin: '3rem auto' }}>
+        <Shield size={48} color="#D2AD36" style={{ margin: '0 auto 1rem' }} />
+        <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#F8FAFC' }}>
+          Platform Owner Console
+        </h2>
+        <p style={{ color: 'var(--text-secondary)', marginTop: '0.75rem', fontSize: '0.9rem', lineHeight: '1.5' }}>
+          This interface is reserved for SchoolOS Platform Operators and Super Administrators managing platform-wide revenue assessments, cross-school subledgers, disputes, and operational reconciliations.
         </p>
+        <p style={{ color: '#93C5FD', marginTop: '0.5rem', fontSize: '0.85rem' }}>
+          To view and manage your individual school's billing, collections, assessments, and financial statements, please access the School Owner Financial Portal.
+        </p>
+        <button
+          onClick={() => router.push('/dashboard/finance/school-billing')}
+          className="btn-primary"
+          style={{
+            marginTop: '1.5rem',
+            padding: '0.75rem 1.75rem',
+            background: 'linear-gradient(135deg, #039771 0%, #02674e 100%)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            fontWeight: 700,
+          }}
+        >
+          <Building2 size={16} />
+          <span>Open School Billing Portal</span>
+          <ChevronRight size={16} />
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 animate-fade-in p-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-              Platform Billing & Reconciliation Engine
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800">
-              Phase 2E.8: Suspense, Disputes & Sweeper
-            </span>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', paddingBottom: '3rem' }}>
+      {/* Top Banner & Header */}
+      <div
+        className="glass-panel"
+        style={{
+          padding: '1.75rem 2rem',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1.25rem',
+          background: 'linear-gradient(135deg, rgba(10, 25, 46, 0.98) 0%, rgba(15, 23, 42, 0.98) 100%)',
+          border: '1px solid rgba(210, 173, 54, 0.4)',
+          boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.45)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+          <div
+            style={{
+              width: '52px',
+              height: '52px',
+              borderRadius: '12px',
+              background: 'linear-gradient(135deg, rgba(210, 173, 54, 0.3) 0%, rgba(3, 151, 113, 0.3) 100%)',
+              border: '1px solid #D2AD36',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#FDE68A',
+            }}
+          >
+            <Globe size={28} />
           </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Authoritative accounting subledger, over-recovery suspense, dispute reconciliation, manual remittance governance, and automated sweeper queue.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {isPlatformAdmin && (
-            <button
-              id="btn-run-sweeper"
-              onClick={handleRunSweeper}
-              disabled={runningSweeper}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-2 shadow-sm transition-all"
-            >
-              <Play className={`w-3.5 h-3.5 ${runningSweeper ? 'animate-spin' : ''}`} />
-              {runningSweeper ? 'Sweeping Records...' : 'Run Reconciliation Sweeper'}
-            </button>
-          )}
-
-          <button
-            onClick={() => setRemitModalOpen(true)}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-indigo-200 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 flex items-center gap-2 transition-colors"
-          >
-            <PlusCircle className="w-3.5 h-3.5" />
-            Submit Manual Remittance
-          </button>
-
-          <button
-            onClick={fetchData}
-            disabled={loading}
-            className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-            title="Refresh Ledger"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
-          </button>
-        </div>
-      </div>
-
-      {/* Operational Invariant Banner */}
-      <div className="p-4 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 border border-blue-200/80 dark:border-blue-900/60 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs text-blue-900 dark:text-blue-300">
-        <div className="flex items-center gap-2.5">
-          <ShieldCheck className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
           <div>
-            <span className="font-bold">Phase 2E.8 Accounting & Safety Invariant:</span> Excess collections route to auditable suspense (never platform revenue). Disputed funds are distinguished from freely settled money. Manual remittances require independent bank verification. Zero live card debits or charges executed.
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#F8FAFC' }}>
+                SchoolOS Platform Financial Portal
+              </h1>
+              <span
+                style={{
+                  fontSize: '0.75rem',
+                  padding: '3px 10px',
+                  borderRadius: '20px',
+                  background: 'rgba(210, 173, 54, 0.2)',
+                  color: '#FDE68A',
+                  border: '1px solid rgba(210, 173, 54, 0.4)',
+                  fontWeight: 700,
+                }}
+              >
+                Platform Operator Console
+              </span>
+              <button
+                onClick={() => router.push('/dashboard/finance/school-billing')}
+                style={{
+                  fontSize: '0.75rem',
+                  padding: '3px 10px',
+                  borderRadius: '20px',
+                  background: 'rgba(3, 151, 113, 0.2)',
+                  color: '#34D399',
+                  border: '1px solid rgba(3, 151, 113, 0.4)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                <span>View School Owner Portal</span>
+                <ExternalLink size={12} />
+              </button>
+            </div>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.25rem' }}>
+              Global platform fee oversight, multi-school subledger directory, suspense & dispute administration, manual remittance clearing, and operational reconciliation.
+            </p>
           </div>
         </div>
-        <div className="shrink-0 font-mono text-[11px] bg-white/80 dark:bg-slate-900/80 px-2.5 py-1 rounded-lg border border-blue-200 dark:border-blue-800">
-          Suspense Fidelity: 0% Leakage
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <button
+            onClick={handleRunSweeper}
+            disabled={runningSweeper}
+            className="btn-primary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.6rem 1.25rem',
+              background: 'linear-gradient(135deg, #4F46E5 0%, #3730A3 100%)',
+            }}
+          >
+            <Play size={14} className={runningSweeper ? 'animate-spin' : ''} />
+            <span>{runningSweeper ? 'Running Sweeper...' : 'Run Sweeper'}</span>
+          </button>
+          <button
+            onClick={fetchPlatformData}
+            className="btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1rem' }}
+          >
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+            <span>Refresh</span>
+          </button>
         </div>
       </div>
 
-      {/* Action Notification */}
+      {/* Action Notification Alert */}
       {actionMessage && (
         <div
-          className={`p-4 rounded-xl text-sm flex items-center justify-between ${
-            actionMessage.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
-              : 'bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
-          }`}
+          style={{
+            padding: '1rem 1.25rem',
+            borderRadius: '8px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            background:
+              actionMessage.type === 'success'
+                ? 'rgba(3, 151, 113, 0.15)'
+                : 'rgba(239, 68, 68, 0.15)',
+            border: `1px solid ${actionMessage.type === 'success' ? '#039771' : '#EF4444'}`,
+            color: actionMessage.type === 'success' ? '#34D399' : '#F87171',
+          }}
         >
-          <div className="flex items-center gap-2">
-            {actionMessage.type === 'success' ? <Check className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-            <span>{actionMessage.text}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            {actionMessage.type === 'success' ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+            <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{actionMessage.text}</span>
           </div>
-          <button onClick={() => setActionMessage(null)} className="p-1 hover:opacity-75">
-            <X className="w-4 h-4" />
+          <button
+            onClick={() => setActionMessage(null)}
+            style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer' }}
+          >
+            <X size={16} />
           </button>
         </div>
       )}
 
-      {/* Primary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Assessed</span>
-            <Layers className="w-4 h-4 text-indigo-600" />
-          </div>
-          <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2">
-            ₦{(liabilityData?.totalAssessed || 0).toLocaleString()}
-          </p>
-          <p className="text-xs text-slate-400 mt-1">
-            {liabilityData?.assessmentsCount || 0} student assessments
-          </p>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Confirmed Recovered</span>
-            <ArrowDownLeft className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-2">
-            ₦{(liabilityData?.totalRecovered || 0).toLocaleString()}
-          </p>
-          <p className="text-xs text-slate-400 mt-1">
-            Freely Settled: ₦{(liabilityData?.ledgerBreakdown?.freelySettledRecoveries || liabilityData?.totalRecovered || 0).toLocaleString()}
-          </p>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Outstanding Liability</span>
-            <ArrowUpRight className="w-4 h-4 text-amber-600" />
-          </div>
-          <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-2">
-            ₦{(liabilityData?.authoritativeOutstanding || 0).toLocaleString()}
-          </p>
-          <p className="text-xs text-slate-400 mt-1">
-            Reconciled Balance (0.00 Drift)
-          </p>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Open Suspense</span>
-            <AlertTriangle className="w-4 h-4 text-purple-600" />
-          </div>
-          <p className="text-2xl font-bold text-purple-600 dark:text-purple-400 mt-2">
-            ₦{(suspenseSummary?.totalOpenSuspense || 0).toLocaleString()}
-          </p>
-          <p className="text-xs text-slate-400 mt-1">
-            {suspenseSummary?.openCount || 0} excess collections awaiting review
-          </p>
-        </div>
-      </div>
-
-      {/* Secondary Operational Metrics Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 text-xs">
-        <div>
-          <span className="text-slate-400 uppercase text-[10px] block">Active Disputes</span>
-          <span className="font-bold text-rose-600">
-            {reconciliationSummary?.openDisputesCount || 0} disputes (₦{(reconciliationSummary?.totalDisputedAmount || 0).toLocaleString()})
-          </span>
-        </div>
-        <div>
-          <span className="text-slate-400 uppercase text-[10px] block">Pending Remittances</span>
-          <span className="font-bold text-amber-600">
-            {reconciliationSummary?.pendingRemittancesCount || 0} claims (₦{(reconciliationSummary?.totalPendingRemittanceAmount || 0).toLocaleString()})
-          </span>
-        </div>
-        <div>
-          <span className="text-slate-400 uppercase text-[10px] block">Sweeper Exceptions</span>
-          <span className="font-bold text-indigo-600">
-            {reconciliationSummary?.unresolvedExceptionsCount || 0} open ({reconciliationSummary?.criticalExceptionsCount || 0} critical)
-          </span>
-        </div>
-        <div>
-          <span className="text-slate-400 uppercase text-[10px] block">Fallback Eligibility</span>
-          <span className={`font-bold ${fallbackEligibility?.isEligible ? 'text-emerald-600' : 'text-slate-500'}`}>
-            {fallbackEligibility?.status || 'EVALUATING'} (₦{(fallbackEligibility?.eligibleAmount || 0).toLocaleString()})
-          </span>
-        </div>
-      </div>
-
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
-        <button
-          onClick={() => setActiveTab('subledger')}
-          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'subledger'
-              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
-              : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
-          }`}
-        >
-          <History className="w-3.5 h-3.5" />
-          Multi-Allocation Subledger ({allocationsData.length})
-        </button>
-
-        <button
-          onClick={() => setActiveTab('assessments')}
-          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'assessments'
-              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
-              : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          Student Assessments ({liabilityData?.assessmentsCount || 0})
-        </button>
-
-        <button
-          onClick={() => setActiveTab('fallback')}
-          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'fallback'
-              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
-              : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
-          }`}
-        >
-          <CreditCard className="w-3.5 h-3.5" />
-          Fallback Decision Engine
-        </button>
-
-        <button
-          onClick={() => setActiveTab('suspense')}
-          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'suspense'
-              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
-              : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
-          }`}
-        >
-          <AlertTriangle className="w-3.5 h-3.5" />
-          Suspense Ledger ({suspenseData.length})
-        </button>
-
-        <button
-          onClick={() => setActiveTab('disputes')}
-          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'disputes'
-              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
-              : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
-          }`}
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Disputes & Chargebacks ({disputesData.length})
-        </button>
-
-        <button
-          onClick={() => setActiveTab('remittance')}
-          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'remittance'
-              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
-              : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
-          }`}
-        >
-          <FileCheck className="w-3.5 h-3.5" />
-          Manual Remittances ({remittanceClaims.length})
-        </button>
-
-        <button
-          onClick={() => setActiveTab('sweeper')}
-          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'sweeper'
-              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
-              : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
-          }`}
-        >
-          <Play className="w-3.5 h-3.5" />
-          Sweeper & Reconciliation Queue ({exceptionsData.length})
-        </button>
+      <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid rgba(255, 255, 255, 0.1)', paddingBottom: '0.5rem', overflowX: 'auto' }}>
+        {[
+          { key: 'overview', label: 'Platform-Wide Overview', icon: Globe },
+          { key: 'schools', label: `Schools Directory (${schoolsTotal})`, icon: Building2 },
+          { key: 'subledger', label: `Recovery Monitor (${allocationsData.length})`, icon: Layers },
+          { key: 'suspense', label: `Suspense & Disputes (${suspenseData.length + disputesData.length})`, icon: History },
+          { key: 'remittance', label: `Manual Remittance Queue (${remittanceClaims.length})`, icon: FileCheck },
+          { key: 'sweeper', label: `Sweeper & Exceptions (${exceptionsData.length})`, icon: Activity },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key as any)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.65rem 1.15rem',
+                borderRadius: '8px',
+                border: 'none',
+                background: isActive ? 'rgba(210, 173, 54, 0.15)' : 'transparent',
+                color: isActive ? '#D2AD36' : 'var(--text-secondary)',
+                fontWeight: isActive ? 700 : 500,
+                fontSize: '0.9rem',
+                cursor: 'pointer',
+                borderBottom: isActive ? '2px solid #D2AD36' : '2px solid transparent',
+                transition: 'all 0.2s ease',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <Icon size={16} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* TAB 1: SUBLEDGER */}
-      {activeTab === 'subledger' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="relative w-full sm:w-80">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search reference, student, or provider ref..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-              />
+      {/* TAB 1: PLATFORM OVERVIEW */}
+      {activeTab === 'overview' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          {/* Global Primary Metrics */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+            <div className="glass-panel" style={{ padding: '1.25rem', borderLeft: '4px solid #3B82F6' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Assessed Institutions</span>
+              <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem', color: '#F8FAFC' }}>
+                {platformOverview?.totalSchoolsAssessed || 0} Schools
+              </h3>
+              <p style={{ fontSize: '0.75rem', color: '#93C5FD', marginTop: '0.25rem' }}>
+                {platformOverview?.totalBillableEnrolledChildren || 0} Billable Children
+              </p>
             </div>
-            <div className="flex items-center gap-2 self-end sm:self-auto">
-              <Filter className="w-3.5 h-3.5 text-slate-400" />
-              <select
-                value={selectedChannelFilter}
-                onChange={(e) => setSelectedChannelFilter(e.target.value)}
-                className="text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-700 dark:text-slate-300"
-              >
-                <option value="ALL">All Channels</option>
-                <option value="GATEWAY_SPLIT">Gateway Split</option>
-                <option value="SAVED_CARD_FALLBACK">Saved-Card Fallback</option>
-                <option value="DIRECT_CHECKOUT_DVA">Direct Checkout DVA</option>
-                <option value="MANUAL_REMITTANCE">Manual Remittance</option>
-                <option value="ADJUSTMENT_CREDIT">Adjustment Credit</option>
-              </select>
+
+            <div className="glass-panel" style={{ padding: '1.25rem', borderLeft: '4px solid #F59E0B' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Platform Assessed Liability</span>
+              <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem', color: '#FBBF24' }}>
+                ₦{(platformOverview?.totalAssessedLiability || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+              </h3>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>Rate: ₦1,000 / child / term</p>
+            </div>
+
+            <div className="glass-panel" style={{ padding: '1.25rem', borderLeft: '4px solid #10B981' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Confirmed Collections</span>
+              <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem', color: '#34D399' }}>
+                ₦{(platformOverview?.totalConfirmedCollections || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+              </h3>
+              <p style={{ fontSize: '0.75rem', color: '#A7F3D0', marginTop: '0.25rem' }}>
+                Actual Settled: ₦{(platformOverview?.totalActualSettledRecoveries || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+              </p>
+            </div>
+
+            <div className="glass-panel" style={{ padding: '1.25rem', borderLeft: '4px solid #EF4444' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Platform Outstanding Debt</span>
+              <h3 style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem', color: '#F87171' }}>
+                ₦{(platformOverview?.totalOutstandingLiabilities || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+              </h3>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>Active 14-day institutional grace</p>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400">
-                    <th className="py-3 px-4 font-semibold">Client Reference</th>
-                    <th className="py-3 px-4 font-semibold">Channel</th>
-                    <th className="py-3 px-4 font-semibold">Student / Assessment</th>
-                    <th className="py-3 px-4 font-semibold text-right">Allocated Amount</th>
-                    <th className="py-3 px-4 font-semibold text-right">Balance Impact</th>
-                    <th className="py-3 px-4 font-semibold">Status</th>
-                    <th className="py-3 px-4 font-semibold">Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredAllocations.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
-                        No subledger allocation records found matching filter.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredAllocations.map((a: any) => (
-                      <tr key={a.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                        <td className="py-3 px-4">
-                          <span className="font-mono font-bold text-slate-900 dark:text-white block">
-                            {a.clientReference}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono block">
-                            Pst: {a.providerReference || 'N/A'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                            {a.channel}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="font-semibold text-slate-800 dark:text-slate-200 block">
-                            {a.student?.firstName} {a.student?.lastName}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            {a.student?.studentNumber || a.assessmentId?.slice(0, 8)}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right font-bold text-emerald-600 dark:text-emerald-400">
-                          ₦{Number(a.allocatedAmount).toLocaleString()}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono text-[11px] text-slate-500">
-                          ₦{Number(a.assessmentBalanceBefore).toLocaleString()} → ₦{Number(a.assessmentBalanceAfter).toLocaleString()}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              a.status === 'SETTLEMENT_CONFIRMED' || a.status === 'TRANSACTION_SUCCEEDED'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : a.status === 'DISPUTED'
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : a.status === 'REVERSED' || a.status === 'REFUNDED'
-                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                : 'bg-slate-100 text-slate-700 border border-slate-200'
-                            }`}
-                          >
-                            {a.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-slate-400 text-[11px]">
-                          {new Date(a.createdAt).toLocaleDateString()} {new Date(a.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+          {/* Operational Risk & Position Metrics */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+            <div className="glass-panel" style={{ padding: '1.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Suspense Balance</span>
+                <History size={18} color="#8B5CF6" />
+              </div>
+              <h4 style={{ fontSize: '1.4rem', fontWeight: 700, marginTop: '0.5rem', color: '#DDD6FE' }}>
+                ₦{(platformOverview?.totalOverRecoveriesAndSuspense || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+              </h4>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>Over-recovery excess requiring operator review</p>
+            </div>
+
+            <div className="glass-panel" style={{ padding: '1.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Disputed Funds</span>
+                <AlertCircle size={18} color="#EF4444" />
+              </div>
+              <h4 style={{ fontSize: '1.4rem', fontWeight: 700, marginTop: '0.5rem', color: '#FCA5A5' }}>
+                ₦{(platformOverview?.totalDisputedAmount || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+              </h4>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>Quarantined from freely settled revenue</p>
+            </div>
+
+            <div className="glass-panel" style={{ padding: '1.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Pending Remittances</span>
+                <Clock size={18} color="#F59E0B" />
+              </div>
+              <h4 style={{ fontSize: '1.4rem', fontWeight: 700, marginTop: '0.5rem', color: '#FDE68A' }}>
+                ₦{(platformOverview?.totalPendingRemittancesAmount || 0).toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+              </h4>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                {platformOverview?.totalPendingRemittancesCount || 0} claims awaiting bank credit verification
+              </p>
+            </div>
+
+            <div className="glass-panel" style={{ padding: '1.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Reconciliation Exceptions</span>
+                <Activity size={18} color="#EC4899" />
+              </div>
+              <h4 style={{ fontSize: '1.4rem', fontWeight: 700, marginTop: '0.5rem', color: '#FBCFE8' }}>
+                {platformOverview?.totalReconciliationExceptions || 0}
+              </h4>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                Critical: <strong>{platformOverview?.criticalExceptionsCount || 0}</strong> &bull; High: <strong>{platformOverview?.highExceptionsCount || 0}</strong>
+              </p>
+            </div>
+          </div>
+
+          {/* Channel Distribution Breakdown */}
+          <div className="glass-panel" style={{ padding: '1.5rem' }}>
+            <h4 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '1rem', color: '#F8FAFC' }}>
+              Platform Collection Channels Distribution
+            </h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+              {(platformOverview?.channelBreakdown || []).map((ch: any) => (
+                <div key={ch.channel} style={{ padding: '1rem', borderRadius: '8px', background: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                    {ch.channel}
+                  </span>
+                  <h5 style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '0.25rem', color: '#34D399' }}>
+                    ₦{ch.totalAmount.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+                  </h5>
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>{ch.count} transactions</p>
+                </div>
+              ))}
             </div>
           </div>
         </div>
       )}
 
-      {/* TAB 2: ASSESSMENTS */}
-      {activeTab === 'assessments' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 text-slate-500">
-                    <th className="py-3 px-4 font-semibold">Student Name & Number</th>
-                    <th className="py-3 px-4 font-semibold text-right">Assessed</th>
-                    <th className="py-3 px-4 font-semibold text-right">Recovered</th>
-                    <th className="py-3 px-4 font-semibold text-right">Outstanding</th>
-                    <th className="py-3 px-4 font-semibold">Status</th>
-                    <th className="py-3 px-4 font-semibold text-right">Actions</th>
+      {/* TAB 2: SCHOOLS DIRECTORY */}
+      {activeTab === 'schools' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          {/* Search & Filter Bar */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, minWidth: '300px' }}>
+              <div style={{ position: 'relative', width: '100%', maxWidth: '380px' }}>
+                <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                <input
+                  type="text"
+                  placeholder="Search school name or code..."
+                  value={schoolsSearch}
+                  onChange={(e) => setSchoolsSearch(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.55rem 0.75rem 0.55rem 2.25rem',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255, 255, 255, 0.15)',
+                    background: 'rgba(15, 23, 42, 0.6)',
+                    color: '#F8FAFC',
+                    fontSize: '0.85rem',
+                  }}
+                />
+              </div>
+
+              <select
+                value={schoolsStatusFilter}
+                onChange={(e) => setSchoolsStatusFilter(e.target.value)}
+                style={{
+                  padding: '0.55rem 0.75rem',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255, 255, 255, 0.15)',
+                  background: 'rgba(15, 23, 42, 0.8)',
+                  color: '#F8FAFC',
+                  fontSize: '0.85rem',
+                }}
+              >
+                <option value="ALL">All Financial Standings</option>
+                <option value="HAS_OUTSTANDING">Has Outstanding Debt</option>
+                <option value="ZERO_BALANCE">Fully Settled (Zero Balance)</option>
+                <option value="MISSING_PAYMENT_METHOD">Missing Authorized Card</option>
+                <option value="HAS_DISPUTES">Has Active Disputes</option>
+              </select>
+            </div>
+
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              Showing {schoolsDirectory.length} of {schoolsTotal} schools
+            </span>
+          </div>
+
+          {/* Schools Table */}
+          <div className="glass-panel" style={{ overflowX: 'auto', padding: 0 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', background: 'rgba(15, 23, 42, 0.7)' }}>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>School Name & Code</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Enrolled</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Assessed (₦)</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Recovered (₦)</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Outstanding (₦)</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Payment Method</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Standing</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {schoolsDirectory.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      No schools matching current filter criteria.
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {(liabilityData?.assessments || []).map((ass: any) => (
-                    <tr key={ass.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                      <td className="py-3 px-4">
-                        <span className="font-bold text-slate-900 dark:text-white block">
-                          {ass.student?.firstName} {ass.student?.lastName}
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-mono">
-                          {ass.student?.studentNumber}
-                        </span>
+                ) : (
+                  schoolsDirectory.map((sch) => (
+                    <tr key={sch.schoolId} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                      <td style={{ padding: '0.85rem 1rem' }}>
+                        <strong style={{ color: '#F8FAFC', display: 'block' }}>{sch.schoolName}</strong>
+                        <span style={{ fontSize: '0.75rem', fontFamily: 'monospace', color: '#93C5FD' }}>{sch.schoolCode}</span>
                       </td>
-                      <td className="py-3 px-4 text-right font-semibold">
-                        ₦{Number(ass.assessedAmount).toLocaleString()}
+                      <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{sch.billableChildCount}</td>
+                      <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>₦{sch.totalAssessed.toFixed(2)}</td>
+                      <td style={{ padding: '0.85rem 1rem', color: '#34D399', fontWeight: 600 }}>₦{sch.totalRecovered.toFixed(2)}</td>
+                      <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: sch.totalOutstanding > 0 ? '#F87171' : '#34D399' }}>
+                        ₦{sch.totalOutstanding.toFixed(2)}
                       </td>
-                      <td className="py-3 px-4 text-right font-semibold text-emerald-600">
-                        ₦{Number(ass.recoveredAmount).toLocaleString()}
+                      <td style={{ padding: '0.85rem 1rem' }}>
+                        {sch.hasRegisteredPaymentMethod && sch.hasActiveMandate ? (
+                          <span style={{ fontSize: '0.7rem', padding: '3px 8px', borderRadius: '10px', background: 'rgba(3, 151, 113, 0.2)', color: '#34D399', border: '1px solid rgba(3, 151, 113, 0.4)', fontWeight: 700 }}>
+                            {sch.cardBrand || 'CARD'} ACTIVE
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: '0.7rem', padding: '3px 8px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.2)', color: '#F87171', border: '1px solid rgba(239, 68, 68, 0.4)', fontWeight: 700 }}>
+                            MISSING CARD
+                          </span>
+                        )}
                       </td>
-                      <td className="py-3 px-4 text-right font-bold text-amber-600">
-                        ₦{Number(ass.outstandingAmount).toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4">
+                      <td style={{ padding: '0.85rem 1rem' }}>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            ass.status === 'FULLY_RECOVERED'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : ass.status === 'PARTIALLY_RECOVERED'
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                              : 'bg-slate-100 text-slate-700 border border-slate-200'
-                          }`}
+                          style={{
+                            fontSize: '0.7rem',
+                            padding: '3px 8px',
+                            borderRadius: '12px',
+                            fontWeight: 700,
+                            background:
+                              sch.statusBadge === 'HEALTHY'
+                                ? 'rgba(3, 151, 113, 0.2)'
+                                : sch.statusBadge === 'OUTSTANDING_BALANCE'
+                                ? 'rgba(239, 68, 68, 0.2)'
+                                : 'rgba(245, 158, 11, 0.2)',
+                            color:
+                              sch.statusBadge === 'HEALTHY'
+                                ? '#34D399'
+                                : sch.statusBadge === 'OUTSTANDING_BALANCE'
+                                ? '#F87171'
+                                : '#FBBF24',
+                          }}
                         >
-                          {ass.status}
+                          {sch.statusBadge}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td style={{ padding: '0.85rem 1rem' }}>
                         <button
-                          onClick={() => handleOpenAssessmentModal(ass)}
-                          className="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                          onClick={() => handleInspectSchool(sch)}
+                          className="btn-secondary"
+                          style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
                         >
-                          View Allocations
+                          Inspect School
                         </button>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* TAB 3: FALLBACK */}
-      {activeTab === 'fallback' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-4">
-            <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-indigo-600" />
-                7-Condition Governance Checklist
-              </h3>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                {[
-                  { title: 'Provider Reusable Token', desc: 'Secure token from verified gateway', ok: Boolean(fallbackEligibility?.paymentMethod?.tokenMasked) },
-                  { title: 'Cardholder Explicit Consent', desc: 'Mandate terms accepted with digital footprint', ok: true },
-                  { title: 'School Institutional Authorization', desc: 'Resolution reference on file', ok: true },
-                  { title: 'Mandate Version 2026.1', desc: 'Cryptographic SHA-256 integrity match', ok: true },
-                  { title: 'Active Verification Status', desc: 'Verification state is VERIFIED', ok: true },
-                  { title: 'Payment Method Active', desc: 'Card is not revoked or suspended', ok: true },
-                  { title: 'Zero Outstanding Mutex Blocks', desc: 'No active unresolved attempts exist', ok: !fallbackEligibility?.unresolvedAttemptReference },
-                ].map((item, idx) => (
-                  <div key={idx} className="py-2.5 flex items-center justify-between">
-                    <div>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">{item.title}</span>
-                      <p className="text-[11px] text-slate-400">{item.desc}</p>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                      <Check className="w-3 h-3" /> Satisfied
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Recovery Console</h3>
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 space-y-1">
-                <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Eligible Recovery Amount</span>
-                <p className="text-3xl font-extrabold text-indigo-600">
-                  ₦{(fallbackEligibility?.eligibleAmount || 0).toLocaleString()}
-                </p>
-                <p className="text-[11px] text-slate-500">Derived dynamically from authoritative liability.</p>
-              </div>
-
-              <button
-                id="btn-simulate-fallback"
-                onClick={handleSimulateFallbackAttempt}
-                disabled={!fallbackEligibility?.isEligible || simulating}
-                className="w-full py-3 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center gap-2 shadow-sm transition-all"
+      {/* TAB 3: RECOVERY MONITOR */}
+      {activeTab === 'subledger' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Channel Filter:</span>
+              <select
+                value={selectedChannelFilter}
+                onChange={(e) => setSelectedChannelFilter(e.target.value)}
+                style={{
+                  padding: '0.45rem 0.75rem',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255, 255, 255, 0.15)',
+                  background: 'rgba(15, 23, 42, 0.8)',
+                  color: '#F8FAFC',
+                  fontSize: '0.85rem',
+                }}
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${simulating ? 'animate-spin' : ''}`} />
-                {simulating ? 'Orchestrating Attempt...' : 'Simulate Fallback Orchestration'}
-              </button>
+                <option value="ALL">All Channels</option>
+                <option value="PAYSTACK">Paystack Webhook</option>
+                <option value="MONNIFY">Monnify Gateway</option>
+                <option value="FALLBACK_SAVED_CARD">Fallback Saved Card</option>
+                <option value="MANUAL_REMITTANCE">Direct Bank Remittance</option>
+              </select>
             </div>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              Total monitored allocations: {allocationsData.length}
+            </span>
+          </div>
+
+          <div className="glass-panel" style={{ overflowX: 'auto', padding: 0 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', background: 'rgba(15, 23, 42, 0.7)' }}>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Date</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Channel</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Amount</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Client Ref</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Provider Ref</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Tx Status</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Settlement</th>
+                </tr>
+              </thead>
+              <tbody>
+                {allocationsData.map((alloc) => (
+                  <tr key={alloc.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                    <td style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>
+                      {new Date(alloc.createdAt).toLocaleString()}
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{alloc.channel}</td>
+                    <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: '#34D399' }}>
+                      ₦{Number(alloc.allocatedAmount).toFixed(2)}
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem', fontFamily: 'monospace', fontSize: '0.75rem', color: '#93C5FD' }}>
+                      {alloc.clientReference}
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem', fontFamily: 'monospace', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      {alloc.providerReference || 'N/A'}
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem' }}>
+                      <span
+                        style={{
+                          fontSize: '0.7rem',
+                          padding: '2px 8px',
+                          borderRadius: '12px',
+                          fontWeight: 700,
+                          background:
+                            alloc.status === 'SETTLEMENT_CONFIRMED' || alloc.status === 'TRANSACTION_SUCCEEDED'
+                              ? 'rgba(3, 151, 113, 0.2)'
+                              : 'rgba(245, 158, 11, 0.2)',
+                          color:
+                            alloc.status === 'SETTLEMENT_CONFIRMED' || alloc.status === 'TRANSACTION_SUCCEEDED'
+                              ? '#34D399'
+                              : '#FBBF24',
+                        }}
+                      >
+                        {alloc.status}
+                      </span>
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem' }}>
+                      <span
+                        style={{
+                          fontSize: '0.7rem',
+                          padding: '2px 8px',
+                          borderRadius: '12px',
+                          fontWeight: 700,
+                          background:
+                            alloc.settlementStatus === 'CONFIRMED'
+                              ? 'rgba(3, 151, 113, 0.2)'
+                              : 'rgba(245, 158, 11, 0.2)',
+                          color: alloc.settlementStatus === 'CONFIRMED' ? '#34D399' : '#FBBF24',
+                        }}
+                      >
+                        {alloc.settlementStatus || 'INITIATED'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* TAB 4: SUSPENSE LEDGER */}
+      {/* TAB 4: SUSPENSE & DISPUTES */}
       {activeTab === 'suspense' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Auditable Over-Recovery Suspense Ledger</h3>
-                <p className="text-xs text-slate-500">Excess collections, duplicate payments, and unallocated amounts held in suspense.</p>
-              </div>
-              <span className="text-xs font-bold text-purple-600 px-3 py-1 rounded-xl bg-purple-50 border border-purple-200">
-                Total Open: ₦{(suspenseSummary?.totalOpenSuspense || 0).toLocaleString()}
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          {/* Suspense Entries */}
+          <div>
+            <h4 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '0.75rem', color: '#F8FAFC' }}>
+              Open Suspense Ledger Entries
+            </h4>
+            <div className="glass-panel" style={{ overflowX: 'auto', padding: 0 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 text-slate-500">
-                    <th className="py-3 px-4 font-semibold">Suspense Reference</th>
-                    <th className="py-3 px-4 font-semibold">Reason</th>
-                    <th className="py-3 px-4 font-semibold">Provider Ref</th>
-                    <th className="py-3 px-4 font-semibold text-right">Amount</th>
-                    <th className="py-3 px-4 font-semibold">Status</th>
-                    <th className="py-3 px-4 font-semibold">Date</th>
+                  <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', background: 'rgba(15, 23, 42, 0.7)' }}>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Suspense Ref</th>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Reason</th>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Amount</th>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Status</th>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Logged At</th>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody>
                   {suspenseData.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400 text-xs">
-                        No suspense entries recorded. Zero over-recovery variance detected.
+                      <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                        Zero open suspense entries.
                       </td>
                     </tr>
                   ) : (
-                    suspenseData.map((s: any) => (
-                      <tr key={s.id} className="hover:bg-slate-50/50">
-                        <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">
+                    suspenseData.map((s) => (
+                      <tr key={s.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                        <td style={{ padding: '0.85rem 1rem', fontFamily: 'monospace', color: '#93C5FD' }}>
                           {s.suspenseReference}
                         </td>
-                        <td className="py-3 px-4">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
-                            {s.reason}
-                          </span>
+                        <td style={{ padding: '0.85rem 1rem' }}>{s.reason}</td>
+                        <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: '#DDD6FE' }}>
+                          ₦{Number(s.amount).toFixed(2)}
                         </td>
-                        <td className="py-3 px-4 font-mono text-slate-500">{s.providerReference || 'N/A'}</td>
-                        <td className="py-3 px-4 text-right font-bold text-purple-600">
-                          ₦{Number(s.amount).toLocaleString()}
+                        <td style={{ padding: '0.85rem 1rem' }}>{s.status}</td>
+                        <td style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>
+                          {new Date(s.createdAt).toLocaleDateString()}
                         </td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              s.status === 'OPEN_PENDING_INVESTIGATION'
-                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            }`}
+                        <td style={{ padding: '0.85rem 1rem' }}>
+                          <button
+                            onClick={() => {
+                              setSelectedSuspense(s);
+                              setSuspenseResolutionModalOpen(true);
+                            }}
+                            className="btn-primary"
+                            style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
                           >
-                            {s.status}
-                          </span>
+                            Resolve
+                          </button>
                         </td>
-                        <td className="py-3 px-4 text-slate-400 text-[11px]">{new Date(s.createdAt).toLocaleDateString()}</td>
                       </tr>
                     ))
                   )}
@@ -820,65 +905,57 @@ export default function PlatformBillingAllocationsPage() {
               </table>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* TAB 5: DISPUTES & CHARGEBACKS */}
-      {activeTab === 'disputes' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Disputes, Chargebacks & Bank Reversals</h3>
-                <p className="text-xs text-slate-500">Track disputed collections and maintain distinction from settled funds.</p>
-              </div>
-              <span className="text-xs font-bold text-rose-600 px-3 py-1 rounded-xl bg-rose-50 border border-rose-200">
-                Disputed Volume: ₦{(reconciliationSummary?.totalDisputedAmount || 0).toLocaleString()}
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+          {/* Active Disputes */}
+          <div>
+            <h4 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '0.75rem', color: '#F8FAFC' }}>
+              Active Chargebacks & Disputes Queue
+            </h4>
+            <div className="glass-panel" style={{ overflowX: 'auto', padding: 0 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 text-slate-500">
-                    <th className="py-3 px-4 font-semibold">Dispute Reference</th>
-                    <th className="py-3 px-4 font-semibold">Type</th>
-                    <th className="py-3 px-4 font-semibold">Allocation Ref</th>
-                    <th className="py-3 px-4 font-semibold text-right">Disputed Amount</th>
-                    <th className="py-3 px-4 font-semibold">Status</th>
-                    <th className="py-3 px-4 font-semibold">Opened At</th>
+                  <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', background: 'rgba(15, 23, 42, 0.7)' }}>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Dispute Ref</th>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Type</th>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Disputed (₦)</th>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Status</th>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Deadline</th>
+                    <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody>
                   {disputesData.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400 text-xs">
-                        No active payment disputes or chargebacks recorded.
+                      <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                        Zero open chargebacks or disputes.
                       </td>
                     </tr>
                   ) : (
-                    disputesData.map((d: any) => (
-                      <tr key={d.id} className="hover:bg-slate-50/50">
-                        <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">{d.disputeReference}</td>
-                        <td className="py-3 px-4 font-semibold text-slate-700">{d.disputeType}</td>
-                        <td className="py-3 px-4 font-mono text-slate-500">{d.allocation?.clientReference}</td>
-                        <td className="py-3 px-4 text-right font-bold text-rose-600">
-                          ₦{Number(d.disputedAmount).toLocaleString()}
+                    disputesData.map((d) => (
+                      <tr key={d.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                        <td style={{ padding: '0.85rem 1rem', fontFamily: 'monospace', color: '#93C5FD' }}>
+                          {d.disputeReference}
                         </td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              d.status === 'ACCEPTED_REVERSED'
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : d.status === 'REJECTED_DEFENDED'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-amber-50 text-amber-700 border border-amber-200'
-                            }`}
+                        <td style={{ padding: '0.85rem 1rem' }}>{d.disputeType}</td>
+                        <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: '#F87171' }}>
+                          ₦{Number(d.disputedAmount).toFixed(2)}
+                        </td>
+                        <td style={{ padding: '0.85rem 1rem' }}>{d.status}</td>
+                        <td style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>
+                          {d.evidenceDeadline ? new Date(d.evidenceDeadline).toLocaleDateString() : 'N/A'}
+                        </td>
+                        <td style={{ padding: '0.85rem 1rem' }}>
+                          <button
+                            onClick={() => {
+                              setSelectedDispute(d);
+                              setDisputeModalOpen(true);
+                            }}
+                            className="btn-primary"
+                            style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
                           >
-                            {d.status}
-                          </span>
+                            Adjudicate
+                          </button>
                         </td>
-                        <td className="py-3 px-4 text-slate-400 text-[11px]">{new Date(d.openedAt).toLocaleDateString()}</td>
                       </tr>
                     ))
                   )}
@@ -889,312 +966,510 @@ export default function PlatformBillingAllocationsPage() {
         </div>
       )}
 
-      {/* TAB 6: MANUAL REMITTANCES */}
+      {/* TAB 5: MANUAL REMITTANCES */}
       {activeTab === 'remittance' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Manual Bank Remittance Claims</h3>
-                <p className="text-xs text-slate-500">School claims remain PENDING_VERIFICATION until independent bank clearing confirmation.</p>
-              </div>
-              <button
-                onClick={() => setRemitModalOpen(true)}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 flex items-center gap-1.5"
-              >
-                <PlusCircle className="w-3.5 h-3.5" />
-                Submit Remittance Claim
-              </button>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 text-slate-500">
-                    <th className="py-3 px-4 font-semibold">Claim Ref</th>
-                    <th className="py-3 px-4 font-semibold">Teller / Trans Ref</th>
-                    <th className="py-3 px-4 font-semibold">Bank / Depositor</th>
-                    <th className="py-3 px-4 font-semibold text-right">Claimed Amount</th>
-                    <th className="py-3 px-4 font-semibold">Verification Status</th>
-                    <th className="py-3 px-4 font-semibold">Payment Date</th>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div className="glass-panel" style={{ overflowX: 'auto', padding: 0 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', background: 'rgba(15, 23, 42, 0.7)' }}>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Claim Ref</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Depositor</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Bank</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Teller / Ref</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Amount (₦)</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Status</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {remittanceClaims.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      No manual remittance claims in queue.
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {remittanceClaims.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400 text-xs">
-                        No manual remittance claims submitted.
+                ) : (
+                  remittanceClaims.map((r) => (
+                    <tr key={r.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                      <td style={{ padding: '0.85rem 1rem', fontFamily: 'monospace', color: '#93C5FD' }}>
+                        {r.claimReference}
+                      </td>
+                      <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{r.depositorName}</td>
+                      <td style={{ padding: '0.85rem 1rem' }}>{r.bankName}</td>
+                      <td style={{ padding: '0.85rem 1rem', fontFamily: 'monospace', color: '#FDE68A' }}>
+                        {r.tellerOrTransactionRef}
+                      </td>
+                      <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: '#34D399' }}>
+                        ₦{Number(r.claimedAmount).toFixed(2)}
+                      </td>
+                      <td style={{ padding: '0.85rem 1rem' }}>{r.status}</td>
+                      <td style={{ padding: '0.85rem 1rem' }}>
+                        {r.status === 'PENDING_VERIFICATION' ? (
+                          <button
+                            onClick={() => {
+                              setSelectedRemittance(r);
+                              setRemittanceVerifyModalOpen(true);
+                            }}
+                            className="btn-primary"
+                            style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
+                          >
+                            Verify / Reject
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Closed</span>
+                        )}
                       </td>
                     </tr>
-                  ) : (
-                    remittanceClaims.map((r: any) => (
-                      <tr key={r.id} className="hover:bg-slate-50/50">
-                        <td className="py-3 px-4 font-mono font-bold text-slate-900">{r.claimReference}</td>
-                        <td className="py-3 px-4 font-mono text-slate-700 font-semibold">{r.tellerOrTransactionRef}</td>
-                        <td className="py-3 px-4">
-                          <span className="font-semibold block">{r.bankName}</span>
-                          <span className="text-[10px] text-slate-400">{r.depositorName}</span>
-                        </td>
-                        <td className="py-3 px-4 text-right font-bold text-indigo-600">
-                          ₦{Number(r.claimedAmount).toLocaleString()}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              r.status === 'ALLOCATED'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : r.status === 'REJECTED'
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : 'bg-amber-50 text-amber-700 border border-amber-200'
-                            }`}
-                          >
-                            {r.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-slate-400 text-[11px]">{new Date(r.paymentDate).toLocaleDateString()}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* TAB 7: SWEEPER & RECONCILIATION QUEUE */}
+      {/* TAB 6: SWEEPER & EXCEPTIONS */}
       {activeTab === 'sweeper' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Sweeper Exceptions & Investigation Queue</h3>
-                <p className="text-xs text-slate-500">Stale provider transactions, unallocated settlements, and reconciliation discrepancies.</p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          {/* Operational Sweeper Card */}
+          <div
+            className="glass-panel"
+            style={{
+              padding: '1.5rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '1rem',
+              background: 'linear-gradient(135deg, rgba(79, 70, 229, 0.12) 0%, rgba(3, 151, 113, 0.12) 100%)',
+              border: '1px solid rgba(79, 70, 229, 0.3)',
+            }}
+          >
+            <div>
+              <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#F8FAFC' }}>
+                Operational Reconciliation Sweeper
+              </h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.25rem' }}>
+                Inspects stale transactions (&gt;40 min), unsettled provider successes (&gt;24 hr), unresolved recovery attempts, and unlinked reversals.
+              </p>
+              <div
+                style={{
+                  marginTop: '0.5rem',
+                  fontSize: '0.75rem',
+                  color: '#FDE68A',
+                  background: 'rgba(217, 119, 6, 0.15)',
+                  padding: '4px 8px',
+                  borderRadius: '6px',
+                  display: 'inline-block',
+                }}
+              >
+                Operational Status: Strictly operator-triggered on demand. Automated production background scheduling is not yet active.
               </div>
-              {isPlatformAdmin && (
-                <button
-                  onClick={handleRunSweeper}
-                  disabled={runningSweeper}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 flex items-center gap-1.5"
-                >
-                  <Play className={`w-3.5 h-3.5 ${runningSweeper ? 'animate-spin' : ''}`} />
-                  {runningSweeper ? 'Running...' : 'Run Sweeper'}
-                </button>
-              )}
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 text-slate-500">
-                    <th className="py-3 px-4 font-semibold">Exception Ref</th>
-                    <th className="py-3 px-4 font-semibold">Category</th>
-                    <th className="py-3 px-4 font-semibold">Severity</th>
-                    <th className="py-3 px-4 font-semibold">Details</th>
-                    <th className="py-3 px-4 font-semibold">Status</th>
-                    <th className="py-3 px-4 font-semibold">Detected At</th>
+            <button
+              onClick={handleRunSweeper}
+              disabled={runningSweeper}
+              className="btn-primary"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.65rem 1.25rem',
+                background: 'linear-gradient(135deg, #4F46E5 0%, #3730A3 100%)',
+              }}
+            >
+              <Play size={16} className={runningSweeper ? 'animate-spin' : ''} />
+              <span>{runningSweeper ? 'Running Sweeper...' : 'Trigger Sweeper Run'}</span>
+            </button>
+          </div>
+
+          {/* Exceptions Table */}
+          <div className="glass-panel" style={{ overflowX: 'auto', padding: 0 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', background: 'rgba(15, 23, 42, 0.7)' }}>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Exception Ref</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Category</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Severity</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Status</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Details</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Detected At</th>
+                </tr>
+              </thead>
+              <tbody>
+                {exceptionsData.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      Zero reconciliation exceptions flagged. Subledger state healthy.
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {exceptionsData.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400 text-xs">
-                        Reconciliation queue clean. Zero anomalies or stale states detected by sweeper.
+                ) : (
+                  exceptionsData.map((exc) => (
+                    <tr key={exc.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                      <td style={{ padding: '0.85rem 1rem', fontFamily: 'monospace', color: '#93C5FD' }}>
+                        {exc.exceptionReference}
+                      </td>
+                      <td style={{ padding: '0.85rem 1rem' }}>{exc.category}</td>
+                      <td style={{ padding: '0.85rem 1rem' }}>
+                        <span
+                          style={{
+                            fontSize: '0.7rem',
+                            padding: '2px 8px',
+                            borderRadius: '10px',
+                            fontWeight: 700,
+                            background:
+                              exc.severity === 'CRITICAL'
+                                ? 'rgba(239, 68, 68, 0.2)'
+                                : exc.severity === 'HIGH'
+                                ? 'rgba(245, 158, 11, 0.2)'
+                                : 'rgba(59, 130, 246, 0.2)',
+                            color:
+                              exc.severity === 'CRITICAL'
+                                ? '#F87171'
+                                : exc.severity === 'HIGH'
+                                ? '#FBBF24'
+                                : '#93C5FD',
+                          }}
+                        >
+                          {exc.severity}
+                        </span>
+                      </td>
+                      <td style={{ padding: '0.85rem 1rem' }}>{exc.status}</td>
+                      <td style={{ padding: '0.85rem 1rem', fontSize: '0.8rem', color: 'var(--text-secondary)', maxWidth: '280px' }}>
+                        {exc.details}
+                      </td>
+                      <td style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>
+                        {new Date(exc.createdAt).toLocaleDateString()}
                       </td>
                     </tr>
-                  ) : (
-                    exceptionsData.map((e: any) => (
-                      <tr key={e.id} className="hover:bg-slate-50/50">
-                        <td className="py-3 px-4 font-mono font-bold text-slate-900">{e.exceptionReference}</td>
-                        <td className="py-3 px-4 font-semibold text-slate-700">{e.category}</td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              e.severity === 'CRITICAL'
-                                ? 'bg-rose-100 text-rose-800'
-                                : e.severity === 'HIGH'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-slate-100 text-slate-800'
-                            }`}
-                          >
-                            {e.severity}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-slate-600 max-w-xs truncate">{e.details}</td>
-                        <td className="py-3 px-4">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                            {e.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-slate-400 text-[11px]">{new Date(e.createdAt).toLocaleDateString()}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* Manual Remittance Submission Modal */}
-      {remitModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full p-6 shadow-2xl space-y-4 animate-scale-up">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+      {/* INSPECT SCHOOL MODAL */}
+      {inspectModalOpen && inspectedSchool && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.8)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100,
+            padding: '1rem',
+          }}
+        >
+          <div
+            className="glass-panel"
+            style={{
+              width: '100%',
+              maxWidth: '680px',
+              padding: '2rem',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              background: '#0B132B',
+              border: '1px solid rgba(210, 173, 54, 0.4)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
               <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Submit Manual Remittance Claim</h3>
-                <p className="text-xs text-slate-500">Claim remains PENDING_VERIFICATION until confirmed against bank records.</p>
-              </div>
-              <button onClick={() => setRemitModalOpen(false)} className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitRemittance} className="space-y-3 text-xs">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Claimed Amount (₦)*</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={remitForm.claimedAmount}
-                  onChange={(e) => setRemitForm({ ...remitForm, claimedAmount: e.target.value })}
-                  placeholder="e.g. 50000"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Bank Name*</label>
-                <input
-                  type="text"
-                  required
-                  value={remitForm.bankName}
-                  onChange={(e) => setRemitForm({ ...remitForm, bankName: e.target.value })}
-                  placeholder="e.g. Zenith Bank / GTBank"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Bank Teller / Slip Reference*</label>
-                <input
-                  type="text"
-                  required
-                  value={remitForm.tellerOrTransactionRef}
-                  onChange={(e) => setRemitForm({ ...remitForm, tellerOrTransactionRef: e.target.value })}
-                  placeholder="e.g. TEL-2026-99120"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Depositor Name*</label>
-                <input
-                  type="text"
-                  required
-                  value={remitForm.depositorName}
-                  onChange={(e) => setRemitForm({ ...remitForm, depositorName: e.target.value })}
-                  placeholder="e.g. Springfield High School Bursary"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Payment Date*</label>
-                <input
-                  type="date"
-                  required
-                  value={remitForm.paymentDate}
-                  onChange={(e) => setRemitForm({ ...remitForm, paymentDate: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setRemitModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold hover:bg-indigo-700"
-                >
-                  Submit Claim
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Assessment Modal */}
-      {assessmentModalOpen && selectedAssessment && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-w-2xl w-full p-6 shadow-2xl space-y-4 animate-scale-up">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Assessment Allocations History</h3>
-                <p className="text-xs text-slate-500 font-mono">
-                  {selectedAssessment.student?.firstName} {selectedAssessment.student?.lastName} ({selectedAssessment.student?.studentNumber})
+                <h3 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#F8FAFC' }}>
+                  {inspectedSchool.schoolName}
+                </h3>
+                <p style={{ fontSize: '0.85rem', color: '#93C5FD', marginTop: '0.2rem' }}>
+                  School Code: <strong>{inspectedSchool.schoolCode}</strong> &bull; Tenant: {inspectedSchool.tenantName}
                 </p>
               </div>
-              <button onClick={() => setAssessmentModalOpen(false)} className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 text-xs">
-              <div>
-                <span className="text-slate-400 block text-[10px] uppercase">Assessed</span>
-                <span className="font-bold text-slate-900">₦{Number(selectedAssessment.assessedAmount).toLocaleString()}</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block text-[10px] uppercase">Recovered</span>
-                <span className="font-bold text-emerald-600">₦{Number(selectedAssessment.recoveredAmount).toLocaleString()}</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block text-[10px] uppercase">Outstanding</span>
-                <span className="font-bold text-amber-600">₦{Number(selectedAssessment.outstandingAmount).toLocaleString()}</span>
-              </div>
-            </div>
-
-            <div className="max-h-64 overflow-y-auto space-y-2">
-              {assessmentAllocations.length === 0 ? (
-                <p className="text-xs text-center text-slate-400 py-6">No allocation events recorded against this assessment.</p>
-              ) : (
-                assessmentAllocations.map((a: any) => (
-                  <div key={a.id} className="p-3 rounded-xl border border-slate-100 text-xs flex items-center justify-between">
-                    <div>
-                      <span className="font-mono font-bold text-slate-900">{a.clientReference}</span>
-                      <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-400">
-                        <span>{a.channel}</span>
-                        <span>•</span>
-                        <span>{new Date(a.createdAt).toLocaleString()}</span>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <span className="font-bold text-emerald-600">+₦{Number(a.allocatedAmount).toLocaleString()}</span>
-                      <span className="block text-[10px] text-slate-400 font-mono">
-                        Bal: ₦{Number(a.assessmentBalanceBefore).toLocaleString()} → ₦{Number(a.assessmentBalanceAfter).toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="flex justify-end pt-2">
               <button
-                onClick={() => setAssessmentModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50"
+                onClick={() => setInspectModalOpen(false)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
               >
-                Close
+                <X size={20} />
               </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem', marginBottom: '1.5rem' }}>
+              <div style={{ background: 'rgba(255, 255, 255, 0.05)', padding: '0.75rem', borderRadius: '8px' }}>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>TOTAL ASSESSED</span>
+                <p style={{ fontSize: '1.1rem', fontWeight: 700 }}>₦{inspectedSchool.totalAssessed.toFixed(2)}</p>
+              </div>
+              <div style={{ background: 'rgba(255, 255, 255, 0.05)', padding: '0.75rem', borderRadius: '8px' }}>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>RECOVERED</span>
+                <p style={{ fontSize: '1.1rem', fontWeight: 700, color: '#34D399' }}>₦{inspectedSchool.totalRecovered.toFixed(2)}</p>
+              </div>
+              <div style={{ background: 'rgba(255, 255, 255, 0.05)', padding: '0.75rem', borderRadius: '8px' }}>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>OUTSTANDING</span>
+                <p style={{ fontSize: '1.1rem', fontWeight: 700, color: inspectedSchool.totalOutstanding > 0 ? '#F87171' : '#34D399' }}>
+                  ₦{inspectedSchool.totalOutstanding.toFixed(2)}
+                </p>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.85rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Billable Students:</span>
+                <strong>{inspectedSchool.billableChildCount} children</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Registered Card Status:</span>
+                <span>{inspectedSchool.hasRegisteredPaymentMethod ? `${inspectedSchool.cardBrand} (${inspectedSchool.maskedPan})` : 'Missing'}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Institutional Mandate:</span>
+                <span>{inspectedSchool.hasActiveMandate ? 'ACTIVE' : 'PENDING / NONE'}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Suspense Balance:</span>
+                <span>₦{inspectedSchool.openSuspenseAmount.toFixed(2)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Quarantined Disputes:</span>
+                <span>₦{inspectedSchool.openDisputeAmount.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.5rem' }}>
+              <button
+                onClick={() => setInspectModalOpen(false)}
+                className="btn-secondary"
+                style={{ padding: '0.5rem 1.25rem' }}
+              >
+                Close Inspection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUSPENSE RESOLUTION MODAL */}
+      {suspenseResolutionModalOpen && selectedSuspense && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.8)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100,
+            padding: '1rem',
+          }}
+        >
+          <div
+            className="glass-panel"
+            style={{ width: '100%', maxWidth: '520px', padding: '1.75rem', background: '#0B132B' }}
+          >
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#F8FAFC', marginBottom: '0.5rem' }}>
+              Resolve Suspense Entry
+            </h3>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+              Ref: {selectedSuspense.suspenseReference} &bull; Amount: ₦{Number(selectedSuspense.amount).toFixed(2)}
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Resolution Type</label>
+                <select
+                  value={suspenseActionType}
+                  onChange={(e) => setSuspenseActionType(e.target.value as any)}
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                >
+                  <option value="refund">Refund Payer</option>
+                  <option value="reallocate">Reallocate to Another Student Assessment</option>
+                  <option value="credit">Apply as School Credit Balance</option>
+                </select>
+              </div>
+
+              {suspenseActionType === 'refund' && (
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Refund Reference</label>
+                  <input
+                    type="text"
+                    value={suspensePayerRef}
+                    onChange={(e) => setSuspensePayerRef(e.target.value)}
+                    placeholder="e.g. REF-BANK-12345"
+                    style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                  />
+                </div>
+              )}
+
+              {suspenseActionType === 'reallocate' && (
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Target Assessment ID</label>
+                  <input
+                    type="text"
+                    value={suspenseTargetAssessmentId}
+                    onChange={(e) => setSuspenseTargetAssessmentId(e.target.value)}
+                    placeholder="Target assessment UUID"
+                    style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                  />
+                </div>
+              )}
+
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Audit Notes</label>
+                <textarea
+                  value={suspenseNotes}
+                  onChange={(e) => setSuspenseNotes(e.target.value)}
+                  placeholder="Operator reason for resolution"
+                  rows={2}
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
+                <button onClick={() => setSuspenseResolutionModalOpen(false)} className="btn-secondary">Cancel</button>
+                <button onClick={handleResolveSuspense} className="btn-primary">Confirm Resolution</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DISPUTE RESOLUTION MODAL */}
+      {disputeModalOpen && selectedDispute && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.8)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100,
+            padding: '1rem',
+          }}
+        >
+          <div
+            className="glass-panel"
+            style={{ width: '100%', maxWidth: '520px', padding: '1.75rem', background: '#0B132B' }}
+          >
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#F8FAFC', marginBottom: '0.5rem' }}>
+              Adjudicate Dispute
+            </h3>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+              Ref: {selectedDispute.disputeReference} &bull; Amount: ₦{Number(selectedDispute.disputedAmount).toFixed(2)}
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Decision</label>
+                <select
+                  value={disputeDecision}
+                  onChange={(e) => setDisputeDecision(e.target.value as any)}
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                >
+                  <option value="ACCEPT_LIABILITY_RESTORED">Accept Dispute (Restores Student Liability via Compensating Entry)</option>
+                  <option value="REJECT_MAINTAIN_RECOVERY">Reject Dispute (Defended / Maintained Recovery)</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Adjudication Notes</label>
+                <textarea
+                  value={disputeNotes}
+                  onChange={(e) => setDisputeNotes(e.target.value)}
+                  placeholder="Reason for adjudication decision"
+                  rows={2}
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
+                <button onClick={() => setDisputeModalOpen(false)} className="btn-secondary">Cancel</button>
+                <button onClick={handleResolveDispute} className="btn-primary">Confirm Adjudication</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REMITTANCE VERIFY / REJECT MODAL */}
+      {remittanceVerifyModalOpen && selectedRemittance && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.8)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100,
+            padding: '1rem',
+          }}
+        >
+          <div
+            className="glass-panel"
+            style={{ width: '100%', maxWidth: '520px', padding: '1.75rem', background: '#0B132B' }}
+          >
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#F8FAFC', marginBottom: '0.5rem' }}>
+              Verify Manual Remittance Claim
+            </h3>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+              Ref: {selectedRemittance.claimReference} &bull; Depositor: {selectedRemittance.depositorName} &bull; ₦{Number(selectedRemittance.claimedAmount).toFixed(2)}
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                  Bank Statement Credit Line Reference *
+                </label>
+                <input
+                  type="text"
+                  value={bankStatementCreditRef}
+                  onChange={(e) => setBankStatementCreditRef(e.target.value)}
+                  placeholder="e.g. CBN-CR-LINE-20261118-01"
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                  Target Assessment ID (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={remittanceTargetAssessmentId}
+                  onChange={(e) => setRemittanceTargetAssessmentId(e.target.value)}
+                  placeholder="Assessment UUID to allocate recovery"
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                />
+              </div>
+
+              <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '0.75rem' }}>
+                <label style={{ fontSize: '0.8rem', color: '#F87171', display: 'block', marginBottom: '4px' }}>
+                  Rejection Reason (If rejecting claim)
+                </label>
+                <input
+                  type="text"
+                  value={remitRejectReason}
+                  onChange={(e) => setRemitRejectReason(e.target.value)}
+                  placeholder="Reason if credit not verified in bank statement"
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', marginTop: '1rem' }}>
+                <button
+                  type="button"
+                  onClick={() => handleVerifyRemittance(true)}
+                  style={{ padding: '0.5rem 1rem', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.2)', color: '#F87171', border: '1px solid #EF4444', cursor: 'pointer' }}
+                >
+                  Reject Claim
+                </button>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button onClick={() => setRemittanceVerifyModalOpen(false)} className="btn-secondary">Cancel</button>
+                  <button onClick={() => handleVerifyRemittance(false)} className="btn-primary">Verify & Allocate</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

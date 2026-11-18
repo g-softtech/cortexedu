@@ -241,3 +241,67 @@ export class ResolveFallbackAttemptOutcomeDto {
   @IsOptional()
   providerResponse?: any;
 }
+
+export class QueryPlatformOverviewDto {
+  @IsUUID()
+  @IsOptional()
+  academicTermId?: string;
+}
+
+export class QueryPlatformSchoolsDirectoryDto {
+  @IsString()
+  @IsOptional()
+  searchQuery?: string;
+
+  @IsString()
+  @IsOptional()
+  status?: string;
+
+  @IsUUID()
+  @IsOptional()
+  academicTermId?: string;
+
+  @IsOptional()
+  limit?: string | number;
+
+  @IsOptional()
+  offset?: string | number;
+}
+
+export class QuerySchoolAssessmentsDto {
+  @IsUUID()
+  @IsOptional()
+  schoolId?: string;
+
+  @IsUUID()
+  @IsOptional()
+  academicTermId?: string;
+
+  @IsString()
+  @IsOptional()
+  status?: string;
+
+  @IsString()
+  @IsOptional()
+  searchQuery?: string;
+
+  @IsOptional()
+  limit?: string | number;
+
+  @IsOptional()
+  offset?: string | number;
+}
+
+export class QuerySchoolStatementReportDto {
+  @IsUUID()
+  @IsOptional()
+  schoolId?: string;
+
+  @IsUUID()
+  @IsOptional()
+  academicTermId?: string;
+
+  @IsString()
+  @IsOptional()
+  format?: "json" | "csv";
+}

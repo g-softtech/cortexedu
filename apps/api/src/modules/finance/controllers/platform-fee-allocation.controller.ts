@@ -20,6 +20,7 @@ import { PlatformFeeSuspenseService } from "../services/platform-fee-suspense.se
 import { PlatformFeeDisputeService } from "../services/platform-fee-dispute.service.js";
 import { ManualRemittanceService } from "../services/manual-remittance.service.js";
 import { PlatformFeeSweeperService } from "../services/platform-fee-sweeper.service.js";
+import { PlatformFeePortalService } from "../services/platform-fee-portal.service.js";
 import { FinAllocationChannel } from "@schoolos/database";
 import {
   AllocateRecoveryDto,
@@ -28,6 +29,10 @@ import {
   EvaluateFallbackEligibilityDto,
   PrepareFallbackAttemptDto,
   ResolveFallbackAttemptOutcomeDto,
+  QueryPlatformOverviewDto,
+  QueryPlatformSchoolsDirectoryDto,
+  QuerySchoolAssessmentsDto,
+  QuerySchoolStatementReportDto,
 } from "../dto/platform-fee-allocation.dto.js";
 import {
   QuerySuspenseDto,
@@ -54,7 +59,8 @@ export class PlatformFeeAllocationController {
     private readonly suspenseService: PlatformFeeSuspenseService,
     private readonly disputeService: PlatformFeeDisputeService,
     private readonly manualRemittanceService: ManualRemittanceService,
-    private readonly sweeperService: PlatformFeeSweeperService
+    private readonly sweeperService: PlatformFeeSweeperService,
+    private readonly portalService: PlatformFeePortalService
   ) {}
 
   /**
@@ -533,5 +539,103 @@ export class PlatformFeeAllocationController {
       throw new BadRequestException("actionTaken note is required to resolve exception.");
     }
     return this.sweeperService.resolveException(req.user.id || req.user.sub, exceptionId, body.actionTaken);
+  }
+
+  // =========================================================================
+  // FINANCE PHASE 2E.9: DUAL FINANCIAL PORTALS ENDPOINTS
+  // =========================================================================
+
+  /**
+   * Platform-Wide Financial Overview Aggregate
+   * Strictly restricted to PLATFORM_OPERATOR and SUPER_ADMIN.
+   * School users blocked with 403 Forbidden.
+   */
+  @Get("platform/overview")
+  @UseGuards(JwtAuthGuard)
+  async getPlatformOverview(
+    @Req() req: any,
+    @Query() query: QueryPlatformOverviewDto
+  ) {
+    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
+      throw new ForbiddenException("Access denied: Platform-wide overview is restricted to Platform Operators.");
+    }
+    return this.portalService.getPlatformWideOverview(query.academicTermId);
+  }
+
+  /**
+   * Platform School Financial Directory
+   * Multi-school search, filtering, payment-method status, and liability metrics.
+   * Strictly restricted to PLATFORM_OPERATOR and SUPER_ADMIN.
+   */
+  @Get("platform/schools")
+  @UseGuards(JwtAuthGuard)
+  async getPlatformSchoolsDirectory(
+    @Req() req: any,
+    @Query() query: QueryPlatformSchoolsDirectoryDto
+  ) {
+    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
+      throw new ForbiddenException("Access denied: Multi-school directory is restricted to Platform Operators.");
+    }
+    return this.portalService.getPlatformSchoolsDirectory(query);
+  }
+
+  /**
+   * Child-Level Assessment Breakdown with Itemized Recovery Ledger
+   * Authorized for School Owner (own school) and Platform Operator (any school).
+   */
+  @Get("assessments")
+  @UseGuards(JwtAuthGuard)
+  async getSchoolAssessments(
+    @Req() req: any,
+    @Query() query: QuerySchoolAssessmentsDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, query.schoolId);
+    return this.portalService.getSchoolAssessmentsList(auth.schoolId, query);
+  }
+
+  /**
+   * School Payment Methods & Mandates Transparency
+   * Returns masked card details, ownership category, mandate status, and recovery attempt logs.
+   * Authorized for School Owner (own school) and Platform Operator (any school).
+   */
+  @Get("school-payment-methods")
+  @UseGuards(JwtAuthGuard)
+  async getSchoolPaymentMethods(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.portalService.getSchoolPaymentMethodsOverview(auth.schoolId);
+  }
+
+  /**
+   * Reconciled School Financial Statement
+   * Itemized allocations, suspense, disputes, manual remittances with zero-variance check.
+   * Authorized for School Owner (own school) and Platform Operator (any school).
+   */
+  @Get("reports/statement")
+  @UseGuards(JwtAuthGuard)
+  async getSchoolFinancialStatement(
+    @Req() req: any,
+    @Query() query: QuerySchoolStatementReportDto
+  ) {
+    const auth = await this.authorizeFinanceAccess(req.user, query.schoolId);
+    return this.portalService.generateSchoolFinancialStatement(auth.schoolId, query.academicTermId);
+  }
+
+  /**
+   * Platform-Wide Financial Report
+   * Strictly restricted to PLATFORM_OPERATOR and SUPER_ADMIN.
+   */
+  @Get("reports/platform")
+  @UseGuards(JwtAuthGuard)
+  async getPlatformFinancialReport(
+    @Req() req: any,
+    @Query("academicTermId") academicTermId?: string
+  ) {
+    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
+      throw new ForbiddenException("Access denied: Platform-wide report is restricted to Platform Operators.");
+    }
+    return this.portalService.getPlatformWideOverview(academicTermId);
   }
 }

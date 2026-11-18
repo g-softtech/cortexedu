@@ -180,7 +180,7 @@ export class ManualRemittanceService {
         );
       }
 
-      let targetAssessmentId = claim.assessmentId;
+      let targetAssessmentId = dto.targetAssessmentId || claim.assessmentId;
       if (!targetAssessmentId) {
         // If no specific assessment was bound, pick the oldest outstanding assessment for this school
         const oldestAssessment = await tx.finPlatformFeeAssessment.findFirst({

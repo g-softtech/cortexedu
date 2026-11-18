@@ -30,6 +30,7 @@ import {
   CreditCard,
   FileText,
   Wallet,
+  Globe,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -1377,11 +1378,20 @@ export default function DashboardPage() {
           <button
             id="nav-bursar-invoicing-btn"
             onClick={() => router.push('/dashboard/finance/invoices')}
-            className="btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', background: 'linear-gradient(135deg, #D97706 0%, #B45309 100%)' }}
+            className="btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.15rem', borderColor: 'rgba(217, 119, 6, 0.4)', color: '#D2AD36' }}
           >
             <FileText size={16} />
             <span>Invoicing & Billing</span>
+          </button>
+          <button
+            id="nav-school-billing-btn"
+            onClick={() => router.push('/dashboard/finance/school-billing')}
+            className="btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', background: 'linear-gradient(135deg, #039771 0%, #02674e 100%)' }}
+          >
+            <Building2 size={16} />
+            <span>School Platform Billing</span>
             <ArrowRight size={16} />
           </button>
         </div>
@@ -1425,15 +1435,26 @@ export default function DashboardPage() {
                       </div>
                     </div>
 
-                    <button
-                      id="select-platform-root-btn"
-                      onClick={() => handleSelectWorkspace('platform-root', undefined, undefined, 'Platform Administration')}
-                      className="btn-primary"
-                      style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
-                    >
-                      <span>Select Platform Root</span>
-                      <ArrowRight size={14} />
-                    </button>
+                    <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                      <button
+                        id="nav-platform-billing-btn"
+                        onClick={() => router.push('/dashboard/finance/platform-billing')}
+                        className="btn-secondary"
+                        style={{ padding: '0.5rem 1rem', fontSize: '0.85rem', borderColor: '#D2AD36', color: '#FDE68A' }}
+                      >
+                        <Globe size={14} />
+                        <span>Platform Financial Portal</span>
+                      </button>
+                      <button
+                        id="select-platform-root-btn"
+                        onClick={() => handleSelectWorkspace('platform-root', undefined, undefined, 'Platform Administration')}
+                        className="btn-primary"
+                        style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+                      >
+                        <span>Select Platform Root</span>
+                        <ArrowRight size={14} />
+                      </button>
+                    </div>
                   </div>
                 );
               }

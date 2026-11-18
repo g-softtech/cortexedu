@@ -52,6 +52,7 @@ import { PlatformFeeSuspenseService } from "./services/platform-fee-suspense.ser
 import { PlatformFeeDisputeService } from "./services/platform-fee-dispute.service.js";
 import { ManualRemittanceService } from "./services/manual-remittance.service.js";
 import { PlatformFeeSweeperService } from "./services/platform-fee-sweeper.service.js";
+import { PlatformFeePortalService } from "./services/platform-fee-portal.service.js";
 import { EmailAdapter } from "./notifications/adapters/email.adapter.js";
 import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
 
@@ -114,6 +115,7 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     PlatformFeeDisputeService,
     ManualRemittanceService,
     PlatformFeeSweeperService,
+    PlatformFeePortalService,
   ],
   exports: [
     FinanceRepository,
@@ -153,6 +155,7 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     PlatformFeeDisputeService,
     ManualRemittanceService,
     PlatformFeeSweeperService,
+    PlatformFeePortalService,
   ],
 })
 export class FinanceModule {}

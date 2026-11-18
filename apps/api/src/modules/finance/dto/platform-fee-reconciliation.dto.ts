@@ -208,6 +208,10 @@ export class VerifyManualRemittanceClaimDto {
   verificationEvidence!: string; // Bank statement transaction entry ref / teller confirmation
 
   @IsOptional()
+  @IsUUID()
+  targetAssessmentId?: string;
+
+  @IsOptional()
   @IsString()
   notes?: string;
 }

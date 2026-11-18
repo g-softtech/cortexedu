@@ -1,0 +1,687 @@
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from "@nestjs/common";
+import {
+  db,
+  Prisma,
+  FinPlatformFeeStatus,
+  FinAllocationStatus,
+  FinAllocationType,
+  FinAllocationChannel,
+  FinPaymentSettlementStatus,
+  FinSuspenseStatus,
+  FinDisputeStatus,
+  FinManualRemittanceStatus,
+  FinExceptionStatus,
+  FinExceptionSeverity,
+  FinRecoveryAttemptStatus,
+} from "@schoolos/database";
+import { PlatformFeeAllocationSubledgerService } from "./platform-fee-allocation-subledger.service.js";
+import {
+  QueryPlatformSchoolsDirectoryDto,
+  QuerySchoolAssessmentsDto,
+} from "../dto/platform-fee-allocation.dto.js";
+
+export interface PlatformWideOverviewResult {
+  totalSchoolsAssessed: number;
+  totalBillableEnrolledChildren: number;
+  effectiveFeeRate: number;
+  currency: string;
+  totalAssessedLiability: number;
+  totalConfirmedCollections: number;
+  totalActualSettledRecoveries: number;
+  totalOutstandingLiabilities: number;
+  freelySettledRecoveries: number;
+  totalFailedOrUnresolvedRecoveries: number;
+  totalOverRecoveriesAndSuspense: number;
+  totalDisputedAmount: number;
+  totalCompensatingReversals: number;
+  totalPendingRemittancesCount: number;
+  totalPendingRemittancesAmount: number;
+  totalVerifiedRemittancesCount: number;
+  totalVerifiedRemittancesAmount: number;
+  totalReconciliationExceptions: number;
+  criticalExceptionsCount: number;
+  highExceptionsCount: number;
+  mediumExceptionsCount: number;
+  lowExceptionsCount: number;
+  activeUnresolvedAttemptsCount: number;
+  channelBreakdown: {
+    channel: string;
+    totalAmount: number;
+    count: number;
+  }[];
+  generatedAt: string;
+}
+
+export interface SchoolDirectoryItem {
+  schoolId: string;
+  schoolName: string;
+  schoolCode: string;
+  tenantId: string;
+  tenantName: string;
+  billableChildCount: number;
+  totalAssessed: number;
+  totalRecovered: number;
+  totalSettled: number;
+  totalOutstanding: number;
+  hasRegisteredPaymentMethod: boolean;
+  hasActiveMandate: boolean;
+  ownershipType?: string;
+  cardBrand?: string;
+  maskedPan?: string;
+  mandateStatus?: string;
+  openSuspenseAmount: number;
+  openDisputeAmount: number;
+  pendingRemittanceAmount: number;
+  unresolvedAttemptsCount: number;
+  hasUnresolvedAttempt: boolean;
+  statusBadge: "HEALTHY" | "OUTSTANDING_BALANCE" | "MISSING_PAYMENT_METHOD" | "ACTIVE_DISPUTES" | "UNRESOLVED_ATTEMPTS";
+}
+
+@Injectable()
+export class PlatformFeePortalService {
+  constructor(
+    private readonly subledgerService: PlatformFeeAllocationSubledgerService
+  ) {}
+
+  /**
+   * Platform-Wide Financial Overview
+   * Restricted strictly to PLATFORM_OPERATOR and SUPER_ADMIN.
+   */
+  async getPlatformWideOverview(academicTermId?: string): Promise<PlatformWideOverviewResult> {
+    const whereAssessment: Prisma.FinPlatformFeeAssessmentWhereInput = {};
+    const whereAllocation: Prisma.FinPlatformFeeAllocationWhereInput = {};
+    const whereSuspense: Prisma.FinPlatformFeeSuspenseEntryWhereInput = {
+      status: FinSuspenseStatus.OPEN_PENDING_INVESTIGATION,
+    };
+    const whereDispute: Prisma.FinPlatformFeeDisputeWhereInput = {
+      status: { in: [FinDisputeStatus.OPEN_UNDER_REVIEW, FinDisputeStatus.EVIDENCE_SUBMITTED] },
+    };
+    const whereRemittance: Prisma.FinManualRemittanceClaimWhereInput = {};
+
+    if (academicTermId) {
+      whereAssessment.academicTermId = academicTermId;
+      whereAllocation.academicTermId = academicTermId;
+      whereSuspense.academicTermId = academicTermId;
+      whereDispute.assessment = { academicTermId };
+      whereRemittance.academicTermId = academicTermId;
+    }
+
+    const [
+      assessments,
+      allocations,
+      openSuspenseEntries,
+      activeDisputes,
+      pendingRemittances,
+      verifiedRemittances,
+      exceptions,
+      unresolvedAttempts,
+      schoolsWithAssessments,
+    ] = await Promise.all([
+      db.finPlatformFeeAssessment.findMany({ where: whereAssessment }),
+      db.finPlatformFeeAllocation.findMany({ where: whereAllocation }),
+      db.finPlatformFeeSuspenseEntry.findMany({ where: whereSuspense }),
+      db.finPlatformFeeDispute.findMany({ where: whereDispute }),
+      db.finManualRemittanceClaim.findMany({
+        where: { ...whereRemittance, status: FinManualRemittanceStatus.PENDING_VERIFICATION },
+      }),
+      db.finManualRemittanceClaim.findMany({
+        where: { ...whereRemittance, status: { in: [FinManualRemittanceStatus.VERIFIED, FinManualRemittanceStatus.ALLOCATED] } },
+      }),
+      db.finReconciliationException.findMany({
+        where: { status: { in: [FinExceptionStatus.OPEN_DETECTED, FinExceptionStatus.ROUTED_TO_INVESTIGATION] } },
+      }),
+      db.finPlatformFeeRecoveryAttempt.findMany({
+        where: {
+          status: { in: [FinRecoveryAttemptStatus.DISPATCH_PREPARED, FinRecoveryAttemptStatus.DISPATCHED_SIMULATED, FinRecoveryAttemptStatus.UNRESOLVED] },
+        },
+      }),
+      db.finPlatformFeeAssessment.groupBy({
+        by: ["schoolId"],
+        where: whereAssessment,
+      }),
+    ]);
+
+    let totalAssessed = 0;
+    let totalRecovered = 0;
+    let totalOutstanding = 0;
+
+    for (const a of assessments) {
+      totalAssessed += Number(a.assessedAmount);
+      totalRecovered += Number(a.recoveredAmount);
+      totalOutstanding += Number(a.outstandingAmount);
+    }
+
+    let grossConfirmedRecoveries = 0;
+    let totalActualSettled = 0;
+    let totalCompensatingReversals = 0;
+    let totalFailedOrUnresolved = 0;
+    const channelMap = new Map<string, { totalAmount: number; count: number }>();
+
+    for (const alloc of allocations) {
+      const amt = Number(alloc.allocatedAmount);
+      const ch = alloc.channel || "UNKNOWN";
+
+      if (!channelMap.has(ch)) {
+        channelMap.set(ch, { totalAmount: 0, count: 0 });
+      }
+      const entry = channelMap.get(ch)!;
+
+      if (alloc.allocationType === FinAllocationType.RECOVERY) {
+        if (
+          alloc.status === FinAllocationStatus.SETTLEMENT_CONFIRMED ||
+          alloc.status === FinAllocationStatus.TRANSACTION_SUCCEEDED ||
+          alloc.status === FinAllocationStatus.REVERSED ||
+          alloc.status === FinAllocationStatus.REFUNDED ||
+          alloc.status === FinAllocationStatus.CHARGED_BACK ||
+          alloc.status === FinAllocationStatus.DISPUTED
+        ) {
+          grossConfirmedRecoveries += amt;
+          entry.totalAmount += amt;
+          entry.count += 1;
+        }
+
+        if (alloc.status === FinAllocationStatus.SETTLEMENT_CONFIRMED) {
+          totalActualSettled += amt;
+        }
+
+        if (
+          alloc.status === FinAllocationStatus.OUTCOME_UNKNOWN ||
+          alloc.status === FinAllocationStatus.RECONCILIATION_REQUIRED ||
+          alloc.status === FinAllocationStatus.TRANSACTION_FAILED
+        ) {
+          totalFailedOrUnresolved += amt;
+        }
+      } else {
+        totalCompensatingReversals += amt;
+      }
+    }
+
+    const netConfirmed = Math.max(0, grossConfirmedRecoveries - totalCompensatingReversals);
+    const totalOpenSuspense = openSuspenseEntries.reduce((s, e) => s + Number(e.amount), 0);
+    const totalDisputed = activeDisputes.reduce((s, d) => s + Number(d.disputedAmount), 0);
+    const freelySettled = Math.max(0, netConfirmed - totalDisputed);
+
+    const pendingRemitAmt = pendingRemittances.reduce((s, r) => s + Number(r.claimedAmount), 0);
+    const verifiedRemitAmt = verifiedRemittances.reduce((s, r) => s + Number(r.claimedAmount), 0);
+
+    const criticalCount = exceptions.filter((e) => e.severity === FinExceptionSeverity.CRITICAL).length;
+    const highCount = exceptions.filter((e) => e.severity === FinExceptionSeverity.HIGH).length;
+    const medCount = exceptions.filter((e) => e.severity === FinExceptionSeverity.MEDIUM).length;
+    const lowCount = exceptions.filter((e) => e.severity === FinExceptionSeverity.LOW).length;
+
+    const channelBreakdown = Array.from(channelMap.entries()).map(([channel, val]) => ({
+      channel,
+      totalAmount: Math.round(val.totalAmount * 100) / 100,
+      count: val.count,
+    }));
+
+    return {
+      totalSchoolsAssessed: schoolsWithAssessments.length,
+      totalBillableEnrolledChildren: assessments.length,
+      effectiveFeeRate: 1000.0,
+      currency: "NGN",
+      totalAssessedLiability: Math.round(totalAssessed * 100) / 100,
+      totalConfirmedCollections: Math.round(netConfirmed * 100) / 100,
+      totalActualSettledRecoveries: Math.round(totalActualSettled * 100) / 100,
+      totalOutstandingLiabilities: Math.round(totalOutstanding * 100) / 100,
+      freelySettledRecoveries: Math.round(freelySettled * 100) / 100,
+      totalFailedOrUnresolvedRecoveries: Math.round(totalFailedOrUnresolved * 100) / 100,
+      totalOverRecoveriesAndSuspense: Math.round(totalOpenSuspense * 100) / 100,
+      totalDisputedAmount: Math.round(totalDisputed * 100) / 100,
+      totalCompensatingReversals: Math.round(totalCompensatingReversals * 100) / 100,
+      totalPendingRemittancesCount: pendingRemittances.length,
+      totalPendingRemittancesAmount: Math.round(pendingRemitAmt * 100) / 100,
+      totalVerifiedRemittancesCount: verifiedRemittances.length,
+      totalVerifiedRemittancesAmount: Math.round(verifiedRemitAmt * 100) / 100,
+      totalReconciliationExceptions: exceptions.length,
+      criticalExceptionsCount: criticalCount,
+      highExceptionsCount: highCount,
+      mediumExceptionsCount: medCount,
+      lowExceptionsCount: lowCount,
+      activeUnresolvedAttemptsCount: unresolvedAttempts.length,
+      channelBreakdown,
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Platform Schools Directory with Multi-School Financial Status
+   * Restricted strictly to PLATFORM_OPERATOR and SUPER_ADMIN.
+   */
+  async getPlatformSchoolsDirectory(
+    query: QueryPlatformSchoolsDirectoryDto
+  ): Promise<{ items: SchoolDirectoryItem[]; total: number; limit: number; offset: number }> {
+    const limit = Math.max(1, Math.min(100, Number(query.limit) || 50));
+    const offset = Math.max(0, Number(query.offset) || 0);
+
+    const whereSchool: Prisma.SchoolWhereInput = {};
+    if (query.searchQuery && query.searchQuery.trim().length > 0) {
+      const q = query.searchQuery.trim();
+      whereSchool.OR = [
+        { name: { contains: q, mode: "insensitive" } },
+        { code: { contains: q, mode: "insensitive" } },
+      ];
+    }
+
+    const [allSchools, totalSchoolsCount] = await Promise.all([
+      db.school.findMany({
+        where: whereSchool,
+        include: {
+          tenant: { select: { id: true, name: true } },
+        },
+        orderBy: { name: "asc" },
+      }),
+      db.school.count({ where: whereSchool }),
+    ]);
+
+    // Query active payment methods for all returned schools
+    const schoolIds = allSchools.map((s) => s.id);
+    const activePaymentMethods = await db.finSchoolPaymentMethod.findMany({
+      where: {
+        schoolId: { in: schoolIds },
+        status: "ACTIVE",
+      },
+      include: {
+        mandates: true,
+      },
+    });
+
+    const paymentMethodMap = new Map<string, any>();
+    for (const pm of activePaymentMethods) {
+      if (!paymentMethodMap.has(pm.schoolId)) {
+        paymentMethodMap.set(pm.schoolId, pm);
+      }
+    }
+
+    const directoryItems: SchoolDirectoryItem[] = [];
+
+    for (const school of allSchools) {
+      const liability = await this.subledgerService.getAuthoritativeSchoolLiability(
+        school.id,
+        query.academicTermId
+      );
+
+      const activeCard = paymentMethodMap.get(school.id);
+      const hasCard = !!activeCard;
+      const hasActiveMandate = !!activeCard?.mandates?.some(
+        (m: any) => m.termsAccepted && m.isSchoolAuthorized && !m.isRevoked
+      );
+
+      let statusBadge: SchoolDirectoryItem["statusBadge"] = "HEALTHY";
+      if (liability.authoritativeOutstanding > 0) {
+        statusBadge = "OUTSTANDING_BALANCE";
+      } else if (!hasCard || !hasActiveMandate) {
+        statusBadge = "MISSING_PAYMENT_METHOD";
+      } else if (liability.ledgerBreakdown.totalDisputedAmount > 0) {
+        statusBadge = "ACTIVE_DISPUTES";
+      } else if (liability.hasUnresolvedAttempts) {
+        statusBadge = "UNRESOLVED_ATTEMPTS";
+      }
+
+      // Filter by requested status if provided
+      if (query.status && query.status !== "ALL") {
+        if (query.status === "HAS_OUTSTANDING" && liability.authoritativeOutstanding <= 0) continue;
+        if (query.status === "ZERO_BALANCE" && liability.authoritativeOutstanding > 0) continue;
+        if (query.status === "MISSING_PAYMENT_METHOD" && hasCard && hasActiveMandate) continue;
+        if (query.status === "HAS_DISPUTES" && liability.ledgerBreakdown.totalDisputedAmount <= 0) continue;
+      }
+
+      directoryItems.push({
+        schoolId: school.id,
+        schoolName: school.name,
+        schoolCode: school.code,
+        tenantId: school.tenantId,
+        tenantName: school.tenant?.name || "",
+        billableChildCount: liability.assessmentsCount,
+        totalAssessed: liability.totalAssessed,
+        totalRecovered: liability.totalRecovered,
+        totalSettled: liability.ledgerBreakdown.freelySettledRecoveries,
+        totalOutstanding: liability.authoritativeOutstanding,
+        hasRegisteredPaymentMethod: hasCard,
+        hasActiveMandate,
+        ownershipType: activeCard?.ownershipType,
+        cardBrand: activeCard?.cardBrand,
+        maskedPan: activeCard?.maskedPan,
+        mandateStatus: hasActiveMandate ? "ACTIVE" : hasCard ? "PENDING_AUTHORIZATION" : "NONE",
+        openSuspenseAmount: liability.ledgerBreakdown.totalOpenSuspense,
+        openDisputeAmount: liability.ledgerBreakdown.totalDisputedAmount,
+        pendingRemittanceAmount: liability.ledgerBreakdown.totalPendingRemittanceAmount,
+        unresolvedAttemptsCount: liability.hasUnresolvedAttempts ? 1 : 0,
+        hasUnresolvedAttempt: liability.hasUnresolvedAttempts,
+        statusBadge,
+      });
+    }
+
+    const paged = directoryItems.slice(offset, offset + limit);
+
+    return {
+      items: paged,
+      total: directoryItems.length,
+      limit,
+      offset,
+    };
+  }
+
+  /**
+   * Child-Level Assessment Breakdown with Itemized Recovery Ledger
+   * Authorized for School Owner (own school) and Platform Operator (any school).
+   */
+  async getSchoolAssessmentsList(
+    schoolId: string,
+    query: QuerySchoolAssessmentsDto
+  ): Promise<{ items: any[]; total: number; limit: number; offset: number }> {
+    const limit = Math.max(1, Math.min(200, Number(query.limit) || 50));
+    const offset = Math.max(0, Number(query.offset) || 0);
+
+    const where: Prisma.FinPlatformFeeAssessmentWhereInput = { schoolId };
+    if (query.academicTermId) {
+      where.academicTermId = query.academicTermId;
+    }
+    if (query.status) {
+      where.status = query.status as FinPlatformFeeStatus;
+    }
+
+    if (query.searchQuery && query.searchQuery.trim().length > 0) {
+      const q = query.searchQuery.trim();
+      where.student = {
+        OR: [
+          { firstName: { contains: q, mode: "insensitive" } },
+          { lastName: { contains: q, mode: "insensitive" } },
+          { studentNumber: { contains: q, mode: "insensitive" } },
+        ],
+      };
+    }
+
+    const [assessments, total] = await Promise.all([
+      db.finPlatformFeeAssessment.findMany({
+        where,
+        include: {
+          student: {
+            select: {
+              id: true,
+              studentNumber: true,
+              firstName: true,
+              lastName: true,
+              middleName: true,
+              status: true,
+              enrollments: {
+                where: { status: "ACTIVE" },
+                select: {
+                  class: { select: { name: true } },
+                  classArm: { select: { name: true } },
+                },
+                take: 1,
+              },
+            },
+          },
+          academicTerm: {
+            select: {
+              id: true,
+              name: true,
+              academicYear: { select: { name: true } },
+            },
+          },
+          allocations: {
+            select: {
+              id: true,
+              clientReference: true,
+              providerReference: true,
+              channel: true,
+              allocatedAmount: true,
+              status: true,
+              settlementStatus: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: "desc" },
+          },
+        },
+        orderBy: [{ student: { lastName: "asc" } }, { student: { firstName: "asc" } }],
+        skip: offset,
+        take: limit,
+      }),
+      db.finPlatformFeeAssessment.count({ where }),
+    ]);
+
+    const items = assessments.map((a) => {
+      const studentName = `${a.student.lastName}, ${a.student.firstName}${a.student.middleName ? " " + a.student.middleName : ""}`;
+      const activeEnrollment = a.student.enrollments?.[0];
+      const className = activeEnrollment
+        ? `${activeEnrollment.class.name}${activeEnrollment.classArm ? " - " + activeEnrollment.classArm.name : ""}`
+        : "Unassigned";
+
+      return {
+        id: a.id,
+        studentId: a.studentId,
+        studentNumber: a.student.studentNumber,
+        studentName,
+        className,
+        academicTermId: a.academicTermId,
+        termName: `${a.academicTerm.academicYear.name} - ${a.academicTerm.name}`,
+        assessedAmount: Number(a.assessedAmount),
+        recoveredAmount: Number(a.recoveredAmount),
+        outstandingAmount: Number(a.outstandingAmount),
+        status: a.status,
+        assessedAt: a.assessedAt,
+        recoveredAt: a.recoveredAt,
+        allocationsCount: a.allocations.length,
+        allocations: a.allocations.map((alloc) => ({
+          id: alloc.id,
+          clientReference: alloc.clientReference,
+          providerReference: alloc.providerReference,
+          channel: alloc.channel,
+          allocatedAmount: Number(alloc.allocatedAmount),
+          status: alloc.status,
+          settlementStatus: alloc.settlementStatus,
+          createdAt: alloc.createdAt,
+        })),
+      };
+    });
+
+    return { items, total, limit, offset };
+  }
+
+  /**
+   * School Payment Methods and Mandate Transparency
+   * Authorized for School Owner (own school) and Platform Operator.
+   */
+  async getSchoolPaymentMethodsOverview(schoolId: string) {
+    const [methods, recentAttempts] = await Promise.all([
+      db.finSchoolPaymentMethod.findMany({
+        where: { schoolId },
+        include: {
+          mandates: { orderBy: { createdAt: "desc" } },
+          auditLogs: { orderBy: { createdAt: "desc" }, take: 10 },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      db.finPlatformFeeRecoveryAttempt.findMany({
+        where: { schoolId },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+    ]);
+
+    return {
+      schoolId,
+      paymentMethods: methods.map((m) => ({
+        id: m.id,
+        ownershipType: m.ownershipType,
+        cardBrand: m.cardBrand,
+        maskedPan: m.maskedPan,
+        last4: m.last4,
+        expiryMonth: m.expiryMonth,
+        expiryYear: m.expiryYear,
+        provider: m.provider,
+        status: m.status,
+        verificationStatus: m.verificationStatus,
+        isChargeEligible: m.isChargeEligible,
+        cardholderName: m.cardholderName,
+        cardholderRole: m.cardholderRole,
+        registeredAt: m.createdAt,
+        mandates: m.mandates.map((mand) => ({
+          id: mand.id,
+          mandateReference: mand.mandateReference,
+          ownershipType: mand.ownershipType,
+          scope: mand.scope,
+          captureMethod: mand.captureMethod,
+          termsAccepted: mand.termsAccepted,
+          cardholderConsentedAt: mand.cardholderConsentedAt,
+          isSchoolAuthorized: mand.isSchoolAuthorized,
+          schoolAuthorizedAt: mand.schoolAuthorizedAt,
+          schoolAuthorizationReference: mand.schoolAuthorizationReference,
+          isRevoked: mand.isRevoked,
+          revokedAt: mand.revokedAt,
+          revocationReason: mand.revocationReason,
+          status:
+            mand.isRevoked
+              ? "REVOKED"
+              : mand.termsAccepted && mand.isSchoolAuthorized
+              ? "ACTIVE"
+              : "PENDING_AUTHORIZATION",
+        })),
+        auditLogs: m.auditLogs.map((log) => ({
+          id: log.id,
+          action: log.action,
+          performedByUserId: log.performedByUserId,
+          details: log.details,
+          timestamp: log.createdAt,
+        })),
+      })),
+      recentRecoveryAttempts: recentAttempts.map((att) => ({
+        id: att.id,
+        attemptReference: att.attemptReference,
+        strategy: att.strategy,
+        requestedAmount: Number(att.requestedAmount),
+        eligibleAmount: Number(att.eligibleAmount),
+        status: att.status,
+        rejectionReason: att.rejectionReason,
+        assessmentIds: att.assessmentIds,
+        createdAt: att.createdAt,
+      })),
+      nextScheduledCollection: {
+        isScheduled: false,
+        note: "No automated recurring debit configured. Operations run on-demand or during term assessment runs.",
+      },
+    };
+  }
+
+  /**
+   * Reconciled School Financial Statement
+   */
+  async generateSchoolFinancialStatement(schoolId: string, academicTermId?: string) {
+    const school = await db.school.findUnique({
+      where: { id: schoolId },
+      include: { tenant: true },
+    });
+
+    if (!school) {
+      throw new NotFoundException(`School ${schoolId} not found.`);
+    }
+
+    const liability = await this.subledgerService.getAuthoritativeSchoolLiability(schoolId, academicTermId);
+
+    let termInfo: any = null;
+    if (academicTermId) {
+      termInfo = await db.academicTerm.findUnique({
+        where: { id: academicTermId },
+        include: { academicYear: true },
+      });
+    }
+
+    const [allocations, suspenseEntries, disputes, remittances] = await Promise.all([
+      db.finPlatformFeeAllocation.findMany({
+        where: { schoolId, ...(academicTermId ? { academicTermId } : {}) },
+        orderBy: { createdAt: "desc" },
+      }),
+      db.finPlatformFeeSuspenseEntry.findMany({
+        where: { schoolId, ...(academicTermId ? { academicTermId } : {}) },
+        orderBy: { createdAt: "desc" },
+      }),
+      db.finPlatformFeeDispute.findMany({
+        where: {
+          schoolId,
+          ...(academicTermId ? { assessment: { academicTermId } } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      db.finManualRemittanceClaim.findMany({
+        where: { schoolId, ...(academicTermId ? { academicTermId } : {}) },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+
+    const statementNumber = `PFS-${school.code.toUpperCase()}-${Date.now().toString().slice(-6)}`;
+
+    // Independent reconciliation checksum:
+    // Reconcile total assessed charges against (total recovered payments + authoritative outstanding balance)
+    const totalAssessed = Math.round(liability.totalAssessed * 100) / 100;
+    const totalRecovered = Math.round(liability.totalRecovered * 100) / 100;
+    const totalOutstanding = Math.round(liability.authoritativeOutstanding * 100) / 100;
+
+    // Mathematical balance variance: Assessed - (Recovered + Outstanding)
+    const variance = Math.round(Math.abs(totalAssessed - (totalRecovered + totalOutstanding)) * 100) / 100;
+    const isZeroVariance = variance === 0.0;
+
+    return {
+      statementNumber,
+      schoolId: school.id,
+      schoolName: school.name,
+      schoolCode: school.code,
+      tenantName: school.tenant.name,
+      academicTerm: termInfo ? `${termInfo.academicYear.name} - ${termInfo.name}` : "All Active Terms",
+      generatedAt: new Date().toISOString(),
+      summary: {
+        billableStudentsCount: liability.assessmentsCount,
+        ratePerChild: 1000.0,
+        currency: "NGN",
+        totalAssessed: liability.totalAssessed,
+        totalRecovered: liability.totalRecovered,
+        totalOutstanding: liability.authoritativeOutstanding,
+        freelySettledRecoveries: liability.ledgerBreakdown.freelySettledRecoveries,
+        openSuspenseAmount: liability.ledgerBreakdown.totalOpenSuspense,
+        totalDisputedAmount: liability.ledgerBreakdown.totalDisputedAmount,
+        pendingRemittanceAmount: liability.ledgerBreakdown.totalPendingRemittanceAmount,
+        isZeroVariance,
+        variance,
+      },
+      itemizedAllocations: allocations.map((a) => ({
+        id: a.id,
+        clientReference: a.clientReference,
+        providerReference: a.providerReference,
+        channel: a.channel,
+        type: a.allocationType,
+        allocatedAmount: Number(a.allocatedAmount),
+        status: a.status,
+        settlementStatus: a.settlementStatus,
+        createdAt: a.createdAt,
+      })),
+      suspenseEntries: suspenseEntries.map((s) => ({
+        id: s.id,
+        suspenseReference: s.suspenseReference,
+        amount: Number(s.amount),
+        reason: s.reason,
+        status: s.status,
+        createdAt: s.createdAt,
+      })),
+      disputes: disputes.map((d) => ({
+        id: d.id,
+        disputeReference: d.disputeReference,
+        disputedAmount: Number(d.disputedAmount),
+        disputeType: d.disputeType,
+        status: d.status,
+        evidenceDeadline: d.evidenceDeadline,
+        createdAt: d.createdAt,
+      })),
+      manualRemittances: remittances.map((r) => ({
+        id: r.id,
+        claimReference: r.claimReference,
+        claimedAmount: Number(r.claimedAmount),
+        bankName: r.bankName,
+        depositorName: r.depositorName,
+        tellerOrTransactionRef: r.tellerOrTransactionRef,
+        status: r.status,
+        createdAt: r.createdAt,
+      })),
+    };
+  }
+}

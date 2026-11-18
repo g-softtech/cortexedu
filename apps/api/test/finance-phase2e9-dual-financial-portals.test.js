@@ -239,15 +239,90 @@ async function main() {
   recordPass("1. School owner can access own-school liability and overview");
 
   // --------------------------------------------------------------------------
-  // TEST 2: ANTI-IDOR — SCHOOL OWNER CANNOT ACCESS ANOTHER SCHOOL'S RECORDS
+  // TEST 2: ANTI-IDOR — EXHAUSTIVE CROSS-SCHOOL DENIAL ACROSS ALL SCHOOL ENDPOINTS
   // --------------------------------------------------------------------------
+  // 2.1 Liability Endpoint Cross-School Denial
   try {
     await controller.getSchoolLiability(schoolUserReq, schoolB.id);
-    assert.fail("School user must not be permitted to access another school's records!");
+    assert.fail("Cross-school getSchoolLiability must be blocked");
   } catch (err) {
-    assert.strictEqual(err.status, 403, "Cross-school query must throw 403 Forbidden");
-    recordPass("2. Anti-IDOR: School owner cannot access another school's records (403 Forbidden)");
+    assert.strictEqual(err.status, 403, "Liability query must throw 403 Forbidden");
   }
+
+  // 2.2 Assessments Endpoint Cross-School Denial
+  try {
+    await controller.getSchoolAssessments(schoolUserReq, { schoolId: schoolB.id });
+    assert.fail("Cross-school getSchoolAssessments must be blocked");
+  } catch (err) {
+    assert.strictEqual(err.status, 403, "Assessments query must throw 403 Forbidden");
+  }
+
+  // 2.3 Assessment Allocation Details Cross-School Denial
+  try {
+    await controller.getAssessmentAllocations(schoolUserReq, assessmentA.id, schoolB.id);
+    assert.fail("Cross-school getAssessmentAllocations must be blocked");
+  } catch (err) {
+    assert.strictEqual(err.status, 403, "Assessment allocations query must throw 403 Forbidden");
+  }
+
+  // 2.4 Collections / Recovery History Cross-School Denial
+  try {
+    await controller.getSchoolAllocations(schoolUserReq, schoolB.id);
+    assert.fail("Cross-school getSchoolAllocations must be blocked");
+  } catch (err) {
+    assert.strictEqual(err.status, 403, "School allocations query must throw 403 Forbidden");
+  }
+
+  // 2.5 Payment Methods Transparency Cross-School Denial
+  try {
+    await controller.getSchoolPaymentMethods(schoolUserReq, schoolB.id);
+    assert.fail("Cross-school getSchoolPaymentMethods must be blocked");
+  } catch (err) {
+    assert.strictEqual(err.status, 403, "School payment methods query must throw 403 Forbidden");
+  }
+
+  // 2.6 Financial Statement Cross-School Denial
+  try {
+    await controller.getSchoolFinancialStatement(schoolUserReq, { schoolId: schoolB.id });
+    assert.fail("Cross-school getSchoolFinancialStatement must be blocked");
+  } catch (err) {
+    assert.strictEqual(err.status, 403, "Financial statement query must throw 403 Forbidden");
+  }
+
+  // 2.7 Manual Remittance Claim Submission Cross-School Denial
+  try {
+    await controller.submitManualRemittanceClaim(schoolUserReq, schoolB.id, {
+      claimedAmount: 100.0,
+      depositorName: "IDOR Test",
+      bankName: "First Bank",
+      tellerOrTransactionRef: `IDOR-${Date.now()}`,
+      paymentDate: new Date(),
+    });
+    assert.fail("Cross-school submitManualRemittanceClaim must be blocked");
+  } catch (err) {
+    assert.strictEqual(err.status, 403, "Remittance submission must throw 403 Forbidden");
+  }
+
+  // 2.8 Manual Remittance Claims Query Cross-School Denial
+  try {
+    await controller.getManualRemittances(schoolUserReq, schoolB.id);
+    assert.fail("Cross-school getManualRemittances must be blocked");
+  } catch (err) {
+    assert.strictEqual(err.status, 403, "Remittance claims query must throw 403 Forbidden");
+  }
+
+  // 2.9 Unscoped Global Remittances Query Denial for School User (Must reject with 400 or 403)
+  try {
+    await controller.getManualRemittances(schoolUserReq);
+    assert.fail("Unscoped global getManualRemittances must be blocked for school user");
+  } catch (err) {
+    assert.ok(
+      err.status === 400 || err.status === 403,
+      `Unscoped remittance query must throw 400 or 403 (actual: ${err.status})`
+    );
+  }
+
+  recordPass("2. Anti-IDOR: School owner cannot access another school's records (403 Forbidden across all 8 endpoints)");
 
   // --------------------------------------------------------------------------
   // TEST 3: ANTI-PRIVILEGE LEAKAGE — SCHOOL OWNER CANNOT ACCESS PLATFORM OVERVIEW
@@ -460,7 +535,7 @@ async function main() {
   recordPass("20. Payment method transparency: next scheduled collection explicitly discloses zero automated debits");
 
   // --------------------------------------------------------------------------
-  // TEST 21: SCHOOL FINANCIAL STATEMENT GENERATION (ZERO-VARIANCE CHECKSUM)
+  // TEST 21: SCHOOL FINANCIAL STATEMENT GENERATION (DUAL-SOURCE INDEPENDENT RECONCILIATION)
   // --------------------------------------------------------------------------
   const statement = await controller.getSchoolFinancialStatement(schoolUserReq, {
     schoolId: schoolA.id,
@@ -474,6 +549,29 @@ async function main() {
   assert(Array.isArray(statement.disputes), "disputes must be array");
   assert(Array.isArray(statement.manualRemittances), "manualRemittances must be array");
 
+  // Dual-source independent reconciliation proofs
+  assert(statement.summary.independentReconciliation, "independentReconciliation details must be present");
+  assert.strictEqual(
+    statement.summary.independentReconciliation.isIndependentLedgerVerified,
+    true,
+    "isIndependentLedgerVerified must be true"
+  );
+  assert.strictEqual(
+    statement.summary.independentReconciliation.subledgerToAssessmentVariance,
+    0.0,
+    "Subledger-to-Assessment cross-table variance must be exactly 0.00"
+  );
+  assert.strictEqual(
+    statement.summary.independentReconciliation.subledgerBalanceVariance,
+    0.0,
+    "Subledger balance variance must be exactly 0.00"
+  );
+  assert.strictEqual(
+    statement.summary.independentReconciliation.rowArithmeticVariance,
+    0.0,
+    "Row arithmetic variance must be exactly 0.00"
+  );
+
   // Verify statement with academicTermId parameter works cleanly
   const termStatement = await controller.getSchoolFinancialStatement(schoolUserReq, {
     schoolId: schoolA.id,
@@ -481,8 +579,13 @@ async function main() {
   });
   assert(termStatement, "Term-scoped financial statement must be generated");
   assert.strictEqual(termStatement.summary.isZeroVariance, true, "Term-scoped checksum must be zero-variance");
+  assert.strictEqual(
+    termStatement.summary.independentReconciliation.isIndependentLedgerVerified,
+    true,
+    "Term-scoped independent ledger verification must be true"
+  );
 
-  recordPass("21. School Financial Statement generation returns statement with zero-variance checksum (Variance = 0.00)");
+  recordPass("21. School Financial Statement generation returns statement with independent dual-source checksum (Variance = 0.00)");
 
   // --------------------------------------------------------------------------
   // TEST 22: CROSS-SCHOOL STATEMENT GENERATION BY SCHOOL OWNER IS BLOCKED (403)

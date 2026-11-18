@@ -612,14 +612,61 @@ export class PlatformFeePortalService {
 
     const statementNumber = `PFS-${school.code.toUpperCase()}-${Date.now().toString().slice(-6)}`;
 
-    // Independent reconciliation checksum:
-    // Reconcile total assessed charges against (total recovered payments + authoritative outstanding balance)
-    const totalAssessed = Math.round(liability.totalAssessed * 100) / 100;
-    const totalRecovered = Math.round(liability.totalRecovered * 100) / 100;
-    const totalOutstanding = Math.round(liability.authoritativeOutstanding * 100) / 100;
+    // INDEPENDENT DUAL-SOURCE RECONCILIATION:
+    // Source 1: Assessments table (debits/receivables)
+    const sourceAssessmentAssessed = Math.round(liability.totalAssessed * 100) / 100;
+    const sourceAssessmentRecovered = Math.round(liability.totalRecovered * 100) / 100;
+    const sourceAssessmentOutstanding = Math.round(liability.authoritativeOutstanding * 100) / 100;
 
-    // Mathematical balance variance: Assessed - (Recovered + Outstanding)
-    const variance = Math.round(Math.abs(totalAssessed - (totalRecovered + totalOutstanding)) * 100) / 100;
+    // Source 2: Allocations Subledger table (credits/receipts/reversals)
+    let subledgerGrossRecoveries = 0;
+    let subledgerCompensatingReversals = 0;
+    let subledgerSettledRecoveries = 0;
+
+    for (const alloc of allocations) {
+      const amt = Number(alloc.allocatedAmount);
+      if (alloc.allocationType === FinAllocationType.RECOVERY) {
+        if (
+          alloc.status === FinAllocationStatus.SETTLEMENT_CONFIRMED ||
+          alloc.status === FinAllocationStatus.TRANSACTION_SUCCEEDED ||
+          alloc.status === FinAllocationStatus.REVERSED ||
+          alloc.status === FinAllocationStatus.REFUNDED ||
+          alloc.status === FinAllocationStatus.CHARGED_BACK ||
+          alloc.status === FinAllocationStatus.DISPUTED
+        ) {
+          subledgerGrossRecoveries += amt;
+        }
+        if (
+          alloc.status === FinAllocationStatus.SETTLEMENT_CONFIRMED ||
+          alloc.settlementStatus === FinPaymentSettlementStatus.CONFIRMED
+        ) {
+          subledgerSettledRecoveries += amt;
+        }
+      } else {
+        // Compensating entries: REVERSAL, REFUND, CHARGEBACK
+        subledgerCompensatingReversals += amt;
+      }
+    }
+
+    const subledgerNetRecoveries = Math.round((subledgerGrossRecoveries - subledgerCompensatingReversals) * 100) / 100;
+
+    // Independent Reconciliation Check 1:
+    // Cross-checks the net recovery in the subledger against the recovered sum across student assessments.
+    const subledgerToAssessmentVariance = Math.round(Math.abs(sourceAssessmentRecovered - subledgerNetRecoveries) * 100) / 100;
+
+    // Independent Reconciliation Check 2:
+    // Cross-checks total assessed minus independent subledger net recoveries against authoritative outstanding.
+    const subledgerBalanceVariance = Math.round(
+      Math.abs(sourceAssessmentAssessed - (subledgerNetRecoveries + sourceAssessmentOutstanding)) * 100
+    ) / 100;
+
+    // Internal Row Arithmetic Check: Assessed - (Recovered + Outstanding) on assessment records
+    const rowArithmeticVariance = Math.round(
+      Math.abs(sourceAssessmentAssessed - (sourceAssessmentRecovered + sourceAssessmentOutstanding)) * 100
+    ) / 100;
+
+    // Overall Variance: Maximum of all cross-table discrepancy checks
+    const variance = Math.max(subledgerToAssessmentVariance, subledgerBalanceVariance, rowArithmeticVariance);
     const isZeroVariance = variance === 0.0;
 
     return {
@@ -634,15 +681,25 @@ export class PlatformFeePortalService {
         billableStudentsCount: liability.assessmentsCount,
         ratePerChild: 1000.0,
         currency: "NGN",
-        totalAssessed: liability.totalAssessed,
-        totalRecovered: liability.totalRecovered,
-        totalOutstanding: liability.authoritativeOutstanding,
+        totalAssessed: sourceAssessmentAssessed,
+        totalRecovered: sourceAssessmentRecovered,
+        totalOutstanding: sourceAssessmentOutstanding,
         freelySettledRecoveries: liability.ledgerBreakdown.freelySettledRecoveries,
         openSuspenseAmount: liability.ledgerBreakdown.totalOpenSuspense,
         totalDisputedAmount: liability.ledgerBreakdown.totalDisputedAmount,
         pendingRemittanceAmount: liability.ledgerBreakdown.totalPendingRemittanceAmount,
         isZeroVariance,
         variance,
+        independentReconciliation: {
+          subledgerGrossRecoveries: Math.round(subledgerGrossRecoveries * 100) / 100,
+          subledgerCompensatingReversals: Math.round(subledgerCompensatingReversals * 100) / 100,
+          subledgerNetRecoveries,
+          subledgerSettledRecoveries: Math.round(subledgerSettledRecoveries * 100) / 100,
+          subledgerToAssessmentVariance,
+          subledgerBalanceVariance,
+          rowArithmeticVariance,
+          isIndependentLedgerVerified: isZeroVariance,
+        },
       },
       itemizedAllocations: allocations.map((a) => ({
         id: a.id,

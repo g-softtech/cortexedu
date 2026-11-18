@@ -4330,19 +4330,6 @@ All 14 visual screenshot files captured and persisted directly in artifact direc
 1. **Student Directory Response Schema Alignment:**
    - `apps/web/src/app/dashboard/finance/invoices/page.tsx`: Updated student directory response parser to check `studentsRes.data?.items || studentsRes.data?.students` (matching the API endpoint `GET /api/v1/students` schema `{ total: number, items: Student[] }`), resolving empty student dropdown in `AdHocInvoiceModal`.
 2. **Ad-Hoc Modal Initial Student Prop Synchronization:**
-   - `apps/web/src/components/finance/AdHocInvoiceModal.tsx`: Added `initialStudents` to `useEffect` dependency array and synced `setStudentList(initialStudents || [])` upon opening modal.
-
-#### 4. Regression Test & Production Build Audit
-
-- **Automated Finance Backend & Database Integrity Suites:** **77 / 77 PASS (100%)**
-- **Automated Frontend Web Suites:** **147 / 147 PASS (100%)**
-- **Grand Unique Automated Tests:** **224 / 224 PASS (100%), 0 FAIL**
-- **Browser Acceptance Test Scenarios:** **27 / 27 PASS (100%), 0 FAIL**
-- **Production Build `@schoolos/web` (`next build`):** **Exit Code 0**
-- **Production Build `@schoolos/api` (`tsc`):** **Exit Code 0**
-- **Environment Integrity:** `schoolos_v2_dev` frozen at 21 tables / 5 migrations; legacy application preserved on port 3000 (PID 16868); untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved; zero remote repository configured.
-- **Authorization Status:** Browser acceptance verification complete; awaiting formal Owner Acceptance decision. Strictly zero Phase 2D implementation undertaken.
-
 #### 5. Phase 2C Final Acceptance Gap Closure Verification Ledger (Targeted Directive Audit)
 
 - **Audit Date:** 12 November 2026

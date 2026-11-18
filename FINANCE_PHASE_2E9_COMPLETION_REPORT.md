@@ -36,12 +36,25 @@ This phase delivers **Dual Financial Portals** establishing complete operational
   - `getPlatformSchoolsDirectory(query)`: Multi-school search, filtering (`HAS_OUTSTANDING`, `ZERO_BALANCE`, `MISSING_PAYMENT_METHOD`, `HAS_DISPUTES`), payment method status, mandate status, and liability metrics.
   - `getSchoolAssessmentsList(schoolId, query)`: Paginated, searchable child-level assessment records with student names, admission numbers, recovery status, and balance breakdown.
   - `getSchoolPaymentMethodsOverview(schoolId)`: Returns masked card details (`**** 1192`), ownership classification, mandate status snapshot, recent recovery attempt logs, and explicitly honest next scheduled collection disclosure (`isScheduled: false`).
-  - `generateSchoolFinancialStatement(schoolId, academicTermId)`: Produces an authoritative financial statement with unique statement number (`PFS-...`), itemized subledger allocations, suspense entries, disputes, manual remittances, and an automated checksum independently computing:
+  - `generateSchoolFinancialStatement(schoolId, academicTermId)`: Produces an authoritative financial statement with unique statement number (`PFS-...`), itemized subledger allocations, suspense entries, disputes, manual remittances, and an **independent dual-source reconciliation engine**:
     ```typescript
-    variance = Math.abs(totalAssessed - (totalRecovered + totalOutstanding));
-    isZeroVariance = variance === 0.00;
+    // Source 1: Assessments table (debits/receivables)
+    const sourceAssessmentAssessed = Math.round(liability.totalAssessed * 100) / 100;
+    const sourceAssessmentRecovered = Math.round(liability.totalRecovered * 100) / 100;
+    const sourceAssessmentOutstanding = Math.round(liability.authoritativeOutstanding * 100) / 100;
+
+    // Source 2: Allocations subledger (credits/receipts/reversals)
+    const subledgerNetRecoveries = Math.round((subledgerGrossRecoveries - subledgerCompensatingReversals) * 100) / 100;
+
+    // Dual-Source Independent Cross-Checks:
+    const subledgerToAssessmentVariance = Math.round(Math.abs(sourceAssessmentRecovered - subledgerNetRecoveries) * 100) / 100;
+    const subledgerBalanceVariance = Math.round(Math.abs(sourceAssessmentAssessed - (subledgerNetRecoveries + sourceAssessmentOutstanding)) * 100) / 100;
+    const rowArithmeticVariance = Math.round(Math.abs(sourceAssessmentAssessed - (sourceAssessmentRecovered + sourceAssessmentOutstanding)) * 100) / 100;
+
+    const variance = Math.max(subledgerToAssessmentVariance, subledgerBalanceVariance, rowArithmeticVariance);
+    const isZeroVariance = variance === 0.0;
     ```
-    proving 100% mathematical reconciliation across debits and credits.
+    *Forensic Accounting Note:* On individual assessment rows, `outstandingAmount` is maintained as `assessedAmount - recoveredAmount`. Therefore, testing `assessed - (recovered + outstanding)` solely across assessment rows is an internal row arithmetic identity. Independent proof of ledger integrity is established by cross-checking the assessment debit rows against the actual `FinPlatformFeeAllocation` subledger credit/reversal rows (`subledgerToAssessmentVariance === 0.00`).
 
 ### 2.2 Frontend Portals & Experience
 - **School Owner Financial Portal (`/dashboard/finance/school-billing`)**:

@@ -45,6 +45,10 @@ export class InitializeGatewayPaymentDto {
   @IsString()
   @IsOptional()
   channel?: "CARD" | "BANK_TRANSFER" | "USSD";
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsOptional()
+  eligibleTuitionAmount?: number;
 }
 
 export class VerifyGatewayPaymentDto {

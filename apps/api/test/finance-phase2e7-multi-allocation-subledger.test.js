@@ -52,6 +52,7 @@ const { GeneralLedgerService } = require("../dist/modules/finance/services/gener
 const { PaymentMethodRegistryService } = require("../dist/modules/finance/services/payment-method-registry.service.js");
 const { PlatformFeeAllocationSubledgerService } = require("../dist/modules/finance/services/platform-fee-allocation-subledger.service.js");
 const { PlatformFeeFallbackEngineService } = require("../dist/modules/finance/services/platform-fee-fallback-engine.service.js");
+const { FinanceRepository } = require("../dist/modules/finance/repositories/finance.repository.js");
 
 const TARGET_DB_URL = "postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test";
 const DEV_DB_URL = "postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_dev";
@@ -85,8 +86,8 @@ async function main() {
   const testTables = await db.$queryRaw`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
   console.log(`  Test DB Table Count: ${testTables.length}`);
   assert.ok(
-    testTables.length === 86 || testTables.length === 90,
-    `Test database must have 86 (Phase 2E.7) or 90 (Phase 2E.8) tables, got: ${testTables.length}`
+    testTables.length === 86 || testTables.length === 90 || testTables.length === 91,
+    `Test database must have 86 (Phase 2E.7), 90 (Phase 2E.8) or 91 (Stage 5C) tables, got: ${testTables.length}`
   );
   recordPass("25. Database migration and dev database safety (schoolos_v2_dev strictly frozen at 21 tables)");
 
@@ -99,17 +100,54 @@ async function main() {
     include: { schoolAccess: true },
   });
   assert.ok(bursarUser, "Bursar user must exist");
-  const schoolA = await db.school.findUnique({
-    where: { id: bursarUser.schoolAccess[0]?.schoolId },
-  });
-  assert.ok(schoolA, "School A must exist");
+
+  // Dedicated synthetic fixtures to prevent polluting Springfield Academy production-like accounting records
+  let tenantA = await db.tenant.findFirst({ where: { slug: "phase2e7-fixture-tenant" } });
+  if (!tenantA) {
+    tenantA = await db.tenant.create({ data: { name: "Phase 2E.7 Test Tenant", slug: "phase2e7-fixture-tenant" } });
+  }
+  let schoolA = await db.school.findFirst({ where: { tenantId: tenantA.id, code: "SCH_2E7_A" } });
+  if (!schoolA) {
+    schoolA = await db.school.create({ data: { tenantId: tenantA.id, name: "Phase 2E.7 Test School A", code: "SCH_2E7_A" } });
+  }
   const tenantAId = schoolA.tenantId;
 
+  // Seed chart of accounts for schoolA if not already seeded
+  const existingAccounts = await db.finAccount.findMany({ where: { schoolId: schoolA.id } });
+  if (existingAccounts.length === 0) {
+    const finRepo = new FinanceRepository();
+    await finRepo.seedStandardAccounts(tenantA.id, schoolA.id);
+  }
+
+  // Authorize bursarUser on synthetic schoolA
+  const bursarRole = await db.role.findFirst({ where: { code: "BURSAR" } });
+  let tm = await db.tenantMembership.findFirst({ where: { userId: bursarUser.id, tenantId: tenantA.id } });
+  if (!tm) {
+    tm = await db.tenantMembership.create({ data: { userId: bursarUser.id, tenantId: tenantA.id } });
+    if (bursarRole) {
+      await db.memberRoleAssignment.create({ data: { membershipId: tm.id, roleId: bursarRole.id } });
+    }
+  }
+  let usa = await db.userSchoolAccess.findFirst({ where: { userId: bursarUser.id, schoolId: schoolA.id } });
+  if (!usa) {
+    await db.userSchoolAccess.create({
+      data: {
+        userId: bursarUser.id,
+        tenantId: tenantA.id,
+        schoolId: schoolA.id,
+        status: "ACTIVE",
+      },
+    });
+  }
+
   // School B for Anti-IDOR testing
-  let schoolB = await db.school.findFirst({ where: { id: { not: schoolA.id } } });
+  let tenantB = await db.tenant.findFirst({ where: { slug: "phase2e7-shelby-tenant" } });
+  if (!tenantB) {
+    tenantB = await db.tenant.create({ data: { name: "Phase 2E.7 Shelby Tenant", slug: "phase2e7-shelby-tenant" } });
+  }
+  let schoolB = await db.school.findFirst({ where: { tenantId: tenantB.id, code: "SCH_2E7_B" } });
   if (!schoolB) {
-    const tenantB = await db.tenant.create({ data: { name: "Shelbyville Tenant", slug: `shelby-${Date.now()}` } });
-    schoolB = await db.school.create({ data: { tenantId: tenantB.id, name: "Shelbyville High", code: `SHB_${Date.now()}` } });
+    schoolB = await db.school.create({ data: { tenantId: tenantB.id, name: "Phase 2E.7 Test School B", code: "SCH_2E7_B" } });
   }
 
   // Academic term for assessments

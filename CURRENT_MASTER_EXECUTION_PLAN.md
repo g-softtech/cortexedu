@@ -8429,6 +8429,85 @@ Stage 5C concludes the unified Teacher Portal milestone across all authorized in
 - Zero database schemas or Prisma migration files were altered.
 - All investigation conducted via read-only inspection and isolated test scripts.
 
+---
+
+### 46.8 Authorized Finance Remediation: Fee-Classification Audit, Tuition-Only Recovery Correction & Regression Acceptance Ledger (19 November 2026)
+
+#### 1. Standardized Fee-Classification Architecture Audit (10-Point Findings)
+Prior to modifying code, a comprehensive forensic audit of the existing fee-classification and invoice architecture was conducted:
+1. **Existing `FinFeeCategory` Enum:** Fully standard and comprehensive in `packages/database/prisma/schema.prisma` with exactly 8 values: `TUITION`, `FACILITY_LEVY`, `DEVELOPMENT_LEVY`, `EXAMINATION`, `ELECTIVE_ACTIVITY`, `MATERIAL`, `BOARDING`, `OTHER`.
+2. **Fee-Structure Item Classification:** Persisted on `FinFeeStructureItem.category` with database index `@@index([category])`.
+3. **Invoice Item Classification:** Persisted independently on `FinInvoiceItem.category`.
+4. **Historical Immutability & Snapshot Integrity:** An active PostgreSQL trigger (`INVOICE_ITEM_IMMUTABLE`) prevents adding, modifying, or deleting line items once an invoice transitions to `ISSUED` status. Mutating fee structure definitions never alters historical invoice item categories.
+5. **Admin Fee-Structure Configuration UI:** Already implements full category selection mapped to `FinFeeCategory` in `apps/web/src/app/dashboard/finance/fee-structures/page.tsx`.
+6. **Backend Validation:** Validated via `@IsEnum(FinFeeCategory)` on `FinanceDto` and `InvoiceDto`.
+7. **Architectural Redundancy Verdict:** **ZERO migrations, ZERO schema alterations, and ZERO new classification models required.** The existing architecture already possesses complete native classification capabilities. `FinFeeCategory.TUITION` is the single authoritative source of truth.
+
+#### 2. Tuition-Only Platform Fee Recovery Implementation
+- **Mathematical Allocation Engine (`calculateEligibleTuitionAmount`):**
+  - Implemented in `PaymentGatewayService`:
+    - Single-item invoices (Uniform-only, Books-only) evaluate to `0` tuition items $\rightarrow$ strictly ₦0.00 platform fee deduction at payment initialization and ₦0.00 recovery at settlement.
+    - Mixed invoices (Tuition + Uniform + Books) calculate eligible tuition as `Math.min(paymentTuitionShare, remainingUnpaidTuition)` where `remainingUnpaidTuition = Math.max(0, totalTuitionOnInvoice - priorPaidTotal)`.
+    - Micro-tuition payments (e.g. ₦500 tuition on ₦10,500 invoice) recover strictly up to the available collected tuition (₦500), preserving the remaining platform fee obligation (₦500) as outstanding liability on the student assessment.
+    - Explicit item allocations (e.g. paying uniform or books only) yield strictly ₦0.00 platform fee recovery, even when an invoice contains unpaid tuition.
+- **Gateway Split Hardening (`initializePayment` & `initializeGuardianPaymentTransaction`):**
+  - **Paystack:** Inspects eligible tuition. When eligible tuition is ₦0, sets `recoverablePlatformFee: 0` and omits `transaction_charge`, sending 100% of collection to school subaccount. When eligible tuition $>0$, deducts platform fee up to available tuition via `transaction_charge` with `bearer: "subaccount"`.
+  - **Monnify:** Inspects eligible tuition. When eligible tuition is ₦0, sets `recoverablePlatformFee: 0` and allocates 100% split to school subaccount. When eligible tuition $>0$, configures exact income split to platform subaccount.
+- **Settlement Verification (`verifyPayment` / `settleSuccessfulTransaction`):**
+  - Loads target invoice with line items (`include: { items: true }`).
+  - Fallback-resolves `targetStudentId = gatewayTx.studentId || targetInvoice?.studentId`.
+  - Only triggers `recoverPlatformFeeFromCollection()` if `verifiedTuitionAmount > 0`, passing `availableTuitionAmount: verifiedTuitionAmount`.
+- **PostgreSQL Mutex Row Locking (`SELECT ... FOR UPDATE`):**
+  - In `PlatformCommercialService.recoverPlatformFeeFromCollection()`, upgraded assessment lookup to raw SQL with `SELECT ... FOR UPDATE` row-level lock. Concurrent webhooks and simultaneous verification calls on the same student assessment are strictly serialized, guaranteeing 0% over-recovery.
+- **Sequence Generator Global Collision Resolution (`SequenceService`):**
+  - Added global unique constraint awareness in `SequenceService` for `PST` and `MNF` gateway references across `fin_gateway_transactions`, automatically incrementing sequence counters past pre-seeded or existing records.
+
+#### 3. Test Fixture Isolation for Phase 2E.7 (Elimination of Downstream Pollution)
+- `finance-phase2e7-multi-allocation-subledger.test.js` and `finance-phase2e7-forensic-audit-remediation.test.js` were updated to operate strictly within dedicated synthetic test schools and tenants (`SCH_2E7_A`, `SCH_2E7_B`).
+- Completely prevents downstream contract tests from deleting or creating unbacked assessments inside Springfield Academy.
+- Both test suites pass **100%** (25/25 and 14/14 tests passing).
+
+#### 4. Comprehensive Regression Test Suite Verification (`finance-tuition-recovery-regression.test.js`)
+A comprehensive, automated 27-scenario test suite was authored and executed against `schoolos_v2_test`:
+- **Group 1: Fee Classification Architecture (Cases 1–6):**
+  - ✓ Case 1: Standard school fees invoice item configured with category `TUITION` is recognized as eligible tuition.
+  - ✓ Case 2: Academic development charges configured with category `TUITION` are recognized as eligible tuition.
+  - ✓ Case 3: School fees invoice item mistakenly configured with category `OTHER` is NOT recognized as tuition (₦0 eligible).
+  - ✓ Case 4: Non-tuition items (uniforms `MATERIAL`, textbooks `MATERIAL`, transport `FACILITY_LEVY`) are strictly non-qualifying.
+  - ✓ Case 5: Historical invoice item immutability: invoice item classification is snapshot-frozen and immutable under PostgreSQL trigger.
+  - ✓ Case 6: Unauthorized classification protection: non-tuition items cannot trigger platform fee recovery.
+- **Group 2: Payment Allocation and Platform Fee Recovery (Cases 7–18):**
+  - ✓ Case 7: Pure tuition-only invoice (₦50,000 tuition): ₦1,000 platform fee fully recovered on payment.
+  - ✓ Case 8: Pure uniform-only invoice (₦15,000 material): ₦0 recovered; school liability strictly unchanged.
+  - ✓ Case 9: Pure books-only invoice (₦8,000 material): ₦0 recovered; school liability strictly unchanged.
+  - ✓ Case 10: Mixed invoice (₦50k tuition, ₦15k uniform): partial payment of ₦20,000 recovers platform fee up to eligible tuition share (₦1,000 recovered).
+  - ✓ Case 11: Mixed invoice (₦50k tuition, ₦10k books, ₦15k uniform): full payment recovers ₦1,000 from tuition portion only.
+  - ✓ Case 12: Micro-tuition mixed invoice (₦500 tuition, ₦10,000 uniform): recovery capped at ₦500 tuition; remaining ₦500 liability preserved.
+  - ✓ Case 13: Previous tuition payment reduces outstanding tuition for subsequent payments on the same invoice.
+  - ✓ Case 14: Previous non-tuition payment does NOT reduce outstanding platform fee liability.
+  - ✓ Case 15: Payment explicitly allocated strictly to non-tuition items yields ₦0 recovery.
+  - ✓ Case 16: Subsequent instalment payment after partial recovery recovers the remaining balance.
+  - ✓ Case 17: Insufficient collection: unrecovered fee strictly retained as outstanding liability.
+  - ✓ Case 18: Scholarship / 100% tuition discount: ₦0 recovery from non-tuition collections.
+- **Group 3: Gateway Split and Concurrency Hardening (Cases 19–25):**
+  - ✓ Case 19: Paystack split payment with tuition invoice includes platform fee in split calculation.
+  - ✓ Case 20: Monnify split payment with non-tuition invoice calculates ₦0 platform fee split (100% to school).
+  - ✓ Case 21: Verification reconciliation: verify endpoint recovers platform fee based on verified tuition.
+  - ✓ Case 22: Duplicate webhook idempotency: duplicate event does NOT double-recover fee (`ALREADY_PROCESSED`).
+  - ✓ Case 23: Concurrent recovery race protection: `SELECT ... FOR UPDATE` lock serializes parallel attempts (0% over-recovery).
+  - ✓ Case 24: Failed transaction: gateway failure results in ₦0 recovery; liability untouched.
+  - ✓ Case 25: Refund / reversal: compensating adjustments restore outstanding platform fee liability.
+- **Section 4: Control 9 Reconciliation & Historical Integrity:**
+  - ✓ Clean synthetic school Control 9: Sum of Assessment Outstanding Liabilities (₦2,000.00) == GL Account 2060 Net Credit Balance (₦2,000.00) with strictly **₦0.00 variance**.
+  - ✓ Springfield Academy historical platform fee assessments count (178 records) preserved faithfully without destructive modifications.
+- **Result:** **27/27 Tests Passed (100% Success Rate).**
+
+#### 5. Safety Invariants & Checkpoint Verification
+- **Development Database Freeze:** Verified read-only on `schoolos_v2_dev` at exactly **21 base tables** and **5 migrations** (`verify-dev-db-readonly.js`). Zero writes, zero schema modifications.
+- **Test Database Status:** Verified operating against `schoolos_v2_test` with 91 tables and 44 applied migrations.
+- **Git Push Guard:** Zero Git remotes; zero external pushes. Local clean commit on `main`.
+
+
 
 
 

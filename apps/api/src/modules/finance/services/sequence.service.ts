@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { db, Prisma } from "@schoolos/database";
 
-const PREFIX_TABLE_MAP: Record<string, { table: string; column: string }> = {
+const PREFIX_TABLE_MAP: Record<string, { table: string; column: string; global?: boolean }> = {
   INV: { table: "fin_invoices", column: "invoiceNumber" },
   JRN: { table: "fin_journal_entries", column: "entryNumber" },
   REC: { table: "fin_payment_receipts", column: "receiptNumber" },
@@ -11,6 +11,8 @@ const PREFIX_TABLE_MAP: Record<string, { table: string; column: string }> = {
   RUN: { table: "fin_billing_runs", column: "runNumber" },
   SFT: { table: "fin_cashier_shifts", column: "shiftNumber" },
   WTX: { table: "fin_wallet_transactions", column: "transactionNumber" },
+  PST: { table: "fin_gateway_transactions", column: "reference", global: true },
+  MNF: { table: "fin_gateway_transactions", column: "reference", global: true },
 };
 
 @Injectable()
@@ -62,11 +64,12 @@ export class SequenceService {
       let exists = true;
       while (exists && attempts < 1000) {
         attempts++;
-        const check = await client.$queryRawUnsafe<Array<{ exists: number }>>(
-          `SELECT 1 as exists FROM "${mapping.table}" WHERE "schoolId" = $1 AND "${mapping.column}" = $2 LIMIT 1`,
-          schoolId,
-          candidate
-        );
+        const sql = mapping.global
+          ? `SELECT 1 as exists FROM "${mapping.table}" WHERE "${mapping.column}" = $1 LIMIT 1`
+          : `SELECT 1 as exists FROM "${mapping.table}" WHERE "schoolId" = $1 AND "${mapping.column}" = $2 LIMIT 1`;
+        const check = mapping.global
+          ? await client.$queryRawUnsafe<Array<{ exists: number }>>(sql, candidate)
+          : await client.$queryRawUnsafe<Array<{ exists: number }>>(sql, schoolId, candidate);
 
         if (check && check.length > 0) {
           // Collision detected with existing record (e.g. pre-seeded or manually imported data).

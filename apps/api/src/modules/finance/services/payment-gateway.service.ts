@@ -18,6 +18,7 @@ import {
   FinPaymentReconciliationStatus,
   FinJournalSourceType,
   FinInvoiceStatus,
+  FinFeeCategory,
   FinWalletStatus,
   FinWalletTransactionType,
   FinWalletTransactionDirection,
@@ -311,6 +312,52 @@ export class PaymentGatewayService {
     };
   }
 
+  /**
+   * Determine the eligible tuition collection portion for a payment on an invoice.
+   * Only line items strictly classified with FinFeeCategory.TUITION qualify.
+   */
+  calculateEligibleTuitionAmount(
+    invoice: any,
+    paymentAmount: number,
+    explicitTuitionAmount?: number
+  ): number {
+    if (!invoice || !invoice.items || invoice.items.length === 0) {
+      return explicitTuitionAmount !== undefined ? Math.max(0, explicitTuitionAmount) : 0;
+    }
+
+    const items = invoice.items as Array<{ category: FinFeeCategory; subtotalAmount: any }>;
+    const totalTuitionOnInvoice = items
+      .filter((it) => it.category === FinFeeCategory.TUITION)
+      .reduce((sum, it) => sum + Number(it.subtotalAmount), 0);
+
+    // If invoice contains 0 tuition (e.g. Uniform-only, Books-only), eligible tuition is 0
+    if (totalTuitionOnInvoice <= 0) {
+      return 0;
+    }
+
+    // If caller explicitly specified tuition amount, respect it capped at total tuition
+    if (explicitTuitionAmount !== undefined && explicitTuitionAmount !== null) {
+      return Math.min(Math.max(0, explicitTuitionAmount), totalTuitionOnInvoice);
+    }
+
+    const invoiceTotalAmount = Number(invoice.totalAmount);
+    const priorPaidTotal = Number(invoice.paidAmount || 0);
+
+    // Check if the invoice is 100% tuition
+    const isTuitionOnly = items.every((it) => it.category === FinFeeCategory.TUITION);
+    if (isTuitionOnly) {
+      const remainingUnpaidTuition = Math.max(0, totalTuitionOnInvoice - priorPaidTotal);
+      return Math.min(paymentAmount, remainingUnpaidTuition);
+    }
+
+    // On a mixed invoice, tuition allocation is bounded by remaining unpaid tuition
+    const tuitionRatio = invoiceTotalAmount > 0 ? totalTuitionOnInvoice / invoiceTotalAmount : 0;
+    const remainingUnpaidTuition = Math.max(0, totalTuitionOnInvoice - priorPaidTotal);
+    const paymentTuitionShare = Math.round(paymentAmount * tuitionRatio * 100) / 100;
+
+    return Math.min(paymentTuitionShare, remainingUnpaidTuition);
+  }
+
   // ---------------------------------------------------------------------------
   // 3. PAYMENT INITIALIZATION
   // ---------------------------------------------------------------------------
@@ -327,6 +374,7 @@ export class PaymentGatewayService {
     if (dto.invoiceId) {
       invoice = await db.finInvoice.findFirst({
         where: { id: dto.invoiceId, schoolId },
+        include: { items: true },
       });
       if (!invoice) {
         throw new NotFoundException("Invoice not found for this school.");
@@ -376,7 +424,14 @@ export class PaymentGatewayService {
     }
 
     let recoverablePlatformFee = 0;
-    if (targetTermId && (dto.studentId || invoice?.studentId)) {
+    let eligibleTuition = 0;
+    if (invoice) {
+      eligibleTuition = this.calculateEligibleTuitionAmount(invoice, dto.amount, dto.eligibleTuitionAmount);
+    } else {
+      eligibleTuition = dto.eligibleTuitionAmount !== undefined ? Math.max(0, dto.eligibleTuitionAmount) : 0;
+    }
+
+    if (targetTermId && (dto.studentId || invoice?.studentId) && eligibleTuition > 0) {
       const assessment = await db.finPlatformFeeAssessment.findUnique({
         where: {
           uq_student_platform_fee_term: {
@@ -387,7 +442,7 @@ export class PaymentGatewayService {
         },
       });
       if (assessment && Number(assessment.outstandingAmount) > 0) {
-        recoverablePlatformFee = Math.min(Number(assessment.outstandingAmount), dto.amount);
+        recoverablePlatformFee = Math.min(Number(assessment.outstandingAmount), eligibleTuition);
       }
     }
 
@@ -509,6 +564,7 @@ export class PaymentGatewayService {
     const pricingSnapshot = {
       feeBreakdown,
       recoverablePlatformFee,
+      eligibleTuitionAmount: eligibleTuition,
       pricingRulesApplied: configMetadata.pricingRules || null,
       splitPayload: dto.provider === FinGatewayProvider.PAYSTACK ? pstPayload : mnfPayload,
       capturedAt: new Date().toISOString(),
@@ -522,7 +578,7 @@ export class PaymentGatewayService {
         provider: dto.provider,
         reference,
         invoiceId: dto.invoiceId,
-        studentId: dto.studentId,
+        studentId: dto.studentId || invoice?.studentId || null,
         payerName: dto.payerName,
         payerEmail: dto.payerEmail,
         payerPhone: dto.payerPhone,
@@ -537,6 +593,7 @@ export class PaymentGatewayService {
         metadata: {
           pricingSnapshot,
           providerInitializationResponse: providerMetadata,
+          eligibleTuitionAmount: eligibleTuition,
         },
       },
     });
@@ -547,6 +604,7 @@ export class PaymentGatewayService {
       invoiceAmount: feeBreakdown.invoiceAmount,
       gatewayFee: feeBreakdown.gatewayFee,
       totalPayable: feeBreakdown.totalPayable,
+      recoverablePlatformFee,
       currency: "NGN",
       provider: dto.provider,
       status: txRecord.status,
@@ -708,9 +766,11 @@ export class PaymentGatewayService {
     payerEmail?: string;
     payerPhone?: string;
     callbackUrl?: string;
+    eligibleTuitionAmount?: number;
   }) {
     const invoice = await db.finInvoice.findFirst({
       where: { id: params.invoiceId, schoolId: params.schoolId },
+      include: { items: true },
     });
     if (!invoice) {
       throw new NotFoundException("Invoice not found.");
@@ -739,7 +799,9 @@ export class PaymentGatewayService {
 
     let targetTermId = invoice.termId;
     let recoverablePlatformFee = 0;
-    if (targetTermId && params.studentId) {
+    const eligibleTuition = this.calculateEligibleTuitionAmount(invoice, params.amount, params.eligibleTuitionAmount);
+
+    if (targetTermId && params.studentId && eligibleTuition > 0) {
       const assessment = await db.finPlatformFeeAssessment.findUnique({
         where: {
           uq_student_platform_fee_term: {
@@ -750,7 +812,7 @@ export class PaymentGatewayService {
         },
       });
       if (assessment && Number(assessment.outstandingAmount) > 0) {
-        recoverablePlatformFee = Math.min(Number(assessment.outstandingAmount), params.amount);
+        recoverablePlatformFee = Math.min(Number(assessment.outstandingAmount), eligibleTuition);
       }
     }
 
@@ -831,6 +893,7 @@ export class PaymentGatewayService {
     const pricingSnapshot = {
       feeBreakdown,
       recoverablePlatformFee,
+      eligibleTuitionAmount: eligibleTuition,
       pricingRulesApplied: configMetadata.pricingRules || null,
       splitPayload: params.provider === FinGatewayProvider.PAYSTACK ? pstPayload : mnfPayload,
       capturedAt: new Date().toISOString(),
@@ -859,6 +922,7 @@ export class PaymentGatewayService {
         metadata: {
           pricingSnapshot,
           providerInitializationResponse: providerMetadata,
+          eligibleTuitionAmount: eligibleTuition,
         },
       },
     });
@@ -1480,8 +1544,15 @@ export class PaymentGatewayService {
       if (gatewayTx.invoiceId) {
         targetInvoice = await tx.finInvoice.findUnique({
           where: { id: gatewayTx.invoiceId },
+          include: { items: true },
         });
       }
+
+      // Calculate actual eligible tuition for this payment
+      const explicitTuition = (gatewayTx.metadata as any)?.eligibleTuitionAmount ?? (gatewayTx.metadata as any)?.pricingSnapshot?.eligibleTuitionAmount;
+      const verifiedTuitionAmount = targetInvoice
+        ? this.calculateEligibleTuitionAmount(targetInvoice, invoiceAmount, explicitTuition)
+        : (explicitTuition !== undefined ? Math.max(0, explicitTuition) : 0);
 
       // 3. Create confirmed FinPayment record
       const paymentNumber = await this.sequenceService.nextSequenceNumber(
@@ -1522,17 +1593,18 @@ export class PaymentGatewayService {
 
       // 4. Recover SchoolOS platform fee from tuition collection if pending
       let platformFeeRecovered = 0;
-      if (targetInvoice && gatewayTx.studentId) {
+      const targetStudentId = gatewayTx.studentId || targetInvoice?.studentId;
+      if (targetInvoice && targetStudentId && verifiedTuitionAmount > 0) {
         const recoveryResult =
           await this.platformCommercialService.recoverPlatformFeeFromCollection(
             tx,
             {
               tenantId,
               schoolId,
-              studentId: gatewayTx.studentId,
+              studentId: targetStudentId,
               academicTermId: targetInvoice.termId,
               paymentId: payment.id,
-              availableTuitionAmount: invoiceAmount,
+              availableTuitionAmount: verifiedTuitionAmount,
             }
           );
 

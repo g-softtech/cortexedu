@@ -349,15 +349,32 @@ export class PlatformCommercialService {
       availableTuitionAmount: number;
     }
   ): Promise<{ recoveredAmount: number; remainingFee: number; status: string }> {
-    const assessment = await tx.finPlatformFeeAssessment.findUnique({
-      where: {
-        uq_student_platform_fee_term: {
-          schoolId: params.schoolId,
-          academicTermId: params.academicTermId,
-          studentId: params.studentId,
-        },
-      },
-    });
+    // Acquire row-level lock using SELECT ... FOR UPDATE to serialize concurrent webhook/verification recoveries
+    const assessments = await tx.$queryRaw<
+      Array<{
+        id: string;
+        tenantId: string;
+        schoolId: string;
+        academicTermId: string;
+        studentId: string;
+        policyVersion: number;
+        assessedAmount: Prisma.Decimal | number;
+        recoveredAmount: Prisma.Decimal | number;
+        outstandingAmount: Prisma.Decimal | number;
+        status: FinPlatformFeeStatus;
+        firstPaymentId: string | null;
+      }>
+    >`
+      SELECT id, "tenantId", "schoolId", "academicTermId", "studentId", "policyVersion",
+             "assessedAmount", "recoveredAmount", "outstandingAmount", status, "firstPaymentId"
+      FROM fin_platform_fee_assessments
+      WHERE "schoolId" = ${params.schoolId}
+        AND "academicTermId" = ${params.academicTermId}
+        AND "studentId" = ${params.studentId}
+      FOR UPDATE
+    `;
+
+    const assessment = assessments[0];
 
     if (!assessment || Number(assessment.outstandingAmount) <= 0) {
       return { recoveredAmount: 0, remainingFee: 0, status: "NONE_OUTSTANDING" };
@@ -377,13 +394,29 @@ export class PlatformCommercialService {
         ? FinPlatformFeeStatus.FULLY_RECOVERED
         : FinPlatformFeeStatus.PARTIALLY_RECOVERED;
 
+    let firstPaymentId = assessment.firstPaymentId;
+    if (!firstPaymentId && params.paymentId) {
+      const paymentExists = await tx.finPayment.findUnique({
+        where: {
+          tenantId_schoolId_id: {
+            tenantId: params.tenantId,
+            schoolId: params.schoolId,
+            id: params.paymentId,
+          },
+        },
+      });
+      if (paymentExists) {
+        firstPaymentId = params.paymentId;
+      }
+    }
+
     await tx.finPlatformFeeAssessment.update({
       where: { id: assessment.id },
       data: {
         recoveredAmount: newRecovered,
         outstandingAmount: newOutstanding,
         status: newStatus,
-        firstPaymentId: assessment.firstPaymentId || params.paymentId,
+        firstPaymentId,
         recoveredAt: new Date(),
       },
     });

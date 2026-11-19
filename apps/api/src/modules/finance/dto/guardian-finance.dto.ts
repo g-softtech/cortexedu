@@ -111,6 +111,10 @@ export class GuardianInvoicePaymentDto {
   @IsString()
   @IsOptional()
   callbackUrl?: string;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsOptional()
+  eligibleTuitionAmount?: number;
 }
 
 export class QueryGuardianTransactionsDto {

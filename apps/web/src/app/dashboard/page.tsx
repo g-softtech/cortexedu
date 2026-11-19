@@ -31,6 +31,7 @@ import {
   FileText,
   Wallet,
   Globe,
+  Sliders,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -273,6 +274,56 @@ export default function DashboardPage() {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+            {/* Student Card 0: Unified Student Portal */}
+            <div className="glass-panel" style={{
+              padding: '1.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1.25rem',
+              background: 'linear-gradient(135deg, rgba(13, 148, 136, 0.2) 0%, rgba(15, 39, 68, 0.8) 100%)',
+              border: '1px solid var(--teal-primary)',
+              borderRadius: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+                <div style={{
+                  width: '46px',
+                  height: '46px',
+                  borderRadius: '10px',
+                  background: 'rgba(20, 184, 166, 0.2)',
+                  border: '1px solid var(--teal-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#5EEAD4',
+                  flexShrink: 0
+                }}>
+                  <GraduationCap size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    Unified Student Portal
+                    <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(20, 184, 166, 0.2)', color: '#5EEAD4', border: '1px solid rgba(20, 184, 166, 0.4)' }}>
+                      Stage 4
+                    </span>
+                  </h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                    Access your personalized student dashboard, enrolled subjects, finalized attendance registers, and CBT evaluation summaries.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                id="nav-student-portal-btn"
+                onClick={() => router.push('/portal/student')}
+                className="btn-primary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%', background: 'linear-gradient(135deg, #0D9488 0%, #14B8A6 100%)', color: '#070B14', fontWeight: 700 }}
+              >
+                <span>Open Student Portal</span>
+                <ArrowRight size={16} />
+              </button>
+            </div>
+
             {/* Student Card 1: CBT Examination Center */}
             <div className="glass-panel" style={{
               padding: '1.5rem',
@@ -395,6 +446,56 @@ export default function DashboardPage() {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+            {/* Guardian Card 0: Unified Guardian Portal */}
+            <div className="glass-panel" style={{
+              padding: '1.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '1.25rem',
+              background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.2) 0%, rgba(15, 39, 68, 0.8) 100%)',
+              border: '1px solid var(--gold-glow)',
+              borderRadius: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
+                <div style={{
+                  width: '46px',
+                  height: '46px',
+                  borderRadius: '10px',
+                  background: 'rgba(245, 158, 11, 0.2)',
+                  border: '1px solid var(--gold-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#FDE68A',
+                  flexShrink: 0
+                }}>
+                  <Users size={24} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    Unified Guardian Portal
+                    <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(217, 119, 6, 0.2)', color: '#D2AD36', border: '1px solid rgba(217, 119, 6, 0.4)' }}>
+                      Stage 4
+                    </span>
+                  </h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                    Seamlessly switch between linked children, inspect finalized attendance registers, published terminal results, and itemized school invoices.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                id="nav-unified-guardian-portal-btn"
+                onClick={() => router.push('/portal/guardian')}
+                className="btn-primary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', width: '100%', background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)', color: '#070B14', fontWeight: 700 }}
+              >
+                <span>Open Unified Guardian Portal</span>
+                <ArrowRight size={16} />
+              </button>
+            </div>
+
             <div className="glass-panel" style={{
               padding: '1.5rem',
               display: 'flex',
@@ -1395,6 +1496,56 @@ export default function DashboardPage() {
             <ArrowRight size={16} />
           </button>
         </div>
+      </section>
+
+      {/* Unified Guardian & Student Portal Configuration Banner (Stage 4) */}
+      <section className="glass-panel" style={{
+        padding: '1.25rem 1.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.15) 0%, rgba(13, 148, 136, 0.2) 100%)',
+        border: '1px solid var(--gold-glow)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '10px',
+            background: 'rgba(245, 158, 11, 0.2)',
+            border: '1px solid var(--gold-primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#FDE68A'
+          }}>
+            <Sliders size={22} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              Guardian & Student Portal Governance
+              <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(20, 184, 166, 0.2)', color: '#5EEAD4', border: '1px solid rgba(20, 184, 166, 0.4)' }}>
+                Stage 4
+              </span>
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Configure Student self-service availability, student financial visibility, attendance gates, and report card policies
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="nav-admin-portal-config-btn"
+          onClick={() => router.push('/dashboard/settings/portal')}
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)', color: '#090D16', fontWeight: 700 }}
+        >
+          <Sliders size={16} />
+          <span>Configure Portal Policies</span>
+          <ArrowRight size={16} />
+        </button>
       </section>
       </>
       )}

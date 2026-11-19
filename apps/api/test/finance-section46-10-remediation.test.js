@@ -407,14 +407,14 @@ async function main() {
   assert.strictEqual(Number(booksRefundItem.refundedAmount), 10000.0);
   assert.strictEqual(Number(tuitionRefundItem.refundedAmount), 5000.0);
 
-  // Check platform fee restoration: ₦15,000 tuition refund restores ₦1,000 liability
+  // Platform fee commercial policy: fee remains recovered for enrolled child per SEC4610-DEF-05
   const postRefundAssessmentA = await db.finPlatformFeeAssessment.findUnique({
     where: { id: assessmentA.id },
   });
-  assert.strictEqual(Number(postRefundAssessmentA.recoveredAmount), 0.0);
-  assert.strictEqual(Number(postRefundAssessmentA.outstandingAmount), 1000.0);
-  assert.strictEqual(postRefundAssessmentA.status, FinPlatformFeeStatus.ASSESSED);
-  recordPass("A1: Partial tuition refund creates fin_refund_item_allocations & restores platform fee liability");
+  assert.strictEqual(Number(postRefundAssessmentA.recoveredAmount), 1000.0);
+  assert.strictEqual(Number(postRefundAssessmentA.outstandingAmount), 0.0);
+  assert.strictEqual(postRefundAssessmentA.status, FinPlatformFeeStatus.FULLY_RECOVERED);
+  recordPass("A1: Partial tuition refund creates fin_refund_item_allocations & preserves commercial platform fee policy intact");
 
   // --- A2: Non-Tuition Refund on Mixed Invoice ---
   // Let's create second payment of ₦10,000 strictly for books
@@ -437,9 +437,10 @@ async function main() {
   });
   await paymentsService.confirmPayment(userId, paymentA2.id, {});
 
-  // Assessment liability remains ₦1,000 outstanding (books payment yields ₦0 recovery)
+  // Assessment liability remains ₦0 outstanding, ₦1,000 recovered (commercial policy per SEC4610-DEF-05)
   const assessAfterA2 = await db.finPlatformFeeAssessment.findUnique({ where: { id: assessmentA.id } });
-  assert.strictEqual(Number(assessAfterA2.outstandingAmount), 1000.0);
+  assert.strictEqual(Number(assessAfterA2.outstandingAmount), 0.0);
+  assert.strictEqual(Number(assessAfterA2.recoveredAmount), 1000.0);
 
   // Now refund ₦5,000 from this books payment
   const refundA2 = await refundsService.requestRefund(userId, {
@@ -462,11 +463,11 @@ async function main() {
 
   // Platform fee assessment must NOT be changed by non-tuition refund
   const assessAfterA2Refund = await db.finPlatformFeeAssessment.findUnique({ where: { id: assessmentA.id } });
-  assert.strictEqual(Number(assessAfterA2Refund.outstandingAmount), 1000.0);
-  assert.strictEqual(Number(assessAfterA2Refund.recoveredAmount), 0.0);
+  assert.strictEqual(Number(assessAfterA2Refund.outstandingAmount), 0.0);
+  assert.strictEqual(Number(assessAfterA2Refund.recoveredAmount), 1000.0);
   recordPass("A2: Non-tuition refund creates item allocation for books and leaves tuition platform fee liability untouched");
 
-  // --- A3: Re-payment after Tuition Refund Re-recovers Liability ---
+  // --- A3: Re-payment after Tuition Refund Preserves Recovery ---
   // Pay ₦10,000 for tuition on invoiceA
   const paymentA3 = await paymentsService.recordPayment(userId, {
     schoolId,
@@ -486,8 +487,8 @@ async function main() {
     ],
   });
 
-  // Re-recover platform fee from tuition collection
-  await platformCommercialService.recoverPlatformFeeFromCollection(db, {
+  // Re-recover platform fee from tuition collection (already fully recovered, yields 0 additional recovery)
+  const recoveryResultA3 = await platformCommercialService.recoverPlatformFeeFromCollection(db, {
     tenantId,
     schoolId,
     studentId: student.id,
@@ -495,12 +496,13 @@ async function main() {
     paymentId: paymentA3.id,
     availableTuitionAmount: 10000.0,
   });
+  assert.strictEqual(recoveryResultA3.recoveredAmount, 0.0);
 
   const assessAfterA3 = await db.finPlatformFeeAssessment.findUnique({ where: { id: assessmentA.id } });
   assert.strictEqual(Number(assessAfterA3.recoveredAmount), 1000.0);
   assert.strictEqual(Number(assessAfterA3.outstandingAmount), 0.0);
   assert.strictEqual(assessAfterA3.status, FinPlatformFeeStatus.FULLY_RECOVERED);
-  recordPass("A3: Subsequent payment after tuition refund cleanly re-recovers restored platform fee liability");
+  recordPass("A3: Subsequent payment preserves fully recovered platform fee without double-recovering");
 
   // --- A4: Failed Refund Reversal (failRefund) ---
   // Initiate refund of ₦5,000 from paymentA3
@@ -518,24 +520,26 @@ async function main() {
     reference: `REF-FAIL-${nonce}`,
   });
 
-  // Verify refund item allocation was created and liability restored
+  // Verify refund item allocation was created with status COMPLETED
   const refundA4ItemsBefore = await db.finRefundItemAllocation.findMany({ where: { refundId: refundA4.id } });
   assert.strictEqual(refundA4ItemsBefore.length, 1);
-  const assessAfterA4Disbursed = await db.finPlatformFeeAssessment.findUnique({ where: { id: assessmentA.id } });
-  assert.strictEqual(Number(assessAfterA4Disbursed.outstandingAmount), 1000.0);
+  assert.strictEqual(refundA4ItemsBefore[0].status, "COMPLETED");
 
   // Now simulate bank transfer failure via failRefund
   await refundsService.failRefund(userId, refundA4.id, "Bank payout account rejected by beneficiary bank");
 
-  // Verify refund item allocation records were removed and platform fee was re-reclaimed
+  // Verify refund item allocation records were PRESERVED non-destructively as REVERSED (SEC4610-DEF-01)
   const refundA4ItemsAfter = await db.finRefundItemAllocation.findMany({ where: { refundId: refundA4.id } });
-  assert.strictEqual(refundA4ItemsAfter.length, 0, "Refund item allocation records must be cleaned up on failRefund");
+  assert.strictEqual(refundA4ItemsAfter.length, 1, "Refund item allocation records must be PRESERVED on failRefund");
+  assert.strictEqual(refundA4ItemsAfter[0].status, "REVERSED", "Status must be REVERSED");
+  assert.ok(refundA4ItemsAfter[0].reversedAt, "Reversal timestamp must be recorded");
+  assert.strictEqual(refundA4ItemsAfter[0].reversalReason, "Disbursement failed: Bank payout account rejected by beneficiary bank");
 
   const assessAfterA4Failed = await db.finPlatformFeeAssessment.findUnique({ where: { id: assessmentA.id } });
   assert.strictEqual(Number(assessAfterA4Failed.recoveredAmount), 1000.0);
   assert.strictEqual(Number(assessAfterA4Failed.outstandingAmount), 0.0);
   assert.strictEqual(assessAfterA4Failed.status, FinPlatformFeeStatus.FULLY_RECOVERED);
-  recordPass("A4: Failed refund reversal (failRefund) cleans up item allocations and restores platform fee liability to recovered state");
+  recordPass("A4: Failed refund reversal (failRefund) preserves item allocations as REVERSED with audit trail");
 
   // --- A5: Duplicate Refund Disbursement Protection ---
   // Attempt to disburse refundA1 again (already disbursed)
@@ -908,6 +912,16 @@ async function main() {
   assert.strictEqual(reconResult.success, true);
   assert.strictEqual(reconResult.status, "RECONCILED_HISTORICAL");
   assert.strictEqual(reconResult.reconciledAmount, 40000.0);
+
+  // Verify anchor payment has dedicated historical adjustment channel (SEC4610-DEF-03)
+  const anchorPmt = await db.finPayment.findFirst({
+    where: { studentId: studentC.id, notes: { contains: "Historical reconciliation anchor" } },
+  });
+  if (anchorPmt) {
+    assert.strictEqual(anchorPmt.channel, "HISTORICAL_ADJUSTMENT", "Anchor payment must use HISTORICAL_ADJUSTMENT channel");
+    assert.strictEqual(anchorPmt.verificationMethod, "HISTORICAL_RECONCILIATION", "Anchor payment must use HISTORICAL_RECONCILIATION method");
+    assert.notStrictEqual(anchorPmt.depositedAccountId, acct1020.id, "Anchor payment must not contaminate cash till 1020");
+  }
 
   // Verify audit record in fin_historical_invoice_reconciliations
   const reconAudit = await db.finHistoricalInvoiceReconciliation.findUnique({

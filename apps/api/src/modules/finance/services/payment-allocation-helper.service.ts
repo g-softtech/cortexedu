@@ -1,7 +1,8 @@
-import { Injectable, BadRequestException, NotFoundException } from "@nestjs/common";
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, Optional } from "@nestjs/common";
 import {
   db,
   Prisma,
+  PlatformRole,
   FinInvoice,
   FinInvoiceItem,
   FinFeeCategory,
@@ -9,7 +10,9 @@ import {
   FinPaymentChannel,
   FinPaymentSettlementStatus,
   FinPaymentVerificationMethod,
+  FinPaymentReconciliationStatus,
 } from "@schoolos/database";
+import { GeneralLedgerService } from "./general-ledger.service.js";
 
 export interface ItemAllocationPlan {
   invoiceItemId: string;
@@ -30,6 +33,9 @@ export interface CalculationResult {
 
 @Injectable()
 export class PaymentAllocationHelperService {
+  constructor(
+    @Optional() private readonly glService?: GeneralLedgerService
+  ) {}
   /**
    * Calculate exact item-level allocations and authoritative eligible tuition
    * for an invoice payment. Enforces server-side validation against actual item balances.
@@ -98,6 +104,7 @@ export class PaymentAllocationHelperService {
 
     const itemRefundsMap = new Map<string, number>();
     for (const ref of (invoice as any).itemRefunds || []) {
+      if (ref.status && ref.status !== "COMPLETED") continue;
       const current = itemRefundsMap.get(ref.invoiceItemId) || 0;
       itemRefundsMap.set(ref.invoiceItemId, current + Number(ref.refundedAmount));
     }
@@ -433,6 +440,44 @@ export class PaymentAllocationHelperService {
       throw new BadRequestException("At least one line-item allocation is required.");
     }
 
+    if (this.glService) {
+      await this.glService.authorizeFinanceAccess(userId, schoolId);
+    } else {
+      const user = await db.user.findUnique({
+        where: { id: userId },
+        include: {
+          tenantMemberships: {
+            include: { roleAssignments: { include: { role: true } } },
+          },
+          schoolAccess: true,
+        },
+      });
+      if (!user || user.isSuspended || !user.isActive) {
+        throw new ForbiddenException("Identity not authorized or suspended.");
+      }
+      const school = await db.school.findUnique({ where: { id: schoolId } });
+      if (!school) {
+        throw new NotFoundException("School not found.");
+      }
+      if (user.platformRole !== PlatformRole.SUPER_ADMIN) {
+        const membership = user.tenantMemberships.find((m) => m.tenantId === school.tenantId);
+        if (!membership) {
+          throw new ForbiddenException("User does not belong to this organization.");
+        }
+        const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+        const hasFinancePrivilege =
+          roleCodes.includes("TENANT_ADMIN") ||
+          roleCodes.includes("SCHOOL_ADMIN") ||
+          roleCodes.includes("BURSAR") ||
+          roleCodes.includes("ACCOUNTANT");
+        if (!hasFinancePrivilege) {
+          throw new ForbiddenException(
+            "Access denied. Financial operations require Administrator, Bursar, or Accountant role."
+          );
+        }
+      }
+    }
+
     return db.$transaction(async (tx) => {
       const invoice = await tx.finInvoice.findUnique({
         where: { id: invoiceId },
@@ -450,6 +495,9 @@ export class PaymentAllocationHelperService {
       if (invoice.schoolId !== schoolId) {
         throw new BadRequestException("Invoice does not belong to authorized school.");
       }
+      if (invoice.historicalAllocationStatus === "RECONCILED_HISTORICAL") {
+        throw new BadRequestException("Invoice has already been historically reconciled.");
+      }
 
       // Calculate unitemized historical amount
       const totalPriorPaid = Number(invoice.paidAmount || 0);
@@ -457,10 +505,9 @@ export class PaymentAllocationHelperService {
         (sum, a) => sum + Number(a.allocatedAmount),
         0
       );
-      const totalItemRefunded = ((invoice as any).itemRefunds || []).reduce(
-        (sum: number, r: any): number => sum + Number(r.refundedAmount),
-        0
-      );
+      const totalItemRefunded = ((invoice as any).itemRefunds || [])
+        .filter((r: any) => !r.status || r.status === "COMPLETED")
+        .reduce((sum: number, r: any): number => sum + Number(r.refundedAmount), 0);
       const netItemAllocated = Math.max(0, totalItemAllocated - totalItemRefunded);
       const unitemizedLegacyPaid = Math.max(0, totalPriorPaid - netItemAllocated);
 
@@ -501,28 +548,36 @@ export class PaymentAllocationHelperService {
         if (pmt) {
           paymentId = pmt.id;
         } else {
-          const depositAcct = await tx.finAccount.findFirst({
-            where: { schoolId, code: { in: ["1010", "1020"] } },
-          });
+          // Deposit into clearing / adjustment account (2020/1200/3010), NEVER cash register 1020!
+          const depositAcct =
+            (await tx.finAccount.findFirst({
+              where: { schoolId, code: { in: ["2020", "1200", "3010"] } },
+            })) || (await tx.finAccount.findFirst({ where: { schoolId } }))!;
+
           const legacyPmt = await tx.finPayment.create({
             data: {
               tenantId: invoice.tenantId,
               schoolId,
+              campusId: invoice.campusId,
               studentId: invoice.studentId!,
               paymentNumber: `PMT-HIST-${Date.now().toString().slice(-8)}`,
-              channel: FinPaymentChannel.CASH,
+              channel: FinPaymentChannel.HISTORICAL_ADJUSTMENT,
               settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
-              verificationMethod: FinPaymentVerificationMethod.BURSAR_CLEARED,
+              verificationMethod: FinPaymentVerificationMethod.HISTORICAL_RECONCILIATION,
+              reconciliationStatus: FinPaymentReconciliationStatus.RECONCILED,
               amount: unitemizedLegacyPaid,
               allocatedAmount: unitemizedLegacyPaid,
               unallocatedAmount: 0,
               currency: "NGN",
-              depositedAccountId: depositAcct ? depositAcct.id : (await tx.finAccount.findFirst({ where: { schoolId } }))!.id,
-              payerName: "Historical Payment Payer",
+              depositedAccountId: depositAcct.id,
+              payerName: "Historical Ledger Import",
               receivedById: userId,
-              notes: `Historical reconciliation anchor for ${invoice.invoiceNumber}`,
+              notes: `Historical reconciliation anchor for ${invoice.invoiceNumber}. Reason: ${dto.reason}${dto.evidenceReference ? ' | Ref: ' + dto.evidenceReference : ''}`,
               paymentDate: invoice.issueDate || new Date(),
               confirmedAt: new Date(),
+              reconciledAt: new Date(),
+              reconciledById: userId,
+              reconciliationNotes: dto.reason,
             },
           });
           paymentId = legacyPmt.id;

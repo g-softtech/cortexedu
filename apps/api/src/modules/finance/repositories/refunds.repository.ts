@@ -213,5 +213,16 @@ export class RefundsRepository {
     );
     return rows[0] || null;
   }
+
+  async lockRefund(
+    refundId: string,
+    tx: Prisma.TransactionClient
+  ) {
+    const rows = await tx.$queryRawUnsafe<any[]>(
+      `SELECT * FROM "fin_refunds" WHERE id = $1 FOR UPDATE`,
+      refundId
+    );
+    return rows[0] || null;
+  }
 }
 

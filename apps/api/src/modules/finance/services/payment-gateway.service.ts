@@ -475,53 +475,57 @@ export class PaymentGatewayService {
     );
 
     if (targetTermId && (dto.studentId || invoice?.studentId) && eligibleTuition > 0) {
-      const assessment = await db.finPlatformFeeAssessment.findUnique({
-        where: {
-          uq_student_platform_fee_term: {
-            schoolId,
-            academicTermId: targetTermId,
-            studentId: dto.studentId || invoice!.studentId,
-          },
-        },
-        include: {
-          feeReservations: {
-            where: {
-              status: "ACTIVE",
-              expiresAt: { gt: new Date() },
-            },
-          },
-        },
-      });
+      const targetStudentId = dto.studentId || invoice!.studentId;
+      await db.$transaction(async (tx) => {
+        const [assessment] = await tx.$queryRaw<any[]>`
+          SELECT * FROM "fin_platform_fee_assessments"
+          WHERE "schoolId" = ${schoolId}
+            AND "academicTermId" = ${targetTermId}
+            AND "studentId" = ${targetStudentId}
+          FOR UPDATE
+        `;
 
-      if (assessment && Number(assessment.outstandingAmount) > 0) {
-        const totalActiveReserved = assessment.feeReservations.reduce(
-          (sum, r) => sum + Number(r.reservedAmount),
-          0
-        );
-        const availableToReserve = Math.max(0, Number(assessment.outstandingAmount) - totalActiveReserved);
-        if (availableToReserve > 0) {
-          recoverablePlatformFee = Math.min(availableToReserve, eligibleTuition);
-          if (recoverablePlatformFee > 0) {
-            await db.finPlatformFeeReservation.create({
-              data: {
-                tenantId: auth.tenantId,
-                schoolId,
-                academicTermId: targetTermId,
-                studentId: dto.studentId || invoice!.studentId,
-                assessmentId: assessment.id,
-                gatewayRef: reference,
-                provider: dto.provider,
-                reservedAmount: recoverablePlatformFee,
-                status: "ACTIVE",
-                expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30-min lease
-              },
-            });
+        if (assessment && Number(assessment.outstandingAmount) > 0) {
+          // Check ALL active reservations for this assessment.
+          // A reservation remains effective while its associated provider transaction
+          // could still settle. It is only released when the provider reports a terminal failed/cancelled state.
+          const activeReservations = await tx.finPlatformFeeReservation.findMany({
+            where: {
+              assessmentId: assessment.id,
+              status: "ACTIVE",
+            },
+          });
+
+          const totalActiveReserved = activeReservations.reduce(
+            (sum, r) => sum + Number(r.reservedAmount),
+            0
+          );
+          const availableToReserve = Math.max(0, Number(assessment.outstandingAmount) - totalActiveReserved);
+          if (availableToReserve > 0) {
+            recoverablePlatformFee = Math.min(availableToReserve, eligibleTuition);
+            if (recoverablePlatformFee > 0) {
+              await tx.finPlatformFeeReservation.create({
+                data: {
+                  tenantId: auth.tenantId,
+                  schoolId,
+                  academicTermId: targetTermId,
+                  studentId: targetStudentId,
+                  assessmentId: assessment.id,
+                  gatewayRef: reference,
+                  provider: dto.provider,
+                  reservedAmount: recoverablePlatformFee,
+                  status: "ACTIVE",
+                  expiresAt: new Date(Date.now() + 30 * 60 * 1000), // informative session validity
+                },
+              });
+            }
+          } else {
+            // Outstanding fee is already claimed by an active checkout session.
+            // Route zero additional platform fee on this overlapping session to avoid double-charging!
+            recoverablePlatformFee = 0;
           }
-        } else {
-          // Assessment fee is already claimed by concurrent active checkout session!
-          recoverablePlatformFee = 0;
         }
-      }
+      });
     }
 
     let checkoutUrl = `https://checkout.${dto.provider.toLowerCase()}.com/pay/${reference}`;
@@ -892,52 +896,51 @@ export class PaymentGatewayService {
     );
 
     if (targetTermId && params.studentId && eligibleTuition > 0) {
-      const assessment = await db.finPlatformFeeAssessment.findUnique({
-        where: {
-          uq_student_platform_fee_term: {
-            schoolId: params.schoolId,
-            academicTermId: targetTermId,
-            studentId: params.studentId,
-          },
-        },
-        include: {
-          feeReservations: {
-            where: {
-              status: "ACTIVE",
-              expiresAt: { gt: new Date() },
-            },
-          },
-        },
-      });
+      await db.$transaction(async (tx) => {
+        const [assessment] = await tx.$queryRaw<any[]>`
+          SELECT * FROM "fin_platform_fee_assessments"
+          WHERE "schoolId" = ${params.schoolId}
+            AND "academicTermId" = ${targetTermId}
+            AND "studentId" = ${params.studentId}
+          FOR UPDATE
+        `;
 
-      if (assessment && Number(assessment.outstandingAmount) > 0) {
-        const totalActiveReserved = assessment.feeReservations.reduce(
-          (sum, r) => sum + Number(r.reservedAmount),
-          0
-        );
-        const availableToReserve = Math.max(0, Number(assessment.outstandingAmount) - totalActiveReserved);
-        if (availableToReserve > 0) {
-          recoverablePlatformFee = Math.min(availableToReserve, eligibleTuition);
-          if (recoverablePlatformFee > 0) {
-            await db.finPlatformFeeReservation.create({
-              data: {
-                tenantId: params.tenantId,
-                schoolId: params.schoolId,
-                academicTermId: targetTermId,
-                studentId: params.studentId,
-                assessmentId: assessment.id,
-                gatewayRef: reference,
-                provider: params.provider,
-                reservedAmount: recoverablePlatformFee,
-                status: "ACTIVE",
-                expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30-min lease
-              },
-            });
+        if (assessment && Number(assessment.outstandingAmount) > 0) {
+          const activeReservations = await tx.finPlatformFeeReservation.findMany({
+            where: {
+              assessmentId: assessment.id,
+              status: "ACTIVE",
+            },
+          });
+
+          const totalActiveReserved = activeReservations.reduce(
+            (sum, r) => sum + Number(r.reservedAmount),
+            0
+          );
+          const availableToReserve = Math.max(0, Number(assessment.outstandingAmount) - totalActiveReserved);
+          if (availableToReserve > 0) {
+            recoverablePlatformFee = Math.min(availableToReserve, eligibleTuition);
+            if (recoverablePlatformFee > 0) {
+              await tx.finPlatformFeeReservation.create({
+                data: {
+                  tenantId: params.tenantId,
+                  schoolId: params.schoolId,
+                  academicTermId: targetTermId,
+                  studentId: params.studentId,
+                  assessmentId: assessment.id,
+                  gatewayRef: reference,
+                  provider: params.provider,
+                  reservedAmount: recoverablePlatformFee,
+                  status: "ACTIVE",
+                  expiresAt: new Date(Date.now() + 30 * 60 * 1000), // informative session validity
+                },
+              });
+            }
+          } else {
+            recoverablePlatformFee = 0;
           }
-        } else {
-          recoverablePlatformFee = 0;
         }
-      }
+      });
     }
 
     let checkoutUrl = `https://checkout.${params.provider.toLowerCase()}.com/pay/${reference}`;

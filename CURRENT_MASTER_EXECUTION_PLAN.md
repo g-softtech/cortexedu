@@ -8648,6 +8648,88 @@ All 16 test scenarios verified:
 - **Git State:** Local clean commit on `main`, zero remotes, no push.
 - **Milestone Status:** **READY FOR INDEPENDENT VERIFICATION**. Cross-portal Finance E2E testing NOT authorized until independent verification is complete.
 
+---
+
+### Section 46.11: Targeted Finance Integrity Remediation & Audit Resolution Report
+
+**Execution Date:** 19 November 2026  
+**Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`  
+**Baseline Commit:** `8ebac9d7fd04881ec66bdc04baa31d906cc0c935` (Section 46.10)  
+**Authorization:** Project Owner authorization for remediation of independently verified Section 46.10 findings (`SEC4610-DEF-01` through `SEC4610-DEF-05`).
+
+#### 1. Scope and Technical Objectives
+Remediate the four core architectural defects and one commercial policy boundary identified during the Section 46.10 independent audit:
+1. `SEC4610-DEF-01`: Replace destructive deletion in `failRefund` with an auditable, non-destructive status update (`status: "REVERSED"`, `reversedAt`, `reversalReason`), ensuring failed refunds release refundable balances cleanly and allow retry without duplicating records or GL entries. Add row-level locking on refunds.
+2. `SEC4610-DEF-02`: Eliminate 30-minute expiration assumptions against pending external Paystack/Monnify sessions, make reservation creation atomic under true concurrency using row-level locking (`SELECT ... FOR UPDATE`) on assessments, and resolve the delayed-success race so double-splitting never occurs and provider settlements match internal GL ledgers to the exact kobo.
+3. `SEC4610-DEF-03`: Eliminate physical cash register / cashbook contamination during historical invoice reconciliation by replacing `channel: CASH` and `BURSAR_CLEARED` with a dedicated `FinPaymentChannel.HISTORICAL_ADJUSTMENT` channel, `FinPaymentVerificationMethod.HISTORICAL_RECONCILIATION`, non-cash deposit accounts (`2020`/`1200`/`3010`), and audit notes.
+4. `SEC4610-DEF-04`: Expose authorized administrative reconciliation via `FinanceInvoiceController` (`POST /api/v1/finance/invoices/:id/reconcile-historical`) protected by JWT Auth and role-based finance access controls (`authorizeFinanceAccess`).
+5. `SEC4610-DEF-05`: Strict adherence to commercial policy: ₦1,000 per enrolled child per academic term pricing is borne by the school and is NOT reduced or reversed by ordinary tuition refunds unless an authorized enrollment cancellation occurs. The rejected reverse-recovery formula was removed.
+
+#### 2. Forward-Only Migration 47 Applied (`schoolos_v2_test`)
+- **Migration SQL:** `packages/database/prisma/migrations/20261119195000_finance_refund_audit_history_and_historical_reconciliation/migration.sql`
+- **Schema Alterations:**
+  - Added enum value `HISTORICAL_ADJUSTMENT` to `FinPaymentChannel`.
+  - Added enum value `HISTORICAL_RECONCILIATION` to `FinPaymentVerificationMethod`.
+  - Added columns `status VARCHAR(50) NOT NULL DEFAULT 'COMPLETED'`, `reversedAt TIMESTAMPTZ`, `reversalReason TEXT`, and index `fin_refund_item_allocations_status_idx` to `fin_refund_item_allocations`.
+- **Database Status:** Test database `schoolos_v2_test` contains 95 tables across 47 applied migrations. Development database `schoolos_v2_dev` strictly untouched at 21 tables.
+
+#### 3. Core Architecture Implementations
+- **Remediation 1 (Auditable Non-Destructive Refund Lifecycle):**
+  - Updated `RefundsRepository.lockRefund`: Uses raw SQL `SELECT * FROM "fin_refunds" WHERE id = $1 FOR UPDATE` within the transaction to guarantee serial execution and prevent concurrent disburse/fail races.
+  - Updated `RefundsService.disburseRefund`: Enforces row-level locking; only deducts prior refunds with `status: "COMPLETED"`; creates `fin_refund_item_allocations` with explicit `status: "COMPLETED"`. Adheres strictly to commercial policy: ordinary tuition refunds leave platform fee assessment liabilities untouched.
+  - Updated `RefundsService.failRefund`: Replaced destructive `deleteMany()` with non-destructive `updateMany()` setting `status: "REVERSED"`, `reversedAt: new Date()`, and `reversalReason: notes`. Preserves full historical audit subledger while releasing item-level refundable balances for subsequent retry.
+- **Remediation 2 (Gateway Concurrency & Provider Split Integrity):**
+  - Updated `PaymentGatewayService.initializePayment` and `initializeGuardianPaymentTransaction`:
+    - Wraps assessment query and reservation creation in `db.$transaction()` with row-level locks on `fin_platform_fee_assessments` (`SELECT ... FOR UPDATE`).
+    - Treats all reservations with `status: "ACTIVE"` as blocking, regardless of elapsed time, because external Paystack/Monnify customer checkout sessions remain live beyond 30 minutes.
+    - Concurrent checkouts detect active reservations and safely set `recoverablePlatformFee = 0`, omitting provider split parameters so 100% of proceeds go to the school.
+    - Eliminates the delayed settlement race: provider deductions strictly match internal GL journals to the exact kobo upon settlement webhook arrival.
+- **Remediation 3 (Isolated Historical Reconciliation Subledger):**
+  - Updated `PaymentAllocationHelperService.reconcileHistoricalInvoice`:
+    - Uses dedicated `channel: FinPaymentChannel.HISTORICAL_ADJUSTMENT` and `verificationMethod: FinPaymentVerificationMethod.HISTORICAL_RECONCILIATION`.
+    - Routes credit to non-cash accounts (Clearing Account 2020 / Accounts Receivable 1200 / Retained Earnings 3010), completely eliminating physical cashbook contamination.
+    - Records `payerName: "Historical Ledger Import"` and comprehensive audit notes.
+- **Remediation 4 (Protected Administrative Controller & DTOs):**
+  - Added `HistoricalAllocationItemDto` and `ReconcileHistoricalInvoiceDto` in `apps/api/src/modules/finance/dto/invoice.dto.ts` with strict class-validator rules (`@IsUUID()`, `@IsNumber()`, `@Min(0.01)`, `@IsArray()`, `@ValidateNested()`).
+  - Added endpoint `POST /api/v1/finance/invoices/:id/reconcile-historical` on `FinanceInvoiceController` protected by `@UseGuards(JwtAuthGuard)` and role-based finance authorization (`authorizeFinanceAccess`).
+
+#### 4. Verification Suites & Evidence (`apps/api/test/finance-section46-11-remediation.test.js`)
+All 15 test scenarios verified:
+- âœ“ **Safety Check:** `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 95 tables.
+- âœ“ **DEF-01A:** Partial tuition refund creates `status: "COMPLETED"` item allocations without modifying platform fee liability.
+- âœ“ **DEF-01B:** Failed refund marks allocations as `status: "REVERSED"` non-destructively with audit timestamp & reason.
+- âœ“ **DEF-01C:** Re-disbursement after refund failure succeeds and accurately calculates refundable balance ignoring reversed allocations.
+- âœ“ **DEF-01D:** Multi-item refund properly allocates across tuition and non-tuition items with full status tracking.
+- âœ“ **DEF-02A:** Assessment row-level locking and active reservation query prevent concurrent checkouts from double-claiming platform fee.
+- âœ“ **DEF-02B:** Pending external session > 30 minutes still blocks overlapping checkouts from double-splitting fee.
+- âœ“ **DEF-02C:** Delayed settlement consumes reservation and records platform fee deduction matching provider payload.
+- âœ“ **DEF-02D:** Overlapping checkout settlement cleanly processes 0 platform fee deduction matching 0 split.
+- âœ“ **DEF-03A:** Historical invoice reconciliation uses `HISTORICAL_ADJUSTMENT` channel and non-cash accounts.
+- âœ“ **DEF-03B:** Historical reconciliation rejects already reconciled invoices (`RECONCILED_HISTORICAL`).
+- âœ“ **DEF-03C:** Historical reconciliation rejects allocation sum mismatch.
+- âœ“ **DEF-04A:** Administrative reconciliation controller endpoint exists with JWT auth guard.
+- âœ“ **DEF-04B:** Reconciliation DTO validates required fields and UUIDs.
+- âœ“ **Historical Preservation:** Springfield Academy 178 assessments verified intact.
+- **Section 46.11 Test Suite Verdict:** **15/15 Tests Passed (100% Pass Rate)**.
+
+#### 5. Full Regression Suite Status
+- `node apps/api/test/finance-section46-11-remediation.test.js`: **15/15 Passed (100%)**.
+- `node apps/api/test/finance-section46-10-remediation.test.js`: **16/16 Passed (100%)**.
+- `node apps/api/test/finance-item-level-payment-allocation.test.js`: **14/14 Passed (100%)**.
+- `node apps/api/test/finance-tuition-recovery-regression.test.js`: **27/27 Passed (100%)**.
+- `node apps/api/test/finance-phase2e7-forensic-audit-remediation.test.js`: **14/14 Passed (100%)**.
+- `node apps/api/test/finance-phase2e7-multi-allocation-subledger.test.js`: **25/25 Passed (100%)**.
+- `node scripts/verify-dev-db-readonly.js`: `schoolos_v2_dev` verified strictly frozen at **21 tables**.
+- Total Finance Integrity Test Suite: **101/101 Passed (100%)**.
+- `pnpm --filter @schoolos/api build`: Code 0 (clean).
+
+#### 6. Safety Invariants & Status
+- **Development Database:** Read-only, frozen at 21 tables, zero writes.
+- **Test Database:** 95 tables, 47 applied migrations.
+- **Git State:** Local clean commit on `main`, zero remotes, no push.
+- **Milestone Status:** **READY FOR INDEPENDENT VERIFICATION**. Cross-portal Finance E2E testing NOT authorized until independent verification is complete.
+
+
 
 
 

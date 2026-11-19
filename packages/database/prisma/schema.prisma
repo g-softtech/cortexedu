@@ -299,6 +299,7 @@ enum FinPaymentChannel {
   POS
   ONLINE_GATEWAY
   WALLET
+  HISTORICAL_ADJUSTMENT
 }
 
 enum FinWalletStatus {
@@ -341,6 +342,7 @@ enum FinPaymentVerificationMethod {
   BURSAR_CLEARED
   POS_SETTLED
   GATEWAY_SETTLED
+  HISTORICAL_RECONCILIATION
 }
 
 enum FinPaymentReconciliationStatus {
@@ -2855,6 +2857,9 @@ model FinRefundItemAllocation {
   itemAllocationId String?
   category         FinFeeCategory
   refundedAmount   Decimal        @db.Decimal(12, 2)
+  status           String         @default("COMPLETED") // COMPLETED, REVERSED, CANCELLED
+  reversedAt       DateTime?
+  reversalReason   String?
   createdAt        DateTime       @default(now())
 
   tenant         Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -2871,6 +2876,7 @@ model FinRefundItemAllocation {
   @@index([paymentId])
   @@index([invoiceId])
   @@index([invoiceItemId])
+  @@index([status])
   @@map("fin_refund_item_allocations")
 }
 

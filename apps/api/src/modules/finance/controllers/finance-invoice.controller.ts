@@ -14,16 +14,21 @@ import {
 import { Response } from "express";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { InvoiceService } from "../services/invoice.service.js";
+import { PaymentAllocationHelperService } from "../services/payment-allocation-helper.service.js";
 import {
   CreateAdHocInvoiceDto,
   VoidInvoiceDto,
   QueryInvoicesDto,
+  ReconcileHistoricalInvoiceDto,
 } from "../dto/invoice.dto.js";
 
 @Controller("api/v1/finance/invoices")
 @UseGuards(JwtAuthGuard)
 export class FinanceInvoiceController {
-  constructor(private readonly invoiceService: InvoiceService) {}
+  constructor(
+    private readonly invoiceService: InvoiceService,
+    private readonly allocationHelper: PaymentAllocationHelperService
+  ) {}
 
   @Get()
   async getInvoices(@Req() req: any, @Query() query: QueryInvoicesDto) {
@@ -88,6 +93,22 @@ export class FinanceInvoiceController {
     @Body() dto: VoidInvoiceDto
   ) {
     const data = await this.invoiceService.voidInvoice(req.user.sub, id, dto);
+    return { success: true, data };
+  }
+
+  @Post(":id/reconcile-historical")
+  @HttpCode(HttpStatus.OK)
+  async reconcileHistoricalInvoice(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Body() dto: ReconcileHistoricalInvoiceDto
+  ) {
+    const data = await this.allocationHelper.reconcileHistoricalInvoice(
+      req.user.sub,
+      dto.schoolId,
+      id,
+      dto
+    );
     return { success: true, data };
   }
 }

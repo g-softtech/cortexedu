@@ -288,11 +288,17 @@ export class RefundsService {
 
     return db.$transaction(async (tx) => {
       // 1. Lock refund row
-      const refund = await tx.finRefund.findUnique({
-        where: { id: refundId },
-      });
+      const refund = await this.refundsRepo.lockRefund(refundId, tx);
       if (!refund || refund.status === FinRefundStatus.DISBURSED) {
         throw new ConflictException("Refund has already been disbursed.");
+      }
+      if (
+        refund.status !== FinRefundStatus.APPROVED &&
+        refund.status !== FinRefundStatus.REQUESTED
+      ) {
+        throw new BadRequestException(
+          `Cannot disburse refund in ${refund.status} status. Must be APPROVED.`
+        );
       }
 
       // 2. Lock payment row
@@ -473,6 +479,7 @@ export class RefundsService {
           where: {
             paymentId: payment.id,
             invoiceId: invoice.id,
+            status: "COMPLETED",
           },
         });
 
@@ -483,7 +490,6 @@ export class RefundsService {
         }
 
         let refundRemainingToAttribute = refundAmount;
-        let tuitionRefundedAmount = 0;
 
         for (const ia of itemAllocs) {
           if (refundRemainingToAttribute <= 0) break;
@@ -504,50 +510,12 @@ export class RefundsService {
                 itemAllocationId: ia.id,
                 category: ia.category,
                 refundedAmount: toRefundOnItem,
+                status: "COMPLETED",
               },
             });
 
-            if (ia.category === FinFeeCategory.TUITION) {
-              tuitionRefundedAmount = Number((tuitionRefundedAmount + toRefundOnItem).toFixed(2));
-            }
-
             itemRefundedMap.set(ia.invoiceItemId, alreadyRefunded + toRefundOnItem);
             refundRemainingToAttribute = Number((refundRemainingToAttribute - toRefundOnItem).toFixed(2));
-          }
-        }
-
-        // 2c. Restore platform fee assessment liability if tuition was refunded
-        if (tuitionRefundedAmount > 0 && invoice.termId && (invoice.studentId || payment.studentId)) {
-          const assessment = await tx.finPlatformFeeAssessment.findUnique({
-            where: {
-              uq_student_platform_fee_term: {
-                schoolId: auth.schoolId,
-                academicTermId: invoice.termId,
-                studentId: invoice.studentId || payment.studentId!,
-              },
-            },
-          });
-
-          if (assessment && Number(assessment.recoveredAmount) > 0) {
-            const amountToRestore = Math.min(Number(assessment.recoveredAmount), tuitionRefundedAmount);
-            if (amountToRestore > 0) {
-              const newRecovered = Math.max(0, Number(assessment.recoveredAmount) - amountToRestore);
-              const newOutstanding = Number(assessment.outstandingAmount) + amountToRestore;
-              const newStatus =
-                newOutstanding === Number(assessment.assessedAmount)
-                  ? FinPlatformFeeStatus.ASSESSED
-                  : FinPlatformFeeStatus.PARTIALLY_RECOVERED;
-
-              await tx.finPlatformFeeAssessment.update({
-                where: { id: assessment.id },
-                data: {
-                  recoveredAmount: newRecovered,
-                  outstandingAmount: newOutstanding,
-                  status: newStatus,
-                  notes: `Restored ₦${amountToRestore.toFixed(2)} liability from tuition refund ${refund.refundNumber}`,
-                },
-              });
-            }
           }
         }
 
@@ -744,6 +712,11 @@ export class RefundsService {
     if (refund.status === FinRefundStatus.DISBURSED) {
       // Reversal transaction if previously disbursed
       return db.$transaction(async (tx) => {
+        const lockedRefund = await this.refundsRepo.lockRefund(refund.id, tx);
+        if (!lockedRefund || lockedRefund.status === FinRefundStatus.FAILED) {
+          return lockedRefund;
+        }
+
         const payment = await this.refundsRepo.lockPaymentForRefund(refund.paymentId, tx);
         const refundAmount = Number(refund.amount);
 
@@ -785,46 +758,15 @@ export class RefundsService {
               },
             });
 
-            // Revert any finRefundItemAllocation records
-            const createdRefundItems = await tx.finRefundItemAllocation.findMany({
+            // Revert finRefundItemAllocation records non-destructively: preserve audit history!
+            await tx.finRefundItemAllocation.updateMany({
               where: { refundId: refund.id },
+              data: {
+                status: "REVERSED",
+                reversedAt: new Date(),
+                reversalReason: notes ? `Disbursement failed: ${notes}` : "Disbursement failed",
+              },
             });
-            let tuitionToReclaim = 0;
-            for (const cri of createdRefundItems) {
-              if (cri.category === FinFeeCategory.TUITION) {
-                tuitionToReclaim = Number((tuitionToReclaim + Number(cri.refundedAmount)).toFixed(2));
-              }
-            }
-            await tx.finRefundItemAllocation.deleteMany({
-              where: { refundId: refund.id },
-            });
-
-            // Re-reclaim platform fee if it was restored
-            if (tuitionToReclaim > 0 && invoice.termId && (invoice.studentId || payment.studentId)) {
-              const assessment = await tx.finPlatformFeeAssessment.findUnique({
-                where: {
-                  uq_student_platform_fee_term: {
-                    schoolId: refund.schoolId,
-                    academicTermId: invoice.termId,
-                    studentId: invoice.studentId || payment.studentId!,
-                  },
-                },
-              });
-              if (assessment && Number(assessment.outstandingAmount) > 0) {
-                const toReclaim = Math.min(Number(assessment.outstandingAmount), tuitionToReclaim);
-                const newRec = Number(assessment.recoveredAmount) + toReclaim;
-                const newOut = Number(assessment.outstandingAmount) - toReclaim;
-                const newSt = newOut === 0 ? FinPlatformFeeStatus.FULLY_RECOVERED : FinPlatformFeeStatus.PARTIALLY_RECOVERED;
-                await tx.finPlatformFeeAssessment.update({
-                  where: { id: assessment.id },
-                  data: {
-                    recoveredAmount: newRec,
-                    outstandingAmount: newOut,
-                    status: newSt,
-                  },
-                });
-              }
-            }
           }
         } else {
           await tx.finPayment.update({

@@ -137,3 +137,30 @@ export class QueryInvoicesDto {
   @Min(0)
   offset?: number = 0;
 }
+
+export class HistoricalAllocationItemDto {
+  @IsUUID()
+  invoiceItemId!: string;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  amount!: number;
+}
+
+export class ReconcileHistoricalInvoiceDto {
+  @IsUUID()
+  schoolId!: string;
+
+  @IsString()
+  @MinLength(3)
+  reason!: string;
+
+  @IsOptional()
+  @IsString()
+  evidenceReference?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => HistoricalAllocationItemDto)
+  allocations!: HistoricalAllocationItemDto[];
+}

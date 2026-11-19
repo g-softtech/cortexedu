@@ -24,6 +24,7 @@ import {
   StudentResultsQueryDto,
   StudentLearningQueryDto,
   UpdatePortalSchoolConfigDto,
+  isValidGregorianDate,
 } from "../dto/portal-access.dto.js";
 import { AttendanceRosterService } from "../../attendance/services/attendance-roster.service.js";
 
@@ -1613,6 +1614,12 @@ export class PortalAccessService {
    * D. Distinct Enrolled Students Under Instruction
    */
   async getTeacherDashboard(userId: string, schoolId?: string, requestedDate?: string) {
+    if (requestedDate !== undefined && requestedDate !== null && requestedDate !== "") {
+      if (!isValidGregorianDate(requestedDate)) {
+        throw new BadRequestException("Invalid date parameter format. Expected valid Gregorian date in YYYY-MM-DD format.");
+      }
+    }
+
     const { staff, school } = await this.authorizeTeacherAccess(userId, schoolId);
 
     // Active term and year
@@ -1719,12 +1726,6 @@ export class PortalAccessService {
     const assignedClassIds = Array.from(new Set(assignments.map((a) => a.classId)));
 
     // Metric B: Today's Roll-Call Status (derives date in operational timezone unless explicitly requested)
-    if (requestedDate) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) || isNaN(Date.parse(requestedDate))) {
-        throw new BadRequestException("Invalid date parameter format. Expected YYYY-MM-DD.");
-      }
-    }
-
     const operationalTz = process.env.OPERATIONAL_TIMEZONE || "Africa/Lagos";
     const targetDateStr = requestedDate
       ? requestedDate
@@ -1935,6 +1936,11 @@ export class PortalAccessService {
    * Teacher cohorts list with student counts, subjects, and today's attendance status.
    */
   async getTeacherCohorts(userId: string, schoolId?: string, requestedDate?: string) {
+    if (requestedDate !== undefined && requestedDate !== null && requestedDate !== "") {
+      if (!isValidGregorianDate(requestedDate)) {
+        throw new BadRequestException("Invalid date parameter format. Expected valid Gregorian date in YYYY-MM-DD format.");
+      }
+    }
     const dashboard = await this.getTeacherDashboard(userId, schoolId, requestedDate);
     return {
       school: dashboard.school,

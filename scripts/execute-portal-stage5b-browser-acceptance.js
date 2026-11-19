@@ -737,6 +737,25 @@ async function runStage5bBrowserAcceptance() {
     });
     await sleep(3500);
 
+    // Verify strict calendar-date browser rejection: impossible date 2026-02-29 must NOT be set on the date input
+    console.log('[BROWSER VALIDATION] Testing invalid date in URL: ?date=2026-02-29');
+    await cdp.send('Page.navigate', {
+      url: `http://localhost:${WEB_PORT}/portal/teacher/attendance?classId=${class1.id}&classArmId=${armSilver.id}&date=2026-02-29`,
+    });
+    await sleep(2000);
+    const dateInputVal = await cdp.send('Runtime.evaluate', {
+      expression: `document.querySelector('input[type="date"]')?.value || ''`,
+      returnByValue: true,
+    });
+    assert.notStrictEqual(dateInputVal?.result?.value, '2026-02-29', 'Browser date input must NOT accept invalid date 2026-02-29');
+    console.log(`  ✓ Browser date input rejected 2026-02-29 and synchronized to operational date: ${dateInputVal?.result?.value}`);
+
+    // Re-navigate to standard attendance view for screenshot
+    await cdp.send('Page.navigate', {
+      url: `http://localhost:${WEB_PORT}/portal/teacher/attendance?classId=${class1.id}&classArmId=${armSilver.id}`,
+    });
+    await sleep(3500);
+
     await captureScreenshot(cdp, 'TC_PORTAL_STAGE5B_05_daily_attendance_desktop.png');
 
     // ========================================================================

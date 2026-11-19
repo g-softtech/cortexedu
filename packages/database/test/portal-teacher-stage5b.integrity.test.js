@@ -61,6 +61,12 @@ async function runTeacherStage5bTests() {
   const portalAccessModule = await import(portalAccessPath);
   const portalAccessService = new portalAccessModule.PortalAccessService();
 
+  const portalAccessDtoPath = pathToFileURL(
+    path.resolve(__dirname, '../../../apps/api/dist/modules/portal/dto/portal-access.dto.js')
+  ).href;
+  const portalAccessDtoModule = await import(portalAccessDtoPath);
+  const isValidGregorianDate = portalAccessDtoModule.isValidGregorianDate;
+
   const attendanceRepoPath = pathToFileURL(
     path.resolve(__dirname, '../../../apps/api/dist/modules/attendance/repositories/attendance.repository.js')
   ).href;
@@ -776,12 +782,45 @@ async function runTeacherStage5bTests() {
       );
     });
 
-    await test('Test 11: Date normalization & timezone safety: calendar date string YYYY-MM-DD is normalized without UTC shifting', () => {
+    await test('Test 11: Date normalization & strict Gregorian calendar-date validation', async () => {
       const normalized = attendanceRoster.normalizeDate('2026-11-20');
       assert.strictEqual(normalized.getUTCFullYear(), 2026);
       assert.strictEqual(normalized.getUTCMonth(), 10); // 0-indexed November is 10
       assert.strictEqual(normalized.getUTCDate(), 20);
       assert.strictEqual(normalized.toISOString().split('T')[0], '2026-11-20');
+
+      // Strict Gregorian calendar validity checks
+      assert.strictEqual(isValidGregorianDate('2026-11-20'), true);
+      assert.strictEqual(isValidGregorianDate('2024-02-29'), true); // leap year
+      assert.strictEqual(isValidGregorianDate('2026-02-29'), false); // non-leap year
+      assert.strictEqual(isValidGregorianDate('2026-02-31'), false);
+      assert.strictEqual(isValidGregorianDate('2026-04-31'), false);
+      assert.strictEqual(isValidGregorianDate('2026-13-01'), false);
+      assert.strictEqual(isValidGregorianDate('2026-00-10'), false);
+      assert.strictEqual(isValidGregorianDate('20-11-2026'), false);
+
+      // Verify getTeacherDashboard & getTeacherCohorts reject invalid dates with BadRequestException (400)
+      for (const inv of ['2026-02-29', '2026-02-31', '2026-04-31', '2026-13-01', '2026-00-10', '20-11-2026']) {
+        await assert.rejects(
+          async () => {
+            await portalAccessService.getTeacherDashboard(userPrimary.id, schoolA1.id, inv);
+          },
+          (err) => err.status === 400
+        );
+        await assert.rejects(
+          async () => {
+            await portalAccessService.getTeacherCohorts(userPrimary.id, schoolA1.id, inv);
+          },
+          (err) => err.status === 400
+        );
+      }
+
+      // Valid dates accepted
+      const dash = await portalAccessService.getTeacherDashboard(userPrimary.id, schoolA1.id, '2026-11-20');
+      assert.strictEqual(dash.metrics.rollCallStatus.date, '2026-11-20');
+
+      const cohorts = await portalAccessService.getTeacherCohorts(userPrimary.id, schoolA1.id, '2026-11-20');
+      assert.strictEqual(cohorts.operationalDate, '2026-11-20');
     });
 
     // -----------------------------------------------------------

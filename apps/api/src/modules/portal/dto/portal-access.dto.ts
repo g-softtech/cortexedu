@@ -5,7 +5,59 @@ import {
   IsBoolean,
   IsDateString,
   Matches,
+  registerDecorator,
+  ValidationOptions,
+  ValidationArguments,
 } from "class-validator";
+
+/**
+ * Validates that a string is strictly in YYYY-MM-DD format AND represents a real
+ * Gregorian calendar date without month/day rollovers (rejects 2026-02-29, 2026-04-31, etc.).
+ */
+export function isValidGregorianDate(dateStr: string | null | undefined): boolean {
+  if (!dateStr || typeof dateStr !== "string") {
+    return false;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return false;
+  }
+
+  const parts = dateStr.split("-");
+  const year = parseInt(parts[0], 10);
+  const month = parseInt(parts[1], 10);
+  const day = parseInt(parts[2], 10);
+
+  if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+
+  const dateObj = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dateObj.getUTCFullYear() === year &&
+    dateObj.getUTCMonth() === month - 1 &&
+    dateObj.getUTCDate() === day
+  );
+}
+
+export function IsStrictCalendarDate(validationOptions?: ValidationOptions) {
+  return function (object: Object, propertyName: string) {
+    registerDecorator({
+      name: "isStrictCalendarDate",
+      target: object.constructor,
+      propertyName: propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: any, _args: ValidationArguments) {
+          if (value === undefined || value === null || value === "") return true;
+          return isValidGregorianDate(value);
+        },
+        defaultMessage(args: ValidationArguments) {
+          return `${args.property} must be a valid Gregorian calendar date in YYYY-MM-DD format`;
+        },
+      },
+    });
+  };
+}
 
 export class PortalContextQueryDto {
   @IsString()
@@ -148,7 +200,7 @@ export class TeacherDashboardQueryDto {
   @IsOptional()
   schoolId?: string;
 
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "date must follow YYYY-MM-DD format" })
+  @IsStrictCalendarDate({ message: "date must be a valid Gregorian calendar date in YYYY-MM-DD format" })
   @IsOptional()
   date?: string;
 }
@@ -158,7 +210,7 @@ export class TeacherCohortsQueryDto {
   @IsOptional()
   schoolId?: string;
 
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "date must follow YYYY-MM-DD format" })
+  @IsStrictCalendarDate({ message: "date must be a valid Gregorian calendar date in YYYY-MM-DD format" })
   @IsOptional()
   date?: string;
 }

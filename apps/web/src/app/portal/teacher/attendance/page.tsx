@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { usePortal } from '@/context/portal-context';
 import { apiFetch } from '@/lib/api-client';
+import { isValidGregorianDate } from '@/lib/date-utils';
 import {
   CalendarCheck2,
   ArrowLeft,
@@ -79,7 +80,7 @@ export default function TeacherAttendancePage() {
   const { activeContext } = usePortal();
 
   const dateParam = searchParams.get('date');
-  const isValidDateParam = dateParam ? /^\d{4}-\d{2}-\d{2}$/.test(dateParam) : false;
+  const isValidDateParam = dateParam ? isValidGregorianDate(dateParam) : false;
 
   const [cohorts, setCohorts] = useState<AssignedCohort[]>([]);
   const [selectedCohort, setSelectedCohort] = useState<AssignedCohort | null>(null);
@@ -107,7 +108,7 @@ export default function TeacherAttendancePage() {
   // Sync date when URL query param changes
   useEffect(() => {
     const urlDate = searchParams.get('date');
-    if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) {
+    if (urlDate && isValidGregorianDate(urlDate)) {
       setSelectedDate(urlDate);
     }
   }, [searchParams]);
@@ -125,7 +126,7 @@ export default function TeacherAttendancePage() {
       if (res.success && res.data) {
         const cohortData: any = (res.data as any)?.data || res.data;
         setCohorts(cohortData.cohorts || (Array.isArray(cohortData) ? cohortData : []));
-        if (cohortData.operationalDate) {
+        if (cohortData.operationalDate && isValidGregorianDate(cohortData.operationalDate)) {
           setSelectedDate((curr) => curr || cohortData.operationalDate);
         } else {
           setSelectedDate((curr) => {

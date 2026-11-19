@@ -363,7 +363,7 @@ export default function TeacherDashboardPage() {
 
         <div className="quick-actions-grid">
           <Link
-            href="/portal/teacher/attendance"
+            href={`/portal/teacher/attendance${data?.metrics?.rollCallStatus?.date ? `?date=${data.metrics.rollCallStatus.date}` : ''}`}
             className="quick-action-card"
             id="quick-action-attendance"
           >

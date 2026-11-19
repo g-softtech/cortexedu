@@ -78,14 +78,16 @@ export default function TeacherAttendancePage() {
   const searchParams = useSearchParams();
   const { activeContext } = usePortal();
 
+  const dateParam = searchParams.get('date');
+  const isValidDateParam = dateParam ? /^\d{4}-\d{2}-\d{2}$/.test(dateParam) : false;
+
   const [cohorts, setCohorts] = useState<AssignedCohort[]>([]);
   const [selectedCohort, setSelectedCohort] = useState<AssignedCohort | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(() => {
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const day = String(today.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    if (isValidDateParam && dateParam) {
+      return dateParam;
+    }
+    return '';
   });
 
   const [students, setStudents] = useState<StudentRosterItem[]>([]);
@@ -102,6 +104,14 @@ export default function TeacherAttendancePage() {
 
   const activeSchoolId = activeContext?.activeSchool?.id;
 
+  // Sync date when URL query param changes
+  useEffect(() => {
+    const urlDate = searchParams.get('date');
+    if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) {
+      setSelectedDate(urlDate);
+    }
+  }, [searchParams]);
+
   // 1. Fetch Teacher Cohorts
   const fetchCohorts = useCallback(async () => {
     setIsLoadingCohorts(true);
@@ -110,11 +120,23 @@ export default function TeacherAttendancePage() {
       const url = activeSchoolId
         ? `api/v1/portal/teacher/cohorts?schoolId=${activeSchoolId}`
         : 'api/v1/portal/teacher/cohorts';
-      const res = await apiFetch<{ cohorts: AssignedCohort[] }>(url);
+      const res = await apiFetch<{ cohorts: AssignedCohort[]; operationalDate?: string }>(url);
 
       if (res.success && res.data) {
         const cohortData: any = (res.data as any)?.data || res.data;
         setCohorts(cohortData.cohorts || (Array.isArray(cohortData) ? cohortData : []));
+        if (cohortData.operationalDate) {
+          setSelectedDate((curr) => curr || cohortData.operationalDate);
+        } else {
+          setSelectedDate((curr) => {
+            if (curr) return curr;
+            const today = new Date();
+            const year = today.getFullYear();
+            const month = String(today.getMonth() + 1).padStart(2, '0');
+            const day = String(today.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+          });
+        }
       } else {
         setErrorMsg(res.message || 'Failed to retrieve assigned teaching cohorts');
       }
@@ -161,7 +183,7 @@ export default function TeacherAttendancePage() {
 
   // 3. Load Register and Eligible Students for Selected Cohort and Date
   const loadRegisterAndStudents = useCallback(async () => {
-    if (!selectedCohort || !activeSchoolId) return;
+    if (!selectedCohort || !activeSchoolId || !selectedDate) return;
 
     setIsLoadingRegister(true);
     setErrorMsg(null);

@@ -89,6 +89,7 @@ export default function TeacherClassesPage() {
   const { activeContext } = usePortal();
 
   const [cohorts, setCohorts] = useState<AssignedCohort[]>([]);
+  const [operationalDate, setOperationalDate] = useState<string>('');
   const [selectedCohort, setSelectedCohort] = useState<AssignedCohort | null>(null);
   const [rosterData, setRosterData] = useState<CohortRosterData | null>(null);
   const [isLoadingCohorts, setIsLoadingCohorts] = useState<boolean>(true);
@@ -114,6 +115,9 @@ export default function TeacherClassesPage() {
       if (res.success && res.data) {
         const cohortData: any = (res.data as any)?.data || res.data;
         setCohorts(cohortData.cohorts || (Array.isArray(cohortData) ? cohortData : []));
+        if (cohortData.operationalDate) {
+          setOperationalDate(cohortData.operationalDate);
+        }
       } else {
         setCohortError(res.message || 'Failed to retrieve assigned teaching cohorts');
       }
@@ -467,7 +471,7 @@ export default function TeacherClassesPage() {
                 {/* Quick Link Buttons to Attendance and Gradebook */}
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <Link
-                    href={`/portal/teacher/attendance?classId=${selectedCohort.classId}${selectedCohort.classArmId ? `&classArmId=${selectedCohort.classArmId}` : ''}`}
+                    href={`/portal/teacher/attendance?classId=${selectedCohort.classId}${selectedCohort.classArmId ? `&classArmId=${selectedCohort.classArmId}` : ''}${operationalDate ? `&date=${operationalDate}` : ''}`}
                     className="btn btn-secondary"
                     style={{
                       display: 'inline-flex',

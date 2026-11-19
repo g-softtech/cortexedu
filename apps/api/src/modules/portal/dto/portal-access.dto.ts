@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsBoolean,
   IsDateString,
+  Matches,
 } from "class-validator";
 
 export class PortalContextQueryDto {
@@ -147,7 +148,7 @@ export class TeacherDashboardQueryDto {
   @IsOptional()
   schoolId?: string;
 
-  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "date must follow YYYY-MM-DD format" })
   @IsOptional()
   date?: string;
 }
@@ -157,7 +158,7 @@ export class TeacherCohortsQueryDto {
   @IsOptional()
   schoolId?: string;
 
-  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "date must follow YYYY-MM-DD format" })
   @IsOptional()
   date?: string;
 }

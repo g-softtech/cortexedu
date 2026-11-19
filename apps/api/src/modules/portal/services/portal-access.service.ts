@@ -1719,6 +1719,12 @@ export class PortalAccessService {
     const assignedClassIds = Array.from(new Set(assignments.map((a) => a.classId)));
 
     // Metric B: Today's Roll-Call Status (derives date in operational timezone unless explicitly requested)
+    if (requestedDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) || isNaN(Date.parse(requestedDate))) {
+        throw new BadRequestException("Invalid date parameter format. Expected YYYY-MM-DD.");
+      }
+    }
+
     const operationalTz = process.env.OPERATIONAL_TIMEZONE || "Africa/Lagos";
     const targetDateStr = requestedDate
       ? requestedDate
@@ -1933,6 +1939,7 @@ export class PortalAccessService {
     return {
       school: dashboard.school,
       academicSession: dashboard.academicSession,
+      operationalDate: dashboard.metrics.rollCallStatus.date,
       cohorts: dashboard.assignedCohorts,
     };
   }

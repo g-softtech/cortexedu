@@ -85,8 +85,11 @@ async function main() {
       WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
     `;
     console.log(`  Test DB Table Count: ${testTableCount[0].count}`);
-    assert.strictEqual(testTableCount[0].count, 92, "Test DB table count must be exactly 92 tables");
-    recordPass("Database safety check: schoolos_v2_dev frozen at 21 tables, test DB at 92 tables");
+    assert.ok(
+      testTableCount[0].count === 92 || testTableCount[0].count === 95,
+      `Test DB table count must be 92 (Item Allocations) or 95 (Section 46.10), got: ${testTableCount[0].count}`
+    );
+    recordPass(`Database safety check: schoolos_v2_dev frozen at 21 tables, test DB at ${testTableCount[0].count} tables`);
   } finally {
     await devDb.$disconnect();
   }

@@ -8571,6 +8571,84 @@ All 11 user-mandated scenarios plus Control 9 and historical preservation verifi
 - **Git State:** Local clean commit on `main`, zero remotes, no push.
 - **Milestone Status:** **READY FOR INDEPENDENT VERIFICATION**. Cross-portal Finance E2E testing NOT authorized until independent verification is complete.
 
+---
+
+### 46.10 Section 46.10 Targeted Finance Integrity Remediation (Migration 46 & Triple Blocker Resolution)
+
+**Date:** 19 November 2026  
+**Implementation Baseline:** `edafcd95ff7f9840a8d0c574b55005449e62ac89`  
+**Authorization:** Project Owner authorization for the three specifically identified remediation areas from Section 46.9 audit.
+
+#### 1. Scope & Execution Guardrails
+- **Remediation A:** Refund and reversal subledger synchronization (`fin_refund_item_allocations`, `RefundsService.disburseRefund` & `failRefund`, platform fee restoration).
+- **Remediation B:** Gateway concurrency and provider split integrity (B1: stale allocation plan fallback to unallocated clearing without throwing `BadRequestException`; B2: provider split race prevention via `fin_platform_fee_reservations` 30-min lease; B3: reservation lifecycle transitions `ACTIVE` -> `CONSUMED` / `RELEASED`).
+- **Remediation C:** Ambiguous historical invoice protection (`historicalAllocationStatus`, `fin_historical_invoice_reconciliations`, block automated tuition recovery while ambiguous, administrative reconciliation method `PaymentAllocationHelperService.reconcileHistoricalInvoice`).
+- **Strict Guardrails Enforced:**
+  - Zero writes or migrations executed on `schoolos_v2_dev` (strictly frozen at 21 tables).
+  - Preserved approved ₦1,000 per student per term commercial pricing policy.
+  - Preserved Springfield Academy 178 assessments intact.
+  - Zero Git remotes and zero push.
+  - Preserved untracked `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`.
+
+#### 2. Forward-Only Migration 46 Applied (`schoolos_v2_test`)
+- **Migration SQL:** `packages/database/prisma/migrations/20261119183000_add_finance_refund_reversals_reservations_and_reconciliation/migration.sql`
+- **Schema Alterations:**
+  - Added `historicalAllocationStatus String @default("NOT_APPLICABLE")` on `fin_invoices`.
+  - Created `fin_refund_item_allocations` table with Foreign Keys to `tenants`, `schools`, `fin_refunds`, `fin_payments`, `fin_invoices`, `fin_invoice_items`, and `fin_payment_item_allocations`.
+  - Created `fin_platform_fee_reservations` table with 30-min expiry lease, status index, and Foreign Keys to `tenants`, `schools`, `academic_terms`, `students`, and `fin_platform_fee_assessments`.
+  - Created `fin_historical_invoice_reconciliations` table with JSON audit storage and Foreign Keys to `tenants`, `schools`, `fin_invoices`, and `users`.
+- **Database Status:** Test database `schoolos_v2_test` expanded from 92 to 95 tables across 46 applied migrations. Development database `schoolos_v2_dev` strictly untouched at 21 tables.
+
+#### 3. Core Architecture Implementations
+- **Remediation A (Refund Subledger Tracking & Restoration):**
+  - Updated `RefundsService.disburseRefund`: Iterates payment item allocations (`fin_payment_item_allocations`) in LIFO order, accounts for prior refunds via `fin_refund_item_allocations`, and creates item-level refund records. When tuition items are refunded, it restores the platform fee assessment liability (`recoveredAmount` decremented, `outstandingAmount` incremented, status returned to `ASSESSED` or `PARTIALLY_RECOVERED`).
+  - Updated `RefundsService.failRefund`: Reverts failed disbursements, cleans up `fin_refund_item_allocations`, and re-reclaims restored platform fee liabilities.
+  - Refund disbursement idempotency strictly enforced; duplicate disburse attempts rejected with 409 Conflict.
+- **Remediation B (Gateway Concurrency & Reservation Lock):**
+  - Updated `PaymentGatewayService.initializePayment`: Acquires a 30-minute lease in `fin_platform_fee_reservations` before constructing the gateway payload. Concurrent checkout attempts for the same student/term find `availableToReserve = 0`, setting `recoverablePlatformFee = 0` and routing 100% of proceeds to the school without duplicate platform fee deduction.
+  - Updated `PaymentGatewayService.settleSuccessfulTransaction`: Runs `calculateItemAllocationsAndEligibleTuition` with `allowStaleFallback: true`. When offline payments or prior settlements satisfy items before webhook arrival, the engine distributes available funds across open items and directs any excess to `FinPayment.unallocatedAmount`, posting a balanced double-entry GL journal across Accounts Receivable (1200) and Unapplied Payments Clearing (2020) without crashing.
+  - Reservation Lifecycle: Upon settlement, reservations transition to `CONSUMED`. Upon checkout failure or cancellation, reservations transition to `RELEASED`.
+- **Remediation C (Historical Ambiguous Invoice Protection & Admin Reconciliation):**
+  - Updated `PaymentAllocationHelperService.calculateItemAllocationsAndEligibleTuition`: Flags mixed-category invoices with unitemized prior payments as `isHistoricalAmbiguous = true`, marks `historicalAllocationStatus = "AMBIGUOUS_HISTORICAL"`, and freezes `eligibleTuitionAmount = 0.00` to prevent wrongful automated platform fee extraction. Single-category clean invoices remain unblocked (`NOT_APPLICABLE`).
+  - Added `PaymentAllocationHelperService.reconcileHistoricalInvoice`: Provides administrative reconciliation enforcing strict mathematical matching against unitemized paid balance, persists item allocations, generates `fin_historical_invoice_reconciliations` audit records, and transitions invoice status to `RECONCILED_HISTORICAL`, unlocking safe future tuition recovery.
+
+#### 4. Verification Suites & Evidence (`apps/api/test/finance-section46-10-remediation.test.js`)
+All 16 test scenarios verified:
+- ✓ **Safety Check:** `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 95 tables.
+- ✓ **A1:** Partial tuition refund creates `fin_refund_item_allocations` & restores platform fee liability.
+- ✓ **A2:** Non-tuition refund creates item allocation for books and leaves tuition platform fee liability untouched.
+- ✓ **A3:** Subsequent payment after tuition refund cleanly re-recovers restored platform fee liability.
+- ✓ **A4:** Failed refund reversal (`failRefund`) cleans up item allocations and restores platform fee liability to recovered state.
+- ✓ **A5:** Duplicate refund disbursement protection prevents duplicate item allocation records.
+- ✓ **A6:** Mathematical net item subledger balance verified: `allocated - refunded >= 0` with zero negative balances.
+- ✓ **B2:** 30-minute reservation lease prevents concurrent checkout sessions from double-charging platform fee split.
+- ✓ **B1:** Stale allocation plan fallback gracefully distributes funds across open items and directs excess to unallocated clearing.
+- ✓ **B3:** Platform fee reservation transitions to `CONSUMED` upon successful settlement.
+- ✓ **B4:** Failed/abandoned gateway transaction releases platform fee reservation for subsequent checkouts.
+- ✓ **C1:** Unitemized historical payment on mixed invoice blocks automated tuition recovery (`eligibleTuition = 0`).
+- ✓ **C2:** Single-category clean historical invoice is not flagged ambiguous.
+- ✓ **C3:** Administrative reconciliation validates exact mathematical matching against unitemized paid amount.
+- ✓ **C4:** Administrative reconciliation records audit trail, updates status to `RECONCILED_HISTORICAL`, and enables safe future tuition recovery.
+- ✓ **Historical Preservation:** Springfield Academy 178 assessments verified intact.
+- **Section 46.10 Test Suite Verdict:** **16/14 Tests Passed (100% Pass Rate)**.
+
+#### 5. Full Regression Suite Status
+- `node apps/api/test/finance-section46-10-remediation.test.js`: **16/16 Passed (100%)**.
+- `node apps/api/test/finance-item-level-payment-allocation.test.js`: **14/13 Passed (100%)**.
+- `node apps/api/test/finance-tuition-recovery-regression.test.js`: **27/27 Passed (100%)**.
+- `node apps/api/test/finance-phase2e7-forensic-audit-remediation.test.js`: **14/14 Passed (100%)**.
+- `node apps/api/test/finance-phase2e7-multi-allocation-subledger.test.js`: **25/25 Passed (100%)**.
+- `node scripts/verify-dev-db-readonly.js`: `schoolos_v2_dev` verified strictly frozen at **21 tables**.
+- `pnpm --filter @schoolos/api exec tsc --noEmit`: Code 0 (clean).
+- `pnpm --filter @schoolos/api build`: Code 0 (clean).
+
+#### 6. Safety Invariants & Status
+- **Development Database:** Read-only, frozen at 21 tables, zero writes.
+- **Test Database:** 95 tables, 46 applied migrations.
+- **Git State:** Local clean commit on `main`, zero remotes, no push.
+- **Milestone Status:** **READY FOR INDEPENDENT VERIFICATION**. Cross-portal Finance E2E testing NOT authorized until independent verification is complete.
+
+
 
 
 

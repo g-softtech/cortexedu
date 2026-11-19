@@ -6,6 +6,9 @@ import {
   FinInvoiceItem,
   FinFeeCategory,
   FinPaymentItemAllocation,
+  FinPaymentChannel,
+  FinPaymentSettlementStatus,
+  FinPaymentVerificationMethod,
 } from "@schoolos/database";
 
 export interface ItemAllocationPlan {
@@ -21,6 +24,8 @@ export interface CalculationResult {
   totalAllocated: number;
   remainingTuitionBefore: number;
   remainingTuitionAfter: number;
+  isHistoricalAmbiguous?: boolean;
+  historicalAllocationStatus?: string;
 }
 
 @Injectable()
@@ -34,8 +39,9 @@ export class PaymentAllocationHelperService {
     paymentAmount: number,
     options?: {
       schoolId?: string;
-      requestedItemAllocations?: Array<{ invoiceItemId: string; amount: number }>;
+      requestedItemAllocations?: Array<{ invoiceItemId: string; amount?: number; allocatedAmount?: number }>;
       explicitTuitionAmount?: number;
+      allowStaleFallback?: boolean;
       tx?: Prisma.TransactionClient;
     }
   ): Promise<CalculationResult> {
@@ -49,15 +55,17 @@ export class PaymentAllocationHelperService {
         totalAllocated: 0,
         remainingTuitionBefore: 0,
         remainingTuitionAfter: 0,
+        isHistoricalAmbiguous: false,
       };
     }
 
-    // 1. Fetch invoice with items and prior item allocations
+    // 1. Fetch invoice with items, prior item allocations, and item refunds
     const invoice = await client.finInvoice.findUnique({
       where: { id: invoiceId },
       include: {
         items: true,
         itemAllocations: true,
+        itemRefunds: true,
       },
     });
 
@@ -77,30 +85,65 @@ export class PaymentAllocationHelperService {
         totalAllocated: 0,
         remainingTuitionBefore: 0,
         remainingTuitionAfter: 0,
+        isHistoricalAmbiguous: false,
       };
     }
 
-    // 2. Compute prior allocations per item
+    // 2. Compute prior allocations and refunds per item
     const itemAllocationsMap = new Map<string, number>();
     for (const alloc of invoice.itemAllocations || []) {
       const current = itemAllocationsMap.get(alloc.invoiceItemId) || 0;
       itemAllocationsMap.set(alloc.invoiceItemId, current + Number(alloc.allocatedAmount));
     }
 
+    const itemRefundsMap = new Map<string, number>();
+    for (const ref of (invoice as any).itemRefunds || []) {
+      const current = itemRefundsMap.get(ref.invoiceItemId) || 0;
+      itemRefundsMap.set(ref.invoiceItemId, current + Number(ref.refundedAmount));
+    }
+
     // 3. Detect unitemized legacy payments on invoice
     const totalPriorPaid = Number(invoice.paidAmount || 0);
-    const totalPersistedItemAllocations = Array.from(itemAllocationsMap.values()).reduce(
+    const totalPersistedAllocations = Array.from(itemAllocationsMap.values()).reduce(
       (sum, val) => sum + val,
       0
     );
-    const unitemizedLegacyPaid = Math.max(0, totalPriorPaid - totalPersistedItemAllocations);
+    const totalPersistedRefunds = Array.from(itemRefundsMap.values()).reduce(
+      (sum, val) => sum + val,
+      0
+    );
+    const totalPersistedNetAllocations = Math.max(0, totalPersistedAllocations - totalPersistedRefunds);
+    const unitemizedLegacyPaid = Math.max(0, totalPriorPaid - totalPersistedNetAllocations);
     const totalBilled = Number(invoice.totalAmount || 0);
+
+    // Historical ambiguity detection:
+    // If invoice has unitemized legacy payments and items have differing categories,
+    // automated tuition platform-fee recovery is blocked until explicitly reconciled.
+    const categories = new Set(items.map((it) => it.category));
+    const isSingleCategory = categories.size <= 1;
+    let isHistoricalAmbiguous = false;
+
+    if (unitemizedLegacyPaid > 0) {
+      if (invoice.historicalAllocationStatus === "RECONCILED_HISTORICAL") {
+        isHistoricalAmbiguous = false;
+      } else if (invoice.historicalAllocationStatus === "AMBIGUOUS_HISTORICAL" || !isSingleCategory) {
+        isHistoricalAmbiguous = true;
+        if (invoice.historicalAllocationStatus !== "AMBIGUOUS_HISTORICAL") {
+          await client.finInvoice.update({
+            where: { id: invoice.id },
+            data: { historicalAllocationStatus: "AMBIGUOUS_HISTORICAL" },
+          });
+        }
+      }
+    }
 
     // 4. Calculate current remaining balance for each item
     interface ItemBalanceInfo {
       item: FinInvoiceItem;
       billed: number;
       priorAllocated: number;
+      priorRefunded: number;
+      netPriorAllocated: number;
       legacyDeduction: number;
       remaining: number;
     }
@@ -108,16 +151,20 @@ export class PaymentAllocationHelperService {
     const itemBalances: ItemBalanceInfo[] = items.map((item) => {
       const billed = Number(item.subtotalAmount);
       const priorAllocated = itemAllocationsMap.get(item.id) || 0;
+      const priorRefunded = itemRefundsMap.get(item.id) || 0;
+      const netPriorAllocated = Math.max(0, priorAllocated - priorRefunded);
       let legacyDeduction = 0;
       if (unitemizedLegacyPaid > 0 && totalBilled > 0) {
-        // Deterministic proportional legacy attribution
+        // Deterministic proportional legacy attribution for remaining balance
         legacyDeduction = Number((unitemizedLegacyPaid * (billed / totalBilled)).toFixed(2));
       }
-      const remaining = Math.max(0, Number((billed - priorAllocated - legacyDeduction).toFixed(2)));
+      const remaining = Math.max(0, Number((billed - netPriorAllocated - legacyDeduction).toFixed(2)));
       return {
         item,
         billed,
         priorAllocated,
+        priorRefunded,
+        netPriorAllocated,
         legacyDeduction,
         remaining,
       };
@@ -136,37 +183,87 @@ export class PaymentAllocationHelperService {
     if (options?.requestedItemAllocations && options.requestedItemAllocations.length > 0) {
       let requestedSum = 0;
       for (const req of options.requestedItemAllocations) {
-        const rawAmt = req.amount !== undefined ? req.amount : (req as any).allocatedAmount;
-        const reqAmt = Number(Number(rawAmt).toFixed(2));
-        requestedSum += reqAmt;
+        const rawAmt = req.amount !== undefined ? req.amount : req.allocatedAmount;
+        const reqAmt = Number(Number(rawAmt || 0).toFixed(2));
         const target = itemBalances.find((ib) => ib.item.id === req.invoiceItemId);
         if (!target) {
-          throw new BadRequestException(
-            `Invoice item ${req.invoiceItemId} does not belong to invoice ${invoice.invoiceNumber}.`
-          );
+          if (!options.allowStaleFallback) {
+            throw new BadRequestException(
+              `Invoice item ${req.invoiceItemId} does not belong to invoice ${invoice.invoiceNumber}.`
+            );
+          }
+          continue;
         }
         if (reqAmt <= 0) {
-          throw new BadRequestException(
-            `Allocation amount for item ${target.item.name} must be greater than zero.`
-          );
+          if (!options.allowStaleFallback) {
+            throw new BadRequestException(
+              `Allocation amount for item ${target.item.name} must be greater than zero.`
+            );
+          }
+          continue;
         }
         if (reqAmt > target.remaining + 0.01) {
-          throw new BadRequestException(
-            `Allocation of ₦${reqAmt.toFixed(2)} exceeds remaining balance ₦${target.remaining.toFixed(2)} for item ${target.item.name}.`
-          );
+          if (!options.allowStaleFallback) {
+            throw new BadRequestException(
+              `Allocation of ₦${reqAmt.toFixed(2)} exceeds remaining balance ₦${target.remaining.toFixed(2)} for item ${target.item.name}.`
+            );
+          }
+          // In stale fallback mode: allocate whatever is currently available on this item
+          const allocPossible = Math.max(0, target.remaining);
+          if (allocPossible > 0) {
+            plan.push({
+              invoiceItemId: target.item.id,
+              category: target.item.category,
+              name: target.item.name,
+              allocatedAmount: allocPossible,
+            });
+            requestedSum = Number((requestedSum + allocPossible).toFixed(2));
+            target.remaining = 0;
+          }
+        } else {
+          plan.push({
+            invoiceItemId: target.item.id,
+            category: target.item.category,
+            name: target.item.name,
+            allocatedAmount: reqAmt,
+          });
+          requestedSum = Number((requestedSum + reqAmt).toFixed(2));
+          target.remaining = Math.max(0, Number((target.remaining - reqAmt).toFixed(2)));
         }
-        plan.push({
-          invoiceItemId: target.item.id,
-          category: target.item.category,
-          name: target.item.name,
-          allocatedAmount: reqAmt,
-        });
       }
 
-      if (Math.abs(requestedSum - effectivePayment) > 0.05) {
-        throw new BadRequestException(
-          `Sum of item allocations (₦${requestedSum.toFixed(2)}) must equal payment allocation amount (₦${effectivePayment.toFixed(2)}).`
-        );
+      if (options.allowStaleFallback) {
+        // If there is still payment money to allocate, auto-distribute to any other open items
+        let remainingToDistribute = Number((effectivePayment - requestedSum).toFixed(2));
+        if (remainingToDistribute > 0) {
+          const openItems = itemBalances.filter((ib) => ib.remaining > 0);
+          for (const oib of openItems) {
+            if (remainingToDistribute <= 0) break;
+            const extraAlloc = Math.min(remainingToDistribute, oib.remaining);
+            if (extraAlloc > 0) {
+              const existingPlan = plan.find((p) => p.invoiceItemId === oib.item.id);
+              if (existingPlan) {
+                existingPlan.allocatedAmount = Number((existingPlan.allocatedAmount + extraAlloc).toFixed(2));
+              } else {
+                plan.push({
+                  invoiceItemId: oib.item.id,
+                  category: oib.item.category,
+                  name: oib.item.name,
+                  allocatedAmount: extraAlloc,
+                });
+              }
+              remainingToDistribute = Number((remainingToDistribute - extraAlloc).toFixed(2));
+              requestedSum = Number((requestedSum + extraAlloc).toFixed(2));
+              oib.remaining = Math.max(0, Number((oib.remaining - extraAlloc).toFixed(2)));
+            }
+          }
+        }
+      } else {
+        if (Math.abs(requestedSum - effectivePayment) > 0.05) {
+          throw new BadRequestException(
+            `Sum of item allocations (₦${requestedSum.toFixed(2)}) must equal payment allocation amount (₦${effectivePayment.toFixed(2)}).`
+          );
+        }
       }
     }
     // CASE B: Auto-allocation (no explicit item instructions)
@@ -248,10 +345,14 @@ export class PaymentAllocationHelperService {
       }
     }
 
-    // Authoritative eligible tuition is the sum of amounts allocated to TUITION items
-    const eligibleTuitionAmount = plan
-      .filter((p) => p.category === FinFeeCategory.TUITION)
-      .reduce((sum, p) => sum + p.allocatedAmount, 0);
+    // Authoritative eligible tuition:
+    // If invoice is ambiguous historical, tuition recovery is BLOCKED (0) until reconciled!
+    let eligibleTuitionAmount = 0;
+    if (!isHistoricalAmbiguous) {
+      eligibleTuitionAmount = plan
+        .filter((p) => p.category === FinFeeCategory.TUITION)
+        .reduce((sum, p) => sum + p.allocatedAmount, 0);
+    }
 
     const totalAllocated = plan.reduce((sum, p) => sum + p.allocatedAmount, 0);
     const remainingTuitionAfter = Math.max(
@@ -265,6 +366,10 @@ export class PaymentAllocationHelperService {
       totalAllocated: Number(totalAllocated.toFixed(2)),
       remainingTuitionBefore: Number(remainingTuitionBefore.toFixed(2)),
       remainingTuitionAfter,
+      isHistoricalAmbiguous,
+      historicalAllocationStatus: isHistoricalAmbiguous
+        ? "AMBIGUOUS_HISTORICAL"
+        : (invoice.historicalAllocationStatus || "NOT_APPLICABLE"),
     };
   }
 
@@ -304,5 +409,183 @@ export class PaymentAllocationHelperService {
     }
 
     return results;
+  }
+
+  /**
+   * Reconcile an ambiguous historical invoice by recording authoritative line-item attributions.
+   * Creates an immutable audit record in fin_historical_invoice_reconciliations and marks
+   * invoice historicalAllocationStatus = 'RECONCILED_HISTORICAL'.
+   */
+  async reconcileHistoricalInvoice(
+    userId: string,
+    schoolId: string,
+    invoiceId: string,
+    dto: {
+      reason: string;
+      evidenceReference?: string;
+      allocations: Array<{ invoiceItemId: string; amount: number }>;
+    }
+  ) {
+    if (!dto.reason || dto.reason.trim().length === 0) {
+      throw new BadRequestException("Reconciliation reason is required.");
+    }
+    if (!dto.allocations || dto.allocations.length === 0) {
+      throw new BadRequestException("At least one line-item allocation is required.");
+    }
+
+    return db.$transaction(async (tx) => {
+      const invoice = await tx.finInvoice.findUnique({
+        where: { id: invoiceId },
+        include: {
+          items: true,
+          itemAllocations: true,
+          itemRefunds: true,
+          allocations: true,
+        },
+      });
+
+      if (!invoice) {
+        throw new NotFoundException(`Invoice ${invoiceId} not found.`);
+      }
+      if (invoice.schoolId !== schoolId) {
+        throw new BadRequestException("Invoice does not belong to authorized school.");
+      }
+
+      // Calculate unitemized historical amount
+      const totalPriorPaid = Number(invoice.paidAmount || 0);
+      const totalItemAllocated = (invoice.itemAllocations || []).reduce(
+        (sum, a) => sum + Number(a.allocatedAmount),
+        0
+      );
+      const totalItemRefunded = ((invoice as any).itemRefunds || []).reduce(
+        (sum: number, r: any): number => sum + Number(r.refundedAmount),
+        0
+      );
+      const netItemAllocated = Math.max(0, totalItemAllocated - totalItemRefunded);
+      const unitemizedLegacyPaid = Math.max(0, totalPriorPaid - netItemAllocated);
+
+      if (unitemizedLegacyPaid <= 0) {
+        throw new BadRequestException("Invoice has no unitemized historical payments to reconcile.");
+      }
+
+      let requestedTotal = 0;
+      for (const req of dto.allocations) {
+        const item = invoice.items.find((it) => it.id === req.invoiceItemId);
+        if (!item) {
+          throw new BadRequestException(`Invoice item ${req.invoiceItemId} does not belong to invoice ${invoice.invoiceNumber}.`);
+        }
+        const amt = Number(Number(req.amount).toFixed(2));
+        if (amt <= 0) {
+          throw new BadRequestException(`Allocation amount for item ${item.name} must be positive.`);
+        }
+        if (amt > Number(item.subtotalAmount)) {
+          throw new BadRequestException(`Allocation amount ₦${amt.toFixed(2)} exceeds item subtotal ₦${Number(item.subtotalAmount).toFixed(2)} for ${item.name}.`);
+        }
+        requestedTotal = Number((requestedTotal + amt).toFixed(2));
+      }
+
+      if (Math.abs(requestedTotal - unitemizedLegacyPaid) > 0.05) {
+        throw new BadRequestException(
+          `Sum of reconciliation allocations (₦${requestedTotal.toFixed(2)}) must exactly equal unitemized historical paid amount (₦${unitemizedLegacyPaid.toFixed(2)}).`
+        );
+      }
+
+      // Resolve or find parent payment allocation to anchor the subledger records
+      let parentAllocation = invoice.allocations[0];
+      let paymentId = parentAllocation?.paymentId;
+      if (!parentAllocation) {
+        const pmt = await tx.finPayment.findFirst({
+          where: { schoolId, studentId: invoice.studentId },
+          orderBy: { createdAt: "asc" },
+        });
+        if (pmt) {
+          paymentId = pmt.id;
+        } else {
+          const depositAcct = await tx.finAccount.findFirst({
+            where: { schoolId, code: { in: ["1010", "1020"] } },
+          });
+          const legacyPmt = await tx.finPayment.create({
+            data: {
+              tenantId: invoice.tenantId,
+              schoolId,
+              studentId: invoice.studentId!,
+              paymentNumber: `PMT-HIST-${Date.now().toString().slice(-8)}`,
+              channel: FinPaymentChannel.CASH,
+              settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+              verificationMethod: FinPaymentVerificationMethod.BURSAR_CLEARED,
+              amount: unitemizedLegacyPaid,
+              allocatedAmount: unitemizedLegacyPaid,
+              unallocatedAmount: 0,
+              currency: "NGN",
+              depositedAccountId: depositAcct ? depositAcct.id : (await tx.finAccount.findFirst({ where: { schoolId } }))!.id,
+              payerName: "Historical Payment Payer",
+              receivedById: userId,
+              notes: `Historical reconciliation anchor for ${invoice.invoiceNumber}`,
+              paymentDate: invoice.issueDate || new Date(),
+              confirmedAt: new Date(),
+            },
+          });
+          paymentId = legacyPmt.id;
+        }
+        parentAllocation = await tx.finPaymentAllocation.create({
+          data: {
+            tenantId: invoice.tenantId,
+            schoolId,
+            paymentId,
+            invoiceId: invoice.id,
+            allocatedAmount: unitemizedLegacyPaid,
+            allocatedById: userId,
+            notes: `Historical reconciliation anchor for ${invoice.invoiceNumber}`,
+          },
+        });
+      }
+
+      // Persist item allocations
+      for (const req of dto.allocations) {
+        const item = invoice.items.find((it) => it.id === req.invoiceItemId)!;
+        await tx.finPaymentItemAllocation.create({
+          data: {
+            tenantId: invoice.tenantId,
+            schoolId,
+            allocationId: parentAllocation.id,
+            paymentId: paymentId || parentAllocation.paymentId,
+            invoiceId: invoice.id,
+            invoiceItemId: item.id,
+            category: item.category,
+            allocatedAmount: Number(Number(req.amount).toFixed(2)),
+          },
+        });
+      }
+
+      // Record audit entry in fin_historical_invoice_reconciliations
+      const recAudit = await tx.finHistoricalInvoiceReconciliation.create({
+        data: {
+          tenantId: invoice.tenantId,
+          schoolId,
+          invoiceId: invoice.id,
+          reconciledById: userId,
+          reason: dto.reason,
+          evidenceReference: dto.evidenceReference || null,
+          allocationsApplied: dto.allocations as any,
+        },
+      });
+
+      // Update invoice status
+      await tx.finInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          historicalAllocationStatus: "RECONCILED_HISTORICAL",
+        },
+      });
+
+      return {
+        success: true,
+        reconciliationId: recAudit.id,
+        invoiceId: invoice.id,
+        status: "RECONCILED_HISTORICAL",
+        reconciledAmount: unitemizedLegacyPaid,
+        allocations: dto.allocations,
+      };
+    });
   }
 }

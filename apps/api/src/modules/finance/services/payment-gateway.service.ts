@@ -465,21 +465,6 @@ export class PaymentGatewayService {
       eligibleTuition = dto.eligibleTuitionAmount !== undefined ? Math.max(0, dto.eligibleTuitionAmount) : 0;
     }
 
-    if (targetTermId && (dto.studentId || invoice?.studentId) && eligibleTuition > 0) {
-      const assessment = await db.finPlatformFeeAssessment.findUnique({
-        where: {
-          uq_student_platform_fee_term: {
-            schoolId,
-            academicTermId: targetTermId,
-            studentId: dto.studentId || invoice?.studentId,
-          },
-        },
-      });
-      if (assessment && Number(assessment.outstandingAmount) > 0) {
-        recoverablePlatformFee = Math.min(Number(assessment.outstandingAmount), eligibleTuition);
-      }
-    }
-
     const currentYear = new Date().getFullYear();
     const prefix = dto.provider === FinGatewayProvider.PAYSTACK ? "PST" : "MNF";
     const reference = await this.sequenceService.nextSequenceNumber(
@@ -488,6 +473,56 @@ export class PaymentGatewayService {
       prefix,
       currentYear
     );
+
+    if (targetTermId && (dto.studentId || invoice?.studentId) && eligibleTuition > 0) {
+      const assessment = await db.finPlatformFeeAssessment.findUnique({
+        where: {
+          uq_student_platform_fee_term: {
+            schoolId,
+            academicTermId: targetTermId,
+            studentId: dto.studentId || invoice!.studentId,
+          },
+        },
+        include: {
+          feeReservations: {
+            where: {
+              status: "ACTIVE",
+              expiresAt: { gt: new Date() },
+            },
+          },
+        },
+      });
+
+      if (assessment && Number(assessment.outstandingAmount) > 0) {
+        const totalActiveReserved = assessment.feeReservations.reduce(
+          (sum, r) => sum + Number(r.reservedAmount),
+          0
+        );
+        const availableToReserve = Math.max(0, Number(assessment.outstandingAmount) - totalActiveReserved);
+        if (availableToReserve > 0) {
+          recoverablePlatformFee = Math.min(availableToReserve, eligibleTuition);
+          if (recoverablePlatformFee > 0) {
+            await db.finPlatformFeeReservation.create({
+              data: {
+                tenantId: auth.tenantId,
+                schoolId,
+                academicTermId: targetTermId,
+                studentId: dto.studentId || invoice!.studentId,
+                assessmentId: assessment.id,
+                gatewayRef: reference,
+                provider: dto.provider,
+                reservedAmount: recoverablePlatformFee,
+                status: "ACTIVE",
+                expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30-min lease
+              },
+            });
+          }
+        } else {
+          // Assessment fee is already claimed by concurrent active checkout session!
+          recoverablePlatformFee = 0;
+        }
+      }
+    }
 
     let checkoutUrl = `https://checkout.${dto.provider.toLowerCase()}.com/pay/${reference}`;
     let providerMetadata: any = null;
@@ -847,6 +882,15 @@ export class PaymentGatewayService {
     const eligibleTuition = calcResult.eligibleTuitionAmount;
     const plannedItemAllocations = calcResult.allocations;
 
+    const currentYear = new Date().getFullYear();
+    const prefix = params.provider === FinGatewayProvider.PAYSTACK ? "PST" : "MNF";
+    const reference = await this.sequenceService.nextSequenceNumber(
+      params.tenantId,
+      params.schoolId,
+      prefix,
+      currentYear
+    );
+
     if (targetTermId && params.studentId && eligibleTuition > 0) {
       const assessment = await db.finPlatformFeeAssessment.findUnique({
         where: {
@@ -856,20 +900,45 @@ export class PaymentGatewayService {
             studentId: params.studentId,
           },
         },
+        include: {
+          feeReservations: {
+            where: {
+              status: "ACTIVE",
+              expiresAt: { gt: new Date() },
+            },
+          },
+        },
       });
+
       if (assessment && Number(assessment.outstandingAmount) > 0) {
-        recoverablePlatformFee = Math.min(Number(assessment.outstandingAmount), eligibleTuition);
+        const totalActiveReserved = assessment.feeReservations.reduce(
+          (sum, r) => sum + Number(r.reservedAmount),
+          0
+        );
+        const availableToReserve = Math.max(0, Number(assessment.outstandingAmount) - totalActiveReserved);
+        if (availableToReserve > 0) {
+          recoverablePlatformFee = Math.min(availableToReserve, eligibleTuition);
+          if (recoverablePlatformFee > 0) {
+            await db.finPlatformFeeReservation.create({
+              data: {
+                tenantId: params.tenantId,
+                schoolId: params.schoolId,
+                academicTermId: targetTermId,
+                studentId: params.studentId,
+                assessmentId: assessment.id,
+                gatewayRef: reference,
+                provider: params.provider,
+                reservedAmount: recoverablePlatformFee,
+                status: "ACTIVE",
+                expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30-min lease
+              },
+            });
+          }
+        } else {
+          recoverablePlatformFee = 0;
+        }
       }
     }
-
-    const currentYear = new Date().getFullYear();
-    const prefix = params.provider === FinGatewayProvider.PAYSTACK ? "PST" : "MNF";
-    const reference = await this.sequenceService.nextSequenceNumber(
-      params.tenantId,
-      params.schoolId,
-      prefix,
-      currentYear
-    );
 
     let checkoutUrl = `https://checkout.${params.provider.toLowerCase()}.com/pay/${reference}`;
     let providerMetadata: any = null;
@@ -1139,6 +1208,10 @@ export class PaymentGatewayService {
     }
 
     if (payload.event === "charge.abandoned") {
+      await db.finPlatformFeeReservation.updateMany({
+        where: { gatewayRef: txRecord.reference, status: "ACTIVE" },
+        data: { status: "RELEASED" },
+      });
       await db.finGatewayTransaction.update({
         where: { id: txRecord.id },
         data: {
@@ -1155,6 +1228,10 @@ export class PaymentGatewayService {
     }
 
     if (payload.event !== "charge.success" || payload.data?.status !== "success") {
+      await db.finPlatformFeeReservation.updateMany({
+        where: { gatewayRef: txRecord.reference, status: "ACTIVE" },
+        data: { status: "RELEASED" },
+      });
       await db.finGatewayTransaction.update({
         where: { id: txRecord.id },
         data: {
@@ -1227,6 +1304,10 @@ export class PaymentGatewayService {
     }
 
     if (payload.eventType === "FAILED_TRANSACTION" || eventData.paymentStatus === "FAILED") {
+      await db.finPlatformFeeReservation.updateMany({
+        where: { gatewayRef: txRecord.reference, status: "ACTIVE" },
+        data: { status: "RELEASED" },
+      });
       await db.finGatewayTransaction.update({
         where: { id: txRecord.id },
         data: {
@@ -1243,6 +1324,10 @@ export class PaymentGatewayService {
     }
 
     if (payload.eventType === "CANCELLED_TRANSACTION") {
+      await db.finPlatformFeeReservation.updateMany({
+        where: { gatewayRef: txRecord.reference, status: "ACTIVE" },
+        data: { status: "RELEASED" },
+      });
       await db.finGatewayTransaction.update({
         where: { id: txRecord.id },
         data: {
@@ -1601,6 +1686,8 @@ export class PaymentGatewayService {
 
       let verifiedTuitionAmount = 0;
       let settledItemAllocations: any[] = [];
+      let actualInvoiceAllocated = 0;
+      let unallocatedExcess = invoiceAmount;
 
       if (targetInvoice) {
         const allocResult = await this.allocationHelper.calculateItemAllocationsAndEligibleTuition(
@@ -1610,11 +1697,14 @@ export class PaymentGatewayService {
             schoolId,
             requestedItemAllocations: plannedItemAllocations,
             explicitTuitionAmount: explicitTuition,
+            allowStaleFallback: true, // Gracefully handle stale plans
             tx,
           }
         );
         verifiedTuitionAmount = allocResult.eligibleTuitionAmount;
         settledItemAllocations = allocResult.allocations;
+        actualInvoiceAllocated = allocResult.totalAllocated;
+        unallocatedExcess = Math.max(0, Number((invoiceAmount - actualInvoiceAllocated).toFixed(2)));
       } else {
         verifiedTuitionAmount = explicitTuition !== undefined ? Math.max(0, explicitTuition) : 0;
       }
@@ -1640,8 +1730,8 @@ export class PaymentGatewayService {
           verificationMethod: FinPaymentVerificationMethod.GATEWAY_SETTLED,
           reconciliationStatus: FinPaymentReconciliationStatus.UNRECONCILED,
           amount: invoiceAmount, // School principal amount settled
-          allocatedAmount: targetInvoice ? invoiceAmount : 0,
-          unallocatedAmount: targetInvoice ? 0 : invoiceAmount,
+          allocatedAmount: actualInvoiceAllocated,
+          unallocatedAmount: unallocatedExcess,
           currency: "NGN",
           depositedAccountId: acct1015.id, // Deposited into Gateway Clearing (1015)
           transactionReference: gatewayTx.reference,
@@ -1679,14 +1769,14 @@ export class PaymentGatewayService {
       const netSchoolAmount = invoiceAmount - platformFeeRecovered;
 
       // 5. Create allocation to invoice & update invoice balances
-      if (targetInvoice) {
+      if (targetInvoice && actualInvoiceAllocated > 0) {
         const allocation = await tx.finPaymentAllocation.create({
           data: {
             tenantId,
             schoolId,
             paymentId: payment.id,
             invoiceId: targetInvoice.id,
-            allocatedAmount: invoiceAmount,
+            allocatedAmount: actualInvoiceAllocated,
             allocatedById: "online-gateway",
           },
         });
@@ -1703,7 +1793,7 @@ export class PaymentGatewayService {
           });
         }
 
-        const newPaid = Number(targetInvoice.paidAmount) + invoiceAmount;
+        const newPaid = Number(targetInvoice.paidAmount) + actualInvoiceAllocated;
         const newRemaining = Math.max(0, Number(targetInvoice.totalAmount) - newPaid);
         const newStatus =
           newRemaining === 0 ? FinInvoiceStatus.PAID : FinInvoiceStatus.PARTIALLY_PAID;
@@ -1799,22 +1889,31 @@ export class PaymentGatewayService {
           });
         }
 
-        // If targetInvoice exists: Cr 1200 (Accounts Receivable)
-        // If targetInvoice does not exist: Cr 2020 (Unapplied Payments Clearing)
-        const creditAccountId = targetInvoice ? acct1200.id : acct2020.id;
-        const creditDesc = targetInvoice
-          ? `Settlement of student invoice ${targetInvoice.invoiceNumber}`
-          : `Unapplied online payment advance (Ref: ${gatewayTx.reference})`;
+        // Cr Accounts Receivable (1200) for allocated portion
+        if (actualInvoiceAllocated > 0) {
+          journalLines.push({
+            tenantId,
+            schoolId,
+            journalEntryId: journal.id,
+            accountId: acct1200.id,
+            debit: 0,
+            credit: actualInvoiceAllocated,
+            description: `Settlement of student invoice ${targetInvoice?.invoiceNumber}`,
+          });
+        }
 
-        journalLines.push({
-          tenantId,
-          schoolId,
-          journalEntryId: journal.id,
-          accountId: creditAccountId,
-          debit: 0,
-          credit: invoiceAmount,
-          description: creditDesc,
-        });
+        // Cr Unapplied Payments Clearing (2020) for unallocated excess
+        if (unallocatedExcess > 0) {
+          journalLines.push({
+            tenantId,
+            schoolId,
+            journalEntryId: journal.id,
+            accountId: acct2020.id,
+            debit: 0,
+            credit: unallocatedExcess,
+            description: `Unapplied online payment advance (Ref: ${gatewayTx.reference})`,
+          });
+        }
 
         await tx.finJournalLine.createMany({ data: journalLines });
 
@@ -1823,6 +1922,12 @@ export class PaymentGatewayService {
           data: { journalEntryId: journal.id },
         });
       }
+
+      // Consume platform fee reservation if active
+      await tx.finPlatformFeeReservation.updateMany({
+        where: { gatewayRef: gatewayTx.reference, status: "ACTIVE" },
+        data: { status: "CONSUMED" },
+      });
 
       // 7. Update gateway transaction status
       const updatedTx = await tx.finGatewayTransaction.update({

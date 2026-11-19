@@ -16,7 +16,7 @@
     "test:class-curriculum": "node test/class-curriculum.frontend.test.mjs",
     "test:gradebook-config": "node test/gradebook-config.frontend.test.mjs",
     "test:attendance": "node test/attendance.frontend.test.mjs",
-    "test:portal": "node test/portal-guardian.frontend.test.mjs && node test/portal-student.frontend.test.mjs && node test/portal-admin-config.frontend.test.mjs && node test/portal-multirole-navigation.frontend.test.mjs"
+    "test:portal": "node test/portal-guardian.frontend.test.mjs && node test/portal-student.frontend.test.mjs && node test/portal-admin-config.frontend.test.mjs && node test/portal-multirole-navigation.frontend.test.mjs && node test/portal-runtime-interaction.frontend.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.48.0",

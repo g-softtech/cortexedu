@@ -60,6 +60,18 @@ interface WardFinanceResponse {
   invoices: WardInvoice[];
 }
 
+interface FeeBreakdownData {
+  invoiceAmount: number;
+  baseFee: number;
+  vatAmount: number;
+  gatewayFee: number;
+  totalPayable: number;
+  netSchoolAmount: number;
+  vatIncludedInFee: boolean;
+  vatPricingMode: string;
+  channel: string;
+}
+
 export default function GuardianFinancePage() {
   const {
     activeContext,
@@ -71,6 +83,8 @@ export default function GuardianFinancePage() {
   const [financeData, setFinanceData] = useState<WardFinanceResponse | null>(null);
   const [expandedInvoiceId, setExpandedInvoiceId] = useState<string | null>(null);
   const [selectedInvoiceForPayment, setSelectedInvoiceForPayment] = useState<WardInvoice | null>(null);
+  const [feeBreakdown, setFeeBreakdown] = useState<FeeBreakdownData | null>(null);
+  const [isCalculatingFee, setIsCalculatingFee] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -113,6 +127,78 @@ export default function GuardianFinancePage() {
     const totalFee = baseFee + flatAdd;
     return Math.min(2000, Math.round(totalFee));
   };
+
+  // Authoritative fallback matching PaymentGatewayService.calculateFeeBreakdown (Mode A default)
+  const calculateAuthoritativeFeeBreakdown = useCallback((net: number): FeeBreakdownData => {
+    if (net <= 0) {
+      return {
+        invoiceAmount: 0,
+        baseFee: 0,
+        vatAmount: 0,
+        gatewayFee: 0,
+        totalPayable: 0,
+        netSchoolAmount: 0,
+        vatIncludedInFee: true,
+        vatPricingMode: 'MODE_A_VAT_INCLUSIVE',
+        channel: 'CARD',
+      };
+    }
+    const rate = 0.015;
+    const flat = net >= 2500 ? 100 : 0;
+    const cap = 2000;
+    const vatRate = 0.075;
+    const uncappedGross = (net + flat) / (1 - rate);
+    const calcFee = uncappedGross - net;
+    const totalFee = calcFee > cap ? cap : Math.round(calcFee * 100) / 100;
+    const gross = Math.round((net + totalFee) * 100) / 100;
+    const baseFee = Math.round((totalFee / (1 + vatRate)) * 100) / 100;
+    const vatAmount = Math.round((totalFee - baseFee) * 100) / 100;
+    return {
+      invoiceAmount: net,
+      baseFee,
+      vatAmount,
+      gatewayFee: totalFee,
+      totalPayable: gross,
+      netSchoolAmount: net,
+      vatIncludedInFee: true,
+      vatPricingMode: 'MODE_A_VAT_INCLUSIVE',
+      channel: 'CARD',
+    };
+  }, []);
+
+  // Fetch authoritative fee breakdown from backend gateway service whenever an invoice is selected
+  useEffect(() => {
+    if (!selectedInvoiceForPayment) {
+      setFeeBreakdown(null);
+      return;
+    }
+
+    const netAmount = selectedInvoiceForPayment.outstandingAmount;
+    setIsCalculatingFee(true);
+
+    apiFetch<FeeBreakdownData>('api/v1/finance/gateway/calculate-fee', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'PAYSTACK',
+        amount: netAmount,
+        channel: 'CARD',
+      }),
+    })
+      .then((res) => {
+        if (res.success && res.data) {
+          setFeeBreakdown(res.data);
+        } else {
+          setFeeBreakdown(calculateAuthoritativeFeeBreakdown(netAmount));
+        }
+      })
+      .catch(() => {
+        setFeeBreakdown(calculateAuthoritativeFeeBreakdown(netAmount));
+      })
+      .finally(() => {
+        setIsCalculatingFee(false);
+      });
+  }, [selectedInvoiceForPayment, calculateAuthoritativeFeeBreakdown]);
 
   return (
     <div className="guardian-finance-view">
@@ -458,7 +544,7 @@ export default function GuardianFinancePage() {
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>School Outstanding Amount:</span>
                 <span style={{ fontWeight: 700 }}>
-                  ₦{selectedInvoiceForPayment.outstandingAmount.toLocaleString()}
+                  ₦{(feeBreakdown?.invoiceAmount ?? selectedInvoiceForPayment.outstandingAmount).toLocaleString()}
                 </span>
               </div>
 
@@ -467,9 +553,16 @@ export default function GuardianFinancePage() {
                   Paystack Transaction Processing Fee (1.5%):
                 </span>
                 <span style={{ fontWeight: 600, color: 'var(--gold-glow)' }}>
-                  ₦{calculatePaystackFee(selectedInvoiceForPayment.outstandingAmount).toLocaleString()}
+                  ₦{(feeBreakdown?.gatewayFee ?? calculatePaystackFee(selectedInvoiceForPayment.outstandingAmount)).toLocaleString()}
                 </span>
               </div>
+
+              {feeBreakdown && feeBreakdown.baseFee > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', paddingLeft: '0.75rem', color: 'var(--text-muted)' }}>
+                  <span>Base Fee (ex-VAT): ₦{feeBreakdown.baseFee.toLocaleString()} • VAT (7.5%): ₦{feeBreakdown.vatAmount.toLocaleString()}</span>
+                  <span>Cap: ₦2,000 max</span>
+                </div>
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>SchoolOS Platform Assessment Fee:</span>
@@ -481,7 +574,7 @@ export default function GuardianFinancePage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem', fontSize: '1.05rem', fontWeight: 800 }}>
                 <span>Total Amount Payable:</span>
                 <span className="gold-gradient-text">
-                  ₦{(selectedInvoiceForPayment.outstandingAmount + calculatePaystackFee(selectedInvoiceForPayment.outstandingAmount)).toLocaleString()}
+                  ₦{(feeBreakdown?.totalPayable ?? (selectedInvoiceForPayment.outstandingAmount + calculatePaystackFee(selectedInvoiceForPayment.outstandingAmount))).toLocaleString()}
                 </span>
               </div>
             </div>

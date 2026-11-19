@@ -1,0 +1,1410 @@
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from "@nestjs/common";
+import {
+  db,
+  PlatformRole,
+  ResultStatus,
+  EnrollmentStatus,
+  AttendanceStatus,
+  FinInvoiceStatus,
+} from "@schoolos/database";
+import {
+  PortalContextQueryDto,
+  WardAttendanceQueryDto,
+  WardResultsQueryDto,
+  StudentAttendanceQueryDto,
+  StudentResultsQueryDto,
+  StudentLearningQueryDto,
+  UpdatePortalSchoolConfigDto,
+} from "../dto/portal-access.dto.js";
+
+export interface PortalSchoolConfigData {
+  isStudentPortalEnabled: boolean;
+  allowStudentFinancials: boolean;
+  allowStudentAttendanceView: boolean;
+  allowStudentReportCardView: boolean;
+}
+
+const DEFAULT_PORTAL_CONFIG: PortalSchoolConfigData = {
+  isStudentPortalEnabled: true,
+  allowStudentFinancials: false,
+  allowStudentAttendanceView: true,
+  allowStudentReportCardView: true,
+};
+
+@Injectable()
+export class PortalAccessService {
+  // ---------------------------------------------------------------------------
+  // AUTHENTICATION & IDENTITY RESOLUTION
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Authorizes and fetches active user identity.
+   * Fails closed if user does not exist, is suspended, or is deactivated.
+   */
+  async resolveActiveUser(userId: string) {
+    if (!userId) {
+      throw new ForbiddenException("Missing authenticated user identity.");
+    }
+
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      include: {
+        tenantMemberships: {
+          where: { status: "ACTIVE" },
+          include: {
+            roleAssignments: {
+              include: { role: true },
+            },
+          },
+        },
+        schoolAccess: {
+          where: { status: "ACTIVE" },
+        },
+      },
+    });
+
+    if (!user || user.isSuspended || !user.isActive) {
+      throw new ForbiddenException(
+        "User account is not found, suspended, or inactive."
+      );
+    }
+
+    return user;
+  }
+
+  /**
+   * Authorizes school administrator (School Admin or Tenant Admin).
+   */
+  async authorizeSchoolAdmin(userId: string, schoolId: string) {
+    const user = await this.resolveActiveUser(userId);
+    const school = await db.school.findUnique({ where: { id: schoolId } });
+    if (!school) {
+      throw new NotFoundException("School not found.");
+    }
+
+    if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      return { user, school };
+    }
+
+    const membership = user.tenantMemberships.find((m) => m.tenantId === school.tenantId);
+    if (!membership) {
+      throw new ForbiddenException("User does not belong to this tenant organization.");
+    }
+
+    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    const isTenantAdmin = roleCodes.includes("TENANT_ADMIN");
+    const isSchoolAdmin = roleCodes.includes("SCHOOL_ADMIN");
+    const hasSchoolAccess = user.schoolAccess.some((sa) => sa.schoolId === schoolId);
+
+    if (isTenantAdmin || (isSchoolAdmin && hasSchoolAccess)) {
+      return { user, school };
+    }
+
+    throw new ForbiddenException("Administrative access required for this school.");
+  }
+
+  /**
+   * Retrieves or provides defaults for a school's portal configuration.
+   */
+  async getSchoolPortalConfig(tenantId: string, schoolId: string): Promise<PortalSchoolConfigData> {
+    const config = await db.portalSchoolConfig.findUnique({
+      where: {
+        tenantId_schoolId: {
+          tenantId,
+          schoolId,
+        },
+      },
+    });
+
+    if (!config) {
+      return DEFAULT_PORTAL_CONFIG;
+    }
+
+    return {
+      isStudentPortalEnabled: config.isStudentPortalEnabled,
+      allowStudentFinancials: config.allowStudentFinancials,
+      allowStudentAttendanceView: config.allowStudentAttendanceView,
+      allowStudentReportCardView: config.allowStudentReportCardView,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // CONTEXT RESOLUTION & MULTI-ROLE SWITCHING
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Resolves the caller's authoritative portal context across all linked identities.
+   * Establishes active school, available roles (Guardian, Student, Staff),
+   * authorized linked wards, and school-level portal availability configuration.
+   */
+  async resolvePortalContext(userId: string, query?: PortalContextQueryDto) {
+    const user = await this.resolveActiveUser(userId);
+
+    // 1. Resolve Guardian identities linked to this user
+    const guardianProfiles = await db.guardian.findMany({
+      where: { userId: user.id },
+      include: {
+        students: {
+          include: {
+            student: {
+              include: {
+                school: {
+                  select: { id: true, name: true, code: true, tenantId: true },
+                },
+                currentCampus: {
+                  select: { id: true, name: true, code: true },
+                },
+                enrollments: {
+                  where: { status: EnrollmentStatus.ACTIVE },
+                  include: {
+                    class: { select: { id: true, name: true, code: true } },
+                    classArm: { select: { id: true, name: true, code: true } },
+                    academicYear: { select: { id: true, name: true } },
+                  },
+                  orderBy: { createdAt: "desc" },
+                  take: 1,
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // 2. Resolve Student identities linked to this user
+    const studentProfiles = await db.student.findMany({
+      where: { userId: user.id },
+      include: {
+        school: {
+          select: { id: true, name: true, code: true, tenantId: true },
+        },
+        currentCampus: {
+          select: { id: true, name: true, code: true },
+        },
+        enrollments: {
+          where: { status: EnrollmentStatus.ACTIVE },
+          include: {
+            class: { select: { id: true, name: true, code: true } },
+            classArm: { select: { id: true, name: true, code: true } },
+            academicYear: { select: { id: true, name: true } },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+        },
+      },
+    });
+
+    // 3. Build available portal experiences
+    const experiences: Array<{
+      role: "GUARDIAN" | "STUDENT" | "STAFF";
+      schoolId: string;
+      schoolName: string;
+      schoolCode: string;
+      tenantId: string;
+      identifier?: string;
+      wardsCount?: number;
+    }> = [];
+
+    // Map Guardian experiences by school
+    const guardianSchoolsMap = new Map<string, { school: any; wards: any[] }>();
+    for (const gp of guardianProfiles) {
+      for (const sg of gp.students) {
+        const s = sg.student;
+        if (!guardianSchoolsMap.has(s.schoolId)) {
+          guardianSchoolsMap.set(s.schoolId, { school: s.school, wards: [] });
+        }
+        guardianSchoolsMap.get(s.schoolId)!.wards.push({
+          wardId: s.id,
+          studentNumber: s.studentNumber,
+          firstName: s.firstName,
+          lastName: s.lastName,
+          middleName: s.middleName,
+          gender: s.gender,
+          photoUrl: s.photoUrl,
+          status: s.status,
+          campus: s.currentCampus,
+          enrollment: s.enrollments[0] || null,
+          relationship: sg.relationship,
+          isPrimary: sg.isPrimary,
+          isEmergencyContact: sg.isEmergencyContact,
+        });
+      }
+    }
+
+    for (const [sId, entry] of guardianSchoolsMap.entries()) {
+      experiences.push({
+        role: "GUARDIAN",
+        schoolId: sId,
+        schoolName: entry.school.name,
+        schoolCode: entry.school.code,
+        tenantId: entry.school.tenantId,
+        wardsCount: entry.wards.length,
+      });
+    }
+
+    // Map Student experiences
+    for (const sp of studentProfiles) {
+      experiences.push({
+        role: "STUDENT",
+        schoolId: sp.schoolId,
+        schoolName: sp.school.name,
+        schoolCode: sp.school.code,
+        tenantId: sp.school.tenantId,
+        identifier: sp.studentNumber,
+      });
+    }
+
+    // 4. Resolve active school context
+    let activeSchoolId = query?.schoolId;
+
+    if (activeSchoolId) {
+      // Validate that user legitimately has an authorized portal experience in requested school
+      const hasAccess = experiences.some((e) => e.schoolId === activeSchoolId);
+      if (!hasAccess) {
+        throw new ForbiddenException(
+          "Access denied: You do not have authorized portal access to the specified school."
+        );
+      }
+    } else {
+      // Auto-resolve if user has at least one experience
+      if (experiences.length > 0) {
+        activeSchoolId = experiences[0].schoolId;
+      }
+    }
+
+    let activeContext: any = null;
+
+    if (activeSchoolId) {
+      const activeSchool = await db.school.findUnique({
+        where: { id: activeSchoolId },
+        select: { id: true, name: true, code: true, tenantId: true },
+      });
+
+      if (!activeSchool) {
+        throw new NotFoundException("Active school not found.");
+      }
+
+      const portalConfig = await this.getSchoolPortalConfig(
+        activeSchool.tenantId,
+        activeSchool.id
+      );
+
+      // Resolve current active term and year
+      const activeTerm = await db.academicTerm.findFirst({
+        where: {
+          schoolId: activeSchool.id,
+          academicYear: { status: "ACTIVE" },
+        },
+        include: { academicYear: true },
+        orderBy: { startDate: "desc" },
+      });
+
+      // Check if user has Guardian experience in active school
+      const guardianData = guardianSchoolsMap.get(activeSchool.id);
+      // Check if user has Student experience in active school
+      const studentData = studentProfiles.find((sp) => sp.schoolId === activeSchool.id);
+
+      // Primary experience resolution: prefer GUARDIAN if available, else STUDENT
+      const activeRole = guardianData ? "GUARDIAN" : studentData ? "STUDENT" : "STAFF";
+
+      activeContext = {
+        activeSchool,
+        portalConfig,
+        activeTerm: activeTerm
+          ? {
+              id: activeTerm.id,
+              name: activeTerm.name,
+              code: activeTerm.code,
+              startDate: activeTerm.startDate,
+              endDate: activeTerm.endDate,
+              academicYear: {
+                id: activeTerm.academicYear.id,
+                name: activeTerm.academicYear.name,
+                code: activeTerm.academicYear.code,
+              },
+            }
+          : null,
+        activeRole,
+        guardianData: guardianData
+          ? {
+              wards: guardianData.wards,
+            }
+          : null,
+        studentData: studentData
+          ? {
+              studentId: studentData.id,
+              studentNumber: studentData.studentNumber,
+              firstName: studentData.firstName,
+              lastName: studentData.lastName,
+              campus: studentData.currentCampus,
+              enrollment: studentData.enrollments[0] || null,
+              isStudentPortalAvailable: portalConfig.isStudentPortalEnabled,
+            }
+          : null,
+      };
+    }
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+      },
+      availableExperiences: experiences,
+      activeContext,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // GUARDIAN PORTAL SERVICES (ANTI-IDOR & MULTI-WARD)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Internal security guard: Authorizes that the caller is a legitimately linked
+   * Guardian for the specified ward within the given school/tenant.
+   */
+  async authorizeGuardianWardAccess(userId: string, wardId: string, targetSchoolId?: string) {
+    if (!wardId) {
+      throw new BadRequestException("Ward ID is required.");
+    }
+
+    const user = await this.resolveActiveUser(userId);
+
+    // Find linked Guardian records for this user
+    const guardian = await db.guardian.findFirst({
+      where: { userId: user.id },
+    });
+
+    if (!guardian) {
+      throw new ForbiddenException("Guardian profile not found for authenticated user.");
+    }
+
+    // Verify StudentGuardian custody link
+    const link = await db.studentGuardian.findFirst({
+      where: {
+        guardianId: guardian.id,
+        studentId: wardId,
+      },
+      include: {
+        student: {
+          include: {
+            school: true,
+            currentCampus: true,
+            enrollments: {
+              where: { status: EnrollmentStatus.ACTIVE },
+              include: {
+                class: true,
+                classArm: true,
+                academicYear: true,
+                campus: true,
+              },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+            },
+          },
+        },
+      },
+    });
+
+    if (!link || !link.student) {
+      throw new ForbiddenException(
+        "Access denied: You are not authorized as a guardian for this student."
+      );
+    }
+
+    // Verify school isolation if specified
+    if (targetSchoolId && link.student.schoolId !== targetSchoolId) {
+      throw new ForbiddenException(
+        "Access denied: Student does not belong to the requested school."
+      );
+    }
+
+    return {
+      guardian,
+      student: link.student,
+      relationship: link,
+    };
+  }
+
+  /**
+   * Guardian Dashboard Summary across all linked wards in the school.
+   */
+  async getGuardianDashboard(userId: string, schoolId?: string) {
+    const context = await this.resolvePortalContext(userId, { schoolId });
+    if (!context.activeContext || context.activeContext.activeRole !== "GUARDIAN") {
+      throw new ForbiddenException("Guardian portal experience is not active for this school.");
+    }
+
+    const wards = context.activeContext.guardianData?.wards || [];
+    const wardIds = wards.map((w: any) => w.wardId);
+    const activeSchoolId = context.activeContext.activeSchool.id;
+
+    // Aggregate financial snapshot across all wards
+    const invoices = await db.finInvoice.findMany({
+      where: {
+        studentId: { in: wardIds },
+        schoolId: activeSchoolId,
+        status: { not: FinInvoiceStatus.VOIDED },
+      },
+      select: {
+        id: true,
+        studentId: true,
+        totalAmount: true,
+        paidAmount: true,
+        status: true,
+        dueDate: true,
+      },
+    });
+
+    const totalInvoiced = invoices.reduce((sum, inv) => sum + Number(inv.totalAmount), 0);
+    const totalPaid = invoices.reduce((sum, inv) => sum + Number(inv.paidAmount), 0);
+    const totalOutstanding = Math.max(0, totalInvoiced - totalPaid);
+
+    // Family wallet balance if exists
+    const guardianRecord = await db.guardian.findFirst({ where: { userId } });
+    let walletBalance = 0;
+    if (guardianRecord) {
+      const wallet = await db.finFamilyWallet.findFirst({
+        where: {
+          guardianId: guardianRecord.id,
+          schoolId: activeSchoolId,
+          status: "ACTIVE",
+        },
+      });
+      if (wallet) {
+        walletBalance = Number(wallet.balance);
+      }
+    }
+
+    // Finalized attendance overview for current term for each ward
+    const wardOverviews = await Promise.all(
+      wards.map(async (ward: any) => {
+        const attendanceRecords = await db.attendanceRecord.findMany({
+          where: {
+            studentId: ward.wardId,
+            schoolId: activeSchoolId,
+            register: {
+              isFinalized: true, // STRICT: Finalized registers only
+              ...(context.activeContext.activeTerm
+                ? { termId: context.activeContext.activeTerm.id }
+                : {}),
+            },
+          },
+          select: { status: true },
+        });
+
+        const totalSessions = attendanceRecords.length;
+        const presentCount = attendanceRecords.filter((r) => r.status === "PRESENT").length;
+        const absentCount = attendanceRecords.filter((r) => r.status === "ABSENT").length;
+        const lateCount = attendanceRecords.filter((r) => r.status === "LATE").length;
+        const attendancePercentage =
+          totalSessions > 0 ? Math.round(((presentCount + lateCount) / totalSessions) * 100) : 100;
+
+        // Count published results
+        const publishedResultsCount = await db.subjectResult.count({
+          where: {
+            enrollment: { studentId: ward.wardId },
+            schoolId: activeSchoolId,
+            status: ResultStatus.PUBLISHED, // STRICT: Published results only
+          },
+        });
+
+        // Ward-specific finance
+        const wardInvoices = invoices.filter((i) => i.studentId === ward.wardId);
+        const wardInvoiced = wardInvoices.reduce((s, i) => s + Number(i.totalAmount), 0);
+        const wardPaid = wardInvoices.reduce((s, i) => s + Number(i.paidAmount), 0);
+        const wardOutstanding = Math.max(0, wardInvoiced - wardPaid);
+
+        return {
+          ...ward,
+          attendanceOverview: {
+            totalSessions,
+            presentCount,
+            absentCount,
+            lateCount,
+            attendancePercentage,
+          },
+          publishedResultsCount,
+          financialOverview: {
+            totalInvoiced: wardInvoiced,
+            totalPaid: wardPaid,
+            outstandingBalance: wardOutstanding,
+            hasOverdue: wardInvoices.some(
+              (i) => i.status !== "PAID" && new Date(i.dueDate) < new Date()
+            ),
+          },
+        };
+      })
+    );
+
+    return {
+      school: context.activeContext.activeSchool,
+      activeTerm: context.activeContext.activeTerm,
+      summary: {
+        wardsCount: wards.length,
+        totalInvoiced,
+        totalPaid,
+        totalOutstanding,
+        walletBalance,
+      },
+      wards: wardOverviews,
+    };
+  }
+
+  /**
+   * Linked wards list for the authenticated Guardian.
+   */
+  async getGuardianLinkedWards(userId: string, schoolId?: string) {
+    const context = await this.resolvePortalContext(userId, { schoolId });
+    if (!context.activeContext || context.activeContext.activeRole !== "GUARDIAN") {
+      throw new ForbiddenException("Guardian portal experience is not active for this school.");
+    }
+    return context.activeContext.guardianData?.wards || [];
+  }
+
+  /**
+   * Individual ward profile and academic information.
+   */
+  async getWardProfile(userId: string, wardId: string, schoolId?: string) {
+    const { student, relationship } = await this.authorizeGuardianWardAccess(
+      userId,
+      wardId,
+      schoolId
+    );
+
+    // Fetch full enrollment history
+    const enrollments = await db.studentEnrollment.findMany({
+      where: { studentId: student.id, schoolId: student.schoolId },
+      include: {
+        class: { select: { id: true, name: true, code: true } },
+        classArm: { select: { id: true, name: true, code: true } },
+        academicYear: { select: { id: true, name: true, code: true } },
+        campus: { select: { id: true, name: true, code: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    return {
+      ward: {
+        id: student.id,
+        studentNumber: student.studentNumber,
+        firstName: student.firstName,
+        lastName: student.lastName,
+        middleName: student.middleName,
+        gender: student.gender,
+        dateOfBirth: student.dateOfBirth,
+        nationality: student.nationality,
+        admissionDate: student.admissionDate,
+        status: student.status,
+        photoUrl: student.photoUrl,
+        school: {
+          id: student.school.id,
+          name: student.school.name,
+          code: student.school.code,
+        },
+        currentCampus: student.currentCampus,
+        relationship: {
+          relationship: relationship.relationship,
+          isPrimary: relationship.isPrimary,
+          isEmergencyContact: relationship.isEmergencyContact,
+        },
+      },
+      enrollmentHistory: enrollments,
+    };
+  }
+
+  /**
+   * Ward attendance history and summary.
+   * INVARIANT: Returns finalized attendance registers only! Drafts are barred.
+   */
+  async getWardAttendance(
+    userId: string,
+    wardId: string,
+    query: WardAttendanceQueryDto
+  ) {
+    const { student } = await this.authorizeGuardianWardAccess(
+      userId,
+      wardId,
+      query.schoolId
+    );
+
+    const records = await db.attendanceRecord.findMany({
+      where: {
+        studentId: student.id,
+        schoolId: student.schoolId,
+        register: {
+          isFinalized: true, // STRICT: Finalized registers only
+          ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
+          ...(query.termId ? { termId: query.termId } : {}),
+          ...(query.startDate || query.endDate
+            ? {
+                date: {
+                  ...(query.startDate ? { gte: new Date(query.startDate) } : {}),
+                  ...(query.endDate ? { lte: new Date(query.endDate) } : {}),
+                },
+              }
+            : {}),
+        },
+      },
+      include: {
+        register: {
+          select: {
+            id: true,
+            date: true,
+            status: true,
+            isFinalized: true,
+            academicYearId: true,
+            termId: true,
+            classId: true,
+            classArmId: true,
+          },
+        },
+      },
+      orderBy: { register: { date: "desc" } },
+    });
+
+    const totalSessions = records.length;
+    const presentCount = records.filter((r) => r.status === "PRESENT").length;
+    const absentCount = records.filter((r) => r.status === "ABSENT").length;
+    const lateCount = records.filter((r) => r.status === "LATE").length;
+    const excusedCount = records.filter((r) => r.status === "EXCUSED").length;
+    const attendancePercentage =
+      totalSessions > 0
+        ? Math.round(((presentCount + lateCount) / totalSessions) * 100 * 100) / 100
+        : 100;
+
+    return {
+      studentId: student.id,
+      summary: {
+        totalSessions,
+        presentCount,
+        absentCount,
+        lateCount,
+        excusedCount,
+        attendancePercentage,
+      },
+      records: records.map((r) => ({
+        id: r.id,
+        date: r.register.date,
+        status: r.status,
+        excuseReason: r.excuseReason,
+        isFinalized: r.register.isFinalized,
+      })),
+    };
+  }
+
+  /**
+   * Ward published academic results and report cards.
+   * INVARIANT: Published results only. Draft or unapproved results are never exposed.
+   */
+  async getWardResults(userId: string, wardId: string, query: WardResultsQueryDto) {
+    const { student } = await this.authorizeGuardianWardAccess(
+      userId,
+      wardId,
+      query.schoolId
+    );
+
+    // 1. Fetch published subject results
+    const results = await db.subjectResult.findMany({
+      where: {
+        enrollment: { studentId: student.id },
+        schoolId: student.schoolId,
+        status: ResultStatus.PUBLISHED, // STRICT: Published results only
+        ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
+        ...(query.termId ? { termId: query.termId } : {}),
+      },
+      include: {
+        subject: { select: { id: true, name: true, code: true } },
+        academicYear: { select: { id: true, name: true, code: true } },
+        term: { select: { id: true, name: true, code: true } },
+        gradingScale: {
+          include: {
+            boundaries: {
+              orderBy: { minScore: "desc" },
+              select: { letterGrade: true, minScore: true, maxScore: true, remark: true },
+            },
+          },
+        },
+      },
+      orderBy: [{ academicYear: { startDate: "desc" } }, { subject: { name: "asc" } }],
+    });
+
+    // 2. Fetch approved report card comments
+    const comments = await db.studentReportCardComment.findMany({
+      where: {
+        studentId: student.id,
+        schoolId: student.schoolId,
+        status: "APPROVED", // STRICT: Approved comments only
+        ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
+        ...(query.termId ? { termId: query.termId } : {}),
+      },
+      include: {
+        academicYear: { select: { id: true, name: true } },
+        term: { select: { id: true, name: true } },
+        class: { select: { id: true, name: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    // 3. Fetch published attendance snapshot if exists
+    const attendanceSnapshot = await db.attendanceReportCardSnapshot.findFirst({
+      where: {
+        studentId: student.id,
+        schoolId: student.schoolId,
+        ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
+        ...(query.termId ? { termId: query.termId } : {}),
+      },
+      orderBy: { publishedAt: "desc" },
+    });
+
+    return {
+      studentId: student.id,
+      publishedResultsCount: results.length,
+      results: results.map((r) => ({
+        id: r.id,
+        subject: r.subject,
+        academicYear: r.academicYear,
+        term: r.term,
+        totalScore: r.totalScore ? Number(r.totalScore) : null,
+        letterGrade: r.letterGrade,
+        remark: r.remark,
+        classRank: r.classRank,
+        armRank: r.armRank,
+        status: r.status,
+      })),
+      comments: comments.map((c) => ({
+        id: c.id,
+        term: c.term,
+        academicYear: c.academicYear,
+        commentText: c.commentText,
+        academicSummary: c.academicSummary,
+        strengthsNarrative: c.strengthsNarrative,
+        areasForGrowth: c.areasForGrowth,
+        recommendation: c.recommendation,
+        approvedAt: c.approvedAt,
+      })),
+      attendanceSnapshot: attendanceSnapshot
+        ? {
+            daysPresent: attendanceSnapshot.daysPresent,
+            daysAbsent: attendanceSnapshot.daysAbsent,
+            daysLate: attendanceSnapshot.daysLate,
+            daysExcused: attendanceSnapshot.daysExcused,
+            attendancePercentage: attendanceSnapshot.attendancePercentage
+              ? Number(attendanceSnapshot.attendancePercentage)
+              : null,
+            display: attendanceSnapshot.display,
+            publishedAt: attendanceSnapshot.publishedAt,
+          }
+        : null,
+    };
+  }
+
+  /**
+   * Ward financial overview, invoices, balances, and payment allocations.
+   * Reuses authoritative Finance models and calculation invariants.
+   */
+  async getWardFinance(userId: string, wardId: string, schoolId?: string) {
+    const { student } = await this.authorizeGuardianWardAccess(userId, wardId, schoolId);
+
+    const invoices = await db.finInvoice.findMany({
+      where: {
+        studentId: student.id,
+        schoolId: student.schoolId,
+        status: { not: FinInvoiceStatus.VOIDED },
+      },
+      include: {
+        items: {
+          select: {
+            id: true,
+            name: true,
+            category: true,
+            subtotalAmount: true,
+          },
+        },
+        allocations: {
+          include: {
+            payment: {
+              select: {
+                id: true,
+                paymentNumber: true,
+                channel: true,
+                paymentDate: true,
+                settlementStatus: true,
+                amount: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { dueDate: "desc" },
+    });
+
+    const totalInvoiced = invoices.reduce((s, inv) => s + Number(inv.totalAmount), 0);
+    const totalPaid = invoices.reduce((s, inv) => s + Number(inv.paidAmount), 0);
+    const outstandingBalance = Math.max(0, totalInvoiced - totalPaid);
+
+    return {
+      studentId: student.id,
+      summary: {
+        totalInvoiced,
+        totalPaid,
+        outstandingBalance,
+      },
+      invoices: invoices.map((inv) => ({
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        status: inv.status,
+        totalAmount: Number(inv.totalAmount),
+        paidAmount: Number(inv.paidAmount),
+        outstandingAmount: Math.max(0, Number(inv.totalAmount) - Number(inv.paidAmount)),
+        dueDate: inv.dueDate,
+        issueDate: inv.createdAt,
+        items: inv.items.map((item) => ({
+          id: item.id,
+          name: item.name,
+          category: item.category,
+          amount: Number(item.subtotalAmount),
+        })),
+        payments: inv.allocations.map((alloc) => ({
+          allocationId: alloc.id,
+          allocatedAmount: Number(alloc.allocatedAmount),
+          paymentNumber: alloc.payment.paymentNumber,
+          channel: alloc.payment.channel,
+          paymentDate: alloc.payment.paymentDate,
+          settlementStatus: alloc.payment.settlementStatus,
+        })),
+      })),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // STUDENT PORTAL SERVICES (PERSONAL DATA ISOLATION & POLICY GATING)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Internal security guard: Authorizes authenticated Student identity.
+   * Enforces that students only access their personal record and validates
+   * school-level portal availability configuration.
+   */
+  async authorizeStudentAccess(userId: string, targetSchoolId?: string) {
+    const user = await this.resolveActiveUser(userId);
+
+    const student = await db.student.findFirst({
+      where: {
+        userId: user.id,
+        ...(targetSchoolId ? { schoolId: targetSchoolId } : {}),
+      },
+      include: {
+        school: true,
+        currentCampus: true,
+        enrollments: {
+          where: { status: EnrollmentStatus.ACTIVE },
+          include: {
+            class: true,
+            classArm: true,
+            academicYear: true,
+            campus: true,
+          },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+        },
+      },
+    });
+
+    if (!student) {
+      throw new ForbiddenException(
+        "Student portal identity not found for authenticated user in this school."
+      );
+    }
+
+    // Check school configuration
+    const config = await this.getSchoolPortalConfig(student.tenantId, student.schoolId);
+    if (!config.isStudentPortalEnabled) {
+      throw new ForbiddenException(
+        "Student portal access is currently disabled by school administration."
+      );
+    }
+
+    return { student, config };
+  }
+
+  /**
+   * Student Dashboard Summary.
+   */
+  async getStudentDashboard(userId: string, schoolId?: string) {
+    const { student, config } = await this.authorizeStudentAccess(userId, schoolId);
+
+    // Active term
+    const activeTerm = await db.academicTerm.findFirst({
+      where: {
+        schoolId: student.schoolId,
+        academicYear: { status: "ACTIVE" },
+      },
+      include: { academicYear: true },
+      orderBy: { startDate: "desc" },
+    });
+
+    // Attendance summary (finalized only)
+    const attendanceRecords = await db.attendanceRecord.findMany({
+      where: {
+        studentId: student.id,
+        schoolId: student.schoolId,
+        register: {
+          isFinalized: true, // STRICT: Finalized registers only
+          ...(activeTerm ? { termId: activeTerm.id } : {}),
+        },
+      },
+      select: { status: true },
+    });
+
+    const totalSessions = attendanceRecords.length;
+    const presentCount = attendanceRecords.filter((r) => r.status === "PRESENT").length;
+    const lateCount = attendanceRecords.filter((r) => r.status === "LATE").length;
+    const attendancePercentage =
+      totalSessions > 0 ? Math.round(((presentCount + lateCount) / totalSessions) * 100) : 100;
+
+    // Published results count
+    const publishedResultsCount = await db.subjectResult.count({
+      where: {
+        enrollment: { studentId: student.id },
+        schoolId: student.schoolId,
+        status: ResultStatus.PUBLISHED, // STRICT: Published results only
+      },
+    });
+
+    // Financial overview (conditional on school policy)
+    let financialSummary = null;
+    if (config.allowStudentFinancials) {
+      const invoices = await db.finInvoice.findMany({
+        where: {
+          studentId: student.id,
+          schoolId: student.schoolId,
+          status: { not: FinInvoiceStatus.VOIDED },
+        },
+        select: { totalAmount: true, paidAmount: true },
+      });
+      const totalInvoiced = invoices.reduce((s, i) => s + Number(i.totalAmount), 0);
+      const totalPaid = invoices.reduce((s, i) => s + Number(i.paidAmount), 0);
+      financialSummary = {
+        totalInvoiced,
+        totalPaid,
+        outstandingBalance: Math.max(0, totalInvoiced - totalPaid),
+      };
+    }
+
+    return {
+      school: {
+        id: student.school.id,
+        name: student.school.name,
+        code: student.school.code,
+      },
+      student: {
+        id: student.id,
+        studentNumber: student.studentNumber,
+        firstName: student.firstName,
+        lastName: student.lastName,
+        photoUrl: student.photoUrl,
+        campus: student.currentCampus,
+        enrollment: student.enrollments[0] || null,
+      },
+      activeTerm: activeTerm
+        ? {
+            id: activeTerm.id,
+            name: activeTerm.name,
+            academicYear: activeTerm.academicYear.name,
+          }
+        : null,
+      attendance: {
+        totalSessions,
+        attendancePercentage,
+      },
+      academics: {
+        publishedResultsCount,
+      },
+      financialSummary,
+    };
+  }
+
+  /**
+   * Student Personal Profile.
+   */
+  async getStudentProfile(userId: string, schoolId?: string) {
+    const { student } = await this.authorizeStudentAccess(userId, schoolId);
+
+    const enrollments = await db.studentEnrollment.findMany({
+      where: { studentId: student.id, schoolId: student.schoolId },
+      include: {
+        class: { select: { id: true, name: true, code: true } },
+        classArm: { select: { id: true, name: true, code: true } },
+        academicYear: { select: { id: true, name: true, code: true } },
+        campus: { select: { id: true, name: true, code: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    return {
+      profile: {
+        id: student.id,
+        studentNumber: student.studentNumber,
+        firstName: student.firstName,
+        lastName: student.lastName,
+        middleName: student.middleName,
+        gender: student.gender,
+        dateOfBirth: student.dateOfBirth,
+        nationality: student.nationality,
+        admissionDate: student.admissionDate,
+        status: student.status,
+        photoUrl: student.photoUrl,
+        school: {
+          id: student.school.id,
+          name: student.school.name,
+          code: student.school.code,
+        },
+        currentCampus: student.currentCampus,
+      },
+      enrollments,
+    };
+  }
+
+  /**
+   * Student Personal Attendance History.
+   * INVARIANT: Finalized only. Gated by allowStudentAttendanceView policy.
+   */
+  async getStudentAttendance(userId: string, query: StudentAttendanceQueryDto) {
+    const { student, config } = await this.authorizeStudentAccess(userId, query.schoolId);
+
+    if (!config.allowStudentAttendanceView) {
+      throw new ForbiddenException(
+        "Student attendance viewing is disabled by school policy."
+      );
+    }
+
+    const records = await db.attendanceRecord.findMany({
+      where: {
+        studentId: student.id,
+        schoolId: student.schoolId,
+        register: {
+          isFinalized: true, // STRICT: Finalized registers only
+          ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
+          ...(query.termId ? { termId: query.termId } : {}),
+          ...(query.startDate || query.endDate
+            ? {
+                date: {
+                  ...(query.startDate ? { gte: new Date(query.startDate) } : {}),
+                  ...(query.endDate ? { lte: new Date(query.endDate) } : {}),
+                },
+              }
+            : {}),
+        },
+      },
+      include: {
+        register: {
+          select: {
+            id: true,
+            date: true,
+            isFinalized: true,
+          },
+        },
+      },
+      orderBy: { register: { date: "desc" } },
+    });
+
+    const totalSessions = records.length;
+    const presentCount = records.filter((r) => r.status === "PRESENT").length;
+    const absentCount = records.filter((r) => r.status === "ABSENT").length;
+    const lateCount = records.filter((r) => r.status === "LATE").length;
+    const excusedCount = records.filter((r) => r.status === "EXCUSED").length;
+    const attendancePercentage =
+      totalSessions > 0
+        ? Math.round(((presentCount + lateCount) / totalSessions) * 100 * 100) / 100
+        : 100;
+
+    return {
+      studentId: student.id,
+      summary: {
+        totalSessions,
+        presentCount,
+        absentCount,
+        lateCount,
+        excusedCount,
+        attendancePercentage,
+      },
+      records: records.map((r) => ({
+        id: r.id,
+        date: r.register.date,
+        status: r.status,
+        excuseReason: r.excuseReason,
+      })),
+    };
+  }
+
+  /**
+   * Student Published Results & Report Cards.
+   * INVARIANT: Published only. Gated by allowStudentReportCardView policy.
+   */
+  async getStudentResults(userId: string, query: StudentResultsQueryDto) {
+    const { student, config } = await this.authorizeStudentAccess(userId, query.schoolId);
+
+    if (!config.allowStudentReportCardView) {
+      throw new ForbiddenException(
+        "Student report card viewing is disabled by school policy."
+      );
+    }
+
+    const results = await db.subjectResult.findMany({
+      where: {
+        enrollment: { studentId: student.id },
+        schoolId: student.schoolId,
+        status: ResultStatus.PUBLISHED, // STRICT: Published results only
+        ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
+        ...(query.termId ? { termId: query.termId } : {}),
+      },
+      include: {
+        subject: { select: { id: true, name: true, code: true } },
+        academicYear: { select: { id: true, name: true } },
+        term: { select: { id: true, name: true } },
+      },
+      orderBy: [{ academicYear: { startDate: "desc" } }, { subject: { name: "asc" } }],
+    });
+
+    const comments = await db.studentReportCardComment.findMany({
+      where: {
+        studentId: student.id,
+        schoolId: student.schoolId,
+        status: "APPROVED", // STRICT: Approved comments only
+        ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
+        ...(query.termId ? { termId: query.termId } : {}),
+      },
+      include: {
+        term: { select: { id: true, name: true } },
+        academicYear: { select: { id: true, name: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    return {
+      studentId: student.id,
+      results: results.map((r) => ({
+        id: r.id,
+        subject: r.subject,
+        academicYear: r.academicYear,
+        term: r.term,
+        totalScore: r.totalScore ? Number(r.totalScore) : null,
+        letterGrade: r.letterGrade,
+        remark: r.remark,
+        classRank: r.classRank,
+        armRank: r.armRank,
+      })),
+      comments: comments.map((c) => ({
+        id: c.id,
+        term: c.term,
+        academicYear: c.academicYear,
+        commentText: c.commentText,
+        academicSummary: c.academicSummary,
+        recommendation: c.recommendation,
+      })),
+    };
+  }
+
+  /**
+   * Student Financial Information.
+   * Gated by allowStudentFinancials policy.
+   */
+  async getStudentFinance(userId: string, schoolId?: string) {
+    const { student, config } = await this.authorizeStudentAccess(userId, schoolId);
+
+    if (!config.allowStudentFinancials) {
+      throw new ForbiddenException(
+        "Student financial visibility is disabled by school policy."
+      );
+    }
+
+    const invoices = await db.finInvoice.findMany({
+      where: {
+        studentId: student.id,
+        schoolId: student.schoolId,
+        status: { not: FinInvoiceStatus.VOIDED },
+      },
+      include: {
+        items: {
+          select: { id: true, name: true, category: true, subtotalAmount: true },
+        },
+      },
+      orderBy: { dueDate: "desc" },
+    });
+
+    const totalInvoiced = invoices.reduce((s, inv) => s + Number(inv.totalAmount), 0);
+    const totalPaid = invoices.reduce((s, inv) => s + Number(inv.paidAmount), 0);
+    const outstandingBalance = Math.max(0, totalInvoiced - totalPaid);
+
+    return {
+      studentId: student.id,
+      summary: {
+        totalInvoiced,
+        totalPaid,
+        outstandingBalance,
+      },
+      invoices: invoices.map((inv) => ({
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        status: inv.status,
+        totalAmount: Number(inv.totalAmount),
+        paidAmount: Number(inv.paidAmount),
+        outstandingAmount: Math.max(0, Number(inv.totalAmount) - Number(inv.paidAmount)),
+        dueDate: inv.dueDate,
+        items: inv.items.map((item) => ({
+          id: item.id,
+          name: item.name,
+          category: item.category,
+          amount: Number(item.subtotalAmount),
+        })),
+      })),
+    };
+  }
+
+  /**
+   * Student Learning Context (enrolled subjects, assigned curriculum, CBT exams).
+   */
+  async getStudentLearning(userId: string, query: StudentLearningQueryDto) {
+    const { student } = await this.authorizeStudentAccess(userId, query.schoolId);
+
+    const activeEnrollment = student.enrollments[0];
+    if (!activeEnrollment) {
+      return {
+        studentId: student.id,
+        enrollment: null,
+        subjects: [],
+        cbtAttempts: [],
+      };
+    }
+
+    // Fetch class subject offerings
+    const subjectOfferings = await db.classSubjectOffering.findMany({
+      where: {
+        classId: activeEnrollment.classId,
+        schoolId: student.schoolId,
+      },
+      include: {
+        subject: true,
+      },
+    });
+
+    // Fetch student's CBT examination attempts
+    const cbtAttempts = await db.cBTAttempt.findMany({
+      where: {
+        studentId: student.id,
+        schoolId: student.schoolId,
+      },
+      include: {
+        exam: {
+          select: {
+            id: true,
+            title: true,
+            durationMinutes: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: { startedAt: "desc" },
+      take: 10,
+    });
+
+    return {
+      studentId: student.id,
+      enrollment: {
+        class: activeEnrollment.class,
+        classArm: activeEnrollment.classArm,
+        academicYear: activeEnrollment.academicYear,
+        campus: activeEnrollment.campus,
+      },
+      subjects: subjectOfferings.map((so) => ({
+        id: so.subject.id,
+        name: so.subject.name,
+        code: so.subject.code,
+        offeringType: so.offeringType,
+      })),
+      cbtAttempts: cbtAttempts.map((ca) => ({
+        id: ca.id,
+        examTitle: ca.exam.title,
+        durationMinutes: ca.exam.durationMinutes,
+        status: ca.status,
+        score: ca.totalScore ? Number(ca.totalScore) : null,
+        startedAt: ca.startedAt,
+        submittedAt: ca.submittedAt,
+      })),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // ADMIN PORTAL SCHOOL CONFIGURATION
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Retrieves a school's portal configuration (Admin only).
+   */
+  async getPortalSchoolConfigForAdmin(adminUserId: string, schoolId: string) {
+    const { school } = await this.authorizeSchoolAdmin(adminUserId, schoolId);
+    const config = await this.getSchoolPortalConfig(school.tenantId, school.id);
+    return {
+      schoolId: school.id,
+      schoolName: school.name,
+      ...config,
+    };
+  }
+
+  /**
+   * Updates a school's portal configuration (Admin only).
+   */
+  async updatePortalSchoolConfig(adminUserId: string, dto: UpdatePortalSchoolConfigDto) {
+    const { school } = await this.authorizeSchoolAdmin(adminUserId, dto.schoolId);
+
+    const updated = await db.portalSchoolConfig.upsert({
+      where: {
+        tenantId_schoolId: {
+          tenantId: school.tenantId,
+          schoolId: school.id,
+        },
+      },
+      create: {
+        tenantId: school.tenantId,
+        schoolId: school.id,
+        isStudentPortalEnabled: dto.isStudentPortalEnabled ?? true,
+        allowStudentFinancials: dto.allowStudentFinancials ?? false,
+        allowStudentAttendanceView: dto.allowStudentAttendanceView ?? true,
+        allowStudentReportCardView: dto.allowStudentReportCardView ?? true,
+        updatedByUserId: adminUserId,
+      },
+      update: {
+        ...(dto.isStudentPortalEnabled !== undefined
+          ? { isStudentPortalEnabled: dto.isStudentPortalEnabled }
+          : {}),
+        ...(dto.allowStudentFinancials !== undefined
+          ? { allowStudentFinancials: dto.allowStudentFinancials }
+          : {}),
+        ...(dto.allowStudentAttendanceView !== undefined
+          ? { allowStudentAttendanceView: dto.allowStudentAttendanceView }
+          : {}),
+        ...(dto.allowStudentReportCardView !== undefined
+          ? { allowStudentReportCardView: dto.allowStudentReportCardView }
+          : {}),
+        updatedByUserId: adminUserId,
+      },
+    });
+
+    return {
+      schoolId: school.id,
+      schoolName: school.name,
+      isStudentPortalEnabled: updated.isStudentPortalEnabled,
+      allowStudentFinancials: updated.allowStudentFinancials,
+      allowStudentAttendanceView: updated.allowStudentAttendanceView,
+      allowStudentReportCardView: updated.allowStudentReportCardView,
+      updatedAt: updated.updatedAt,
+    };
+  }
+}

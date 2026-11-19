@@ -567,6 +567,7 @@ model Tenant {
   finGuardianNotificationPreferences FinGuardianNotificationPreference[]
   finNotificationTemplates           FinNotificationTemplate[]
   portalInvitations                  PortalInvitation[]
+  portalSchoolConfigs                PortalSchoolConfig[]
   finSchoolPaymentMethods            FinSchoolPaymentMethod[]
   finSchoolPaymentMandates           FinSchoolPaymentMandate[]
   finPaymentMethodAuditLogs          FinPaymentMethodAuditLog[]
@@ -656,6 +657,7 @@ model School {
   finGuardianNotificationPreferences FinGuardianNotificationPreference[]
   finNotificationTemplates           FinNotificationTemplate[]
   portalInvitations                  PortalInvitation[]
+  portalConfig                       PortalSchoolConfig?
   finSchoolPaymentMethods            FinSchoolPaymentMethod[]
   finSchoolPaymentMandates           FinSchoolPaymentMandate[]
   finPaymentMethodAuditLogs          FinPaymentMethodAuditLog[]
@@ -907,6 +909,28 @@ model PortalInvitation {
   @@index([status])
   @@index([expiresAt])
   @@map("portal_invitations")
+}
+
+model PortalSchoolConfig {
+  id                          String   @id @default(uuid())
+  tenantId                    String
+  schoolId                    String
+  isStudentPortalEnabled      Boolean  @default(true)
+  allowStudentFinancials      Boolean  @default(false)
+  allowStudentAttendanceView  Boolean  @default(true)
+  allowStudentReportCardView  Boolean  @default(true)
+  updatedByUserId             String?
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId])
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@map("portal_school_configs")
 }
 
 // -------------------------------------------------------------

@@ -8365,6 +8365,70 @@ Stage 5C concludes the unified Teacher Portal milestone across all authorized in
 - `schoolos_v2_test`: Operating at baseline **91 tables** and **48 migrations**; zero schema alterations or migrations executed.
 - `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`: Intact and untouched.
 
+---
+
+### 46.7 Finance Platform-Fee Defect & Test-Integrity Forensic Record (19 November 2026)
+
+#### 1. Test Database Migration Reconciliation
+- **Physical Migrations on Disk:** Exactly **44 migration directories** under `packages/database/prisma/migrations/`.
+- **Applied Migrations in `schoolos_v2_test`:** Exactly **44 migrations** with `finished_at IS NOT NULL` and `applied_steps_count = 1`.
+- **Rolled-Back / Failed Migration Records:** Exactly **4 historical development attempts** recorded with `finished_at IS NULL`, `applied_steps_count = 0`, and non-null `rolled_back_at`:
+  1. `20261025120000_add_gradebook_and_academic_results` (rolled back `2026-10-25T12:12:08.019Z`)
+  2. `20261025120000_add_gradebook_and_academic_results` (rolled back `2026-10-25T12:17:51.955Z`, replaced by successful migration at `12:19:19Z`)
+  3. `20261114080000_finance_stage2d6_family_wallets` (rolled back `2026-11-14T06:47:48.624Z`, superseded by final family wallet migration)
+  4. `20261114090000_finance_stage2d6_wallet_funded_payment_conservation` (rolled back `2026-11-14T11:21:35.628Z`, superseded by final conservation migration)
+- **Total Rows in `_prisma_migrations`:** Exactly **48 rows** ($44 \text{ applied} + 4 \text{ rolled back}$).
+- **Database Schema Trustworthiness:** The test database schema perfectly matches the 44 migration files in Git. Zero schema drift, zero unapplied migrations, and zero schema corruption. `schoolos_v2_test` is fully trustworthy.
+- **Development Database Baseline:** Independently confirmed via raw query: exactly **21 base tables** and **5 migrations** (`20261013084102_init` through `20261015060000_add_student_enrollments`). Zero rolled back rows, zero writes.
+
+#### 2. Non-Tuition Recovery Root Cause & Seven-Scenario Matrix
+- **Exact Defect Location:**
+  - `PaymentGatewayService.initializePayment()` (lines 378–392): computes `recoverablePlatformFee` without verifying line-item categories on `invoice`.
+  - `PaymentGatewayService.initializeGuardianPaymentTransaction()` (lines 760–775): computes `recoverablePlatformFee` without verifying line-item categories on `invoice`.
+  - `PaymentGatewayService.verifyTransaction()` (lines 1525–1536): sets `availableTuitionAmount: invoiceAmount` (the total payment value) without filtering `targetInvoice.items` by `category === FinFeeCategory.TUITION`.
+- **Root Cause:** When an invoice is settled via an online payment gateway, the service assumes all invoice payments constitute tuition collections. It does not inspect `FinInvoiceItem.category` to isolate `TUITION` subtotal amounts from ancillary charges (`UNIFORM`, `BOOKS`, `TRANSPORT`, etc.).
+- **Seven-Scenario Analysis:**
+  1. *Tuition-only invoice (₦50,000 tuition):* Expected ₦1,000 recovery; Actual ₦1,000 recovery. **MATCH.**
+  2. *Uniform-only invoice (₦20,000 uniform):* Expected ₦0.00 recovery; Actual ₦1,000 recovery. **DEFECT** (Premature deduction of platform fee from uniform inventory proceeds).
+  3. *Books-only invoice (₦15,000 books):* Expected ₦0.00 recovery; Actual ₦1,000 recovery. **DEFECT** (Premature deduction of platform fee from book charges).
+  4. *Mixed tuition and uniform (₦50k tuition, ₦20k uniform, paid in full):* Expected ₦1,000; Actual ₦1,000. **MATCH** (Coincidental).
+  5. *Mixed tuition, books and uniform (₦60k tuition, ₦15k books, ₦15k uniform, paid in full):* Expected ₦1,000; Actual ₦1,000. **MATCH** (Coincidental).
+  6. *Partial payment of mixed invoice (₦30k tuition, ₦20k uniform, partial payment of ₦15,000):* Under Tuition-First policy, ₦15,000 covers ₦15,000 of tuition, yielding ₦1,000 recovery. However, if tuition was only ₦500 and uniform was ₦14,500, the code would still recover ₦1,000 instead of ₦500 because it treats the full ₦15,000 payment as eligible tuition. **DEFECTIVE BOUNDS.**
+  7. *Subsequent instalment after recovery (₦50k tuition, ₦20k 1st instalment recovers ₦1,000; ₦30k 2nd instalment):* Expected ₦0.00; Actual ₦0.00. **MATCH** (`outstandingAmount <= 0` idempotency guard holds).
+- **Proposed Minimal Remediation:**
+  1. In `PaymentGatewayService.verifyTransaction()` and initialization methods, load `targetInvoice` with `include: { items: true }`.
+  2. Compute `totalTuition = targetInvoice.items.filter(it => it.category === FinFeeCategory.TUITION).reduce(...)`.
+  3. If `totalTuition === 0`, set `availableTuitionAmount = 0` (₦0 recovery).
+  4. If `totalTuition > 0`, calculate remaining uncollected tuition: `remainingTuition = Math.max(0, totalTuition - priorPaidAmount)`.
+  5. Pass `availableTuitionAmount: Math.min(paymentAmount, remainingTuition)` into `recoverPlatformFeeFromCollection()`.
+  6. In `PlatformCommercialService.recoverPlatformFeeFromCollection()`, acquire row lock (`FOR UPDATE`) on `FinPlatformFeeAssessment` to serialize concurrent webhook executions.
+
+#### 3. Control 9 Test Fixture Pollution & Isolation Proposal
+- **Root Cause of ₦3,900 Discrepancy:**
+  - Downstream subledger unit tests in Phase 2E.7 (`finance-phase2e7-multi-allocation-subledger.test.js` lines 231–270 and `finance-phase2e7-forensic-audit-remediation.test.js`) created direct assessment rows (`ass1`, `ass2`, `ass3` @ ₦1,000 each = ₦3,000, plus two partial edge-case assessments of ₦500 and ₦400) directly via `db.finPlatformFeeAssessment.create()`.
+  - These tests used the shared default school ID (`Springfield Academy`, `bursarUser.schoolId`) and did not post corresponding double-entry accrual journals to GL Account 2060, nor did they delete these test rows in teardown.
+  - Total unbacked assessments in Springfield: ₦3,000 + ₦500 + ₦400 = **exactly ₦3,900.00**.
+  - Control 9 in `reconciliation-reports.service.ts` correctly evaluated that total subledger pending assessments (₦161,900) exceeded GL Account 2060 net credits (₦158,000) by ₦3,900.
+  - Control 9 is mathematically and architecturally sound; the test failure is purely the result of shared fixture pollution.
+- **Proposed Isolation Strategy:**
+  - Dedicated Test Fixture Tenant/School: Subledger contract tests that create synthetic assessments without GL journals must be executed within an isolated disposable tenant/school (e.g. `Shelbyville High` or `TempFixtureSchool_${Date.now()}`), leaving the primary institutional Springfield Academy ledger in balance.
+
+#### 4. Precise Automated Finance Test Status Scorecard
+- **Executed & Passed (Verified in this session):** **21 Test Suites / 272 Assertions (100% Pass Rate)**
+  - Stage 1 Core DB (6/6), Stage 2 Invoicing DB (10/10), Stage 2 Lease (7/7), Stage 2D Payments DB (24/24), Stage 2D.6 Wallets DB (16/16).
+  - Stage 1 Core Accounts E2E (33/33), Stage 2 Fee Structures E2E (16/16), Stage 2 Invoice Atomicity (5/5), Stage 2D Payments E2E (16/16), Stage 2D Receipts E2E (10/10), Stage 2D.4 Refunds E2E (15/15), Stage 2D.4 Audit Integrity (21/21), Stage 2D.5 Reconciliation E2E (12/12), Stage 2D.5 Batch Reconciliation (10/10), Stage 2D.6 Family Wallets E2E (25/25).
+  - Web Unit Suites: Fee Structures (7/7), Invoicing (13/13), Receipts (7/7), Refunds (9/9), Reconciliation (10/10), Wallets (10/10).
+- **Executed With Partial Failures (Control 9 Fixture Pollution):**
+  - `finance-phase2e2-gateways-commercial.test.js`: **14 / 15 Passed** (Failed on Control 9 variance ₦3,900).
+  - `finance-phase2e2-final-validation.test.js`: **19 / 20 Passed** (Failed on Control 9 variance ₦3,900).
+- **Unexecuted (Preserved to avoid mutating shared test data):**
+  - Phase 2E.1 (Cashier Desk), Phase 2E.3 (Guardian Self-Service), Phase 2E.4 (Notifications), Phase 2E.4 (Final Audit), Phase 2E.5 (PDF Documents), Phase 2E.6A/B (Payment Methods), Phase 2E.7 (Multi-Allocation), Phase 2E.7 (Forensic Audit), Phase 2E.8 (Suspense), Phase 2E.9 (Dual Portals), Phase 2E.10 (Official Documents).
+
+#### 5. Implementation Invariance Confirmation
+- Zero Finance business logic or service files were modified.
+- Zero database schemas or Prisma migration files were altered.
+- All investigation conducted via read-only inspection and isolated test scripts.
+
 
 
 

@@ -354,9 +354,9 @@ export default function TeacherDashboardPage() {
       <div className="portal-section-card" style={{ marginTop: '1.75rem' }} id="teacher-quick-actions">
         <div className="section-header">
           <div>
-            <h2 className="section-title">Operational Quick Actions</h2>
+            <h2 className="section-title">Academic & Classroom Workspaces</h2>
             <p className="section-subtitle">
-              Direct access to daily classroom responsibilities and academic workflows
+              Quick navigation to teaching workspaces — detailed workflows scheduled for Stage 5B & 5C
             </p>
           </div>
         </div>
@@ -371,9 +371,9 @@ export default function TeacherDashboardPage() {
               <CalendarCheck2 size={20} />
             </div>
             <div className="action-details">
-              <h3 className="action-title">Daily Roll Call</h3>
+              <h3 className="action-title">Daily Roll Call (Stage 5B)</h3>
               <p className="action-desc">
-                Record and finalize daily attendance for assigned class arms
+                Roll-call attendance marking workspace — Scheduled for Stage 5B
               </p>
             </div>
             <ArrowRight size={16} className="action-arrow" />
@@ -388,9 +388,9 @@ export default function TeacherDashboardPage() {
               <FileSpreadsheet size={20} />
             </div>
             <div className="action-details">
-              <h3 className="action-title">Continuous Assessment</h3>
+              <h3 className="action-title">Continuous Assessment (Stage 5B)</h3>
               <p className="action-desc">
-                Enter CA test scores and submit official term gradebooks
+                Term score entry matrix & gradebook submissions — Scheduled for Stage 5B
               </p>
             </div>
             <ArrowRight size={16} className="action-arrow" />
@@ -405,9 +405,9 @@ export default function TeacherDashboardPage() {
               <Users size={20} />
             </div>
             <div className="action-details">
-              <h3 className="action-title">Assigned Cohorts</h3>
+              <h3 className="action-title">Classes & Cohorts (Stage 5B)</h3>
               <p className="action-desc">
-                Review syllabus offerings, class arms, and enrolled students
+                Dedicated cohort roster & syllabus period explorer — Scheduled for Stage 5B
               </p>
             </div>
             <ArrowRight size={16} className="action-arrow" />
@@ -422,9 +422,9 @@ export default function TeacherDashboardPage() {
               <Laptop size={20} />
             </div>
             <div className="action-details">
-              <h3 className="action-title">CBT Assessment Studio</h3>
+              <h3 className="action-title">CBT Studio (Stage 5C)</h3>
               <p className="action-desc">
-                Draft test questions and submit online assessments for approval
+                Online assessment authoring & exam delivery — Scheduled for Stage 5C
               </p>
             </div>
             <ArrowRight size={16} className="action-arrow" />
@@ -601,7 +601,7 @@ export default function TeacherDashboardPage() {
                       href="/portal/teacher/gradebook"
                       style={{ color: 'var(--gold-glow)', textDecoration: 'none', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
                     >
-                      <span>Gradebook</span>
+                      <span>Gradebook (Stage 5B)</span>
                       <ArrowRight size={12} />
                     </Link>
                   </div>

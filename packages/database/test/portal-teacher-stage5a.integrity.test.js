@@ -1183,6 +1183,224 @@ async function runTeacherStage5aTests() {
       assert.strictEqual(studentDash.student.id, studentTriple.id, 'Student dashboard functions unchanged');
     });
 
+    // -----------------------------------------------------------
+    // TEST 15: Non-Teaching Staff Rejection (Audit Requirement)
+    // -----------------------------------------------------------
+    await test('Test 15: Non-teaching staff member (NON_TEACHING) cannot access teacher dashboard', async () => {
+      const nonTeachingUser = await prisma.user.create({
+        data: {
+          email: `nonteaching.${runId}@schoolos.test`,
+          passwordHash: 'dummy',
+          firstName: 'Bisi',
+          lastName: 'Accountant',
+          isActive: true,
+          platformRole: PlatformRole.USER,
+          tenantMemberships: {
+            create: {
+              tenantId: tenantA.id,
+              status: MembershipStatus.ACTIVE,
+              roleAssignments: { create: { roleId: roleTeacherA.id } },
+            },
+          },
+          schoolAccess: {
+            create: {
+              tenantId: tenantA.id,
+              schoolId: schoolA1.id,
+              status: 'ACTIVE',
+            },
+          },
+        },
+      });
+
+      await prisma.staffProfile.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA1.id,
+          primaryCampusId: campusA1_Main.id,
+          userId: nonTeachingUser.id,
+          staffNumber: `STF-NONTEACH-${runId}`,
+          firstName: 'Bisi',
+          lastName: 'Accountant',
+          gender: Gender.FEMALE,
+          dateOfBirth: new Date('1987-03-22'),
+          joiningDate: new Date('2025-01-15'),
+          staffType: StaffType.NON_TEACHING,
+          status: StaffStatus.ACTIVE,
+        },
+      });
+
+      let rejected = false;
+      try {
+        await portalAccessService.getTeacherDashboard(nonTeachingUser.id, schoolA1.id);
+      } catch (err) {
+        rejected = true;
+        assert.match(err.message, /not a teaching staff member/i);
+      }
+      assert.strictEqual(rejected, true, 'Non-teaching staff profile is strictly rejected with 403');
+    });
+
+    // -----------------------------------------------------------
+    // TEST 16: RESIGNED & TERMINATED Staff Statuses Fail Closed (Audit Requirement)
+    // -----------------------------------------------------------
+    await test('Test 16: RESIGNED and TERMINATED staff profiles fail closed with 403 Forbidden', async () => {
+      // 1. Resigned staff
+      const resignedUser = await prisma.user.create({
+        data: {
+          email: `resigned.${runId}@schoolos.test`,
+          passwordHash: 'dummy',
+          firstName: 'Chidi',
+          lastName: 'Resigned',
+          isActive: true,
+          platformRole: PlatformRole.USER,
+          tenantMemberships: {
+            create: {
+              tenantId: tenantA.id,
+              status: MembershipStatus.ACTIVE,
+              roleAssignments: { create: { roleId: roleTeacherA.id } },
+            },
+          },
+          schoolAccess: {
+            create: {
+              tenantId: tenantA.id,
+              schoolId: schoolA1.id,
+              status: 'ACTIVE',
+            },
+          },
+        },
+      });
+
+      await prisma.staffProfile.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA1.id,
+          primaryCampusId: campusA1_Main.id,
+          userId: resignedUser.id,
+          staffNumber: `STF-RESIGNED-${runId}`,
+          firstName: 'Chidi',
+          lastName: 'Resigned',
+          gender: Gender.MALE,
+          dateOfBirth: new Date('1984-06-11'),
+          joiningDate: new Date('2024-09-01'),
+          staffType: StaffType.TEACHING,
+          status: StaffStatus.RESIGNED,
+        },
+      });
+
+      let resignedRejected = false;
+      try {
+        await portalAccessService.getTeacherDashboard(resignedUser.id, schoolA1.id);
+      } catch (err) {
+        resignedRejected = true;
+        assert.match(err.message, /not active/i);
+      }
+      assert.strictEqual(resignedRejected, true, 'RESIGNED staff profile is strictly rejected with 403');
+
+      // 2. Terminated staff
+      const terminatedUser = await prisma.user.create({
+        data: {
+          email: `terminated.${runId}@schoolos.test`,
+          passwordHash: 'dummy',
+          firstName: 'Tunde',
+          lastName: 'Terminated',
+          isActive: true,
+          platformRole: PlatformRole.USER,
+          tenantMemberships: {
+            create: {
+              tenantId: tenantA.id,
+              status: MembershipStatus.ACTIVE,
+              roleAssignments: { create: { roleId: roleTeacherA.id } },
+            },
+          },
+          schoolAccess: {
+            create: {
+              tenantId: tenantA.id,
+              schoolId: schoolA1.id,
+              status: 'ACTIVE',
+            },
+          },
+        },
+      });
+
+      await prisma.staffProfile.create({
+        data: {
+          tenantId: tenantA.id,
+          schoolId: schoolA1.id,
+          primaryCampusId: campusA1_Main.id,
+          userId: terminatedUser.id,
+          staffNumber: `STF-TERMINATED-${runId}`,
+          firstName: 'Tunde',
+          lastName: 'Terminated',
+          gender: Gender.MALE,
+          dateOfBirth: new Date('1982-12-05'),
+          joiningDate: new Date('2023-01-10'),
+          staffType: StaffType.TEACHING,
+          status: StaffStatus.TERMINATED,
+        },
+      });
+
+      let terminatedRejected = false;
+      try {
+        await portalAccessService.getTeacherDashboard(terminatedUser.id, schoolA1.id);
+      } catch (err) {
+        terminatedRejected = true;
+        assert.match(err.message, /not active/i);
+      }
+      assert.strictEqual(terminatedRejected, true, 'TERMINATED staff profile is strictly rejected with 403');
+    });
+
+    // -----------------------------------------------------------
+    // TEST 17: Ordinary User (Student/Guardian without StaffProfile) Direct Call Rejection
+    // -----------------------------------------------------------
+    await test('Test 17: Ordinary student user calling teacher dashboard directly is rejected with 403', async () => {
+      const ordinaryUser = await prisma.user.create({
+        data: {
+          email: `ordinary.student.${runId}@schoolos.test`,
+          passwordHash: 'dummy',
+          firstName: 'Chidera',
+          lastName: 'Student',
+          isActive: true,
+          platformRole: PlatformRole.USER,
+          tenantMemberships: {
+            create: {
+              tenantId: tenantA.id,
+              status: MembershipStatus.ACTIVE,
+              roleAssignments: { create: { roleId: roleStudentA.id } },
+            },
+          },
+          schoolAccess: {
+            create: {
+              tenantId: tenantA.id,
+              schoolId: schoolA1.id,
+              status: 'ACTIVE',
+            },
+          },
+        },
+      });
+
+      let rejected = false;
+      try {
+        await portalAccessService.getTeacherDashboard(ordinaryUser.id, schoolA1.id);
+      } catch (err) {
+        rejected = true;
+        assert.match(err.message, /No active teaching staff profile/i);
+      }
+      assert.strictEqual(rejected, true, 'Student user without teaching staff profile is strictly rejected');
+    });
+
+    // -----------------------------------------------------------
+    // TEST 18: Cross-Tenant School ID Query Parameter Tampering Rejection
+    // -----------------------------------------------------------
+    await test('Test 18: Teacher passing foreign tenant schoolId is rejected (Cross-tenant Anti-IDOR)', async () => {
+      let rejected = false;
+      try {
+        await portalAccessService.getTeacherDashboard(userTeacherA1.id, schoolB1.id);
+      } catch (err) {
+        rejected = true;
+        assert.match(err.message, /No active teaching staff profile/i);
+      }
+      assert.strictEqual(rejected, true, 'Foreign tenant schoolId tampering is strictly rejected');
+    });
+
     console.log(`\n========================================`);
     console.log(`Teacher Portal Stage 5A Results: ${passed}/${total} assertions passed (100%)`);
     console.log(`========================================\n`);

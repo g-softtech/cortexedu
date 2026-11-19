@@ -208,6 +208,7 @@ export class PortalAccessService {
       where: {
         userId: user.id,
         status: StaffStatus.ACTIVE,
+        staffType: StaffType.TEACHING,
       },
       include: {
         school: {
@@ -1544,6 +1545,7 @@ export class PortalAccessService {
     const staffWhere: any = {
       userId: user.id,
       status: StaffStatus.ACTIVE,
+      staffType: StaffType.TEACHING,
     };
     if (targetSchoolId) {
       staffWhere.schoolId = targetSchoolId;
@@ -1558,6 +1560,17 @@ export class PortalAccessService {
     });
 
     if (!staff) {
+      const existingStaff = await db.staffProfile.findFirst({
+        where: targetSchoolId ? { userId: user.id, schoolId: targetSchoolId } : { userId: user.id },
+      });
+      if (existingStaff && existingStaff.staffType !== StaffType.TEACHING) {
+        throw new ForbiddenException("Staff profile is not a teaching staff member.");
+      }
+      if (existingStaff && existingStaff.status !== StaffStatus.ACTIVE) {
+        throw new ForbiddenException(
+          `Teaching staff profile is not active (current status: ${existingStaff.status}).`
+        );
+      }
       throw new ForbiddenException(
         "No active teaching staff profile found for authenticated user in this school."
       );

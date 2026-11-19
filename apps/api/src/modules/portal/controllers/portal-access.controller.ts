@@ -200,7 +200,7 @@ export class PortalAccessController {
   @Get("teacher/dashboard")
   async getTeacherDashboard(@Req() req: any, @Query() query: TeacherDashboardQueryDto) {
     const userId = req.user.sub || req.user.id;
-    const data = await this.portalAccessService.getTeacherDashboard(userId, query.schoolId);
+    const data = await this.portalAccessService.getTeacherDashboard(userId, query.schoolId, query.date);
     return {
       success: true,
       data,
@@ -210,7 +210,7 @@ export class PortalAccessController {
   @Get("teacher/cohorts")
   async getTeacherCohorts(@Req() req: any, @Query() query: TeacherCohortsQueryDto) {
     const userId = req.user.sub || req.user.id;
-    const data = await this.portalAccessService.getTeacherCohorts(userId, query.schoolId);
+    const data = await this.portalAccessService.getTeacherCohorts(userId, query.schoolId, query.date);
     return {
       success: true,
       data,

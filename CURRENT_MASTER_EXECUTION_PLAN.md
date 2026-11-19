@@ -8146,17 +8146,20 @@ Following the formal acceptance and audit-sealing of the Unified Guardian & Stud
    - `schoolos_v2_test`: Operating at baseline **91 tables**; zero schema migrations introduced.
    - `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`: Untracked and untouched.
 
-### 44.4 Milestone Status & Audit Reconciliation Checkpoint
-- **Implementation Status:** **IMPLEMENTATION COMPLETE & AUDIT-VERIFIED**
+### 44.4 Milestone Status & Final Closeout Checkpoint
+- **Implementation Status:** **STAGE 5B FULLY COMPLETE, HARDENED & RECONCILED**
 - **Owner Acceptance Status:** **PENDING FORMAL OWNER ACCEPTANCE OF FINAL AUDIT REPORT**
 - **Date:** 19 November 2026
-- **Audit Findings & Remediations:**
-  - Reconciled Stage 5B test assertions: verified that the 21/21 passed count includes 1 fixture setup assertion and 20 numbered functional test assertions.
-  - Resolved attendance register response unwrapping defect: hardened `apps/web/src/app/portal/teacher/attendance/page.tsx` to extract `items` from paginated `{ total, skip, take, items }` payload, eliminating console error and activating finalized register locked presentation in Scenario 8.
-  - Implemented standalone timezone verification test (`scripts/verify-attendance-timezone-behavior.js`) documenting calendar date normalization and school-local timezone limitations.
+- **Defect Resolution & Operational Timezone Invariants:**
+  - Resolved Teacher Dashboard attendance roll-call date resolution: upgraded `getTeacherDashboard` and `getTeacherCohorts` to derive calendar dates in the operational timezone (`process.env.OPERATIONAL_TIMEZONE || 'Africa/Lagos'`) and support an optional explicit `date?: string` query override.
+  - Aligned frontend attendance date initialization to user local calendar date (`${year}-${month}-${day}`), preserving date-only semantics and avoiding server/browser UTC shift near midnight.
+  - Reconciled mobile browser acceptance dimensions: confirmed 390 × 844 CSS viewport with device-pixel ratio 2 (`deviceScaleFactor: 2`, producing 780 × 1688 physical pixels).
+  - Reconciled Stage 5B test assertions: verified that 21/21 passed count includes 1 fixture setup assertion and 20 numbered functional test assertions.
+  - Resolved attendance register response unwrapping defect: hardened `apps/web/src/app/portal/teacher/attendance/page.tsx` to extract `items` from paginated `{ total, skip, take, items }` payload.
 - **Git Commit Checkpoints:**
   - Initial Implementation Checkpoint: `544c676` (`feat(portal): complete Stage 5B teacher portal classes, attendance register marking, gradebook score matrix, and acceptance verification`)
-- **Next Roadmap Position:** Stage 5B audit complete. Proceed to Stage 5C upon explicit Project Owner acceptance and instruction.
+  - Audit Hardening Checkpoint: `5a0c2cf` (`fix(portal): reconcile Stage 5B audit findings, attendance register list extraction, and timezone behavior verification`)
+- **Next Roadmap Position:** Stage 5B completely resolved and verified. Proceed to Stage 5C (CBT Studio, Timetable & Homework) upon explicit Project Owner acceptance and instruction.
 
 
 

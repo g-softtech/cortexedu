@@ -82,7 +82,10 @@ export default function TeacherAttendancePage() {
   const [selectedCohort, setSelectedCohort] = useState<AssignedCohort | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const today = new Date();
-    return today.toISOString().split('T')[0];
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   });
 
   const [students, setStudents] = useState<StudentRosterItem[]>([]);

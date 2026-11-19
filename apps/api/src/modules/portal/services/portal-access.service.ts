@@ -25,6 +25,7 @@ import {
   StudentLearningQueryDto,
   UpdatePortalSchoolConfigDto,
 } from "../dto/portal-access.dto.js";
+import { AttendanceRosterService } from "../../attendance/services/attendance-roster.service.js";
 
 export interface PortalSchoolConfigData {
   isStudentPortalEnabled: boolean;
@@ -1611,7 +1612,7 @@ export class PortalAccessService {
    * C. Gradebook Submission Workload
    * D. Distinct Enrolled Students Under Instruction
    */
-  async getTeacherDashboard(userId: string, schoolId?: string) {
+  async getTeacherDashboard(userId: string, schoolId?: string, requestedDate?: string) {
     const { staff, school } = await this.authorizeTeacherAccess(userId, schoolId);
 
     // Active term and year
@@ -1717,9 +1718,19 @@ export class PortalAccessService {
 
     const assignedClassIds = Array.from(new Set(assignments.map((a) => a.classId)));
 
-    // Metric B: Today's Roll-Call Status
-    const now = new Date();
-    const todayDateOnly = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    // Metric B: Today's Roll-Call Status (derives date in operational timezone unless explicitly requested)
+    const operationalTz = process.env.OPERATIONAL_TIMEZONE || "Africa/Lagos";
+    const targetDateStr = requestedDate
+      ? requestedDate
+      : new Intl.DateTimeFormat("en-CA", {
+          timeZone: operationalTz,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date());
+
+    const rosterService = new AttendanceRosterService();
+    const todayDateOnly = rosterService.normalizeDate(targetDateStr);
 
     const todayRegisters = (assignedClassIds.length > 0)
       ? await db.attendanceRegister.findMany({
@@ -1900,7 +1911,7 @@ export class PortalAccessService {
           recordedCount: recordedRollCallCount,
           finalizedCount: finalizedRollCallCount,
           pendingCount: Math.max(0, totalCohorts - finalizedRollCallCount),
-          date: todayDateOnly.toISOString().split("T")[0],
+          date: targetDateStr,
         },
         gradebookWorkload: {
           totalWorkload,
@@ -1917,8 +1928,8 @@ export class PortalAccessService {
   /**
    * Teacher cohorts list with student counts, subjects, and today's attendance status.
    */
-  async getTeacherCohorts(userId: string, schoolId?: string) {
-    const dashboard = await this.getTeacherDashboard(userId, schoolId);
+  async getTeacherCohorts(userId: string, schoolId?: string, requestedDate?: string) {
+    const dashboard = await this.getTeacherDashboard(userId, schoolId, requestedDate);
     return {
       school: dashboard.school,
       academicSession: dashboard.academicSession,

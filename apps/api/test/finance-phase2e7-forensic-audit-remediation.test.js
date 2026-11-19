@@ -76,8 +76,8 @@ async function main() {
     `;
     console.log(`  Test DB Table Count: ${testTableCount[0].count}`);
     assert.ok(
-      testTableCount[0].count === 86 || testTableCount[0].count === 90 || testTableCount[0].count === 91,
-      `Test database table count must be 86 (Phase 2E.7), 90 (Phase 2E.8) or 91 (Stage 5C), got: ${testTableCount[0].count}`
+      testTableCount[0].count === 86 || testTableCount[0].count === 90 || testTableCount[0].count === 91 || testTableCount[0].count === 92,
+      `Test database table count must be 86 (Phase 2E.7), 90 (Phase 2E.8), 91 (Stage 5C) or 92 (Item Allocations), got: ${testTableCount[0].count}`
     );
     recordPass("Database safety invariant: schoolos_v2_dev strictly frozen at 21 tables");
   } finally {

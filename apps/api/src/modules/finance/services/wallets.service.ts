@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   BadRequestException,
   NotFoundException,
   ForbiddenException,
@@ -37,15 +38,22 @@ import {
   QueryWalletTransactionsDto,
 } from "../dto/wallet.dto.js";
 
+import { PaymentAllocationHelperService } from "./payment-allocation-helper.service.js";
+
 @Injectable()
 export class WalletsService {
+  private readonly allocationHelper: PaymentAllocationHelperService;
+
   constructor(
     private readonly walletsRepo: WalletsRepository,
     private readonly financeRepo: FinanceRepository,
     private readonly invoicesRepo: InvoicesRepository,
     private readonly glService: GeneralLedgerService,
-    private readonly sequenceService: SequenceService
-  ) {}
+    private readonly sequenceService: SequenceService,
+    @Optional() allocationHelper?: PaymentAllocationHelperService
+  ) {
+    this.allocationHelper = allocationHelper || new PaymentAllocationHelperService();
+  }
 
   /**
    * Helper to ensure Canonical Account 2050 (Family Wallet Stored-Value Liability) exists
@@ -609,8 +617,18 @@ export class WalletsService {
         },
       });
 
-      // 8. Record Allocation Sub-record
-      await tx.finPaymentAllocation.create({
+      // 8. Calculate item-level allocations and record Allocation Sub-record
+      const itemCalc = await this.allocationHelper.calculateItemAllocationsAndEligibleTuition(
+        invoice.id,
+        spendAmount,
+        {
+          schoolId: auth.schoolId,
+          requestedItemAllocations: dto.itemAllocations,
+          tx,
+        }
+      );
+
+      const allocation = await tx.finPaymentAllocation.create({
         data: {
           tenantId: auth.tenantId,
           schoolId: auth.schoolId,
@@ -620,6 +638,17 @@ export class WalletsService {
           allocatedById: userId,
         },
       });
+
+      if (itemCalc.allocations.length > 0) {
+        await this.allocationHelper.persistItemAllocations(tx, {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          allocationId: allocation.id,
+          paymentId: payment.id,
+          invoiceId: invoice.id,
+          allocations: itemCalc.allocations,
+        });
+      }
 
       // 9. Update Invoice Balances
       const newPaidAmount = Number((Number(invoice.paidAmount) + spendAmount).toFixed(2));

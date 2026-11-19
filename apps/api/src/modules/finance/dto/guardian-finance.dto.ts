@@ -5,6 +5,8 @@ import {
   IsEnum,
   IsNumber,
   IsPositive,
+  IsArray,
+  ValidateNested,
   Min,
 } from "class-validator";
 import { Type } from "class-transformer";
@@ -13,6 +15,7 @@ import {
   FinWalletTransactionType,
   FinGatewayProvider,
 } from "@schoolos/database";
+import { InvoiceItemAllocationDto } from "./payment.dto.js";
 
 export class QueryGuardianOverviewDto {
   @IsString()
@@ -115,6 +118,12 @@ export class GuardianInvoicePaymentDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsOptional()
   eligibleTuitionAmount?: number;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => InvoiceItemAllocationDto)
+  @IsOptional()
+  itemAllocations?: InvoiceItemAllocationDto[];
 }
 
 export class QueryGuardianTransactionsDto {

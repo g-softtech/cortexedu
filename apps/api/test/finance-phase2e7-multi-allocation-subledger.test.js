@@ -86,8 +86,8 @@ async function main() {
   const testTables = await db.$queryRaw`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
   console.log(`  Test DB Table Count: ${testTables.length}`);
   assert.ok(
-    testTables.length === 86 || testTables.length === 90 || testTables.length === 91,
-    `Test database must have 86 (Phase 2E.7), 90 (Phase 2E.8) or 91 (Stage 5C) tables, got: ${testTables.length}`
+    testTables.length === 86 || testTables.length === 90 || testTables.length === 91 || testTables.length === 92,
+    `Test database must have 86 (Phase 2E.7), 90 (Phase 2E.8), 91 (Stage 5C) or 92 (Item Allocations) tables, got: ${testTables.length}`
   );
   recordPass("25. Database migration and dev database safety (schoolos_v2_dev strictly frozen at 21 tables)");
 

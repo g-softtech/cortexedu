@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   BadRequestException,
   NotFoundException,
   ForbiddenException,
@@ -27,6 +28,7 @@ import { InvoicesRepository } from "../repositories/invoices.repository.js";
 import { GeneralLedgerService } from "./general-ledger.service.js";
 import { SequenceService } from "./sequence.service.js";
 import { FinancePdfEngineService } from "./finance-pdf-engine.service.js";
+import { PaymentAllocationHelperService } from "./payment-allocation-helper.service.js";
 import {
   RecordPaymentDto,
   ConfirmPaymentDto,
@@ -40,14 +42,19 @@ import {
 
 @Injectable()
 export class PaymentsService {
+  private readonly allocationHelper: PaymentAllocationHelperService;
+
   constructor(
     private readonly paymentsRepo: PaymentsRepository,
     private readonly financeRepo: FinanceRepository,
     private readonly invoicesRepo: InvoicesRepository,
     private readonly glService: GeneralLedgerService,
     private readonly sequenceService: SequenceService,
-    private readonly pdfEngine: FinancePdfEngineService
-  ) {}
+    private readonly pdfEngine: FinancePdfEngineService,
+    @Optional() allocationHelper?: PaymentAllocationHelperService
+  ) {
+    this.allocationHelper = allocationHelper || new PaymentAllocationHelperService();
+  }
 
   /**
    * Record a payment across any authorized payment channel.
@@ -260,6 +267,17 @@ export class PaymentsService {
               );
             }
 
+            // Calculate item-level allocations
+            const itemCalc = await this.allocationHelper.calculateItemAllocationsAndEligibleTuition(
+              invoice.id,
+              allocAmount,
+              {
+                schoolId: auth.schoolId,
+                requestedItemAllocations: item.itemAllocations,
+                tx,
+              }
+            );
+
             // Create Allocation
             const allocation = await this.paymentsRepo.createAllocation(
               {
@@ -274,6 +292,18 @@ export class PaymentsService {
               tx
             );
             createdAllocations.push(allocation);
+
+            // Persist item allocations
+            if (itemCalc.allocations.length > 0) {
+              await this.allocationHelper.persistItemAllocations(tx, {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                allocationId: allocation.id,
+                paymentId: payment.id,
+                invoiceId: invoice.id,
+                allocations: itemCalc.allocations,
+              });
+            }
 
             // Update Invoice balance and status
             const newPaid = Number(invoice.paidAmount) + allocAmount;
@@ -314,6 +344,15 @@ export class PaymentsService {
             if (invBalance <= 0) continue;
 
             const allocAmount = Math.min(remainingToAllocate, invBalance);
+            const itemCalc = await this.allocationHelper.calculateItemAllocationsAndEligibleTuition(
+              invoice.id,
+              allocAmount,
+              {
+                schoolId: auth.schoolId,
+                tx,
+              }
+            );
+
             const allocation = await this.paymentsRepo.createAllocation(
               {
                 tenantId: auth.tenantId,
@@ -327,6 +366,17 @@ export class PaymentsService {
               tx
             );
             createdAllocations.push(allocation);
+
+            if (itemCalc.allocations.length > 0) {
+              await this.allocationHelper.persistItemAllocations(tx, {
+                tenantId: auth.tenantId,
+                schoolId: auth.schoolId,
+                allocationId: allocation.id,
+                paymentId: payment.id,
+                invoiceId: invoice.id,
+                allocations: itemCalc.allocations,
+              });
+            }
 
             const newPaid = Number(invoice.paidAmount) + allocAmount;
             const newBalance = Number(invoice.totalAmount) - newPaid;
@@ -674,6 +724,16 @@ export class PaymentsService {
           );
         }
 
+        const itemCalc = await this.allocationHelper.calculateItemAllocationsAndEligibleTuition(
+          invoice.id,
+          allocAmount,
+          {
+            schoolId: auth.schoolId,
+            requestedItemAllocations: item.itemAllocations,
+            tx,
+          }
+        );
+
         const allocation = await this.paymentsRepo.createAllocation(
           {
             tenantId: auth.tenantId,
@@ -687,6 +747,17 @@ export class PaymentsService {
           tx
         );
         createdAllocations.push(allocation);
+
+        if (itemCalc.allocations.length > 0) {
+          await this.allocationHelper.persistItemAllocations(tx, {
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            allocationId: allocation.id,
+            paymentId: payment.id,
+            invoiceId: invoice.id,
+            allocations: itemCalc.allocations,
+          });
+        }
 
         // Update Invoice
         const newPaid = Number(invoice.paidAmount) + allocAmount;

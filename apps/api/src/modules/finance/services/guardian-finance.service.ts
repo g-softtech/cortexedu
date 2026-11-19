@@ -1069,6 +1069,7 @@ export class GuardianFinanceService {
       payerPhone: auth.guardian.phone || undefined,
       callbackUrl: dto.callbackUrl,
       eligibleTuitionAmount: dto.eligibleTuitionAmount,
+      itemAllocations: dto.itemAllocations,
     });
   }
 

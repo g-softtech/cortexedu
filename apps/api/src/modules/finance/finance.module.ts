@@ -54,6 +54,7 @@ import { ManualRemittanceService } from "./services/manual-remittance.service.js
 import { PlatformFeeSweeperService } from "./services/platform-fee-sweeper.service.js";
 import { PlatformFeePortalService } from "./services/platform-fee-portal.service.js";
 import { PlatformFeeDocumentService } from "./services/platform-fee-document.service.js";
+import { PaymentAllocationHelperService } from "./services/payment-allocation-helper.service.js";
 import { EmailAdapter } from "./notifications/adapters/email.adapter.js";
 import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
 
@@ -118,6 +119,7 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     PlatformFeeSweeperService,
     PlatformFeePortalService,
     PlatformFeeDocumentService,
+    PaymentAllocationHelperService,
   ],
   exports: [
     FinanceRepository,
@@ -159,6 +161,7 @@ import { WhatsAppAdapter } from "./notifications/adapters/whatsapp.adapter.js";
     PlatformFeeSweeperService,
     PlatformFeePortalService,
     PlatformFeeDocumentService,
+    PaymentAllocationHelperService,
   ],
 })
 export class FinanceModule {}

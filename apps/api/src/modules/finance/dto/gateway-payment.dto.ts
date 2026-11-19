@@ -6,8 +6,12 @@ import {
   IsNumber,
   IsPositive,
   IsEmail,
+  IsArray,
+  ValidateNested,
 } from "class-validator";
+import { Type } from "class-transformer";
 import { FinGatewayProvider } from "@schoolos/database";
+import { InvoiceItemAllocationDto } from "./payment.dto.js";
 
 export class InitializeGatewayPaymentDto {
   @IsEnum(FinGatewayProvider)
@@ -49,6 +53,12 @@ export class InitializeGatewayPaymentDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsOptional()
   eligibleTuitionAmount?: number;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => InvoiceItemAllocationDto)
+  @IsOptional()
+  itemAllocations?: InvoiceItemAllocationDto[];
 }
 
 export class VerifyGatewayPaymentDto {

@@ -18,6 +18,16 @@ import {
   FinPaymentReconciliationStatus,
 } from "@schoolos/database";
 
+export class InvoiceItemAllocationDto {
+  @IsString()
+  @IsNotEmpty()
+  invoiceItemId!: string;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  amount!: number;
+}
+
 export class PaymentAllocationItemDto {
   @IsString()
   @IsNotEmpty()
@@ -26,6 +36,12 @@ export class PaymentAllocationItemDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive()
   amount!: number;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => InvoiceItemAllocationDto)
+  @IsOptional()
+  itemAllocations?: InvoiceItemAllocationDto[];
 }
 
 export class RecordPaymentDto {

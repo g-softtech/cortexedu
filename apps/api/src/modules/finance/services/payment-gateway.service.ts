@@ -36,15 +36,21 @@ import { GeneralLedgerService } from "./general-ledger.service.js";
 import { SequenceService } from "./sequence.service.js";
 import { PlatformCommercialService } from "./platform-commercial.service.js";
 import { FinanceNotificationsService } from "./finance-notifications.service.js";
+import { PaymentAllocationHelperService } from "./payment-allocation-helper.service.js";
 
 @Injectable()
 export class PaymentGatewayService {
+  private readonly allocationHelper: PaymentAllocationHelperService;
+
   constructor(
     private readonly glService: GeneralLedgerService,
     private readonly sequenceService: SequenceService,
     private readonly platformCommercialService: PlatformCommercialService,
-    @Optional() private readonly notificationsService?: FinanceNotificationsService
-  ) {}
+    @Optional() private readonly notificationsService?: FinanceNotificationsService,
+    @Optional() allocationHelper?: PaymentAllocationHelperService
+  ) {
+    this.allocationHelper = allocationHelper || new PaymentAllocationHelperService();
+  }
 
   // ---------------------------------------------------------------------------
   // 1. GATEWAY CREDENTIALS & CONFIGURATION
@@ -335,27 +341,44 @@ export class PaymentGatewayService {
       return 0;
     }
 
-    // If caller explicitly specified tuition amount, respect it capped at total tuition
+    // Determine prior tuition paid:
+    // If invoice.itemAllocations is present, use persisted item-level tuition tracking
+    let priorTuitionAllocated = 0;
+    if (invoice.itemAllocations && Array.isArray(invoice.itemAllocations) && invoice.itemAllocations.length > 0) {
+      priorTuitionAllocated = invoice.itemAllocations
+        .filter((ia: any) => ia.category === FinFeeCategory.TUITION)
+        .reduce((sum: number, ia: any) => sum + Number(ia.allocatedAmount), 0);
+    } else {
+      // Legacy unitemized payments: tuition-first or aggregate paidAmount
+      const priorPaidTotal = Number(invoice.paidAmount || 0);
+      priorTuitionAllocated = Math.min(totalTuitionOnInvoice, priorPaidTotal);
+    }
+
+    const remainingUnpaidTuition = Math.max(0, Number((totalTuitionOnInvoice - priorTuitionAllocated).toFixed(2)));
+
+    // If no tuition remains unpaid, eligible tuition is 0
+    if (remainingUnpaidTuition <= 0) {
+      return 0;
+    }
+
+    // If caller explicitly specified tuition amount, bound by remaining unpaid tuition and payment amount
     if (explicitTuitionAmount !== undefined && explicitTuitionAmount !== null) {
-      return Math.min(Math.max(0, explicitTuitionAmount), totalTuitionOnInvoice);
+      return Math.min(Math.max(0, explicitTuitionAmount), remainingUnpaidTuition, paymentAmount);
     }
 
     const invoiceTotalAmount = Number(invoice.totalAmount);
-    const priorPaidTotal = Number(invoice.paidAmount || 0);
 
     // Check if the invoice is 100% tuition
     const isTuitionOnly = items.every((it) => it.category === FinFeeCategory.TUITION);
     if (isTuitionOnly) {
-      const remainingUnpaidTuition = Math.max(0, totalTuitionOnInvoice - priorPaidTotal);
       return Math.min(paymentAmount, remainingUnpaidTuition);
     }
 
     // On a mixed invoice, tuition allocation is bounded by remaining unpaid tuition
     const tuitionRatio = invoiceTotalAmount > 0 ? totalTuitionOnInvoice / invoiceTotalAmount : 0;
-    const remainingUnpaidTuition = Math.max(0, totalTuitionOnInvoice - priorPaidTotal);
     const paymentTuitionShare = Math.round(paymentAmount * tuitionRatio * 100) / 100;
 
-    return Math.min(paymentTuitionShare, remainingUnpaidTuition);
+    return Math.min(paymentTuitionShare, remainingUnpaidTuition, paymentAmount);
   }
 
   // ---------------------------------------------------------------------------
@@ -374,7 +397,7 @@ export class PaymentGatewayService {
     if (dto.invoiceId) {
       invoice = await db.finInvoice.findFirst({
         where: { id: dto.invoiceId, schoolId },
-        include: { items: true },
+        include: { items: true, itemAllocations: true },
       });
       if (!invoice) {
         throw new NotFoundException("Invoice not found for this school.");
@@ -425,8 +448,19 @@ export class PaymentGatewayService {
 
     let recoverablePlatformFee = 0;
     let eligibleTuition = 0;
+    let plannedItemAllocations: any = null;
     if (invoice) {
-      eligibleTuition = this.calculateEligibleTuitionAmount(invoice, dto.amount, dto.eligibleTuitionAmount);
+      const calcResult = await this.allocationHelper.calculateItemAllocationsAndEligibleTuition(
+        invoice.id,
+        dto.amount,
+        {
+          schoolId,
+          requestedItemAllocations: dto.itemAllocations,
+          explicitTuitionAmount: dto.eligibleTuitionAmount,
+        }
+      );
+      eligibleTuition = calcResult.eligibleTuitionAmount;
+      plannedItemAllocations = calcResult.allocations;
     } else {
       eligibleTuition = dto.eligibleTuitionAmount !== undefined ? Math.max(0, dto.eligibleTuitionAmount) : 0;
     }
@@ -594,6 +628,7 @@ export class PaymentGatewayService {
           pricingSnapshot,
           providerInitializationResponse: providerMetadata,
           eligibleTuitionAmount: eligibleTuition,
+          plannedItemAllocations: plannedItemAllocations as any,
         },
       },
     });
@@ -767,10 +802,11 @@ export class PaymentGatewayService {
     payerPhone?: string;
     callbackUrl?: string;
     eligibleTuitionAmount?: number;
+    itemAllocations?: Array<{ invoiceItemId: string; amount: number }>;
   }) {
     const invoice = await db.finInvoice.findFirst({
       where: { id: params.invoiceId, schoolId: params.schoolId },
-      include: { items: true },
+      include: { items: true, itemAllocations: true },
     });
     if (!invoice) {
       throw new NotFoundException("Invoice not found.");
@@ -799,7 +835,17 @@ export class PaymentGatewayService {
 
     let targetTermId = invoice.termId;
     let recoverablePlatformFee = 0;
-    const eligibleTuition = this.calculateEligibleTuitionAmount(invoice, params.amount, params.eligibleTuitionAmount);
+    const calcResult = await this.allocationHelper.calculateItemAllocationsAndEligibleTuition(
+      invoice.id,
+      params.amount,
+      {
+        schoolId: params.schoolId,
+        requestedItemAllocations: params.itemAllocations,
+        explicitTuitionAmount: params.eligibleTuitionAmount,
+      }
+    );
+    const eligibleTuition = calcResult.eligibleTuitionAmount;
+    const plannedItemAllocations = calcResult.allocations;
 
     if (targetTermId && params.studentId && eligibleTuition > 0) {
       const assessment = await db.finPlatformFeeAssessment.findUnique({
@@ -923,6 +969,7 @@ export class PaymentGatewayService {
           pricingSnapshot,
           providerInitializationResponse: providerMetadata,
           eligibleTuitionAmount: eligibleTuition,
+          plannedItemAllocations: plannedItemAllocations as any,
         },
       },
     });
@@ -1544,15 +1591,33 @@ export class PaymentGatewayService {
       if (gatewayTx.invoiceId) {
         targetInvoice = await tx.finInvoice.findUnique({
           where: { id: gatewayTx.invoiceId },
-          include: { items: true },
+          include: { items: true, itemAllocations: true },
         });
       }
 
       // Calculate actual eligible tuition for this payment
       const explicitTuition = (gatewayTx.metadata as any)?.eligibleTuitionAmount ?? (gatewayTx.metadata as any)?.pricingSnapshot?.eligibleTuitionAmount;
-      const verifiedTuitionAmount = targetInvoice
-        ? this.calculateEligibleTuitionAmount(targetInvoice, invoiceAmount, explicitTuition)
-        : (explicitTuition !== undefined ? Math.max(0, explicitTuition) : 0);
+      const plannedItemAllocations = (gatewayTx.metadata as any)?.plannedItemAllocations;
+
+      let verifiedTuitionAmount = 0;
+      let settledItemAllocations: any[] = [];
+
+      if (targetInvoice) {
+        const allocResult = await this.allocationHelper.calculateItemAllocationsAndEligibleTuition(
+          targetInvoice.id,
+          invoiceAmount,
+          {
+            schoolId,
+            requestedItemAllocations: plannedItemAllocations,
+            explicitTuitionAmount: explicitTuition,
+            tx,
+          }
+        );
+        verifiedTuitionAmount = allocResult.eligibleTuitionAmount;
+        settledItemAllocations = allocResult.allocations;
+      } else {
+        verifiedTuitionAmount = explicitTuition !== undefined ? Math.max(0, explicitTuition) : 0;
+      }
 
       // 3. Create confirmed FinPayment record
       const paymentNumber = await this.sequenceService.nextSequenceNumber(
@@ -1615,7 +1680,7 @@ export class PaymentGatewayService {
 
       // 5. Create allocation to invoice & update invoice balances
       if (targetInvoice) {
-        await tx.finPaymentAllocation.create({
+        const allocation = await tx.finPaymentAllocation.create({
           data: {
             tenantId,
             schoolId,
@@ -1625,6 +1690,18 @@ export class PaymentGatewayService {
             allocatedById: "online-gateway",
           },
         });
+
+        // Persist item allocations to fin_payment_item_allocations
+        if (settledItemAllocations.length > 0) {
+          await this.allocationHelper.persistItemAllocations(tx, {
+            tenantId,
+            schoolId,
+            allocationId: allocation.id,
+            paymentId: payment.id,
+            invoiceId: targetInvoice.id,
+            allocations: settledItemAllocations,
+          });
+        }
 
         const newPaid = Number(targetInvoice.paidAmount) + invoiceAmount;
         const newRemaining = Math.max(0, Number(targetInvoice.totalAmount) - newPaid);

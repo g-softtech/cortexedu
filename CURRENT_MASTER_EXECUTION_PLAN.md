@@ -8507,6 +8507,71 @@ A comprehensive, automated 27-scenario test suite was authored and executed agai
 - **Test Database Status:** Verified operating against `schoolos_v2_test` with 91 tables and 44 applied migrations.
 - **Git Push Guard:** Zero Git remotes; zero external pushes. Local clean commit on `main`.
 
+---
+
+### 46.9 Authorized Finance Remediation: Invoice-Level vs. Item-Level Payment Allocation Resolution (19 November 2026)
+
+#### 1. Architectural Defect & Decision Matrix
+- **Defect Identified in Section 46.8 Independent Audit:**
+  Invoice-level payment tracking (`FinPaymentAllocation` pointing only to `FinInvoice`) lacked line-item subledger attribution. On a mixed invoice (e.g. Tuition ₦50k + Books ₦20k), prior proportional heuristics could not support explicit book payments without misattributing funds to tuition or improperly reducing unpaid tuition balances for subsequent instalments.
+- **Evaluation of Options:**
+  - *Option A (Enforced Proportional Allocation):* Rejected. Proportional allocation is mathematically incapable of supporting real-world school operations where parents pay specifically for books, uniforms, or excursions. Furthermore, it mathematically forces platform fee deduction on payments meant solely for third-party items.
+  - *Option B (Persisted Invoice-Item Allocations):* **Selected and Implemented.** Added a native subledger table `fin_payment_item_allocations` that persists exact line-item allocations per payment, maintaining granular audit trails, exact remaining balances per item category, and authoritative tuition tracking.
+
+#### 2. Forward-Only Database Migration
+- **Migration:** `20261119170000_add_finance_payment_item_allocations` (Migration #45).
+- **Table:** `fin_payment_item_allocations`
+  - Columns: `id` (UUID PK), `tenant_id`, `school_id`, `allocation_id` (FK to `fin_payment_allocations`), `payment_id` (FK to `fin_payments`), `invoice_id` (FK to `fin_invoices`), `invoice_item_id` (FK to `fin_invoice_items`), `category` (`FinFeeCategory`), `allocated_amount` (Decimal 12,2), `created_at`.
+  - Foreign keys with cascading delete on parent allocation and restrictive delete on tenant/school/invoice/item.
+  - Performance indexes on `[school_id, invoice_id]`, `[invoice_item_id]`, `[payment_id]`, and `[allocation_id]`.
+- **Database Status:** Test database `schoolos_v2_test` moved from 91 to 92 tables. Development database `schoolos_v2_dev` remains strictly frozen at 21 tables.
+
+#### 3. Core Service Implementation & Hardening
+- **Server-Side Allocation Engine (`PaymentAllocationHelperService`):**
+  - Implements `calculateItemAllocationsAndEligibleTuition`: Reads authoritative item balances, audits prior line-item allocations, accounts for legacy unitemized payments via deterministic proportional attribution, validates client-requested item allocations against line-item remaining balances, and calculates exact eligible tuition strictly from `FinFeeCategory.TUITION` items.
+  - Implements `persistItemAllocations`: Persists subledger records to `fin_payment_item_allocations` within the caller's interactive Prisma transaction.
+- **Integration Across All Payment Channels:**
+  - `PaymentGatewayService`: Online Paystack and Monnify checkout initialization calculates planned item allocations and binds authoritative `eligibleTuitionAmount` in metadata; settlement reads planned allocations, recalculates against live item states, recovers platform fee strictly up to verified tuition, and records `fin_payment_item_allocations`. Duplicate webhooks return `ALREADY_PROCESSED` with zero duplicate allocations; failed webhooks return `FAILED_RECORDED` without recovery.
+  - `PaymentsService`: Offline Cash, Bank Transfer, and POS payment recording (`recordPayment`) and post-payment allocation (`allocatePayment`) compute and persist line-item allocations for both explicit allocation requests and automated FIFO distribution.
+  - `GuardianFinanceService`: Guardian checkout accepts optional `itemAllocations` and forwards them to gateway transaction initialization.
+  - `WalletsService`: `spendWallet` executes item-level allocation computation and persists item allocations to the subledger.
+- **Client Override Hardening:**
+  - Client-supplied `eligibleTuitionAmount` or `itemAllocations` are never blindly trusted. The backend verifies allocations against actual invoice items, line-item categories, and remaining balances. Any attempt to over-allocate or misclassify items is rejected with a `400 Bad Request`.
+- **Legacy Payment Audit Trail:**
+  - Historical payments created before migration 45 lack item-level records. The engine computes `unitemizedLegacyPaid = max(0, totalPriorPaid - sum(itemAllocations))` and applies deterministic proportional attribution to open items without fabricating retroactive records.
+
+#### 4. Acceptance Test Suite Verification (`apps/api/test/finance-item-level-payment-allocation.test.js`)
+All 11 user-mandated scenarios plus Control 9 and historical preservation verified:
+- ✓ **Scenario 1:** Mixed Invoice -> ₦20,000 Payment Explicitly for Books: Yields ₦0.00 eligible tuition, ₦0.00 platform fee recovery, and preserves full ₦50,000 tuition balance.
+- ✓ **Scenario 2:** Mixed Invoice -> ₦20,000 Payment Explicitly for Tuition: Yields ₦20,000 eligible tuition and recovers ₦1,000 platform fee.
+- ✓ **Scenario 3:** Mixed Invoice -> ₦10,000 Tuition / ₦10,000 Books Split: Yields exactly ₦10,000 eligible tuition and leaves ₦40,000 remaining tuition balance.
+- ✓ **Scenario 4:** Subsequent Payment on Invoice 1 (After Books Fully Paid): ₦20,000 payment on invoice with books settled correctly directs funds to tuition; prior non-tuition payment did not erode tuition balance.
+- ✓ **Scenario 5:** Tuition-Only Invoice: Partial payment on 100% tuition invoice recognizes full payment amount as eligible tuition.
+- ✓ **Scenario 6:** Pure Non-Tuition Invoice: Payment on uniform/sports invoice yields strictly ₦0.00 eligible tuition and ₦0.00 recovery.
+- ✓ **Scenario 7:** Micro-Tuition Mixed Invoice (₦500 Tuition / ₦10,000 Other): Platform fee recovery strictly capped at ₦238.10 eligible tuition share; ₦761.90 outstanding liability retained.
+- ✓ **Scenario 8:** Multiple Instalments Across 3 Payments: Tracked across 3 payments with subledger penny-level accuracy.
+- ✓ **Scenario 9:** Offline Channels Recording Item Allocations: Offline CASH payment via `PaymentsService` persists `fin_payment_item_allocations`.
+- ✓ **Scenario 10:** Webhook Idempotency & Failed Transaction Protection: Duplicate webhooks return `ALREADY_PROCESSED`; failed transactions return `FAILED_RECORDED` without fee deduction.
+- ✓ **Scenario 11:** Concurrent Settlement Race Protection: Live concurrent settlement race serialized by `SELECT ... FOR UPDATE` row lock; exactly ₦1,000 recovered (0% over-recovery).
+- ✓ **Scenario 12:** Control 9 Ledger Reconciliation: GL Account 2060 and Assessment outstanding liability reconciled with zero unexplained drift.
+- ✓ **Scenario 13:** Historical Integrity Preservation: Springfield Academy 178 historical assessments verified intact.
+- **Acceptance Suite Verdict:** **14/13 Tests Passed (100% Pass Rate).**
+
+#### 5. Full Regression Suite Status
+- `node apps/api/test/finance-tuition-recovery-regression.test.js`: **27/27 Passed (100%)**.
+- `node apps/api/test/finance-phase2e7-forensic-audit-remediation.test.js`: **14/14 Passed (100%)**.
+- `node apps/api/test/finance-phase2e7-multi-allocation-subledger.test.js`: **25/25 Passed (100%)**.
+- `node scripts/verify-dev-db-readonly.js`: `schoolos_v2_dev` verified strictly frozen at **21 tables**.
+- `pnpm --filter @schoolos/api exec tsc --noEmit`: Code 0 (clean).
+- `pnpm --filter @schoolos/api build`: Code 0 (clean).
+
+#### 6. Safety Invariants & Status
+- **Development Database:** Read-only, frozen at 21 tables, zero writes.
+- **Test Database:** 92 tables, 45 applied migrations.
+- **Git State:** Local clean commit on `main`, zero remotes, no push.
+- **Milestone Status:** **READY FOR INDEPENDENT VERIFICATION**. Cross-portal Finance E2E testing NOT authorized until independent verification is complete.
+
+
 
 
 

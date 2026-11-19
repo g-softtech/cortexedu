@@ -5,6 +5,8 @@ import {
   IsEnum,
   IsNumber,
   IsPositive,
+  IsArray,
+  ValidateNested,
   Min,
 } from "class-validator";
 import { Type } from "class-transformer";
@@ -14,6 +16,7 @@ import {
   FinWalletTransactionStatus,
   FinPaymentChannel,
 } from "@schoolos/database";
+import { InvoiceItemAllocationDto } from "./payment.dto.js";
 
 export class CreateWalletDto {
   @IsString()
@@ -52,6 +55,12 @@ export class TopUpWalletDto {
   @IsString()
   @IsOptional()
   notes?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => InvoiceItemAllocationDto)
+  @IsOptional()
+  itemAllocations?: InvoiceItemAllocationDto[];
 }
 
 export class SpendWalletDto {
@@ -74,6 +83,12 @@ export class SpendWalletDto {
   @IsString()
   @IsOptional()
   notes?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => InvoiceItemAllocationDto)
+  @IsOptional()
+  itemAllocations?: InvoiceItemAllocationDto[];
 }
 
 export class WithdrawWalletDto {
@@ -103,6 +118,12 @@ export class WithdrawWalletDto {
   @IsString()
   @IsOptional()
   notes?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => InvoiceItemAllocationDto)
+  @IsOptional()
+  itemAllocations?: InvoiceItemAllocationDto[];
 }
 
 export class UpdateWalletStatusDto {

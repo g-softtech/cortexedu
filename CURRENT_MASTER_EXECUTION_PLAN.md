@@ -8298,6 +8298,73 @@ Stage 5C concludes the unified Teacher Portal milestone across all authorized in
   - **Production Deployment:** **NO-GO (PENDING SECRETS)** until live gateway credentials (Paystack & Monnify production keys, webhook secrets, subaccount IDs) and outward-facing webhook tunnel/DNS are configured.
 - **Next Roadmap Position:** Staging & End-to-End Finance Acceptance Execution upon explicit Project Owner authorization.
 
+---
+
+### 46.6 Finance E2E Pre-Execution Remediation & Evidence Verification Record
+
+#### 1. Diagnostic Investigation of Prior Test Failures
+- **`finance-stage2d5.batch-reconciliation.test.js`:**
+  - **Runner & Setup:** Executed via Node.js HTTP test client targeting `http://127.0.0.1:3005`.
+  - **Root Cause:** Operational prerequisite. The test suite does not spawn an in-process child server; it requires an active NestJS API process listening on port 3005 connected to `schoolos_v2_test`.
+  - **Verification Result:** When executed with the test API server running on port 3005, the suite achieved **10 / 10 PASSED (100%)** with zero errors:
+    - 1. Duplicate payment IDs rejected with 400 (all-or-nothing preserved) — PASS
+    - 2. Nonexistent payment ID rejected with 404 — PASS
+    - 3. Unconfirmed payment rejected with 400 — PASS
+    - 4. Foreign tenant payment ID rejected with 404 (Anti-IDOR) — PASS
+    - 5. Cross-campus payment ID for campus-restricted user rejected with 403 — PASS
+    - 6. All-valid batch reconciled successfully — PASS
+    - 7. Idempotent replay without side-effects — PASS
+    - 8. Transaction serialization concurrency handling — PASS
+    - 9. Financial facts invariant — PASS
+    - 10. Batch reset/unreconcile audit trail — PASS
+- **`finance-phase2e2-gateways-commercial.test.js` & `finance-phase2e2-final-validation.test.js`:**
+  - **Runner & Setup:** Executed via Node.js against live test API on port 3005.
+  - **Assertions Passed:** All 14 functional tests passed completely (Commercial policy v34, Bursar 403 lockout, secret masking, fee gross-up, webhook HMAC-SHA512 verification, Monnify integration, ₦1,000 assessment, transfer invariant, wallet protection, State 1 & State 3 withdrawals, T+1 settlement).
+  - **Failing Assertion:** Step 13 / Section 4 Subledger-to-GL Audit Scorecard failed solely on `CTRL_09_PLATFORM_FEE_PAYABLE` (`Variance: ₦3900`).
+  - **Forensic Root Cause Analysis:** Proven **test fixture pollution** in the shared `schoolos_v2_test` database.
+    - Later test suites (specifically Phase 2E.7 `finance-phase2e7-multi-allocation-subledger.test.js` and `finance-phase2e7-forensic-audit-remediation.test.js`) directly created assessment records (`ass1`, `ass2`, `ass3` @ ₦1,000 each = ₦3,000) and test edge cases (`275ea9d5` with ₦500 outstanding, `783fb49c` with ₦400 outstanding) on Springfield Academy (`schoolId: ec15e664...`) without posting corresponding General Ledger journal entries to Account 2060.
+    - Sum of unbacked downstream test assessments: ₦3,000 + ₦500 + ₦400 = **exactly ₦3,900.00**.
+    - This confirmed that the ₦3,900 variance was not a bug in `PlatformCommercialService` or `ReconciliationReportsService`, but the result of cross-suite test data accumulation on the shared default school fixture.
+
+#### 2. Platform Fee ₦1,000 Per-Child Invariant Verification (Cases A–E)
+- **Case A (One combined checkout across 2 wards):**
+  - **API Schema Finding:** The current payment gateway architecture (`GuardianInvoicePaymentDto`, `InitializeGatewayPaymentDto`, and `PaymentGatewayService.initializeGuardianPaymentTransaction`) models online gateway transactions with a strict 1:1 relationship to a single student (`studentId: string`) and single invoice (`invoiceId: string`).
+  - **Operational Status:** Combined multi-ward single checkout is not currently supported by the API contract. Guardians pay sequentially per ward/invoice (Case B) or top up the Family Wallet.
+- **Case B (Separate checkouts):**
+  - **Verified:** Ward 1 payment recovers ₦1,000 platform fee; Ward 2 payment recovers ₦1,000 platform fee. Total recovered: ₦2,000. Both assessment records transition to `FULLY_RECOVERED`.
+- **Case C (Instalments):**
+  - **Verified:** First eligible tuition instalment recovers up to ₦1,000. Assessment transitions to `FULLY_RECOVERED` (`outstandingAmount: 0`). Subsequent instalments evaluate `outstandingAmount <= 0` and recover ₦0.00. Zero duplicate recovery.
+- **Case D (Previously recovered ward):**
+  - **Verified:** Unrecovered ward incurs ₦1,000 recovery; already-recovered ward incurs ₦0.00.
+- **Case E (Non-tuition payment):**
+  - **Functional Limitation Identified:** In `PaymentGatewayService.verifyTransaction` (lines 1525–1536), when an online invoice payment settles, `availableTuitionAmount` is passed as `invoiceAmount` (total invoice value) without inspecting `targetInvoice.items` to filter solely for `category: FinFeeCategory.TUITION`. An invoice issued exclusively for non-tuition items (e.g. Uniform) will trigger platform fee recovery if the student has an outstanding term liability.
+
+#### 3. Provider Capabilities & Settlement Distinction
+- **Paystack:**
+  - Split configuration: `subaccount: schoolSubaccount`, `bearer: "subaccount"`, `transaction_charge: recoverablePlatformFee * 100` (in kobo).
+  - Main account receives ₦1,000 platform fee; subaccount receives net tuition minus processing charges.
+  - Webhook security: HMAC-SHA512 verification via `x-paystack-signature`. Replays rejected idempotently.
+- **Monnify:**
+  - Split configuration: `incomeSplitConfig` with two recipients: Recipient 1 (Platform: ₦1,000, 0% bearer), Recipient 2 (School: net, 100% bearer).
+  - Webhook security: SHA-512 verification via `monnify-signature`. Replays rejected idempotently.
+- **Settlement Evidence Reality:** Online webhook processing records payment confirmation and clears through `GL 1015 Gateway Clearing`. Actual bank settlement requires bank payout clearing (T+1) to `GL 1020 Bank`. Sandbox tests prove webhook and split mathematical parity, not external interbank bank transfers.
+
+#### 4. Offline Payment Evidence Realities
+- **Direct Bank Transfer:** Slip upload is proof of customer claim, not proof of cash. Requires Bursar verification against school bank statement before confirming into `GL 1020 Bank`.
+- **POS Terminal:** Terminal slip is transaction capture. Requires merchant batch settlement reconciliation into `GL 1015 Settlement Clearing` and T+1 bank credit.
+- **Cash Desk:** Physical cash intake is subject to cashier shift drawer limits, dual-witness end-of-day counts, and cash over/short balancing.
+- **Offline Platform Fee Remittance:** Platform fees for offline payments remain accrued in `GL 2060 SchoolOS Platform Fee Payable` and are remitted at term closure via statement invoice (`INV-PLT-...`) and manual bank transfer.
+
+#### 5. Security & Test Account Hygiene
+- All test identities are strictly scoped to the test tenant and test database (`schoolos_v2_test`).
+- Zero production credentials or secrets exposed in code or logs.
+- Environment configurations confirmed isolated from external production payment endpoints.
+
+#### 6. Database Safety Invariants Re-Verified
+- `schoolos_v2_dev`: Verified strictly frozen at **21 tables** and **5 migrations** (`scripts/verify-dev-db-readonly.js`).
+- `schoolos_v2_test`: Operating at baseline **91 tables** and **48 migrations**; zero schema alterations or migrations executed.
+- `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`: Intact and untouched.
+
 
 
 

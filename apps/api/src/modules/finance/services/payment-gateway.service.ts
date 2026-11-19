@@ -1749,24 +1749,66 @@ export class PaymentGatewayService {
         },
       });
 
-      // 4. Recover SchoolOS platform fee from tuition collection if pending
+      // 4. Recover SchoolOS platform fee from tuition collection if strictly bound to this transaction contract
       let platformFeeRecovered = 0;
       const targetStudentId = gatewayTx.studentId || targetInvoice?.studentId;
-      if (targetInvoice && targetStudentId && verifiedTuitionAmount > 0) {
-        const recoveryResult =
-          await this.platformCommercialService.recoverPlatformFeeFromCollection(
-            tx,
-            {
-              tenantId,
-              schoolId,
-              studentId: targetStudentId,
-              academicTermId: targetInvoice.termId,
-              paymentId: payment.id,
-              availableTuitionAmount: verifiedTuitionAmount,
-            }
-          );
 
-        platformFeeRecovered = recoveryResult.recoveredAmount;
+      // Extract expected platform fee recovery established at transaction initialization
+      const expectedPlatformFee = Number(
+        (gatewayTx.metadata as any)?.pricingSnapshot?.recoverablePlatformFee ??
+        (gatewayTx.metadata as any)?.recoverablePlatformFee ??
+        0
+      );
+
+      // A transaction must only recover a platform fee if it was specifically initialized with a positive recovery amount
+      // and holds ownership of the corresponding reservation. Zero-split transactions MUST NOT recover fees.
+      if (expectedPlatformFee > 0 && targetInvoice && targetStudentId && verifiedTuitionAmount > 0) {
+        const reservation = await tx.finPlatformFeeReservation.findFirst({
+          where: {
+            gatewayRef: gatewayTx.reference,
+            provider: gatewayTx.provider,
+          },
+        });
+
+        // Verify reservation ownership: must match this exact gateway reference and provider
+        if (reservation && (reservation.status === "ACTIVE" || reservation.status === "RELEASED")) {
+          const [assessment] = await tx.$queryRaw<any[]>`
+            SELECT * FROM "fin_platform_fee_assessments"
+            WHERE "id" = ${reservation.assessmentId}
+            FOR UPDATE
+          `;
+
+          if (assessment && Number(assessment.outstandingAmount) > 0) {
+            const recoveryAmount = Math.min(
+              Number(assessment.outstandingAmount),
+              expectedPlatformFee,
+              verifiedTuitionAmount
+            );
+
+            if (recoveryAmount > 0) {
+              const recoveryResult =
+                await this.platformCommercialService.recoverPlatformFeeFromCollection(
+                  tx,
+                  {
+                    tenantId,
+                    schoolId,
+                    studentId: targetStudentId,
+                    academicTermId: targetInvoice.termId,
+                    paymentId: payment.id,
+                    availableTuitionAmount: recoveryAmount,
+                  }
+                );
+
+              platformFeeRecovered = recoveryResult.recoveredAmount;
+
+              // Explicitly consume the reservation owned by this transaction
+              await tx.finPlatformFeeReservation.update({
+                where: { id: reservation.id },
+                data: { status: "CONSUMED" },
+              });
+            }
+          }
+        }
       }
 
       const netSchoolAmount = invoiceAmount - platformFeeRecovered;
@@ -1925,12 +1967,6 @@ export class PaymentGatewayService {
           data: { journalEntryId: journal.id },
         });
       }
-
-      // Consume platform fee reservation if active
-      await tx.finPlatformFeeReservation.updateMany({
-        where: { gatewayRef: gatewayTx.reference, status: "ACTIVE" },
-        data: { status: "CONSUMED" },
-      });
 
       // 7. Update gateway transaction status
       const updatedTx = await tx.finGatewayTransaction.update({

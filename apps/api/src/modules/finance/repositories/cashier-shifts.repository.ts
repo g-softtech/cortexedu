@@ -100,6 +100,10 @@ export class CashierShiftsRepository {
     let otherTotal = 0;
 
     for (const p of payments) {
+      if (p.channel === FinPaymentChannel.HISTORICAL_ADJUSTMENT) {
+        // SEC4611-MED-01: Historical adjustments are accounting subledger anchors, not cashier till collections
+        continue;
+      }
       const amt = Number(p.amount);
       totalCollected += amt;
       switch (p.channel) {

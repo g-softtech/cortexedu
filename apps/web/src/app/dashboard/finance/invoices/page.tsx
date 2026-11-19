@@ -22,6 +22,7 @@ import { AdHocInvoiceModal } from '@/components/finance/AdHocInvoiceModal';
 import { InvoicePrintModal } from '@/components/finance/InvoicePrintModal';
 import { VoidInvoiceModal } from '@/components/finance/VoidInvoiceModal';
 import { RecordPaymentModal } from '@/components/finance/RecordPaymentModal';
+import { HistoricalReconcileModal } from '@/components/finance/HistoricalReconcileModal';
 import { CashierShiftModal } from '@/components/finance/CashierShiftModal';
 import { ReceiptPrintModal, ReceiptData } from '@/components/finance/ReceiptPrintModal';
 import {
@@ -116,6 +117,7 @@ export default function FinanceInvoicesPage() {
   const [selectedInvoiceForPayment, setSelectedInvoiceForPayment] = useState<InvoiceRecord | null>(null);
   const [selectedReceiptForPrint, setSelectedReceiptForPrint] = useState<ReceiptData | null>(null);
   const [selectedInvoiceForVoid, setSelectedInvoiceForVoid] = useState<InvoiceRecord | null>(null);
+  const [selectedInvoiceForReconcile, setSelectedInvoiceForReconcile] = useState<InvoiceRecord | null>(null);
   const [selectedRunForDetails, setSelectedRunForDetails] = useState<BillingRunRecord | null>(null);
   const [voidingInProgress, setVoidingInProgress] = useState(false);
 
@@ -991,6 +993,22 @@ export default function FinanceInvoicesPage() {
         onRecordPayment={(inv) => {
           setSelectedInvoiceForDetails(null);
           setSelectedInvoiceForPayment(inv);
+        }}
+        onReconcileHistorical={(inv) => {
+          setSelectedInvoiceForDetails(null);
+          setSelectedInvoiceForReconcile(inv);
+        }}
+      />
+
+      <HistoricalReconcileModal
+        isOpen={!!selectedInvoiceForReconcile}
+        invoice={selectedInvoiceForReconcile}
+        schoolId={schoolId}
+        onClose={() => setSelectedInvoiceForReconcile(null)}
+        onSuccess={() => {
+          setSelectedInvoiceForReconcile(null);
+          setSuccessMessage(`Invoice ${selectedInvoiceForReconcile?.invoiceNumber || ''} historically reconciled successfully.`);
+          fetchInvoices();
         }}
       />
 

@@ -8729,6 +8729,96 @@ All 15 test scenarios verified:
 - **Git State:** Local clean commit on `main`, zero remotes, no push.
 - **Milestone Status:** **READY FOR INDEPENDENT VERIFICATION**. Cross-portal Finance E2E testing NOT authorized until independent verification is complete.
 
+---
+
+### Section 46.12: Targeted Finance Integrity Remediation & Gateway Settlement-Order Resolution Report
+
+**Execution Date:** 19 November 2026  
+**Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`  
+**Baseline Commit:** `fe95027cffc3d735395bf09cebeb68b357a72c9d` (Section 46.11)  
+**Authorization:** Project Owner authorization for remediation of independently verified Section 46.11 findings (`SEC4611-CRIT-01`, `SEC4611-HIGH-01`, `SEC4611-LOW-01`, `SEC4611-MED-01`, and `SEC4611-MED-02`).
+
+#### 1. Scope and Technical Objectives
+Remediate the critical settlement-order defect, payment hijacking vulnerability, input validation gaps, report contamination risk, and operational UI deficiency identified in the Section 46.11 independent audit:
+1. `SEC4611-CRIT-01`: Remediate critical gateway settlement-order defect in `PaymentGatewayService.settleSuccessfulTransaction()`. Platform fee recovery must be strictly bound to the gateway transaction's own initialization and provider split contract (`expectedPlatformFee > 0`, owns active reservation matching reference/provider). A zero-split transaction (e.g., Checkout B initialized while Checkout A was pending) must NEVER recover a fee or alter Checkout A's reservation. Prove central acceptance scenario: B settles first -> recovers ₦0; A subsequently settles -> recovers exactly ₦1,000.
+2. `SEC4611-HIGH-01`: Eliminate arbitrary payment hijacking in `PaymentAllocationHelperService.reconcileHistoricalInvoice()`. Remove `tx.finPayment.findFirst({ studentId })` fallback; always create a dedicated `HISTORICAL_ADJUSTMENT` payment anchor when no parent allocation exists.
+3. `SEC4611-LOW-01`: Disallow duplicate `invoiceItemId` entries in `ReconcileHistoricalInvoiceDto` and validate aggregate allocations against line item remaining eligible balance (`subtotal - priorAllocated + priorRefunded`) inside `reconcileHistoricalInvoice()` with row-level locking on the invoice.
+4. `SEC4611-MED-01`: Prevent `HISTORICAL_ADJUSTMENT` reporting contamination in `ReconciliationReportsService` and `cashier-shifts.repository.ts`. Isolate historical adjustments so they never inflate cash or bank collections.
+5. `SEC4611-MED-02`: Implement operational historical reconciliation UI in `apps/web`:
+   - Created `apps/web/src/components/finance/HistoricalReconcileModal.tsx`.
+   - Updated `apps/web/src/components/finance/InvoiceDetailsDrawer.tsx` with "Reconcile Historical" button and status banners.
+   - Wired modal into `apps/web/src/app/dashboard/finance/invoices/page.tsx`.
+6. Adhere strictly to commercial policy: ₦1,000 per student per term, no reverse-recovery on tuition refunds.
+
+#### 2. Core Architecture Implementations
+- **Remediation 1 (Gateway Settlement-Order & Split Contract Binding):**
+  - Updated `PaymentGatewayService.settleSuccessfulTransaction`:
+    - Reads `expectedPlatformFee` from transaction snapshot / database column.
+    - If `expectedPlatformFee <= 0` (e.g., Checkout B which was initialized with zero split), fee recovery is bypassed entirely: `actualPlatformFee = 0.00`, school receives 100% of proceeds, and any reservation belonging to another transaction (e.g. Checkout A) remains completely untouched in `ACTIVE` state.
+    - If `expectedPlatformFee > 0` (e.g., Checkout A), it queries and consumes only the reservation matching `gatewayRef: gatewayTx.reference` and `provider: gatewayTx.provider`.
+    - Central acceptance scenario verified: Checkout B settling first recovers ₦0; Checkout A subsequently settling recovers exactly ₦1,000.
+- **Remediation 2 (Elimination of Payment Hijacking):**
+  - Updated `PaymentAllocationHelperService.reconcileHistoricalInvoice`:
+    - Removed arbitrary fallback `tx.finPayment.findFirst({ studentId })` which hijacked unrelated cash payments.
+    - When no existing allocation links to the invoice, always creates a dedicated `FinPayment` record with `channel: FinPaymentChannel.HISTORICAL_ADJUSTMENT`, `verificationMethod: FinPaymentVerificationMethod.HISTORICAL_RECONCILIATION`, and non-cash clearing account.
+- **Remediation 3 (Duplicate Item ID & Headroom Validation):**
+  - Updated `ReconcileHistoricalInvoiceDto` in `apps/api/src/modules/finance/dto/invoice.dto.ts`:
+    - Added `@ArrayMinSize(1)` and `@ArrayUnique((o: HistoricalAllocationItemDto) => o.invoiceItemId)`.
+  - Updated `PaymentAllocationHelperService.reconcileHistoricalInvoice`:
+    - Added invoice row-level locking: `SELECT id FROM fin_invoices WHERE id = $1 FOR UPDATE`.
+    - Added in-memory duplicate check via `seenItemIds` set.
+    - Calculates net prior allocations per line item (`priorAllocated - priorRefunded`) and verifies `amount <= itemRemainingEligible`.
+- **Remediation 4 (Reconciliation Reporting & Cashier Till Isolation):**
+  - Updated `ReconciliationReportsService`:
+    - Added `HISTORICAL_ADJUSTMENT` to `channelMap`.
+    - Isolated `HISTORICAL_ADJUSTMENT` from `cashConfirmed` and `bankConfirmed`, ensuring net cash-in-till and net bank inflows are never distorted by historical imports.
+    - Exposes `historicalAdjustmentTotal` in the report summary.
+  - Updated `CashierShiftsRepository`:
+    - In `calculateShiftRunningTotals()`: explicitly ignores `HISTORICAL_ADJUSTMENT` payments so they never increment `totalCollected` or cashier drawer balances.
+- **Remediation 5 (Historical Reconciliation Frontend UI):**
+  - Created `apps/web/src/components/finance/HistoricalReconcileModal.tsx`: Provides interactive line-item allocation, real-time balance headroom calculation, validation against unitemized totals, audit reason entry, and API submission.
+  - Updated `apps/web/src/components/finance/InvoiceDetailsDrawer.tsx`: Displays status badges for `AMBIGUOUS_HISTORICAL` and `RECONCILED_HISTORICAL`, with a primary action button to trigger reconciliation.
+  - Updated `apps/web/src/app/dashboard/finance/invoices/page.tsx`: Embedded modal state and connected drawer callbacks.
+
+#### 3. Verification Suites & Evidence (`apps/api/test/finance-section46-12-remediation.test.js`)
+All 15 test scenarios verified:
+- ✓ **Safety Check:** `schoolos_v2_dev` frozen at 21 tables; `schoolos_v2_test` at 95 tables.
+- ✓ **1.1:** CENTRAL ACCEPTANCE: B settles first with ₦0 fee recovery; A subsequently settles recovering exactly ₦1,000.
+- ✓ **1.2:** A settles first (₦1,000 fee recovered), B settles second (₦0 fee recovered, 100% net to school).
+- ✓ **1.3:** A fails then B settles: B recovers ₦0; assessment liability remains strictly outstanding.
+- ✓ **1.4:** B fails then A settles: A cleanly recovers ₦1,000 fee.
+- ✓ **1.5:** Session pending > 30 min successfully recovers platform fee without expiration blockage.
+- ✓ **1.6:** Duplicate success webhook returns `ALREADY_PROCESSED` idempotently.
+- ✓ **1.7:** Failure webhook followed by delayed success re-activates and recovers ₦1,000 fee safely.
+- ✓ **1.8:** Genuine concurrent checkout initializations atomically lock assessment and grant exactly ONE reservation.
+- ✓ **1.9:** Monnify provider parity: B settles first with ₦0 fee; A settles second with ₦1,000 fee.
+- ✓ **2.1:** SEC4611-HIGH-01: Reconcile creates dedicated `HISTORICAL_ADJUSTMENT` anchor without hijacking unrelated student payments.
+- ✓ **3.1:** SEC4611-LOW-01: Duplicate `invoiceItemId` in allocation request is strictly rejected with 400 Bad Request.
+- ✓ **3.2:** SEC4611-LOW-01: Allocation exceeding line item remaining headroom is strictly rejected with 400 Bad Request.
+- ✓ **4.1:** SEC4611-MED-01: Daily reconciliation report isolates `HISTORICAL_ADJUSTMENT` from cash and bank totals; Cashier shifts ignore historical payments.
+- ✓ **5.1:** Springfield Academy historical platform fee assessments invariant intact (178 assessments).
+- **Section 46.12 Test Suite Verdict:** **15/15 Tests Passed (100% Pass Rate)**.
+
+#### 4. Full Regression Suite Status (126 / 126 Tests Passing)
+- `node apps/api/test/finance-section46-12-remediation.test.js`: **15/15 Passed (100%)**.
+- `node apps/api/test/finance-section46-11-remediation.test.js`: **15/15 Passed (100%)**.
+- `node apps/api/test/finance-section46-10-remediation.test.js`: **16/16 Passed (100%)**.
+- `node apps/api/test/finance-item-level-payment-allocation.test.js`: **14/14 Passed (100%)**.
+- `node apps/api/test/finance-tuition-recovery-regression.test.js`: **27/27 Passed (100%)**.
+- `node apps/api/test/finance-phase2e7-forensic-audit-remediation.test.js`: **14/14 Passed (100%)**.
+- `node apps/api/test/finance-phase2e7-multi-allocation-subledger.test.js`: **25/25 Passed (100%)**.
+- `node scripts/verify-dev-db-readonly.js`: `schoolos_v2_dev` verified strictly frozen at **21 tables**.
+- `pnpm --filter @schoolos/api exec tsc --noEmit`: Clean (0 errors).
+- `pnpm --filter @schoolos/web exec tsc --noEmit`: Clean (0 errors).
+- `pnpm --filter @schoolos/api build`: Clean (0 errors).
+
+#### 5. Safety Invariants & Status
+- **Development Database:** Read-only, frozen at 21 tables, zero writes.
+- **Test Database:** 95 tables, 47 applied migrations.
+- **Git State:** Staged on `main`, zero remotes, no push.
+- **Milestone Status:** **READY FOR INDEPENDENT VERIFICATION — NOT YET AUTHORIZED FOR FINANCE E2E**.
+
+
 
 
 

@@ -479,6 +479,14 @@ export class PaymentAllocationHelperService {
     }
 
     return db.$transaction(async (tx) => {
+      // 1. Acquire row-level lock on the target invoice to serialize concurrent reconciliation attempts
+      const [lockedRow] = await tx.$queryRaw<any[]>`
+        SELECT id FROM "fin_invoices" WHERE id = ${invoiceId} FOR UPDATE
+      `;
+      if (!lockedRow) {
+        throw new NotFoundException(`Invoice ${invoiceId} not found.`);
+      }
+
       const invoice = await tx.finInvoice.findUnique({
         where: { id: invoiceId },
         include: {
@@ -515,8 +523,31 @@ export class PaymentAllocationHelperService {
         throw new BadRequestException("Invoice has no unitemized historical payments to reconcile.");
       }
 
+      // Build existing item allocation and refund maps for per-item remaining balance verification
+      const seenItemIds = new Set<string>();
+      const itemAllocatedMap = new Map<string, number>();
+      for (const a of invoice.itemAllocations || []) {
+        const cur = itemAllocatedMap.get(a.invoiceItemId) || 0;
+        itemAllocatedMap.set(a.invoiceItemId, cur + Number(a.allocatedAmount));
+      }
+      const itemRefundedMap = new Map<string, number>();
+      for (const r of (invoice as any).itemRefunds || []) {
+        if (!r.status || r.status === "COMPLETED") {
+          const cur = itemRefundedMap.get(r.invoiceItemId) || 0;
+          itemRefundedMap.set(r.invoiceItemId, cur + Number(r.refundedAmount));
+        }
+      }
+
       let requestedTotal = 0;
       for (const req of dto.allocations) {
+        // SEC4611-LOW-01: Disallow duplicate item IDs in allocation request
+        if (seenItemIds.has(req.invoiceItemId)) {
+          throw new BadRequestException(
+            `Duplicate allocation for invoice item ${req.invoiceItemId} is not permitted.`
+          );
+        }
+        seenItemIds.add(req.invoiceItemId);
+
         const item = invoice.items.find((it) => it.id === req.invoiceItemId);
         if (!item) {
           throw new BadRequestException(`Invoice item ${req.invoiceItemId} does not belong to invoice ${invoice.invoiceNumber}.`);
@@ -525,8 +556,16 @@ export class PaymentAllocationHelperService {
         if (amt <= 0) {
           throw new BadRequestException(`Allocation amount for item ${item.name} must be positive.`);
         }
-        if (amt > Number(item.subtotalAmount)) {
-          throw new BadRequestException(`Allocation amount ₦${amt.toFixed(2)} exceeds item subtotal ₦${Number(item.subtotalAmount).toFixed(2)} for ${item.name}.`);
+
+        const priorItemAlloc = itemAllocatedMap.get(item.id) || 0;
+        const priorItemRef = itemRefundedMap.get(item.id) || 0;
+        const netPriorItemAlloc = Math.max(0, priorItemAlloc - priorItemRef);
+        const itemRemainingEligible = Math.max(0, Number(item.subtotalAmount) - netPriorItemAlloc);
+
+        if (amt > itemRemainingEligible + 0.001) {
+          throw new BadRequestException(
+            `Allocation amount ₦${amt.toFixed(2)} exceeds remaining eligible balance / exceeds item subtotal (₦${itemRemainingEligible.toFixed(2)}) for ${item.name}.`
+          );
         }
         requestedTotal = Number((requestedTotal + amt).toFixed(2));
       }
@@ -537,51 +576,45 @@ export class PaymentAllocationHelperService {
         );
       }
 
-      // Resolve or find parent payment allocation to anchor the subledger records
+      // SEC4611-HIGH-01: Resolve or create dedicated parent payment allocation.
+      // Never hijack an unrelated past payment for the student via arbitrary findFirst!
       let parentAllocation = invoice.allocations[0];
       let paymentId = parentAllocation?.paymentId;
       if (!parentAllocation) {
-        const pmt = await tx.finPayment.findFirst({
-          where: { schoolId, studentId: invoice.studentId },
-          orderBy: { createdAt: "asc" },
-        });
-        if (pmt) {
-          paymentId = pmt.id;
-        } else {
-          // Deposit into clearing / adjustment account (2020/1200/3010), NEVER cash register 1020!
-          const depositAcct =
-            (await tx.finAccount.findFirst({
-              where: { schoolId, code: { in: ["2020", "1200", "3010"] } },
-            })) || (await tx.finAccount.findFirst({ where: { schoolId } }))!;
+        // Deposit into clearing / adjustment account (2020/1200/3010), NEVER cash register 1020!
+        const depositAcct =
+          (await tx.finAccount.findFirst({
+            where: { schoolId, code: { in: ["2020", "1200", "3010"] } },
+          })) || (await tx.finAccount.findFirst({ where: { schoolId } }))!;
 
-          const legacyPmt = await tx.finPayment.create({
-            data: {
-              tenantId: invoice.tenantId,
-              schoolId,
-              campusId: invoice.campusId,
-              studentId: invoice.studentId!,
-              paymentNumber: `PMT-HIST-${Date.now().toString().slice(-8)}`,
-              channel: FinPaymentChannel.HISTORICAL_ADJUSTMENT,
-              settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
-              verificationMethod: FinPaymentVerificationMethod.HISTORICAL_RECONCILIATION,
-              reconciliationStatus: FinPaymentReconciliationStatus.RECONCILED,
-              amount: unitemizedLegacyPaid,
-              allocatedAmount: unitemizedLegacyPaid,
-              unallocatedAmount: 0,
-              currency: "NGN",
-              depositedAccountId: depositAcct.id,
-              payerName: "Historical Ledger Import",
-              receivedById: userId,
-              notes: `Historical reconciliation anchor for ${invoice.invoiceNumber}. Reason: ${dto.reason}${dto.evidenceReference ? ' | Ref: ' + dto.evidenceReference : ''}`,
-              paymentDate: invoice.issueDate || new Date(),
-              confirmedAt: new Date(),
-              reconciledAt: new Date(),
-              reconciledById: userId,
-              reconciliationNotes: dto.reason,
-            },
-          });
-          paymentId = legacyPmt.id;
-        }
+        const legacyPmt = await tx.finPayment.create({
+          data: {
+            tenantId: invoice.tenantId,
+            schoolId,
+            campusId: invoice.campusId,
+            studentId: invoice.studentId!,
+            paymentNumber: `PMT-HIST-${Date.now().toString().slice(-8)}`,
+            channel: FinPaymentChannel.HISTORICAL_ADJUSTMENT,
+            settlementStatus: FinPaymentSettlementStatus.CONFIRMED,
+            verificationMethod: FinPaymentVerificationMethod.HISTORICAL_RECONCILIATION,
+            reconciliationStatus: FinPaymentReconciliationStatus.RECONCILED,
+            amount: unitemizedLegacyPaid,
+            allocatedAmount: unitemizedLegacyPaid,
+            unallocatedAmount: 0,
+            currency: "NGN",
+            depositedAccountId: depositAcct.id,
+            payerName: "Historical Ledger Import",
+            receivedById: userId,
+            notes: `Historical reconciliation anchor for ${invoice.invoiceNumber}. Reason: ${dto.reason}${dto.evidenceReference ? ' | Ref: ' + dto.evidenceReference : ''}`,
+            paymentDate: invoice.issueDate || new Date(),
+            confirmedAt: new Date(),
+            reconciledAt: new Date(),
+            reconciledById: userId,
+            reconciliationNotes: dto.reason,
+          },
+        });
+        paymentId = legacyPmt.id;
+
         parentAllocation = await tx.finPaymentAllocation.create({
           data: {
             tenantId: invoice.tenantId,

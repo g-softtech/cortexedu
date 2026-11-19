@@ -5,6 +5,8 @@ import {
   IsOptional,
   IsDateString,
   IsArray,
+  ArrayMinSize,
+  ArrayUnique,
   ValidateNested,
   IsInt,
   IsNumber,
@@ -160,6 +162,10 @@ export class ReconcileHistoricalInvoiceDto {
   evidenceReference?: string;
 
   @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique((o: HistoricalAllocationItemDto) => o.invoiceItemId, {
+    message: "Each invoiceItemId in allocations must be unique",
+  })
   @ValidateNested({ each: true })
   @Type(() => HistoricalAllocationItemDto)
   allocations!: HistoricalAllocationItemDto[];

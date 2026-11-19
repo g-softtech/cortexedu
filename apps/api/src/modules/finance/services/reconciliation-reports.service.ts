@@ -251,6 +251,7 @@ export class ReconciliationReportsService {
     let cashRefunded = 0;
     let bankConfirmed = 0;
     let bankRefunded = 0;
+    let historicalAdjustmentConfirmed = 0;
 
     let reconciledCount = 0;
     let reconciledAmount = 0;
@@ -264,6 +265,8 @@ export class ReconciliationReportsService {
       BANK_TRANSFER: { count: 0, total: 0, confirmed: 0 },
       POS: { count: 0, total: 0, confirmed: 0 },
       ONLINE: { count: 0, total: 0, confirmed: 0 },
+      WALLET: { count: 0, total: 0, confirmed: 0 },
+      HISTORICAL_ADJUSTMENT: { count: 0, total: 0, confirmed: 0 },
     };
 
     const records = payments.map((p: any) => {
@@ -291,6 +294,9 @@ export class ReconciliationReportsService {
         if (p.channel === FinPaymentChannel.CASH) {
           cashConfirmed += amount;
           cashRefunded += refunded;
+        } else if (p.channel === FinPaymentChannel.HISTORICAL_ADJUSTMENT) {
+          // SEC4611-MED-01: Isolate historical reconciliation anchors from liquid bank and cash collections
+          historicalAdjustmentConfirmed += amount;
         } else {
           bankConfirmed += amount;
           bankRefunded += refunded;
@@ -359,6 +365,7 @@ export class ReconciliationReportsService {
         refundedTotal,
         netCashInTill: cashConfirmed - cashRefunded,
         netBankInflow: bankConfirmed - bankRefunded,
+        historicalAdjustmentTotal: historicalAdjustmentConfirmed,
         channelBreakdown: channelMap,
         reconciliation: {
           reconciledCount,

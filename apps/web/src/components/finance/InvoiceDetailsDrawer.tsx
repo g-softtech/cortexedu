@@ -21,6 +21,7 @@ import {
   FileCheck2,
   Scale,
   CreditCard,
+  History,
 } from 'lucide-react';
 
 interface InvoiceDetailsDrawerProps {
@@ -30,6 +31,7 @@ interface InvoiceDetailsDrawerProps {
   onPrint: (invoice: InvoiceRecord) => void;
   onVoid: (invoice: InvoiceRecord) => void;
   onRecordPayment?: (invoice: InvoiceRecord) => void;
+  onReconcileHistorical?: (invoice: InvoiceRecord) => void;
 }
 
 export function InvoiceDetailsDrawer({
@@ -39,6 +41,7 @@ export function InvoiceDetailsDrawer({
   onPrint,
   onVoid,
   onRecordPayment,
+  onReconcileHistorical,
 }: InvoiceDetailsDrawerProps) {
   if (!isOpen || !invoice) return null;
 
@@ -47,6 +50,7 @@ export function InvoiceDetailsDrawer({
   const isPaidInFull = invoice.status === 'PAID' || Number(invoice.balanceRemaining) <= 0;
   const canVoid = !isVoided && !isPaidInFull;
   const canPay = !isVoided && !isPaidInFull;
+  const canReconcileHistorical = !isVoided && Number(invoice.paidAmount || 0) > 0 && (invoice as any).historicalAllocationStatus !== 'RECONCILED_HISTORICAL';
 
   const items = invoice.items || [];
   const journal = invoice.journalEntry;
@@ -146,6 +150,30 @@ export function InvoiceDetailsDrawer({
               </button>
             )}
 
+            {canReconcileHistorical && onReconcileHistorical && (
+              <button
+                data-testid="btn-drawer-reconcile-historical"
+                onClick={() => onReconcileHistorical(invoice)}
+                className="btn-secondary"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  padding: '0.5rem 0.85rem',
+                  fontSize: '0.8rem',
+                  color: 'var(--gold-glow)',
+                  borderColor: 'rgba(217, 119, 6, 0.4)',
+                  background: 'rgba(217, 119, 6, 0.1)',
+                  fontWeight: 600,
+                  borderRadius: '6px',
+                }}
+                title="Itemize legacy unallocated payments into accounting subledgers"
+              >
+                <History size={15} />
+                <span>Reconcile Historical</span>
+              </button>
+            )}
+
             <button
               onClick={() => onPrint(invoice)}
               className="btn-secondary"
@@ -189,6 +217,71 @@ export function InvoiceDetailsDrawer({
 
         {/* Content Body */}
         <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          {/* Historical Allocation Ambiguity Banner */}
+          {(invoice as any).historicalAllocationStatus === 'AMBIGUOUS_HISTORICAL' && (
+            <div
+              style={{
+                padding: '0.85rem 1rem',
+                borderRadius: '10px',
+                background: 'rgba(217, 119, 6, 0.12)',
+                border: '1px solid rgba(217, 119, 6, 0.5)',
+                color: 'var(--gold-glow)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '1rem',
+                fontSize: '0.825rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                <span>
+                  <strong>Historical Allocation Ambiguity: </strong>
+                  This invoice contains unitemized legacy payments across differing fee categories. Automated tuition fee recovery is locked until reconciled.
+                </span>
+              </div>
+              {onReconcileHistorical && (
+                <button
+                  type="button"
+                  onClick={() => onReconcileHistorical(invoice)}
+                  style={{
+                    padding: '0.35rem 0.75rem',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    borderRadius: '6px',
+                    background: 'var(--gold-glow)',
+                    color: '#000000',
+                    border: 'none',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                >
+                  Reconcile Now
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Historical Reconciled Banner */}
+          {(invoice as any).historicalAllocationStatus === 'RECONCILED_HISTORICAL' && (
+            <div
+              style={{
+                padding: '0.65rem 1rem',
+                borderRadius: '8px',
+                background: 'rgba(16, 185, 129, 0.1)',
+                border: '1px solid rgba(16, 185, 129, 0.3)',
+                color: '#34D399',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                fontSize: '0.8rem',
+              }}
+            >
+              <CheckCircle2 size={16} />
+              <span>Historically Reconciled: Line items and subledgers fully synchronized.</span>
+            </div>
+          )}
           {/* Void Notification Banner */}
           {isVoided && (
             <div

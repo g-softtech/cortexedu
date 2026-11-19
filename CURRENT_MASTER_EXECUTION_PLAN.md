@@ -8243,6 +8243,61 @@ Stage 5C concludes the unified Teacher Portal milestone across all authorized in
 - **Date:** 19 November 2026
 - **Next Roadmap Position:** Teacher Portal completely delivered across all approved phases. Await explicit Project Owner directive for subsequent portal experiences or platform milestones.
 
+---
+
+## 46. Finance End-to-End Readiness & Infrastructure Audit
+
+### 46.1 Preflight & Environmental Integrity
+- **Audit Date:** 19 November 2026
+- **Checkpoint Baseline:** `4f5c88ffb04af4d872d7be6c3eb8835c8cc7bb43` (`feat(portal): complete Stage 5C report remarks, CBT studio, and teacher portal final acceptance`)
+- **Git Status:** Clean working tree; zero git remotes configured; zero unpushed commits; untracked file `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved intact.
+- **Database Safety Guardrails:**
+  - `schoolos_v2_dev`: Verified strictly frozen at exactly **21 base tables** via `scripts/verify-dev-db-readonly.js`. Zero migrations, zero schema alterations, and zero writes executed.
+  - `schoolos_v2_test`: Verified operating at baseline **91 tables** for all test execution and verification.
+- **Scope Boundary:** Exhaustive read-only readiness and infrastructure audit across all 3 portals (Admin, Parent, Student), payment gateways, the SchoolOS ₦1,000 platform commercial policy, and testing harness. Zero changes to finance domain logic or database schemas.
+
+### 46.2 Portal-by-Portal Financial Experience Coverage
+1. **Admin Portal (`/dashboard/finance/*`):**
+   - **Fee Structures & Billing:** Termly/annual fee schedule configuration, class/arm item assignments, multi-component tuition, billable categories (`REGULAR`, `SCHOLARSHIP`, `SPONSORED`, `FREE_EDUCATION`). Mass billing runs with batch generation and approval.
+   - **Cashier Desk & Shift Management:** Cashier shift open/close lifecycle, cash drawer float tracking, POS terminal session tracking, daily cash/POS reconciliation.
+   - **Payments & Subledger Allocations:** Authoritative allocation engine (`fin_payment_allocations`) linking receipts directly to invoice line items with FIFO or designated settlement.
+   - **Refunds, Credit Notes & Reversals:** Complete refund workflow (`PENDING`, `APPROVED`, `PROCESSED`, `REJECTED`) with automatic `FinCreditNote` issuance and General Ledger balance reversals.
+   - **Reconciliation & Audits:** Automated bank and gateway reconciliation reports; full double-entry balance scorecard (GL 1010, GL 1020, GL 1015, GL 2060).
+   - **Platform Billing & Liabilities:** Termly SchoolOS assessment snapshots, recovered tuition deductions, outstanding platform liabilities, and platform statement invoices.
+2. **Parent / Guardian Portal (`/portal/guardian/finance`):**
+   - **Family Wallet Consolidation:** Consolidated multi-ward family wallet balance (`fin_family_wallets`) with student-by-student invoice breakdown and total outstanding liability.
+   - **Payment Checkout Channels:** Paystack inline checkout modal, Monnify checkout, Direct Bank Transfer instructions with account details and proof-of-payment slip upload.
+   - **Official Receipts & Statements:** Instant downloadable branded PDF payment receipts (`fin_receipts`) and full transaction history.
+   - **Transaction Lifecycle Transparency:** Accurate badge states across `INITIALIZED`, `PENDING`, `SUCCESSFUL`, `FAILED`, and `REFUNDED`.
+3. **Student Portal (`/portal/student/finance`):**
+   - **Administrative Gating:** Governed strictly by `portalConfig.allowStudentFinancials`. If false, fails closed with a clear, polite administrative policy notice.
+   - **Subledger Consistency:** Reads directly from authoritative `fin_invoices` and `fin_payments` subledger; real-time balance parity when a guardian or cashier records a payment.
+
+### 46.3 Payment-Channel & Platform-Fee Capability Matrix
+- **Channel Support:**
+  - **Paystack:** Card, Bank Transfer, USSD. Supports subaccount split payments (`bearer: "subaccount"`), deducting platform charges (₦1,000) cleanly at gateway settlement. Enforces HMAC-SHA512 webhook signature verification and idempotent processing.
+  - **Monnify:** Account Transfer, Debit Card. Configured with dual-recipient income split (Platform: ₦1,000, School: Net). Enforces SHA512 webhook signature verification.
+  - **Bank Transfer (Direct):** Parent uploads transfer receipt; bursar reviews and approves; updates GL 1020 Bank and marks invoice paid.
+  - **POS Terminal:** Cashier enters POS reference; linked to active cashier shift; updates GL 1015 Settlement Clearing.
+  - **Cash Desk:** Cashier desk physical intake; strict cash drawer float tracking; updates GL 1010 Cash in Hand.
+- **SchoolOS ₦1,000 Platform Commercial Invariants:**
+  - **Flat Assessment:** Exactly ₦1,000 assessed per enrolled child per academic term across all categories (including scholarships).
+  - **Staff Exemption:** Staff members and teacher accounts have zero platform fee assessment (`staffFee: 0.0`).
+  - **Tuition-First Recovery:** Recovered strictly once from the first tuition payment in the academic term.
+  - **Offline Liabilities:** Platform fees for cash/bank transfer collections accrue in `GL 2060 SchoolOS Platform Fee Payable` and carry forward into termly statements (`FinPlatformStatement`) for direct school remittance.
+  - **Withdrawal Policy:** State 1 (Unrecovered: liability reversed); States 2/3 (Recovered: `FinPlatformCreditNote` issued to `GL 1310 Prepaid Software Asset`, preserving immutable historical audit trail).
+
+### 46.4 Automated Test Suite & Sandbox Inventory
+- **Automated Database & Unit Suites:** **272 passing assertions** across 21 audited test suites in Stage 2/2D (`scripts/run-all-finance-suites.js`).
+- **Phase 2E Verification Suites:** 13 dedicated E2E integration test suites covering Cashier Desk, Commercial Policies, Guardian Self-Service, Notifications, PDF Documents, Payment Methods, Multi-Allocation Subledgers, Suspense Sweepers, Dual Financial Portals, and Official Documents.
+- **Operational Pre-requisite Identified:** API server must be booted on port 3005 (`DATABASE_URL=postgresql://schoolos:schoolos_password@localhost:5432/schoolos_v2_test`) for HTTP E2E suites (`finance-stage2d5.batch-reconciliation.test.js` and Phase 2E suites) to communicate with API endpoints.
+
+### 46.5 Readiness Verdict & Next Roadmap Position
+- **E2E Execution Recommendation:** **CONDITIONAL GO**
+  - **Testing Execution:** **GO**. The codebase, database schema, subledger allocations, and UI portals are fully implemented, verified, and test-ready for orchestrated end-to-end user scenarios on `schoolos_v2_test`.
+  - **Production Deployment:** **NO-GO (PENDING SECRETS)** until live gateway credentials (Paystack & Monnify production keys, webhook secrets, subaccount IDs) and outward-facing webhook tunnel/DNS are configured.
+- **Next Roadmap Position:** Staging & End-to-End Finance Acceptance Execution upon explicit Project Owner authorization.
+
 
 
 

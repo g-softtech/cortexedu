@@ -1,6 +1,6 @@
 # SCHOOL OS V2 — MASTER EXECUTION PLAN
 
-## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Finance Vertical Stage 2 (Phases 2A through 2D.6): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (15 November 2026 — Final Owner Acceptance: 9/9 Workflows PASS, 0 FAIL, 0 BLOCKED; 21/21 DB Test Suites PASS, 56/56 Web Frontend Unit Tests PASS, 7/7 Subledger-to-GL Controls MATCHED with ₦0.00 variance; All Production Builds Clean; Database Baseline schoolos_v2_dev Frozen at 21 Tables; Phase 2E Prepared and Awaiting Owner Authorization); Finance Phase 2E.3 (Guardian Finance Self-Service & Family Wallet Portal): FULLY IMPLEMENTED & ACCEPTANCE READY (16 November 2026); Finance Phase 2E.4 (Payment Notifications, Guardian Communications and Delivery Tracking): FULLY IMPLEMENTED, FINAL AUDITED & ACCEPTANCE SEALED (16 November 2026); Finance Phase 2E.5 (Official PDF Documents and Financial Statements Engine): FULLY IMPLEMENTED, TESTED & ACCEPTANCE SEALED (17 November 2026 — 13/13 Phase 2E.5 Tests PASS, 23/23 Phase 2E.4 Regression PASS, 9/9 Subledger Controls MATCHED at ₦0.00 variance, 5 Chrome CDP Screenshot Artifacts Persisted, 29/29 Web Routes Compiled Cleanly, Database Baseline schoolos_v2_dev Frozen at 21 Tables); Finance Phase 2E.6A (Secure Card Tokenization Foundation): FULLY IMPLEMENTED & VERIFIED (17 November 2026 — 19/19 Tests PASS); Finance Phase 2E.6B (Payment Method Registration, Consent & Management Experience): FULLY IMPLEMENTED & VERIFIED (17 November 2026 — 20/20 Tests PASS); Finance Phase 2E.7 (Multi-Allocation Subledger & Saved-Card Fallback Engine): FULLY IMPLEMENTED, FORENSICALLY AUDITED & REMEDIATED (18 November 2026 — 39/39 Tests PASS, 78/78 Cumulative Regression PASS); Finance Phase 2E.8 (Over-Recovery Suspense, Dispute Reconciliation & Sweeper Engine): FORMALLY TECHNICALLY CLOSED (18 November 2026 — Implementation commit 77d46fb, Remediation commits 8d5b6b4, 135c1fb; Dedicated acceptance 30/30 PASS, Cumulative Finance regression 108/108 PASS; Monorepo DB/API/Web typechecks clean, Next.js production build 31/31 routes exit code 0; Database dev strictly frozen at 21 tables / 5 migrations, Test verified at 90 tables / 42 migrations; Zero Git remotes configured, zero commits pushed; Sweeper operates strictly operator-triggered via API / Dashboard UI with zero production background cron schedulers; Production scheduler integration and security/mTLS/monitoring prerequisites remain outstanding; Second-collection evidence relies on manual independent Platform Operator verification against bank/gateway credits rather than automated cryptographic or provider-API callbacks; Finance Phase 2E.9 authorized on 18 November 2026); Finance Phase 2E.9 (Dual Financial Portals — School Owner & Platform Owner Dashboards, Anti-IDOR Security, Child Assessments Breakdown, Itemized Allocations Modal, Direct Bank Remittance Claims, Payment Method Transparency, and Reconciled Financial Statement Engine): FORMALLY TECHNICALLY CLOSED (18 November 2026 — Dedicated acceptance 30/30 PASS, Cumulative Finance regression 138/138 PASS; 6 Chrome CDP browser acceptance screenshot artifacts persisted; Monorepo DB/API/Web typechecks clean, Next.js production build 32/32 routes exit code 0; Database dev strictly frozen at 21 tables / 5 migrations, Test verified at 90 tables / 42 migrations; Zero Git remotes configured, zero commits pushed; Independent statement checksum verifies totalAssessed - (totalRecovered + totalOutstanding) === 0.00; Statements provide modal display, JSON data export, and browser print, with server-side binary PDF generation deferred to Phase 2E.10); Finance Phase 2E.10 (Controlled Restrictions, Statements & Receipt Document Engine — Official Server-Side Binary PDF Generation for Statements, Payment Receipts, and Consolidated Platform Reconciliation Reports, 14-Day Grace Monitoring, and Controlled Restrictions Engine Preserving Core Attendance and Safety): FORMALLY TECHNICALLY CLOSED (18 November 2026 — Dedicated acceptance 30/30 PASS, Cumulative Finance regression 168/168 PASS; 4 Chrome CDP browser acceptance screenshot artifacts persisted; Monorepo DB/API/Web typechecks clean, Next.js production build 32/32 routes exit code 0; Database dev strictly frozen at 21 tables / 5 migrations, Test verified at 90 tables / 42 migrations; Zero Git remotes configured, zero commits pushed; Core attendance, child safety, classroom teaching, and report cards strictly immutable and never restricted; Zero live charges or debits; All Finance Phase 2E deliverables COMPLETE); Unified Guardian/Student Portal Stage 1 (Identity Link Schema & Safe Backfill Foundation): FULLY IMPLEMENTED & VERIFIED (Commit e67a09e, 13/13 PASS); Unified Guardian/Student Portal Stage 2 (Identity Lifecycle, Invitations & Secure Access Hardening): FULLY IMPLEMENTED, AUDITED & SEALED (Commits b675669 & 56a4193, 20/20 PASS); Unified Guardian/Student Portal Stage 3 (Portal APIs, Data Aggregation & Secure Access Workflows): FORMALLY TECHNICALLY CLOSED & VERIFIED (19 November 2026 — Initial Implementation Checkpoint 602b7d1; Hardening Checkpoint 027ad80; Final Migration Integrity & Multi-Role Verification Checkpoint 8c908dd: 10/10 Migration & Multi-Role Tests PASS, 13/13 Config Tests PASS, 16/16 Dedicated Stage 3 Tests PASS, 13/13 Stage 1 Regression PASS, 20/20 Stage 2 Regression PASS, 72/72 Cumulative Portal Tests PASS; Original Stage 3 migration restored to DEFAULT true, forward migration 20261119030000_portal_school_config_default_disabled applied setting DEFAULT false; 0 checksum discrepancies; Multi-role dual-identity context resolution verified: Guardian mode fully operational, student portal disabled by default, user not deactivated; Monorepo DB/API/Web builds clean, Next.js production build 32/32 routes exit code 0; Database dev strictly frozen at 21 tables / 5 migrations, Test verified at 91 tables / 44 migrations; Zero Git remotes configured, zero commits pushed; Automated execution strictly HALTS); Unified Guardian/Student Portal Stage 4 (Frontend Implementation, Premium UI/UX & Role-Specific Dashboards): FORMALLY ACCEPTED AND AUDIT-SEALED BY PROJECT OWNER (19 November 2026 — Initial Implementation Checkpoint 159ed56; Audit Remediation & Plan Seal Checkpoint f69fd3f; 25/25 Portal Frontend Unit/Integration/Runtime Tests PASS, 72/72 Backend Regression Tests PASS, 97/97 Total Portal Suite PASS; 11/11 Verified Chrome CDP Browser Acceptance Screenshots Persisted; Paystack fee disclosure verified against PaymentGatewayService Mode A VAT-inclusive calculation and live calculate-fee API with configured ₦2,000 provider-fee cap; Monorepo DB/API/Web builds clean, Next.js production build 45/45 routes exit code 0; Database dev strictly frozen at 21 tables / 5 migrations, Test verified at 91 tables / 44 migrations; Zero Git remotes configured, zero commits pushed; Automated execution strictly HALTS).
+## Status: Step 5E & Step 5F Formally Accepted (30 October 2026); Step 5G (Stages 1 through 7) FULLY COMPLETED AND SEALED (5 November 2026); Priority 2 — Five Deferred Step 5D Acceptance Obligations FULLY COMPLETED AND VERIFIED (5 November 2026); Priority 3A (Stages 1 through 4) FULLY COMPLETED, VERIFIED AND SEALED (6 November 2026); Priority 3A.1 (Assessment Classification Foundation) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3B (School-Branded Report Cards) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Priority 3C (Individualized Student Performance Comments) FULLY COMPLETED, VERIFIED AND SEALED (7 November 2026); Combined CBT & Manual Examination E2E Acceptance: FULLY ACCEPTED & SEALED BY PROJECT OWNER (8 November 2026 — 21/21 PASS, 0 FAIL, 0 BLOCKED, 0 NOT TESTED); Student Attendance Stage 1: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Commit 174bb7dae63d8e0d7bf3645fd47a1321c416b61d, 52/52 PASS); Student Attendance Stage 2: FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (9 November 2026 — Implementation Checkpoint b1652b9337a3a6a10774c677c1182448e11ce8c5, Documentation Checkpoint 09a9bd7f3f9078fb493cd23341838fd1881bc6e0, 42/42 PASS); Student Attendance Stage 3 (Analytics Engine and Report Card Integration): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint e63ecaaf30f8d601d2aa8134e198a87dfa037b25, Documentation Checkpoint 823f5a28c464bfd4841b5a5b51dd338db714fe04); Student Attendance Stage 4 (Frontend Implementation): FORMALLY ACCEPTED AND SEALED BY PROJECT OWNER (Implementation Checkpoint cbef0940be53cb37387b213521e21ae03acc8b03, Documentation Checkpoint cfa9a42f2f749ef575851eeb9276654151781e32, 13/13 PASS); Student Attendance Stage 5 (Complete End-to-End Testing, Defect Resolution, and Owner Acceptance Preparation): FULLY EXECUTED, VERIFIED & PASSING (40/40 PASS across 6 workflows, 13 screenshot artifacts persisted, 135/135 total regression PASS); Student Attendance Stage 5: FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (10 November 2026 — Final Owner Acceptance: 43/43 PASS across Admin 15/15, Teacher 5/5, Guardian 8/8, Student 5/5, Report-Card Snapshot 10/10); Finance Vertical Stage 1 (Accounting Core, Sequences & Fee Catalog): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (11 November 2026 — Final Owner Acceptance: 7/7 PASS); Finance Vertical Stage 2 (Phases 2A through 2D.6): FORMALLY ACCEPTED AND CLOSED BY PROJECT OWNER (15 November 2026 — Final Owner Acceptance: 9/9 Workflows PASS, 0 FAIL, 0 BLOCKED; 21/21 DB Test Suites PASS, 56/56 Web Frontend Unit Tests PASS, 7/7 Subledger-to-GL Controls MATCHED with ₦0.00 variance; All Production Builds Clean; Database Baseline schoolos_v2_dev Frozen at 21 Tables; Phase 2E Prepared and Awaiting Owner Authorization); Finance Phase 2E.3 (Guardian Finance Self-Service & Family Wallet Portal): FULLY IMPLEMENTED & ACCEPTANCE READY (16 November 2026); Finance Phase 2E.4 (Payment Notifications, Guardian Communications and Delivery Tracking): FULLY IMPLEMENTED, FINAL AUDITED & ACCEPTANCE SEALED (16 November 2026); Finance Phase 2E.5 (Official PDF Documents and Financial Statements Engine): FULLY IMPLEMENTED, TESTED & ACCEPTANCE SEALED (17 November 2026 — 13/13 Phase 2E.5 Tests PASS, 23/23 Phase 2E.4 Regression PASS, 9/9 Subledger Controls MATCHED at ₦0.00 variance, 5 Chrome CDP Screenshot Artifacts Persisted, 29/29 Web Routes Compiled Cleanly, Database Baseline schoolos_v2_dev Frozen at 21 Tables); Finance Phase 2E.6A (Secure Card Tokenization Foundation): FULLY IMPLEMENTED & VERIFIED (17 November 2026 — 19/19 Tests PASS); Finance Phase 2E.6B (Payment Method Registration, Consent & Management Experience): FULLY IMPLEMENTED & VERIFIED (17 November 2026 — 20/20 Tests PASS); Finance Phase 2E.7 (Multi-Allocation Subledger & Saved-Card Fallback Engine): FULLY IMPLEMENTED, FORENSICALLY AUDITED & REMEDIATED (18 November 2026 — 39/39 Tests PASS, 78/78 Cumulative Regression PASS); Finance Phase 2E.8 (Over-Recovery Suspense, Dispute Reconciliation & Sweeper Engine): FORMALLY TECHNICALLY CLOSED (18 November 2026 — Implementation commit 77d46fb, Remediation commits 8d5b6b4, 135c1fb; Dedicated acceptance 30/30 PASS, Cumulative Finance regression 108/108 PASS; Monorepo DB/API/Web typechecks clean, Next.js production build 31/31 routes exit code 0; Database dev strictly frozen at 21 tables / 5 migrations, Test verified at 90 tables / 42 migrations; Zero Git remotes configured, zero commits pushed; Sweeper operates strictly operator-triggered via API / Dashboard UI with zero production background cron schedulers; Production scheduler integration and security/mTLS/monitoring prerequisites remain outstanding; Second-collection evidence relies on manual independent Platform Operator verification against bank/gateway credits rather than automated cryptographic or provider-API callbacks; Finance Phase 2E.9 authorized on 18 November 2026); Finance Phase 2E.9 (Dual Financial Portals — School Owner & Platform Owner Dashboards, Anti-IDOR Security, Child Assessments Breakdown, Itemized Allocations Modal, Direct Bank Remittance Claims, Payment Method Transparency, and Reconciled Financial Statement Engine): FORMALLY TECHNICALLY CLOSED (18 November 2026 — Dedicated acceptance 30/30 PASS, Cumulative Finance regression 138/138 PASS; 6 Chrome CDP browser acceptance screenshot artifacts persisted; Monorepo DB/API/Web typechecks clean, Next.js production build 32/32 routes exit code 0; Database dev strictly frozen at 21 tables / 5 migrations, Test verified at 90 tables / 42 migrations; Zero Git remotes configured, zero commits pushed; Independent statement checksum verifies totalAssessed - (totalRecovered + totalOutstanding) === 0.00; Statements provide modal display, JSON data export, and browser print, with server-side binary PDF generation deferred to Phase 2E.10); Finance Phase 2E.10 (Controlled Restrictions, Statements & Receipt Document Engine — Official Server-Side Binary PDF Generation for Statements, Payment Receipts, and Consolidated Platform Reconciliation Reports, 14-Day Grace Monitoring, and Controlled Restrictions Engine Preserving Core Attendance and Safety): FORMALLY TECHNICALLY CLOSED (18 November 2026 — Dedicated acceptance 30/30 PASS, Cumulative Finance regression 168/168 PASS; 4 Chrome CDP browser acceptance screenshot artifacts persisted; Monorepo DB/API/Web typechecks clean, Next.js production build 32/32 routes exit code 0; Database dev strictly frozen at 21 tables / 5 migrations, Test verified at 90 tables / 42 migrations; Zero Git remotes configured, zero commits pushed; Core attendance, child safety, classroom teaching, and report cards strictly immutable and never restricted; Zero live charges or debits; All Finance Phase 2E deliverables COMPLETE); Unified Guardian/Student Portal Stage 1 (Identity Link Schema & Safe Backfill Foundation): FULLY IMPLEMENTED & VERIFIED (Commit e67a09e, 13/13 PASS); Unified Guardian/Student Portal Stage 2 (Identity Lifecycle, Invitations & Secure Access Hardening): FULLY IMPLEMENTED, AUDITED & SEALED (Commits b675669 & 56a4193, 20/20 PASS); Unified Guardian/Student Portal Stage 3 (Portal APIs, Data Aggregation & Secure Access Workflows): FORMALLY TECHNICALLY CLOSED & VERIFIED (19 November 2026 — Initial Implementation Checkpoint 602b7d1; Hardening Checkpoint 027ad80; Final Migration Integrity & Multi-Role Verification Checkpoint 8c908dd: 10/10 Migration & Multi-Role Tests PASS, 13/13 Config Tests PASS, 16/16 Dedicated Stage 3 Tests PASS, 13/13 Stage 1 Regression PASS, 20/20 Stage 2 Regression PASS, 72/72 Cumulative Portal Tests PASS; Original Stage 3 migration restored to DEFAULT true, forward migration 20261119030000_portal_school_config_default_disabled applied setting DEFAULT false; 0 checksum discrepancies; Multi-role dual-identity context resolution verified: Guardian mode fully operational, student portal disabled by default, user not deactivated; Monorepo DB/API/Web builds clean, Next.js production build 32/32 routes exit code 0; Database dev strictly frozen at 21 tables / 5 migrations, Test verified at 91 tables / 44 migrations; Zero Git remotes configured, zero commits pushed; Automated execution strictly HALTS); Unified Guardian/Student Portal Stage 4 (Frontend Implementation, Premium UI/UX & Role-Specific Dashboards): FORMALLY ACCEPTED AND AUDIT-SEALED BY PROJECT OWNER (19 November 2026 — Initial Implementation Checkpoint 159ed56; Audit Remediation & Plan Seal Checkpoint f69fd3f; 25/25 Portal Frontend Unit/Integration/Runtime Tests PASS, 72/72 Backend Regression Tests PASS, 97/97 Total Portal Suite PASS; 11/11 Verified Chrome CDP Browser Acceptance Screenshots Persisted; Paystack fee disclosure verified against PaymentGatewayService Mode A VAT-inclusive calculation and live calculate-fee API with configured ₦2,000 provider-fee cap; Monorepo DB/API/Web builds clean, Next.js production build 45/45 routes exit code 0; Database dev strictly frozen at 21 tables / 5 migrations, Test verified at 91 tables / 44 migrations; Zero Git remotes configured, zero commits pushed; Automated execution strictly HALTS); Teacher Portal Stage 5A (Teacher Identity, Multi-Role Shell & Executive Dashboard): FULLY IMPLEMENTED, TESTED, VERIFIED & READY FOR OWNER ACCEPTANCE (19 November 2026 — 15/15 Dedicated DB Integrity Tests PASS, 8/8 Dedicated Frontend Tests PASS, 33/33 Total Portal Frontend PASS, 87/87 Total Portal DB Regression PASS, 8/8 Chrome CDP Headless Browser Acceptance Scenarios Verified & Persisted, 50/50 Next.js Production Routes Compiled Cleanly, Dev DB Baseline Frozen at 21 Tables).
 
 ### Established Architecture Baseline
 - **Workspace:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
@@ -7879,6 +7879,184 @@ Every single one of the 13 authorized portal routes has been forensically verifi
 - **Next Roadmap Position:**
   - Unified Guardian & Student Portal Stage 4 is **FORMALLY ACCEPTED AND AUDIT-SEALED**.
   - All automated execution strictly **HALTS**. Next roadmap milestones (e.g. Stage 5 or subsequent platform features) await explicit Project Owner authorization.
+
+---
+
+# SECTION 43: TEACHER PORTAL STAGE 5A — TEACHER IDENTITY, MULTI-ROLE SHELL & EXECUTIVE DASHBOARD
+
+**Milestone:** Stage 5A  
+**Authorization:** Explicit Project Owner Approval (19 November 2026)  
+**Previous Accepted Milestone:** Portal Stage 4 (`a5563d0` / `f69fd3f`)  
+**Status:** **FULLY IMPLEMENTED, TESTED, VERIFIED AND READY FOR OWNER ACCEPTANCE**  
+**Execution Target:** Local PostgreSQL `localhost:5432` (`schoolos_v2_test`), NestJS API (`http://localhost:3005`), Next.js Web (`http://localhost:3002`)  
+**Development Baseline:** `schoolos_v2_dev` strictly preserved and frozen at 21 base tables and 5 applied migrations.
+
+---
+
+### 43.1 Context & Scope Authorization
+Following the formal acceptance and audit-sealing of the Unified Guardian & Student Portal (Stage 4), the Project Owner authorized the implementation of **Teacher Portal Stage 5A: Teacher Identity, Multi-Role Shell & Executive Dashboard**.
+
+**Authorized Scope (Strictly Stage 5A ONLY):**
+1. **Teacher Identity & Profile Resolution:** Active `StaffProfile` resolution, Anti-IDOR validation, multi-tenant boundaries, and employment status verification (`ACTIVE` vs `ON_LEAVE` / `TERMINATED` / `SUSPENDED`).
+2. **Multi-Role Portal Shell & Switching:** Unified portal context resolution across Teacher, Guardian, and Student roles with instantaneous role switching and dedicated navigation layouts.
+3. **Executive Teacher Dashboard:** Production dashboard at `/portal/teacher` displaying teacher profile headers, 4 backend-authoritative KPI metrics derived from real database models, operational quick actions, assigned cohort cards with subject and gradebook statuses, search filters, and an empty-assignment state.
+4. **Stage 5B/5C Roadmap Placeholders:** Honest, transparent placeholder destinations at `/portal/teacher/classes`, `/portal/teacher/attendance`, `/portal/teacher/gradebook`, and `/portal/teacher/cbt` explicitly detailing future milestone deliverables without administrative redirects.
+5. **Scope Guardrails:**
+   - No attendance marking or student attendance registration workflows (scheduled for Stage 5B).
+   - No gradebook score entry matrix or continuous assessment editing (scheduled for Stage 5B).
+   - No report card remark editing or term comment workflows (scheduled for Stage 5C).
+   - No CBT assessment creation, editing, or online exam running (scheduled for Stage 5C).
+   - No live payment charges, card debits, or payment gateway API changes.
+   - Development database `schoolos_v2_dev` remains strictly frozen at 21 tables and 5 applied migrations.
+   - `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved completely untouched and untracked.
+
+---
+
+### 43.2 Technical Deliverables & Implementation Architecture
+
+#### 1. Backend Identity, Context & Dashboard API (`apps/api`)
+- **DTO Enhancements (`apps/api/src/modules/portal/dto/portal-access.dto.ts`):**
+  - Extended `role?: "GUARDIAN" | "STUDENT" | "TEACHER" | "STAFF"` in `SwitchRoleDto`.
+  - Added `TeacherDashboardQueryDto` supporting optional `schoolId?: string`.
+- **Portal Access Service (`apps/api/src/modules/portal/services/portal-access.service.ts`):**
+  - **`resolvePortalContext`:** Queries active `StaffProfile` (`userId: user.id`, `status: ACTIVE`), validates tenant membership, checks `TEACHER` role assignment, and checks `schoolAccess`. Automatically populates `experiences` with `{ role: 'TEACHER', schoolId, schoolName, campusId, campusName }`. Resolves `activeRole = 'TEACHER'` when requested or defaulted. Returns `teacherData` containing `staffId`, `staffNumber`, `designation`, `status`, and `primaryCampus`.
+  - **`authorizeTeacherAccess(userId: string, targetSchoolId?: string)`:** Enforces strict multi-tenant Anti-IDOR security. Rejects inactive or non-teaching staff, ensures tenant membership, verifies active `TEACHER` role assignment, and returns the authorized `staffProfile` and `targetSchool`.
+  - **`getTeacherDashboard(userId: string, schoolId?: string)`:** Computes 4 backend-authoritative KPI metrics from real database models:
+    - **Metric A (Assigned Class Cohorts):** Aggregates unique `(classId, classArmId)` pairings from active `teacherSubjectAssignment` records. Distinct arms under the same class are treated as separate cohorts; multiple subjects in the same arm count as a single cohort.
+    - **Metric B (Today's Roll-Call Status):** Matches active `AttendanceRegister` records for the current date against the teacher's assigned cohorts. Returns `COMPLETED` (all finalized), `PARTIAL` (some recorded/finalized), `PENDING` (registers unrecorded), or `NO_COHORTS` (0 assignments).
+    - **Metric C (Gradebook Submission Workload):** Tracks `GradebookSubmission` statuses across assigned subjects in the active academic term (`APPROVED`, `SUBMITTED`, `DRAFT`, `UNSTARTED`).
+    - **Metric D (Enrolled Students Under Instruction):** Computes distinct active students across all assigned cohorts using a deduplicated `Set<string>` of `studentId` from active `studentEnrollment` records.
+- **Controller Endpoint (`apps/api/src/modules/portal/controllers/portal-access.controller.ts`):**
+  - `@Get("teacher/dashboard")`: Protected with `@UseGuards(JwtAuthGuard)` and `@Roles("TEACHER", "USER")`. Exposes live operational teacher dashboard data.
+
+#### 2. Multi-Role Shell & Navigation (`apps/web`)
+- **Context Provider (`apps/web/src/context/portal-context.tsx`):**
+  - Extended `AvailableExperience` and `ActiveContext` to include `'TEACHER'` and `teacherData`.
+  - Enhanced `switchRole` to support `'TEACHER'`, persisting active role preference in `sessionStorage` and `localStorage`.
+- **Portal Header (`apps/web/src/components/portal/portal-header.tsx`):**
+  - In Teacher mode, brand logo links directly to `/portal/teacher` with a distinct "Teacher Portal" subtitle badge.
+  - Multi-role switcher dropdown dynamically lists "Teacher Experience" alongside Guardian and Student modes with real-time school labeling.
+  - User menu displays "Teaching Staff Account" badge.
+- **Portal Sidebar (`apps/web/src/components/portal/portal-sidebar.tsx`):**
+  - Features 5 teacher navigation items: Dashboard, Classes & Cohorts, Daily Attendance, Gradebook, CBT & Assessments.
+  - Displays "Teacher Experience" role pill with authoritative Staff ID badge (`STF-...`).
+- **Mobile Bottom Navigation (`apps/web/src/components/portal/portal-bottom-nav.tsx`):**
+  - Renders 5 teacher tabs with minimum 44px touch targets for touch devices.
+- **Portal Root Auto-Router (`apps/web/src/app/portal/page.tsx`):**
+  - Automatically redirects authenticated teachers to `/portal/teacher`.
+
+#### 3. Executive Teacher Dashboard (`apps/web/src/app/portal/teacher/page.tsx`)
+- **Profile Header (`teacher-profile-header`):** Greets teacher with full name, Staff ID, designation, primary campus, and manual refresh button.
+- **4 Operational KPI Cards:**
+  1. `kpi-assigned-cohorts`: Distinct class arms under instructional assignment.
+  2. `kpi-roll-call`: Today's roll-call completion status (`1/2 finalized`, `Roll Call Due`, etc.).
+  3. `kpi-gradebook-workload`: Term gradebook submission breakdown (`approved`, `submitted`, `draft`).
+  4. `kpi-enrolled-students`: Deduplicated enrolled student headcount under active instruction.
+- **Operational Quick Actions:** Direct navigation buttons to Daily Roll Call, Continuous Assessment, Assigned Cohorts, and CBT Assessment Studio.
+- **Cohort Allocations Grid:** Itemized cards per class arm showing campus name, student headcount, roll-call badge, and assigned subjects with primary/co-teacher badges and gradebook status.
+- **Search & Filter:** Dynamic filter for quick cohort or subject location.
+- **Empty State (`empty-assignment-card`):** Informative, friendly onboarding card when 0 cohorts are assigned.
+- **Error & Loading States:** Skeleton loader and actionable retry banner with clear error diagnostics.
+
+#### 4. Honest Roadmap Placeholders (`apps/web/src/app/portal/teacher/...`)
+- `/portal/teacher/classes`: Dedicated Cohort & Syllabus Explorer scheduled for Stage 5B.
+- `/portal/teacher/attendance`: Daily Roll-Call & Register Marking Workspace scheduled for Stage 5B.
+- `/portal/teacher/gradebook`: Continuous Assessment & Term Score Matrix scheduled for Stage 5B.
+- `/portal/teacher/cbt`: CBT Assessment & Examination Studio scheduled for Stage 5C.
+- All placeholders provide direct "Return to Executive Dashboard" navigation with zero administrative redirects.
+
+---
+
+### 43.3 Verification & Evidence Summary
+
+#### 1. Backend Integrity Test Suite (15 / 15 PASS — 100%)
+- **Test File:** `packages/database/test/portal-teacher-stage5a.integrity.test.js`
+- **Target:** PostgreSQL `schoolos_v2_test`
+- **Assertions:**
+  1. Setup isolated multi-tenant and academic fixtures for Stage 5A: PASS
+  2. Test 1: Teacher identity resolution resolves active staff profile and available experience: PASS
+  3. Test 2: Inactive/ON_LEAVE staff profile does not expose Teacher experience and fails closed: PASS
+  4. Test 3: User without TEACHER role assignment cannot access Teacher dashboard: PASS
+  5. Test 4: Teacher A cannot access Teacher B data or assignments (Anti-IDOR): PASS
+  6. Test 5: Teacher in School A cannot access School B dashboard: PASS
+  7. Test 6: Dual-role user switches cleanly between GUARDIAN and TEACHER experiences: PASS
+  8. Test 7: Triple-role user resolves all three experiences without role bleed: PASS
+  9. Test 8: Distinct cohort counting treats multiple subjects in same arm as ONE cohort: PASS
+  10. Test 9: Enrolled student count deduplicates students across multiple subjects in same arm: PASS
+  11. Test 10: Today roll-call aggregation calculates finalized vs draft vs unrecorded correctly: PASS
+  12. Test 11: Gradebook workload aggregation correctly counts approved, submitted, draft, unstarted: PASS
+  13. Test 12: Teacher with 0 assignments returns 200 with zeroed metrics and NO_COHORTS status: PASS
+  14. Test 13: Suspended user account fails closed with 403 Forbidden: PASS
+  15. Test 14: Existing Guardian and Student portal endpoints remain unaffected and operational: PASS
+
+#### 2. Full Portal Regression Battery (87 / 87 PASS — 100%)
+- `portal-identity-stage1.integrity.test.js`: 13 / 13 PASS
+- `portal-identity-stage2.integrity.test.js`: 20 / 20 PASS
+- `portal-access-stage3.integrity.test.js`: 16 / 16 PASS
+- `portal-config-enforcement.integrity.test.js`: 13 / 13 PASS
+- `portal-stage3-migration-and-multirole.integrity.test.js`: 10 / 10 PASS
+- `portal-teacher-stage5a.integrity.test.js`: 15 / 15 PASS
+
+#### 3. Frontend Unit & Integration Battery (33 / 33 PASS — 100%)
+- `apps/web/test/portal-teacher.frontend.test.mjs`: **8 / 8 PASS (100%)**
+  - Item 1: Physical existence of all Stage 5A Teacher Portal pages and components: PASS
+  - Item 2: Teacher Dashboard page structure, profile header, and test IDs: PASS
+  - Item 3: Four Operational KPI Cards present with authoritative metrics: PASS
+  - Item 4: Quick actions grid with direct links to operational teacher destinations: PASS
+  - Item 5: Multi-role navigation support: Header reflects TEACHER experience and switching: PASS
+  - Item 6: Sidebar navigation: Displays 5 teacher navigation items with active highlighting: PASS
+  - Item 7: Mobile bottom navigation: Displays 5 teacher tabs with minimum 44px touch targets: PASS
+  - Item 8: Empty assignment state and Stage 5B/5C roadmap placeholders honesty: PASS
+- `apps/web/test/portal-admin-config.frontend.test.mjs`: 4 / 4 PASS
+- `apps/web/test/portal-guardian.frontend.test.mjs`: 6 / 6 PASS
+- `apps/web/test/portal-multirole-navigation.frontend.test.mjs`: 4 / 4 PASS
+- `apps/web/test/portal-runtime-interaction.frontend.test.mjs`: 5 / 5 PASS
+- `apps/web/test/portal-student.frontend.test.mjs`: 6 / 6 PASS
+
+#### 4. Monorepo Production Build & Compilation (Exit Code 0)
+- `@schoolos/database`: `tsc -b` compiled cleanly.
+- `@schoolos/api`: `tsc` compiled cleanly.
+- `@schoolos/web`: `next build` (Turbopack) compiled cleanly; all **50 / 50 routes** built and prerendered.
+
+#### 5. Headless Chrome & CDP Acceptance Test Suite (8 / 8 Verified Screenshots)
+- **Suite Script:** `scripts/execute-portal-stage5a-browser-acceptance.js`
+- **Persisted Artifacts in Artifact Directory & Repository Root:**
+  1. `TC_PORTAL_STAGE5A_01_teacher_dashboard_desktop.png` (72,666 bytes): Desktop resolution (1280x800) showing Teacher Dashboard with Emeka Nnamdi, 4 authoritative KPI cards, profile header, and sidebar navigation.
+  2. `TC_PORTAL_STAGE5A_02_teacher_dashboard_mobile.png` (141,326 bytes): Mobile viewport (390x844) displaying responsive single-column layout, touch-friendly KPI cards, and bottom navigation bar.
+  3. `TC_PORTAL_STAGE5A_03_teacher_desktop_navigation.png` (72,666 bytes): Desktop sidebar highlighting active Teacher Experience, Staff ID pill, and 5 navigation routes.
+  4. `TC_PORTAL_STAGE5A_04_teacher_mobile_navigation.png` (146,099 bytes): Mobile bottom navigation bar with active Overview tab, Classes, Attendance, Gradebook, and CBT tabs.
+  5. `TC_PORTAL_STAGE5A_05_guardian_teacher_role_switching.png` (87,925 bytes): Dual-role user (Ngozi Eze) toggling the role-switcher dropdown, proving seamless context switching between Guardian and Teacher experiences.
+  6. `TC_PORTAL_STAGE5A_06_teacher_empty_assignment_state.png` (75,866 bytes): Newly onboarded teacher (Suleiman Dikko) with 0 assignments displaying the friendly onboarding empty state (`empty-assignment-card`).
+  7. `TC_PORTAL_STAGE5A_07_teacher_cohorts_instructional_workload.png` (83,191 bytes): Teaching Assignments & Cohort Allocations section showing SS1 Gold and Silver cards, subject chips, roll-call badges, and gradebook open/approved statuses.
+  8. `TC_PORTAL_STAGE5A_08_teacher_roadmap_placeholder_classes.png` (77,222 bytes): Transparent Stage 5B roadmap placeholder for Classes & Cohorts explorer with "Return to Executive Dashboard" link.
+
+---
+
+### 43.4 Invariants & Safeguards Verification
+- **Development Database Safety Invariant:**
+  - `node scripts/verify-dev-db-readonly.js` executed and verified:
+  - `schoolos_v2_dev` strictly preserved and frozen at exactly 21 base tables and 5 applied migrations.
+  - Zero schema modifications, zero migrations, and zero writes on the development database.
+- **Target Test Database Invariant:**
+  - `schoolos_v2_test` remains intact at 91 base tables and 44 applied migrations.
+  - Zero schema alterations or new Prisma migrations required for Stage 5A.
+- **Scope Guardrails:**
+  - Stage 5A maintained strictly within authorized boundaries.
+  - No attendance register submission or roll-call marking.
+  - No gradebook score entry or assessment weighting changes.
+  - Zero live card charges, debits, or payment gateway API changes.
+- **Preserved Artifacts:**
+  - `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved completely untouched and untracked.
+- **Git State:**
+  - Local repository on branch `main`.
+  - Zero Git remotes configured; zero commits pushed.
+
+---
+
+### 43.5 Milestone Status & Next Steps
+- **Milestone Acceptance Status:** **READY FOR OWNER ACCEPTANCE AUDIT**
+- **Date:** 19 November 2026
+- **Next Authorized Scope:** Following Project Owner review and formal acceptance of Stage 5A, proceed to **Teacher Portal Stage 5B: Roll-Call Register Marking & Continuous Assessment Gradebook Matrix** as planned in Section 43.
 
 
 

@@ -11,7 +11,9 @@ export default function PortalRootPage() {
 
   useEffect(() => {
     if (!isLoading) {
-      if (activeRole === 'STUDENT') {
+      if (activeRole === 'TEACHER') {
+        router.replace('/portal/teacher');
+      } else if (activeRole === 'STUDENT') {
         router.replace('/portal/student');
       } else {
         router.replace('/portal/guardian');

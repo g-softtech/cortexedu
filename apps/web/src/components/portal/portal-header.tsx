@@ -55,13 +55,15 @@ export function PortalHeader({ onToggleMobileMenu, isMobileMenuOpen }: PortalHea
   );
   const hasMultipleExperiences = availableExperiences.length > 1;
 
-  const handleRoleSwitch = async (targetRole: 'GUARDIAN' | 'STUDENT') => {
+  const handleRoleSwitch = async (targetRole: 'GUARDIAN' | 'STUDENT' | 'TEACHER') => {
     setIsRoleDropdownOpen(false);
     await switchRole(targetRole);
     if (targetRole === 'GUARDIAN') {
       router.push('/portal/guardian');
-    } else {
+    } else if (targetRole === 'STUDENT') {
       router.push('/portal/student');
+    } else if (targetRole === 'TEACHER') {
+      router.push('/portal/teacher');
     }
   };
 
@@ -69,6 +71,27 @@ export function PortalHeader({ onToggleMobileMenu, isMobileMenuOpen }: PortalHea
     await logout();
     router.push('/login');
   };
+
+  const brandHref =
+    activeRole === 'GUARDIAN'
+      ? '/portal/guardian'
+      : activeRole === 'STUDENT'
+        ? '/portal/student'
+        : '/portal/teacher';
+
+  const brandSubtitle =
+    activeRole === 'GUARDIAN'
+      ? 'Guardian Portal'
+      : activeRole === 'STUDENT'
+        ? 'Student Portal'
+        : 'Teacher Portal';
+
+  const roleSwitchLabel =
+    activeRole === 'GUARDIAN'
+      ? 'Guardian Mode'
+      : activeRole === 'STUDENT'
+        ? 'Student Mode'
+        : 'Teacher Mode';
 
   return (
     <header className="portal-header">
@@ -83,7 +106,7 @@ export function PortalHeader({ onToggleMobileMenu, isMobileMenuOpen }: PortalHea
           </button>
         )}
 
-        <Link href={activeRole === 'GUARDIAN' ? '/portal/guardian' : '/portal/student'} className="portal-brand-link">
+        <Link href={brandHref} className="portal-brand-link">
           <div className="portal-brand-badge">
             <Shield size={20} className="text-gold" />
           </div>
@@ -92,7 +115,7 @@ export function PortalHeader({ onToggleMobileMenu, isMobileMenuOpen }: PortalHea
               School<span className="gold-gradient-text">OS</span>
             </span>
             <span className="brand-subtitle">
-              {activeRole === 'GUARDIAN' ? 'Guardian Portal' : 'Student Portal'}
+              {brandSubtitle}
             </span>
           </div>
         </Link>
@@ -177,7 +200,7 @@ export function PortalHeader({ onToggleMobileMenu, isMobileMenuOpen }: PortalHea
           </div>
         )}
 
-        {/* Multi-Role Switcher (Guardian <-> Student) */}
+        {/* Multi-Role Switcher (Guardian <-> Student <-> Teacher) */}
         {hasMultipleExperiences && (
           <div className="header-role-switcher-wrapper">
             <button
@@ -188,7 +211,7 @@ export function PortalHeader({ onToggleMobileMenu, isMobileMenuOpen }: PortalHea
             >
               <ArrowRightLeft size={14} className="text-gold" />
               <span className="role-switch-label">
-                {activeRole === 'GUARDIAN' ? 'Guardian Mode' : 'Student Mode'}
+                {roleSwitchLabel}
               </span>
               <ChevronDown size={14} className={`dropdown-arrow ${isRoleDropdownOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -207,15 +230,25 @@ export function PortalHeader({ onToggleMobileMenu, isMobileMenuOpen }: PortalHea
                         key={`${exp.role}-${exp.schoolId}-${idx}`}
                         id={`switch-role-${exp.role.toLowerCase()}`}
                         disabled={isStudentDisabled}
-                        onClick={() => handleRoleSwitch(exp.role as 'GUARDIAN' | 'STUDENT')}
+                        onClick={() => handleRoleSwitch(exp.role as 'GUARDIAN' | 'STUDENT' | 'TEACHER')}
                         className={`dropdown-item ${isActive ? 'active' : ''} ${isStudentDisabled ? 'disabled' : ''}`}
                       >
                         <div className="role-icon-box">
-                          {exp.role === 'GUARDIAN' ? <Users size={16} /> : <GraduationCap size={16} />}
+                          {exp.role === 'GUARDIAN' ? (
+                            <Users size={16} />
+                          ) : exp.role === 'STUDENT' ? (
+                            <GraduationCap size={16} />
+                          ) : (
+                            <BookOpen size={16} />
+                          )}
                         </div>
                         <div className="dropdown-item-content">
                           <span className="item-title">
-                            {exp.role === 'GUARDIAN' ? 'Guardian Experience' : 'Student Experience'}
+                            {exp.role === 'GUARDIAN'
+                              ? 'Guardian Experience'
+                              : exp.role === 'STUDENT'
+                                ? 'Student Experience'
+                                : 'Teacher Experience'}
                           </span>
                           <span className="item-subtitle">
                             {isStudentDisabled
@@ -257,7 +290,11 @@ export function PortalHeader({ onToggleMobileMenu, isMobileMenuOpen }: PortalHea
                 <p className="user-full-name">{user?.firstName} {user?.lastName}</p>
                 <p className="user-email-text">{user?.email}</p>
                 <div className="user-role-badge">
-                  {activeRole === 'GUARDIAN' ? 'Primary Guardian Account' : 'Student Account'}
+                  {activeRole === 'GUARDIAN'
+                    ? 'Primary Guardian Account'
+                    : activeRole === 'STUDENT'
+                      ? 'Student Account'
+                      : 'Teaching Staff Account'}
                 </div>
               </div>
               <div className="dropdown-divider" />

@@ -11,6 +11,7 @@ import {
   CreditCard,
   UserCheck,
   Laptop,
+  Users,
 } from 'lucide-react';
 
 export function PortalBottomNav() {
@@ -44,7 +45,21 @@ export function PortalBottomNav() {
     { label: 'Learning', href: '/portal/student/learning', icon: Laptop },
   ];
 
-  const items = (activeRole === 'GUARDIAN' ? guardianItems : studentItems).filter((i: any) => !i.hidden);
+  const teacherItems = [
+    { label: 'Overview', href: '/portal/teacher', icon: LayoutDashboard },
+    { label: 'Classes', href: '/portal/teacher/classes', icon: Users },
+    { label: 'Attendance', href: '/portal/teacher/attendance', icon: CalendarCheck2 },
+    { label: 'Gradebook', href: '/portal/teacher/gradebook', icon: FileSpreadsheet },
+    { label: 'CBT', href: '/portal/teacher/cbt', icon: Laptop },
+  ];
+
+  const items = (
+    activeRole === 'GUARDIAN'
+      ? guardianItems
+      : activeRole === 'STUDENT'
+      ? studentItems
+      : teacherItems
+  ).filter((i: any) => !i.hidden);
 
   return (
     <nav className="portal-bottom-nav" aria-label="Mobile Navigation">

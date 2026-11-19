@@ -50,7 +50,7 @@ export interface PortalSchoolConfig {
 }
 
 export interface AvailableExperience {
-  role: 'GUARDIAN' | 'STUDENT' | 'STAFF';
+  role: 'GUARDIAN' | 'STUDENT' | 'TEACHER' | 'STAFF';
   schoolId: string;
   schoolName: string;
   schoolCode: string;
@@ -80,7 +80,7 @@ export interface ActiveContext {
       code: string;
     };
   } | null;
-  activeRole: 'GUARDIAN' | 'STUDENT' | 'STAFF';
+  activeRole: 'GUARDIAN' | 'STUDENT' | 'TEACHER' | 'STAFF';
   guardianData: {
     wards: WardSummary[];
     isAvailable: boolean;
@@ -96,6 +96,19 @@ export interface ActiveContext {
     isIdentityLinked: boolean;
     isStudentPortalAvailable: boolean;
   } | null;
+  teacherData: {
+    staffProfileId: string;
+    staffNumber: string;
+    firstName: string;
+    lastName: string;
+    email?: string | null;
+    phone?: string | null;
+    designation?: string | null;
+    status: string;
+    primaryCampus?: { id: string; name: string; code: string } | null;
+    assignmentsCount: number;
+    isAvailable: boolean;
+  } | null;
 }
 
 interface PortalContextType {
@@ -109,11 +122,11 @@ interface PortalContextType {
   } | null;
   availableExperiences: AvailableExperience[];
   activeContext: ActiveContext | null;
-  activeRole: 'GUARDIAN' | 'STUDENT';
+  activeRole: 'GUARDIAN' | 'STUDENT' | 'TEACHER';
   selectedWardId: string | null;
   selectedWard: WardSummary | null;
   setSelectedWardId: (wardId: string) => void;
-  switchRole: (role: 'GUARDIAN' | 'STUDENT') => Promise<void>;
+  switchRole: (role: 'GUARDIAN' | 'STUDENT' | 'TEACHER') => Promise<void>;
   switchSchool: (schoolId: string) => Promise<void>;
   isLoading: boolean;
   error: string | null;
@@ -127,13 +140,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<PortalContextType['user']>(null);
   const [availableExperiences, setAvailableExperiences] = useState<AvailableExperience[]>([]);
   const [activeContext, setActiveContext] = useState<ActiveContext | null>(null);
-  const [activeRole, setActiveRole] = useState<'GUARDIAN' | 'STUDENT'>('GUARDIAN');
+  const [activeRole, setActiveRole] = useState<'GUARDIAN' | 'STUDENT' | 'TEACHER'>('GUARDIAN');
   const [selectedWardId, setSelectedWardIdState] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchContext = useCallback(
-    async (roleOverride?: 'GUARDIAN' | 'STUDENT', schoolIdOverride?: string) => {
+    async (roleOverride?: 'GUARDIAN' | 'STUDENT' | 'TEACHER', schoolIdOverride?: string) => {
       if (!isAuthenticated) {
         setIsLoading(false);
         return;
@@ -157,7 +170,14 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           setActiveContext(actCtx);
 
           // Resolve active role
-          const resolvedRole = (actCtx?.activeRole === 'STUDENT' ? 'STUDENT' : 'GUARDIAN') as 'GUARDIAN' | 'STUDENT';
+          let resolvedRole: 'GUARDIAN' | 'STUDENT' | 'TEACHER' = 'GUARDIAN';
+          if (actCtx?.activeRole === 'TEACHER') {
+            resolvedRole = 'TEACHER';
+          } else if (actCtx?.activeRole === 'STUDENT') {
+            resolvedRole = 'STUDENT';
+          } else if (actCtx?.activeRole === 'GUARDIAN') {
+            resolvedRole = 'GUARDIAN';
+          }
           setActiveRole(resolvedRole);
 
           // Resolve active ward for Guardian
@@ -190,7 +210,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   }, [authLoading, fetchContext]);
 
   const switchRole = useCallback(
-    async (newRole: 'GUARDIAN' | 'STUDENT') => {
+    async (newRole: 'GUARDIAN' | 'STUDENT' | 'TEACHER') => {
       await fetchContext(newRole, activeContext?.activeSchool?.id);
     },
     [fetchContext, activeContext]

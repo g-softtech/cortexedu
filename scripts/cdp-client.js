@@ -6,6 +6,14 @@ class CDP {
     this.ws = null;
     this.id = 0;
     this.callbacks = new Map();
+    this.listeners = new Map();
+  }
+
+  on(event, handler) {
+    if (!this.listeners.has(event)) {
+      this.listeners.set(event, []);
+    }
+    this.listeners.get(event).push(handler);
   }
 
   async connect() {
@@ -20,6 +28,11 @@ class CDP {
         } else if (msg.method === 'Runtime.consoleAPICalled') {
           const args = (msg.params?.args || []).map((a) => a.value || a.description || '').join(' ');
           console.log(`[BROWSER CONSOLE.${msg.params?.type || 'log'}]:`, args);
+        }
+        if (msg.method && this.listeners.has(msg.method)) {
+          for (const handler of this.listeners.get(msg.method)) {
+            try { handler(msg.params); } catch (e) { console.error(e); }
+          }
         }
         if (msg.id && this.callbacks.has(msg.id)) {
           const { resolve, reject } = this.callbacks.get(msg.id);

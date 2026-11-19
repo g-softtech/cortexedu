@@ -25,6 +25,7 @@ import {
   StudentFinanceQueryDto,
   StudentLearningQueryDto,
   UpdatePortalSchoolConfigDto,
+  TeacherDashboardQueryDto,
 } from "../dto/portal-access.dto.js";
 
 @Controller("api/v1/portal")
@@ -184,6 +185,20 @@ export class PortalAccessController {
   async getStudentLearning(@Req() req: any, @Query() query: StudentLearningQueryDto) {
     const userId = req.user.sub || req.user.id;
     const data = await this.portalAccessService.getStudentLearning(userId, query);
+    return {
+      success: true,
+      data,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // TEACHER PORTAL ENDPOINTS
+  // ---------------------------------------------------------------------------
+
+  @Get("teacher/dashboard")
+  async getTeacherDashboard(@Req() req: any, @Query() query: TeacherDashboardQueryDto) {
+    const userId = req.user.sub || req.user.id;
+    const data = await this.portalAccessService.getTeacherDashboard(userId, query.schoolId);
     return {
       success: true,
       data,

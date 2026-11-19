@@ -11,6 +11,10 @@ import {
   EnrollmentStatus,
   AttendanceStatus,
   FinInvoiceStatus,
+  StaffStatus,
+  StaffType,
+  AssignmentStatus,
+  WorkflowStatus,
 } from "@schoolos/database";
 import {
   PortalContextQueryDto,
@@ -199,9 +203,47 @@ export class PortalAccessService {
       },
     });
 
-    // 3. Build available portal experiences
+    // 3. Resolve Teaching Staff identities linked to this user
+    const staffProfiles = await db.staffProfile.findMany({
+      where: {
+        userId: user.id,
+        status: StaffStatus.ACTIVE,
+      },
+      include: {
+        school: {
+          select: { id: true, name: true, code: true, tenantId: true },
+        },
+        primaryCampus: {
+          select: { id: true, name: true, code: true },
+        },
+        teacherSubjectAssignments: {
+          where: { status: AssignmentStatus.ACTIVE },
+          include: {
+            subject: { select: { id: true, name: true, code: true } },
+            class: { select: { id: true, name: true, code: true } },
+            classArm: { select: { id: true, name: true, code: true } },
+          },
+        },
+      },
+    });
+
+    const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
+    const teacherSchoolsMap = new Map<string, any>();
+
+    for (const sp of staffProfiles) {
+      const membership = user.tenantMemberships.find((m) => m.tenantId === sp.tenantId && m.status === "ACTIVE");
+      const roles = membership ? membership.roleAssignments.map((ra) => ra.role.code) : [];
+      const hasTeacherRole = isSuperAdmin || roles.includes("TEACHER") || roles.includes("SCHOOL_ADMIN");
+      const hasSchoolAccess = isSuperAdmin || user.schoolAccess.some((sa) => sa.schoolId === sp.schoolId && sa.status === "ACTIVE");
+
+      if (hasTeacherRole && hasSchoolAccess) {
+        teacherSchoolsMap.set(sp.schoolId, sp);
+      }
+    }
+
+    // 4. Build available portal experiences
     const experiences: Array<{
-      role: "GUARDIAN" | "STUDENT" | "STAFF";
+      role: "GUARDIAN" | "STUDENT" | "TEACHER" | "STAFF";
       schoolId: string;
       schoolName: string;
       schoolCode: string;
@@ -263,6 +305,19 @@ export class PortalAccessService {
       });
     }
 
+    // Map Teacher experiences
+    for (const [sId, sp] of teacherSchoolsMap.entries()) {
+      experiences.push({
+        role: "TEACHER",
+        schoolId: sId,
+        schoolName: sp.school.name,
+        schoolCode: sp.school.code,
+        tenantId: sp.school.tenantId,
+        identifier: sp.staffNumber,
+        isAvailable: true,
+      });
+    }
+
     // 4. Resolve active school context
     let activeSchoolId = query?.schoolId;
 
@@ -312,20 +367,26 @@ export class PortalAccessService {
       const guardianData = guardianSchoolsMap.get(activeSchool.id);
       // Check if user has Student experience in active school
       const studentData = studentProfiles.find((sp) => sp.schoolId === activeSchool.id);
+      // Check if user has Teacher experience in active school
+      const teacherStaff = teacherSchoolsMap.get(activeSchool.id);
 
       // Role selection: Respect explicit query.role if authorized, otherwise prioritize active enabled role
-      let activeRole: "GUARDIAN" | "STUDENT" | "STAFF" = "STAFF";
+      let activeRole: "GUARDIAN" | "STUDENT" | "TEACHER" | "STAFF" = "STAFF";
       if (query?.role) {
         if (query.role === "GUARDIAN" && guardianData) {
           activeRole = "GUARDIAN";
         } else if (query.role === "STUDENT" && studentData) {
           activeRole = "STUDENT";
+        } else if (query.role === "TEACHER" && teacherStaff) {
+          activeRole = "TEACHER";
         } else if (query.role === "STAFF") {
           activeRole = "STAFF";
         }
       } else {
         if (guardianData) {
           activeRole = "GUARDIAN";
+        } else if (teacherStaff) {
+          activeRole = "TEACHER";
         } else if (studentData) {
           activeRole = "STUDENT";
         } else {
@@ -367,6 +428,27 @@ export class PortalAccessService {
               enrollment: studentData.enrollments[0] || null,
               isIdentityLinked: true,
               isStudentPortalAvailable: portalConfig.isStudentPortalEnabled,
+            }
+          : null,
+        teacherData: teacherStaff
+          ? {
+              staffProfileId: teacherStaff.id,
+              staffNumber: teacherStaff.staffNumber,
+              firstName: teacherStaff.firstName,
+              lastName: teacherStaff.lastName,
+              email: teacherStaff.email,
+              phone: teacherStaff.phone,
+              designation: teacherStaff.designation,
+              status: teacherStaff.status,
+              primaryCampus: teacherStaff.primaryCampus
+                ? {
+                    id: teacherStaff.primaryCampus.id,
+                    name: teacherStaff.primaryCampus.name,
+                    code: teacherStaff.primaryCampus.code,
+                  }
+                : null,
+              assignmentsCount: teacherStaff.teacherSubjectAssignments.length,
+              isAvailable: true,
             }
           : null,
       };
@@ -1439,6 +1521,383 @@ export class PortalAccessService {
       allowStudentAttendanceView: updated.allowStudentAttendanceView,
       allowStudentReportCardView: updated.allowStudentReportCardView,
       updatedAt: updated.updatedAt,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // TEACHER PORTAL SERVICES (IDENTITY RESOLUTION, ANTI-IDOR & DASHBOARD)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Internal security guard: Authorizes authenticated Teacher identity.
+   * Validates linked StaffProfile, active employment status, tenant membership,
+   * Teacher role assignment, and school access permissions.
+   */
+  async authorizeTeacherAccess(userId: string, targetSchoolId?: string) {
+    if (!userId) {
+      throw new ForbiddenException("Missing authenticated user identity.");
+    }
+
+    const user = await this.resolveActiveUser(userId);
+
+    // Find linked active teaching StaffProfile
+    const staffWhere: any = {
+      userId: user.id,
+      status: StaffStatus.ACTIVE,
+    };
+    if (targetSchoolId) {
+      staffWhere.schoolId = targetSchoolId;
+    }
+
+    const staff = await db.staffProfile.findFirst({
+      where: staffWhere,
+      include: {
+        school: { select: { id: true, name: true, code: true, tenantId: true } },
+        primaryCampus: { select: { id: true, name: true, code: true } },
+      },
+    });
+
+    if (!staff) {
+      throw new ForbiddenException(
+        "No active teaching staff profile found for authenticated user in this school."
+      );
+    }
+
+    // Role & authorization check
+    const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
+    if (!isSuperAdmin) {
+      const membership = user.tenantMemberships.find(
+        (m) => m.tenantId === staff.tenantId && m.status === "ACTIVE"
+      );
+      if (!membership) {
+        throw new ForbiddenException("User does not belong to this organization.");
+      }
+
+      const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+      const hasTeacherRole = roleCodes.includes("TEACHER") || roleCodes.includes("SCHOOL_ADMIN");
+      if (!hasTeacherRole) {
+        throw new ForbiddenException("User lacks required Teacher role assignment.");
+      }
+
+      const hasSchoolAccess = user.schoolAccess.some(
+        (sa) => sa.schoolId === staff.schoolId && sa.status === "ACTIVE"
+      );
+      if (!hasSchoolAccess) {
+        throw new ForbiddenException("User lacks active authorization for this school.");
+      }
+    }
+
+    return { user, staff, school: staff.school };
+  }
+
+  /**
+   * Generates authoritative Teacher Dashboard metrics and cohort workload summary.
+   * Derives 4 operational metrics:
+   * A. Distinct Assigned Class Cohorts
+   * B. Today's Roll-Call Register Status
+   * C. Gradebook Submission Workload
+   * D. Distinct Enrolled Students Under Instruction
+   */
+  async getTeacherDashboard(userId: string, schoolId?: string) {
+    const { staff, school } = await this.authorizeTeacherAccess(userId, schoolId);
+
+    // Active term and year
+    const activeTerm = await db.academicTerm.findFirst({
+      where: {
+        schoolId: school.id,
+        academicYear: { status: "ACTIVE" },
+      },
+      include: { academicYear: true },
+      orderBy: { startDate: "desc" },
+    });
+    const activeYear = activeTerm?.academicYear || await db.academicYear.findFirst({
+      where: { schoolId: school.id, status: "ACTIVE" },
+      orderBy: { startDate: "desc" },
+    });
+
+    // Query teacher's active teaching assignments in this school
+    const assignments = await db.teacherSubjectAssignment.findMany({
+      where: {
+        staffProfileId: staff.id,
+        schoolId: school.id,
+        status: AssignmentStatus.ACTIVE,
+        ...(activeYear ? { academicYearId: activeYear.id } : {}),
+      },
+      include: {
+        subject: { select: { id: true, name: true, code: true } },
+        class: { select: { id: true, name: true, code: true } },
+        classArm: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            campus: { select: { id: true, name: true, code: true } },
+          },
+        },
+        academicYear: { select: { id: true, name: true, code: true } },
+      },
+      orderBy: [
+        { class: { name: "asc" } },
+        { classArm: { name: "asc" } },
+        { subject: { name: "asc" } },
+      ],
+    });
+
+    // Metric A & Cohort mapping: Group assignments into distinct cohorts
+    // Unique cohort key: ${classId}::${classArmId || 'ALL'}
+    const cohortMap = new Map<string, {
+      cohortKey: string;
+      classId: string;
+      className: string;
+      classCode: string;
+      classArmId: string | null;
+      classArmName: string | null;
+      classArmCode: string | null;
+      campusName: string | null;
+      enrolledStudents: number;
+      todayAttendance: {
+        isRecorded: boolean;
+        isFinalized: boolean;
+        status: "FINALIZED" | "DRAFT" | "UNRECORDED";
+      };
+      subjects: Array<{
+        assignmentId: string;
+        subjectId: string;
+        subjectName: string;
+        subjectCode: string;
+        role: string;
+        gradebookStatus: "APPROVED" | "SUBMITTED" | "DRAFT" | "UNSTARTED";
+      }>;
+    }>();
+
+    for (const a of assignments) {
+      const armId = a.classArmId || null;
+      const key = `${a.classId}::${armId || "ALL"}`;
+      if (!cohortMap.has(key)) {
+        cohortMap.set(key, {
+          cohortKey: key,
+          classId: a.classId,
+          className: a.class.name,
+          classCode: a.class.code,
+          classArmId: armId,
+          classArmName: a.classArm ? a.classArm.name : null,
+          classArmCode: a.classArm ? a.classArm.code : null,
+          campusName: a.classArm?.campus ? a.classArm.campus.name : (staff.primaryCampus ? staff.primaryCampus.name : null),
+          enrolledStudents: 0,
+          todayAttendance: {
+            isRecorded: false,
+            isFinalized: false,
+            status: "UNRECORDED",
+          },
+          subjects: [],
+        });
+      }
+      cohortMap.get(key)!.subjects.push({
+        assignmentId: a.id,
+        subjectId: a.subject.id,
+        subjectName: a.subject.name,
+        subjectCode: a.subject.code,
+        role: a.role,
+        gradebookStatus: "UNSTARTED",
+      });
+    }
+
+    const assignedClassIds = Array.from(new Set(assignments.map((a) => a.classId)));
+
+    // Metric B: Today's Roll-Call Status
+    const now = new Date();
+    const todayDateOnly = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
+    const todayRegisters = (assignedClassIds.length > 0)
+      ? await db.attendanceRegister.findMany({
+          where: {
+            schoolId: school.id,
+            tenantId: staff.tenantId,
+            date: todayDateOnly,
+            classId: { in: assignedClassIds },
+          },
+          select: {
+            id: true,
+            classId: true,
+            classArmId: true,
+            status: true,
+            isFinalized: true,
+          },
+        })
+      : [];
+
+    let recordedRollCallCount = 0;
+    let finalizedRollCallCount = 0;
+
+    for (const cohort of cohortMap.values()) {
+      const reg = todayRegisters.find((r) =>
+        r.classId === cohort.classId &&
+        (cohort.classArmId ? r.classArmId === cohort.classArmId : (!r.classArmId || r.classArmId === null))
+      );
+
+      if (reg) {
+        const isFin = reg.isFinalized || reg.status === "FINALIZED";
+        cohort.todayAttendance = {
+          isRecorded: true,
+          isFinalized: isFin,
+          status: isFin ? "FINALIZED" : "DRAFT",
+        };
+        recordedRollCallCount++;
+        if (isFin) finalizedRollCallCount++;
+      }
+    }
+
+    const totalCohorts = cohortMap.size;
+    let rollCallOverallStatus: "COMPLETED" | "PARTIAL" | "PENDING" | "NO_COHORTS" = "PENDING";
+    if (totalCohorts === 0) {
+      rollCallOverallStatus = "NO_COHORTS";
+    } else if (finalizedRollCallCount === totalCohorts) {
+      rollCallOverallStatus = "COMPLETED";
+    } else if (recordedRollCallCount > 0) {
+      rollCallOverallStatus = "PARTIAL";
+    } else {
+      rollCallOverallStatus = "PENDING";
+    }
+
+    // Metric C: Gradebook Submission Workload
+    const gradebookSubmissions = (assignments.length > 0 && activeYear && activeTerm)
+      ? await db.gradebookSubmission.findMany({
+          where: {
+            schoolId: school.id,
+            tenantId: staff.tenantId,
+            academicYearId: activeYear.id,
+            termId: activeTerm.id,
+            classId: { in: assignedClassIds },
+          },
+          select: {
+            id: true,
+            classId: true,
+            classArmId: true,
+            subjectId: true,
+            status: true,
+          },
+        })
+      : [];
+
+    let draftSubmissionsCount = 0;
+    let submittedSubmissionsCount = 0;
+    let approvedSubmissionsCount = 0;
+
+    for (const cohort of cohortMap.values()) {
+      for (const subj of cohort.subjects) {
+        const subRecord = gradebookSubmissions.find((gs) =>
+          gs.classId === cohort.classId &&
+          (cohort.classArmId ? gs.classArmId === cohort.classArmId : (!gs.classArmId || gs.classArmId === null)) &&
+          gs.subjectId === subj.subjectId
+        );
+
+        if (subRecord) {
+          if (subRecord.status === "APPROVED" || subRecord.status === "PUBLISHED") {
+            subj.gradebookStatus = "APPROVED";
+            approvedSubmissionsCount++;
+          } else if (subRecord.status === "SUBMITTED") {
+            subj.gradebookStatus = "SUBMITTED";
+            submittedSubmissionsCount++;
+          } else {
+            subj.gradebookStatus = "DRAFT";
+            draftSubmissionsCount++;
+          }
+        }
+      }
+    }
+
+    const totalWorkload = assignments.length;
+    const unstartedSubmissionsCount = Math.max(
+      0,
+      totalWorkload - (approvedSubmissionsCount + submittedSubmissionsCount + draftSubmissionsCount)
+    );
+
+    // Metric D: Distinct Enrolled Students Under Instruction
+    const activeEnrollments = (assignedClassIds.length > 0 && activeYear)
+      ? await db.studentEnrollment.findMany({
+          where: {
+            schoolId: school.id,
+            tenantId: staff.tenantId,
+            status: EnrollmentStatus.ACTIVE,
+            academicYearId: activeYear.id,
+            classId: { in: assignedClassIds },
+          },
+          select: {
+            id: true,
+            studentId: true,
+            classId: true,
+            classArmId: true,
+          },
+        })
+      : [];
+
+    const distinctStudentIdSet = new Set<string>();
+
+    for (const cohort of cohortMap.values()) {
+      const cohortEnrollments = activeEnrollments.filter((e) =>
+        e.classId === cohort.classId &&
+        (cohort.classArmId ? e.classArmId === cohort.classArmId : true)
+      );
+      cohort.enrolledStudents = cohortEnrollments.length;
+      for (const e of cohortEnrollments) {
+        distinctStudentIdSet.add(e.studentId);
+      }
+    }
+
+    const enrolledStudentsCount = distinctStudentIdSet.size;
+
+    return {
+      teacher: {
+        id: staff.id,
+        staffNumber: staff.staffNumber,
+        firstName: staff.firstName,
+        lastName: staff.lastName,
+        middleName: staff.middleName,
+        email: staff.email,
+        phone: staff.phone,
+        designation: staff.designation,
+        status: staff.status,
+        primaryCampus: staff.primaryCampus
+          ? {
+              id: staff.primaryCampus.id,
+              name: staff.primaryCampus.name,
+              code: staff.primaryCampus.code,
+            }
+          : null,
+      },
+      school: {
+        id: school.id,
+        name: school.name,
+        code: school.code,
+      },
+      academicSession: {
+        academicYear: activeYear
+          ? { id: activeYear.id, name: activeYear.name, code: activeYear.code }
+          : null,
+        term: activeTerm
+          ? { id: activeTerm.id, name: activeTerm.name, code: activeTerm.code }
+          : null,
+      },
+      metrics: {
+        assignedCohortsCount: totalCohorts,
+        enrolledStudentsCount,
+        rollCallStatus: {
+          status: rollCallOverallStatus,
+          totalCohorts,
+          recordedCount: recordedRollCallCount,
+          finalizedCount: finalizedRollCallCount,
+          pendingCount: Math.max(0, totalCohorts - finalizedRollCallCount),
+          date: todayDateOnly.toISOString().split("T")[0],
+        },
+        gradebookWorkload: {
+          totalWorkload,
+          draftCount: draftSubmissionsCount,
+          submittedCount: submittedSubmissionsCount,
+          approvedCount: approvedSubmissionsCount,
+          unstartedCount: unstartedSubmissionsCount,
+        },
+      },
+      assignedCohorts: Array.from(cohortMap.values()),
     };
   }
 }

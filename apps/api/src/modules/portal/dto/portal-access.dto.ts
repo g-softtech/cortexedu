@@ -13,7 +13,7 @@ export class PortalContextQueryDto {
 
   @IsString()
   @IsOptional()
-  role?: "GUARDIAN" | "STUDENT" | "STAFF";
+  role?: "GUARDIAN" | "STUDENT" | "TEACHER" | "STAFF";
 }
 
 export class WardQueryDto {
@@ -140,4 +140,10 @@ export class UpdatePortalSchoolConfigDto {
   @IsBoolean()
   @IsOptional()
   allowStudentReportCardView?: boolean;
+}
+
+export class TeacherDashboardQueryDto {
+  @IsString()
+  @IsOptional()
+  schoolId?: string;
 }

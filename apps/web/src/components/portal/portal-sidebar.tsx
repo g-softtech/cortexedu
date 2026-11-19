@@ -123,7 +123,51 @@ export function PortalSidebar({ isOpen, onClose }: PortalSidebarProps) {
     },
   ];
 
-  const currentNavItems = activeRole === 'GUARDIAN' ? guardianNavItems : studentNavItems;
+  // Teacher Navigation Items
+  const teacherNavItems: NavItem[] = [
+    {
+      label: 'Dashboard',
+      href: '/portal/teacher',
+      icon: LayoutDashboard,
+      id: 'nav-teacher-dashboard',
+      isPermitted: true,
+    },
+    {
+      label: 'Classes & Cohorts',
+      href: '/portal/teacher/classes',
+      icon: Users,
+      id: 'nav-teacher-classes',
+      isPermitted: true,
+    },
+    {
+      label: 'Daily Attendance',
+      href: '/portal/teacher/attendance',
+      icon: CalendarCheck2,
+      id: 'nav-teacher-attendance',
+      isPermitted: true,
+    },
+    {
+      label: 'Gradebook',
+      href: '/portal/teacher/gradebook',
+      icon: FileSpreadsheet,
+      id: 'nav-teacher-gradebook',
+      isPermitted: true,
+    },
+    {
+      label: 'CBT & Assessments',
+      href: '/portal/teacher/cbt',
+      icon: Laptop,
+      id: 'nav-teacher-cbt',
+      isPermitted: true,
+    },
+  ];
+
+  const currentNavItems =
+    activeRole === 'GUARDIAN'
+      ? guardianNavItems
+      : activeRole === 'STUDENT'
+      ? studentNavItems
+      : teacherNavItems;
 
   return (
     <>
@@ -138,10 +182,15 @@ export function PortalSidebar({ isOpen, onClose }: PortalSidebarProps) {
                 <Users size={16} className="text-gold" />
                 <span className="role-title">Guardian Experience</span>
               </>
-            ) : (
+            ) : activeRole === 'STUDENT' ? (
               <>
                 <GraduationCap size={16} className="text-teal" />
                 <span className="role-title">Student Experience</span>
+              </>
+            ) : (
+              <>
+                <BookOpen size={16} className="text-gold" />
+                <span className="role-title">Teacher Experience</span>
               </>
             )}
           </div>
@@ -149,6 +198,12 @@ export function PortalSidebar({ isOpen, onClose }: PortalSidebarProps) {
             <div className="active-ward-pill">
               <span className="active-ward-label">Active Child:</span>
               <span className="active-ward-name">{selectedWard.firstName}</span>
+            </div>
+          )}
+          {activeRole === 'TEACHER' && activeContext?.teacherData && (
+            <div className="active-ward-pill">
+              <span className="active-ward-label">Staff ID:</span>
+              <span className="active-ward-name">{activeContext.teacherData.staffNumber}</span>
             </div>
           )}
         </div>

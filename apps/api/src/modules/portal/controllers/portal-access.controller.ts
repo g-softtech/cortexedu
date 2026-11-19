@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Put,
+  Patch,
   Body,
   Param,
   Query,
@@ -205,6 +206,18 @@ export class PortalAccessController {
     );
     return {
       success: true,
+      data,
+    };
+  }
+
+  @Patch("admin/school-config")
+  @HttpCode(HttpStatus.OK)
+  async patchSchoolPortalConfig(@Req() req: any, @Body() dto: UpdatePortalSchoolConfigDto) {
+    const adminUserId = req.user.sub || req.user.id;
+    const data = await this.portalAccessService.updatePortalSchoolConfig(adminUserId, dto);
+    return {
+      success: true,
+      message: "Portal school configuration updated successfully",
       data,
     };
   }

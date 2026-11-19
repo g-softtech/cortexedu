@@ -587,6 +587,22 @@ async function runStage3Tests() {
     // SCENARIO 5: STUDENT AUTHENTICATION & PERSONAL DASHBOARD
     // -----------------------------------------------------------
     await test('Scenario 5: Student authentication and personal dashboard', async () => {
+      // Unconfigured school default: Student access must fail closed
+      let rejected = false;
+      try {
+        await portalAccessService.getStudentDashboard(studentUserA1.id, schoolA1.id);
+      } catch (err) {
+        rejected = true;
+        assert.match(err.message, /Student portal access is currently disabled/i);
+      }
+      assert.strictEqual(rejected, true, 'Unconfigured school blocks student portal by default');
+
+      // School Admin explicitly enables the Student portal
+      await portalAccessService.updatePortalSchoolConfig(adminUserA.id, {
+        schoolId: schoolA1.id,
+        isStudentPortalEnabled: true,
+      });
+
       const studentDashboard = await portalAccessService.getStudentDashboard(studentUserA1.id, schoolA1.id);
 
       assert.strictEqual(studentDashboard.student.id, ward1.id, 'Matches student record');

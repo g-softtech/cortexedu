@@ -915,7 +915,7 @@ model PortalSchoolConfig {
   id                          String   @id @default(uuid())
   tenantId                    String
   schoolId                    String
-  isStudentPortalEnabled      Boolean  @default(true)
+  isStudentPortalEnabled      Boolean  @default(false)
   allowStudentFinancials      Boolean  @default(false)
   allowStudentAttendanceView  Boolean  @default(true)
   allowStudentReportCardView  Boolean  @default(true)

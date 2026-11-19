@@ -30,7 +30,7 @@ export interface PortalSchoolConfigData {
 }
 
 const DEFAULT_PORTAL_CONFIG: PortalSchoolConfigData = {
-  isStudentPortalEnabled: true,
+  isStudentPortalEnabled: false,
   allowStudentFinancials: false,
   allowStudentAttendanceView: true,
   allowStudentReportCardView: true,
@@ -309,8 +309,14 @@ export class PortalAccessService {
       // Check if user has Student experience in active school
       const studentData = studentProfiles.find((sp) => sp.schoolId === activeSchool.id);
 
-      // Primary experience resolution: prefer GUARDIAN if available, else STUDENT
-      const activeRole = guardianData ? "GUARDIAN" : studentData ? "STUDENT" : "STAFF";
+      // Primary experience resolution: prefer GUARDIAN if available, else STUDENT (if enabled)
+      const activeRole = guardianData
+        ? "GUARDIAN"
+        : studentData && portalConfig.isStudentPortalEnabled
+        ? "STUDENT"
+        : studentData
+        ? "DISABLED"
+        : "STAFF";
 
       activeContext = {
         activeSchool,
@@ -950,35 +956,49 @@ export class PortalAccessService {
       orderBy: { startDate: "desc" },
     });
 
-    // Attendance summary (finalized only)
-    const attendanceRecords = await db.attendanceRecord.findMany({
-      where: {
-        studentId: student.id,
-        schoolId: student.schoolId,
-        register: {
-          isFinalized: true, // STRICT: Finalized registers only
-          ...(activeTerm ? { termId: activeTerm.id } : {}),
+    // Attendance summary (finalized only, strictly gated by allowStudentAttendanceView policy)
+    let attendanceSummary = null;
+    if (config.allowStudentAttendanceView) {
+      const attendanceRecords = await db.attendanceRecord.findMany({
+        where: {
+          studentId: student.id,
+          schoolId: student.schoolId,
+          register: {
+            isFinalized: true, // STRICT: Finalized registers only
+            ...(activeTerm ? { termId: activeTerm.id } : {}),
+          },
         },
-      },
-      select: { status: true },
-    });
+        select: { status: true },
+      });
 
-    const totalSessions = attendanceRecords.length;
-    const presentCount = attendanceRecords.filter((r) => r.status === "PRESENT").length;
-    const lateCount = attendanceRecords.filter((r) => r.status === "LATE").length;
-    const attendancePercentage =
-      totalSessions > 0 ? Math.round(((presentCount + lateCount) / totalSessions) * 100) : 100;
+      const totalSessions = attendanceRecords.length;
+      const presentCount = attendanceRecords.filter((r) => r.status === "PRESENT").length;
+      const lateCount = attendanceRecords.filter((r) => r.status === "LATE").length;
+      const attendancePercentage =
+        totalSessions > 0 ? Math.round(((presentCount + lateCount) / totalSessions) * 100) : 100;
 
-    // Published results count
-    const publishedResultsCount = await db.subjectResult.count({
-      where: {
-        enrollment: { studentId: student.id },
-        schoolId: student.schoolId,
-        status: ResultStatus.PUBLISHED, // STRICT: Published results only
-      },
-    });
+      attendanceSummary = {
+        totalSessions,
+        attendancePercentage,
+      };
+    }
 
-    // Financial overview (conditional on school policy)
+    // Published results count (strictly gated by allowStudentReportCardView policy)
+    let academicsSummary = null;
+    if (config.allowStudentReportCardView) {
+      const publishedResultsCount = await db.subjectResult.count({
+        where: {
+          enrollment: { studentId: student.id },
+          schoolId: student.schoolId,
+          status: ResultStatus.PUBLISHED, // STRICT: Published results only
+        },
+      });
+      academicsSummary = {
+        publishedResultsCount,
+      };
+    }
+
+    // Financial overview (strictly gated by allowStudentFinancials policy)
     let financialSummary = null;
     if (config.allowStudentFinancials) {
       const invoices = await db.finInvoice.findMany({
@@ -1020,13 +1040,8 @@ export class PortalAccessService {
             academicYear: activeTerm.academicYear.name,
           }
         : null,
-      attendance: {
-        totalSessions,
-        attendancePercentage,
-      },
-      academics: {
-        publishedResultsCount,
-      },
+      attendance: attendanceSummary,
+      academics: academicsSummary,
       financialSummary,
     };
   }
@@ -1374,7 +1389,7 @@ export class PortalAccessService {
       create: {
         tenantId: school.tenantId,
         schoolId: school.id,
-        isStudentPortalEnabled: dto.isStudentPortalEnabled ?? true,
+        isStudentPortalEnabled: dto.isStudentPortalEnabled ?? false,
         allowStudentFinancials: dto.allowStudentFinancials ?? false,
         allowStudentAttendanceView: dto.allowStudentAttendanceView ?? true,
         allowStudentReportCardView: dto.allowStudentReportCardView ?? true,

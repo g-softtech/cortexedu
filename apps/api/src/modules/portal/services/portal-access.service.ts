@@ -1913,4 +1913,147 @@ export class PortalAccessService {
       assignedCohorts: Array.from(cohortMap.values()),
     };
   }
+
+  /**
+   * Teacher cohorts list with student counts, subjects, and today's attendance status.
+   */
+  async getTeacherCohorts(userId: string, schoolId?: string) {
+    const dashboard = await this.getTeacherDashboard(userId, schoolId);
+    return {
+      school: dashboard.school,
+      academicSession: dashboard.academicSession,
+      cohorts: dashboard.assignedCohorts,
+    };
+  }
+
+  /**
+   * Authoritative student roster exploration for an assigned cohort.
+   * Gated by active teacher assignment: Anti-IDOR enforced.
+   */
+  async getTeacherCohortRoster(
+    userId: string,
+    classId: string,
+    classArmId?: string,
+    schoolId?: string
+  ) {
+    const { staff, school } = await this.authorizeTeacherAccess(userId, schoolId);
+
+    const activeTerm = await db.academicTerm.findFirst({
+      where: {
+        schoolId: school.id,
+        academicYear: { status: "ACTIVE" },
+      },
+      include: { academicYear: true },
+      orderBy: { startDate: "desc" },
+    });
+    const activeYear = activeTerm?.academicYear || null;
+
+    const targetArmId = classArmId && classArmId !== "ALL" && classArmId.trim() !== "" ? classArmId : null;
+
+    // Anti-IDOR gate: verify teacher has active assignment for this class (and arm if specified)
+    const assignments = await db.teacherSubjectAssignment.findMany({
+      where: {
+        tenantId: staff.tenantId,
+        schoolId: school.id,
+        staffProfileId: staff.id,
+        classId,
+        ...(targetArmId
+          ? {
+              OR: [{ classArmId: targetArmId }, { classArmId: null }],
+            }
+          : {}),
+        status: "ACTIVE",
+        ...(activeYear ? { academicYearId: activeYear.id } : {}),
+      },
+      include: {
+        subject: { select: { id: true, name: true, code: true } },
+      },
+    });
+
+    if (!assignments || assignments.length === 0) {
+      throw new ForbiddenException({
+        code: "UNAUTHORIZED_COHORT_ACCESS",
+        message: "You are not assigned to explore student rosters for this class cohort.",
+      });
+    }
+
+    const isPrimary = assignments.some((a) => a.role === "PRIMARY");
+    const isCoTeacher = assignments.some((a) => a.role === "CO_TEACHER");
+    const myRole = isPrimary ? "PRIMARY" : isCoTeacher ? "CO_TEACHER" : "ASSISTANT";
+
+    const classObj = await db.class.findFirst({
+      where: { id: classId, schoolId: school.id },
+    });
+    if (!classObj) {
+      throw new NotFoundException("Class not found.");
+    }
+
+    let armObj: any = null;
+    if (targetArmId) {
+      armObj = await db.classArm.findFirst({
+        where: { id: targetArmId, classId, schoolId: school.id },
+        include: { campus: { select: { id: true, name: true } } },
+      });
+    }
+
+    const enrollments = await db.studentEnrollment.findMany({
+      where: {
+        schoolId: school.id,
+        tenantId: staff.tenantId,
+        classId,
+        ...(targetArmId ? { classArmId: targetArmId } : {}),
+        status: EnrollmentStatus.ACTIVE,
+        ...(activeYear ? { academicYearId: activeYear.id } : {}),
+      },
+      include: {
+        student: {
+          select: {
+            id: true,
+            studentNumber: true,
+            firstName: true,
+            lastName: true,
+            middleName: true,
+            gender: true,
+            admissionDate: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: [
+        { student: { lastName: "asc" } },
+        { student: { firstName: "asc" } },
+      ],
+    });
+
+    return {
+      cohort: {
+        classId: classObj.id,
+        className: classObj.name,
+        classCode: classObj.code,
+        classArmId: armObj ? armObj.id : null,
+        classArmName: armObj ? armObj.name : null,
+        campusName: armObj?.campus?.name || staff.primaryCampus?.name || null,
+        myRole,
+        assignedSubjects: assignments.map((a) => ({
+          id: a.subject.id,
+          name: a.subject.name,
+          code: a.subject.code,
+          role: a.role,
+        })),
+        enrolledStudentsCount: enrollments.length,
+      },
+      students: enrollments.map((e) => ({
+        enrollmentId: e.id,
+        studentId: e.student.id,
+        studentNumber: e.student.studentNumber,
+        firstName: e.student.firstName,
+        lastName: e.student.lastName,
+        middleName: e.student.middleName,
+        fullName: `${e.student.lastName}, ${e.student.firstName}${e.student.middleName ? ` ${e.student.middleName}` : ""}`,
+        gender: e.student.gender,
+        status: e.student.status,
+        admissionDate: e.student.admissionDate,
+      })),
+    };
+  }
 }

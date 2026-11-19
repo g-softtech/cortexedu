@@ -26,6 +26,8 @@ import {
   StudentLearningQueryDto,
   UpdatePortalSchoolConfigDto,
   TeacherDashboardQueryDto,
+  TeacherCohortsQueryDto,
+  TeacherCohortRosterQueryDto,
 } from "../dto/portal-access.dto.js";
 
 @Controller("api/v1/portal")
@@ -199,6 +201,35 @@ export class PortalAccessController {
   async getTeacherDashboard(@Req() req: any, @Query() query: TeacherDashboardQueryDto) {
     const userId = req.user.sub || req.user.id;
     const data = await this.portalAccessService.getTeacherDashboard(userId, query.schoolId);
+    return {
+      success: true,
+      data,
+    };
+  }
+
+  @Get("teacher/cohorts")
+  async getTeacherCohorts(@Req() req: any, @Query() query: TeacherCohortsQueryDto) {
+    const userId = req.user.sub || req.user.id;
+    const data = await this.portalAccessService.getTeacherCohorts(userId, query.schoolId);
+    return {
+      success: true,
+      data,
+    };
+  }
+
+  @Get("teacher/cohorts/:classId/roster")
+  async getTeacherCohortRoster(
+    @Req() req: any,
+    @Param("classId") classId: string,
+    @Query() query: TeacherCohortRosterQueryDto
+  ) {
+    const userId = req.user.sub || req.user.id;
+    const data = await this.portalAccessService.getTeacherCohortRoster(
+      userId,
+      classId,
+      query.classArmId,
+      query.schoolId
+    );
     return {
       success: true,
       data,

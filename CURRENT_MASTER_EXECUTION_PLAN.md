@@ -8072,7 +8072,84 @@ Following the formal acceptance and audit-sealing of the Unified Guardian & Stud
   - Audit Hardening & Acceptance Seal Checkpoint: `c2a0dee` (`fix(portal): complete Stage 5A teacher portal final acceptance audit, non-teaching staff authorization hardening, honest workspace labels, and execution plan seal`)
 - **Next Roadmap Position:**
   - Teacher Portal Stage 5A is **FORMALLY ACCEPTED AND AUDIT-SEALED**.
-  - All automated execution strictly **HALTS**. Proceed to **Teacher Portal Stage 5B: Roll-Call Register Marking & Continuous Assessment Gradebook Matrix** upon explicit Project Owner authorization.
+  - Authorized next milestone: **Teacher Portal Stage 5B: Classes & Cohorts, Daily Attendance, and Continuous Assessment Gradebook Matrix**.
+
+---
+
+## 44. TEACHER PORTAL STAGE 5B: CLASSES, DAILY ATTENDANCE & GRADEBOOK MATRIX
+
+### 44.1 Implementation Scope & Objectives
+1. **Classes & Cohorts Explorer (`/portal/teacher/classes`):**
+   - Authoritative display of teaching cohorts, assigned subjects, and active student rosters.
+   - Cohort search filter, KPI cards (total cohorts, total students, active subjects, primary teacher assignments), and student search.
+   - Anti-IDOR enforcement on backend: teachers can query rosters only for classes/arms to which they are actively assigned.
+2. **Daily Attendance Management (`/portal/teacher/attendance`):**
+   - Calendar date picker with timezone-safe `YYYY-MM-DD` normalization (`AttendanceRosterService.normalizeDate` using `Date.UTC`).
+   - Register status tracking (`UNRECORDED`, `DRAFT`, `FINALIZED`).
+   - Quick attendance status buttons (`PRESENT`, `ABSENT`, `LATE`, `EXCUSED`).
+   - Mandatory excuse reason requirement (minimum 3 characters) for `EXCUSED` status.
+   - Bulk save draft functionality accessible to all assigned teachers (`PRIMARY`, `CO_TEACHER`, `ASSISTANT`).
+   - Register finalization strictly gated to `PRIMARY` teachers and school administrators; co-teachers and assistants rejected with 403 `PRIMARY_TEACHER_REQUIRED`.
+   - Immutable locked state: finalized registers reject further edits with 409 `REGISTER_LOCKED`.
+3. **Continuous Assessment Gradebook (`/portal/teacher/gradebook`):**
+   - Scoped context options (academic year, term, class, arm, subject) resolving exclusively active assignments.
+   - Assessment component headers with title, max score, and weight breakdown.
+   - Real-time score input matrix with client-side bounds validation (0 to component `maxScore`) and live calculated row totals.
+   - Score draft saving accessible to both `PRIMARY` and `CO_TEACHER` roles.
+   - Formal submission workflow strictly restricted to `PRIMARY` teacher; co-teachers rejected with 403 `PRIMARY_TEACHER_REQUIRED`.
+   - Immutable submission lock: submitted gradebooks display locked badges and prevent modifications unless returned for revision.
+
+### 44.2 Architectural Hardening & API Endpoints
+- **Attendance Service Authorization Hardening (`apps/api/src/modules/attendance/services/attendance.service.ts`):**
+  - Updated `authorizeCohortAccess` to query all active assignments for the teacher across the target class and arm, deriving `isPrimaryTeacher: boolean` and attaching it to `AttendanceAuthContext`.
+  - Hardened `finalizeRegister` to reject non-primary teachers (`auth.isTeacher && !auth.isAdmin && !auth.isPrimaryTeacher`) with `ForbiddenException('PRIMARY_TEACHER_REQUIRED')`.
+- **Portal Teacher Cohorts Endpoints (`apps/api/src/modules/portal/`):**
+  - `GET /api/v1/portal/teacher/cohorts`: Returns teacher's assigned cohorts with student count, assigned subjects, primary teacher designation, and today's roll-call status.
+  - `GET /api/v1/portal/teacher/cohorts/:classId/roster`: Anti-IDOR protected roster retrieval verifying active teacher assignment before returning active enrolled students with student numbers, names, and gender.
+- **Teacher Gradebook Service (`apps/api/src/modules/teacher-gradebook/services/teacher-gradebook.service.ts`):**
+  - Context options scoped strictly to active assignments.
+  - Save draft persists scores with provenance `TEACHER_PORTAL` and version tracking.
+  - Submit gradebook enforces `PRIMARY_TEACHER_REQUIRED` and transitions workflow status to `SUBMITTED`.
+
+### 44.3 Verification Evidence & Test Results
+1. **Automated Backend Integrity Suites:**
+   - `packages/database/test/portal-teacher-stage5b.integrity.test.js`: **21 / 21 assertions passed (100%)**
+     - Cohort grouping and active student counts verified.
+     - Anti-IDOR class roster isolation verified (cross-class and cross-school).
+     - Co-teacher draft saving allowed, finalization strictly rejected (`PRIMARY_TEACHER_REQUIRED`).
+     - Primary teacher finalization and post-finalization register lock verified.
+     - Excuse reason check constraint and date normalization verified.
+     - Gradebook context options scoping and score draft saving verified.
+     - Co-teacher gradebook submission strictly rejected (`PRIMARY_TEACHER_REQUIRED`).
+     - Gradebook submission and post-submission lock verified.
+     - Database baseline safety check: `schoolos_v2_dev` verified frozen at 21 tables.
+   - `packages/database/test/portal-teacher-stage5a.integrity.test.js`: **19 / 19 assertions passed (100%)** (zero regressions).
+2. **Headless Chrome Browser Acceptance Suite (`scripts/execute-portal-stage5b-browser-acceptance.js`):**
+   - **12 / 12 scenarios captured cleanly (Exit Code 0, zero console errors):**
+     1. `TC_PORTAL_STAGE5B_01_classes_cohorts_desktop.png` (1280x800): Classes & cohorts list, KPI cards, and assigned subjects.
+     2. `TC_PORTAL_STAGE5B_02_classes_cohorts_mobile.png` (390x844): Responsive mobile cards and touch targets.
+     3. `TC_PORTAL_STAGE5B_03_classes_roster_exploration_desktop.png` (1280x800): Interactive roster exploration with student list.
+     4. `TC_PORTAL_STAGE5B_04_classes_roster_exploration_mobile.png` (390x844): Mobile roster layout.
+     5. `TC_PORTAL_STAGE5B_05_daily_attendance_desktop.png` (1280x800): Daily attendance register table with status buttons.
+     6. `TC_PORTAL_STAGE5B_06_daily_attendance_mobile.png` (390x844): Mobile attendance card interface.
+     7. `TC_PORTAL_STAGE5B_07_attendance_coteacher_role_restricted.png` (1280x800): Co-teacher role restricted banner on attendance finalization.
+     8. `TC_PORTAL_STAGE5B_08_attendance_finalized_locked_state.png` (1280x800): Finalized and locked attendance register state.
+     9. `TC_PORTAL_STAGE5B_09_gradebook_matrix_desktop.png` (1280x800): Gradebook score matrix desktop grid.
+     10. `TC_PORTAL_STAGE5B_10_gradebook_matrix_mobile.png` (390x844): Mobile gradebook matrix scroll view.
+     11. `TC_PORTAL_STAGE5B_11_gradebook_coteacher_submission_restricted.png` (1280x800): Co-teacher submission restriction gate.
+     12. `TC_PORTAL_STAGE5B_12_gradebook_submitted_locked_state.png` (1280x800): Submitted and locked gradebook state.
+3. **Monorepo Production Builds (Exit Code 0):**
+   - `@schoolos/web`: `next build` (Turbopack) passed cleanly; all **50 / 50 routes** generated.
+   - `@schoolos/api`: `tsc` compiled cleanly with 0 type errors.
+4. **Database Safety Invariants:**
+   - `schoolos_v2_dev`: Read-only verification confirmed strictly frozen at **21 tables** (`scripts/verify-dev-db-readonly.js`).
+   - `schoolos_v2_test`: Operating at baseline **91 tables**; zero schema migrations introduced.
+   - `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`: Untracked and untouched.
+
+### 44.4 Milestone Status & Checkpoint
+- **Acceptance Status:** **IMPLEMENTATION COMPLETE & VERIFIED**
+- **Date:** 19 November 2026
+- **Next Roadmap Position:** Teacher Portal Stage 5B completed. Stage 5C (CBT Studio, Timetable & Homework) pending Project Owner instruction.
 
 
 

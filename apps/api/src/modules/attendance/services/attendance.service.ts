@@ -34,6 +34,7 @@ export interface AttendanceAuthContext {
   role: string;
   isAdmin: boolean;
   isTeacher: boolean;
+  isPrimaryTeacher?: boolean;
   isGuardian: boolean;
   isStudent: boolean;
 }
@@ -160,7 +161,7 @@ export class AttendanceService {
         throw new ForbiddenException("Active staff profile not found for teacher.");
       }
 
-      const assignment = await db.teacherSubjectAssignment.findFirst({
+      const assignments = await db.teacherSubjectAssignment.findMany({
         where: {
           tenantId: school.tenantId,
           schoolId,
@@ -179,12 +180,14 @@ export class AttendanceService {
         },
       });
 
-      if (!assignment) {
+      if (!assignments || assignments.length === 0) {
         throw new ForbiddenException({
           code: "UNAUTHORIZED_COHORT_ACCESS",
           message: "You are not assigned to take or manage attendance for this class/arm.",
         });
       }
+
+      const isPrimaryTeacher = assignments.some((a) => a.role === "PRIMARY");
 
       return {
         tenantId: school.tenantId,
@@ -193,6 +196,7 @@ export class AttendanceService {
         role: "TEACHER",
         isAdmin: false,
         isTeacher: true,
+        isPrimaryTeacher,
         isGuardian: false,
         isStudent: false,
       };
@@ -740,6 +744,14 @@ export class AttendanceService {
         classId: register.classId,
         classArmId: register.classArmId,
       });
+
+      // Primary Teacher Gate for Attendance Finalization
+      if (auth.isTeacher && !auth.isAdmin && !auth.isPrimaryTeacher) {
+        throw new ForbiddenException({
+          code: "PRIMARY_TEACHER_REQUIRED",
+          message: "Only the designated primary teacher or an administrator may finalize the attendance register. Co-teachers and assistants may only record draft attendance.",
+        });
+      }
 
       const locked = await this.repo.lockRegister(tx, auth.tenantId, auth.schoolId, register.id);
       if (!locked) {

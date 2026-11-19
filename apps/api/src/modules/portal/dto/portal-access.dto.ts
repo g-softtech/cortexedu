@@ -147,3 +147,19 @@ export class TeacherDashboardQueryDto {
   @IsOptional()
   schoolId?: string;
 }
+
+export class TeacherCohortsQueryDto {
+  @IsString()
+  @IsOptional()
+  schoolId?: string;
+}
+
+export class TeacherCohortRosterQueryDto {
+  @IsString()
+  @IsOptional()
+  schoolId?: string;
+
+  @IsString()
+  @IsOptional()
+  classArmId?: string;
+}

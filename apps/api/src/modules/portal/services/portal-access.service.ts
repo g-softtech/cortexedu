@@ -208,6 +208,7 @@ export class PortalAccessService {
       tenantId: string;
       identifier?: string;
       wardsCount?: number;
+      isAvailable: boolean;
     }> = [];
 
     // Map Guardian experiences by school
@@ -244,11 +245,13 @@ export class PortalAccessService {
         schoolCode: entry.school.code,
         tenantId: entry.school.tenantId,
         wardsCount: entry.wards.length,
+        isAvailable: true,
       });
     }
 
     // Map Student experiences
     for (const sp of studentProfiles) {
+      const cfg = await this.getSchoolPortalConfig(sp.school.tenantId, sp.schoolId);
       experiences.push({
         role: "STUDENT",
         schoolId: sp.schoolId,
@@ -256,6 +259,7 @@ export class PortalAccessService {
         schoolCode: sp.school.code,
         tenantId: sp.school.tenantId,
         identifier: sp.studentNumber,
+        isAvailable: cfg.isStudentPortalEnabled,
       });
     }
 
@@ -309,14 +313,25 @@ export class PortalAccessService {
       // Check if user has Student experience in active school
       const studentData = studentProfiles.find((sp) => sp.schoolId === activeSchool.id);
 
-      // Primary experience resolution: prefer GUARDIAN if available, else STUDENT (if enabled)
-      const activeRole = guardianData
-        ? "GUARDIAN"
-        : studentData && portalConfig.isStudentPortalEnabled
-        ? "STUDENT"
-        : studentData
-        ? "DISABLED"
-        : "STAFF";
+      // Role selection: Respect explicit query.role if authorized, otherwise prioritize active enabled role
+      let activeRole: "GUARDIAN" | "STUDENT" | "STAFF" = "STAFF";
+      if (query?.role) {
+        if (query.role === "GUARDIAN" && guardianData) {
+          activeRole = "GUARDIAN";
+        } else if (query.role === "STUDENT" && studentData) {
+          activeRole = "STUDENT";
+        } else if (query.role === "STAFF") {
+          activeRole = "STAFF";
+        }
+      } else {
+        if (guardianData) {
+          activeRole = "GUARDIAN";
+        } else if (studentData) {
+          activeRole = "STUDENT";
+        } else {
+          activeRole = "STAFF";
+        }
+      }
 
       activeContext = {
         activeSchool,
@@ -339,6 +354,7 @@ export class PortalAccessService {
         guardianData: guardianData
           ? {
               wards: guardianData.wards,
+              isAvailable: true,
             }
           : null,
         studentData: studentData
@@ -349,6 +365,7 @@ export class PortalAccessService {
               lastName: studentData.lastName,
               campus: studentData.currentCampus,
               enrollment: studentData.enrollments[0] || null,
+              isIdentityLinked: true,
               isStudentPortalAvailable: portalConfig.isStudentPortalEnabled,
             }
           : null,
@@ -361,6 +378,8 @@ export class PortalAccessService {
         email: user.email,
         firstName: user.firstName,
         lastName: user.lastName,
+        isActive: user.isActive,
+        isSuspended: user.isSuspended,
       },
       availableExperiences: experiences,
       activeContext,

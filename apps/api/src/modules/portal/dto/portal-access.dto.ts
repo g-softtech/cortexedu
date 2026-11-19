@@ -10,6 +10,10 @@ export class PortalContextQueryDto {
   @IsString()
   @IsOptional()
   schoolId?: string;
+
+  @IsString()
+  @IsOptional()
+  role?: "GUARDIAN" | "STUDENT" | "STAFF";
 }
 
 export class WardQueryDto {

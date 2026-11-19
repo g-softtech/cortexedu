@@ -3,7 +3,7 @@ CREATE TABLE "portal_school_configs" (
     "id" TEXT NOT NULL,
     "tenantId" TEXT NOT NULL,
     "schoolId" TEXT NOT NULL,
-    "isStudentPortalEnabled" BOOLEAN NOT NULL DEFAULT false,
+    "isStudentPortalEnabled" BOOLEAN NOT NULL DEFAULT true,
     "allowStudentFinancials" BOOLEAN NOT NULL DEFAULT false,
     "allowStudentAttendanceView" BOOLEAN NOT NULL DEFAULT true,
     "allowStudentReportCardView" BOOLEAN NOT NULL DEFAULT true,

@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Search,
   Award,
+  FileText,
 } from 'lucide-react';
 
 interface AssignedSubject {
@@ -397,17 +398,17 @@ export default function TeacherDashboardPage() {
           </Link>
 
           <Link
-            href="/portal/teacher/classes"
+            href="/portal/teacher/remarks"
             className="quick-action-card"
-            id="quick-action-cohorts"
+            id="quick-action-remarks"
           >
             <div className="action-icon-box gold">
-              <Users size={20} />
+              <FileText size={20} />
             </div>
             <div className="action-details">
-              <h3 className="action-title">Classes & Cohorts</h3>
+              <h3 className="action-title">Report Card Remarks</h3>
               <p className="action-desc">
-                Explore assigned class arms and authoritative active student rosters
+                Evaluate student performance, generate AI/grading drafts, and submit remarks
               </p>
             </div>
             <ArrowRight size={16} className="action-arrow" />
@@ -422,9 +423,26 @@ export default function TeacherDashboardPage() {
               <Laptop size={20} />
             </div>
             <div className="action-details">
-              <h3 className="action-title">CBT Studio (Stage 5C)</h3>
+              <h3 className="action-title">CBT Assessment Studio</h3>
               <p className="action-desc">
-                Online assessment authoring & exam delivery — Scheduled for Stage 5C
+                Author online assessments, sync question banks, and dispatch for approval
+              </p>
+            </div>
+            <ArrowRight size={16} className="action-arrow" />
+          </Link>
+
+          <Link
+            href="/portal/teacher/classes"
+            className="quick-action-card"
+            id="quick-action-cohorts"
+          >
+            <div className="action-icon-box gold">
+              <Users size={20} />
+            </div>
+            <div className="action-details">
+              <h3 className="action-title">Classes & Cohorts</h3>
+              <p className="action-desc">
+                Explore assigned class arms and authoritative active student rosters
               </p>
             </div>
             <ArrowRight size={16} className="action-arrow" />

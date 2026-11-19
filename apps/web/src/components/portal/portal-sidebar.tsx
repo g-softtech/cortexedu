@@ -18,6 +18,7 @@ import {
   ChevronRight,
   ExternalLink,
   Laptop,
+  FileText,
 } from 'lucide-react';
 
 interface NavItem {
@@ -151,6 +152,13 @@ export function PortalSidebar({ isOpen, onClose }: PortalSidebarProps) {
       href: '/portal/teacher/gradebook',
       icon: FileSpreadsheet,
       id: 'nav-teacher-gradebook',
+      isPermitted: true,
+    },
+    {
+      label: 'Report Remarks',
+      href: '/portal/teacher/remarks',
+      icon: FileText,
+      id: 'nav-teacher-remarks',
       isPermitted: true,
     },
     {

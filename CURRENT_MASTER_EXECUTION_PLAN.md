@@ -8168,6 +8168,81 @@ Following the formal acceptance and audit-sealing of the Unified Guardian & Stud
   - Final Strict Gregorian Date Validation Checkpoint: `STAGE 5B SEALED`
 - **Next Roadmap Position:** Stage 5B completely resolved, strictly validated, and sealed. Proceed to Stage 5C (CBT Studio, Timetable & Homework) strictly upon separate explicit Project Owner authorization.
 
+---
+
+## 45. Teacher Portal Stage 5C — Report Card Remarks, CBT Studio & Final Acceptance
+
+### 45.1 Authorized Scope & Architectural Execution
+Stage 5C concludes the unified Teacher Portal milestone across all authorized instructional workflows:
+1. **Report Card Remarks Authoring Workspace (`/portal/teacher/remarks`):**
+   - **Instructional Cohort Scoping & Anti-IDOR:** Teachers access only assigned classes, class arms, and pupils resolved from active assignments. Unauthorized cohort access is rejected (`TEACHER_NOT_ASSIGNED`).
+   - **Context Resolution:** Operates strictly within active academic session and term context.
+   - **Automated Narrative Evaluation:** Incorporates `POST /api/v1/academics/report-cards/comments/generate` to derive mastery bands, top subjects, areas for growth, and draft narratives from current assessment scores.
+   - **Manual Remark Authoring & Upsert:** Exposes `POST /api/v1/academics/report-cards/comments` for creating and updating individual pupil remarks, enforcing narrative length bounds (10–2500 chars) and recommendations (up to 1000 chars).
+   - **Role Differentiation & Submission Gating:**
+     - Primary class teachers are authorized to submit remarks for administrative approval (`POST /cohort/submit`).
+     - Co-teachers and Assistants can author and save drafts, but submission attempts are rejected with `PRIMARY_TEACHER_REQUIRED` (HTTP 403).
+   - **Immutability & Locked States:** Remarks with `APPROVED` status are locked against teacher editing (`COMMENT_LOCKED`, HTTP 409).
+2. **CBT Assessment Studio & Question Bank (`/portal/teacher/cbt`):**
+   - **Assessment Authoring Workspace:** Teachers author continuous assessment CBT evaluations filtered strictly to their assigned classes and subjects.
+   - **Draft Exam Management:** Authoring with duration, total marks, pass marks, start/end date-times, randomized question/option orders, and immediate score display settings.
+   - **Question Bank Synchronization:** Full question authoring supporting single choice, multiple choice, and true/false question types, option content, points allocation, and order index synchronization via `PUT /api/v1/cbt/exams/:id/questions`.
+   - **Lifecycle & Governance Transitions:**
+     - Submit for Administrative Approval (`POST /api/v1/cbt/exams/:id/submit`) when school policy requires approval (`REQUIRE_APPROVAL`).
+     - Question and option modification strictly locked during `PENDING_APPROVAL` (`CANNOT_EDIT_SUBMITTED_EXAM`).
+     - Publishing (`POST /api/v1/cbt/exams/:id/publish`) activated upon administrative sign-off.
+     - Examination conclusion and closure (`POST /api/v1/cbt/exams/:id/close`).
+     - Synchronization of concluded exam scores into the Gradebook assessment component (`POST /api/v1/cbt/exams/:id/sync-gradebook`).
+3. **Portal Navigation & Executive Shell Integration:**
+   - Upgraded `PortalSidebar` to include "Report Remarks" (`/portal/teacher/remarks`) and "CBT & Assessments" (`/portal/teacher/cbt`).
+   - Updated Teacher Dashboard quick actions to feature Daily Roll Call, Continuous Assessment, Report Card Remarks, CBT Assessment Studio, and Classes & Cohorts.
+
+### 45.2 Verification Evidence & Test Results
+1. **Automated Backend Integrity Test Suites (100% Pass Rate):**
+   - `packages/database/test/portal-teacher-stage5c.integrity.test.js`: **17 / 17 assertions passed (100%)**
+     - Remarks Anti-IDOR: Foreign teacher and unassigned cohort access rejected.
+     - Remarks draft generation deriving grading-scale mastery bands verified.
+     - Remarks manual draft saving by co-teacher verified.
+     - Remarks submission gating (`PRIMARY_TEACHER_REQUIRED`) verified for single and cohort submissions.
+     - Primary teacher cohort remark submission verified.
+     - Administrative approval and post-approval edit locking (`COMMENT_LOCKED`) verified.
+     - CBT draft assessment creation scoped to teacher assignments verified.
+     - CBT question bank authoring and option synchronization verified.
+     - CBT submission for administrative approval verified (`PENDING_APPROVAL`).
+     - CBT question immutability during pending approval (`CANNOT_EDIT_SUBMITTED_EXAM`) verified.
+     - Administrative approval and publication transitions verified.
+     - Concluded examination closure and gradebook synchronization dispatch verified.
+   - `packages/database/test/portal-teacher-stage5b.integrity.test.js`: **21 / 21 assertions passed (100%)** (zero regressions).
+   - `packages/database/test/portal-teacher-stage5a.integrity.test.js`: **19 / 19 assertions passed (100%)** (zero regressions).
+   - **Total Cumulative Teacher Portal Test Suite:** **57 / 57 assertions passed (100%)**.
+2. **Headless Chrome via CDP Browser Acceptance Suite (`scripts/execute-portal-stage5c-browser-acceptance.js`):**
+   - **12 / 12 verified screenshot captures (Exit Code 0, zero console errors):**
+     1. `TC_PORTAL_STAGE5C_01_teacher_dashboard_holistic_desktop.png` (1280x800): Executive dashboard featuring all 5 quick action cards including Report Remarks and CBT Studio.
+     2. `TC_PORTAL_STAGE5C_02_teacher_dashboard_holistic_mobile.png` (390x844): Responsive mobile dashboard with mobile bottom navigation.
+     3. `TC_PORTAL_STAGE5C_03_remarks_workspace_desktop.png` (1280x800): Report card remarks workspace with cohort selector, KPI metrics, pupil roster table, and action toolbar.
+     4. `TC_PORTAL_STAGE5C_04_remarks_workspace_mobile.png` (390x844): Mobile remarks workspace layout.
+     5. `TC_PORTAL_STAGE5C_05_remarks_editor_modal_draft.png` (1280x800): Student remark editor modal with narrative inputs, character counter, save draft / submit buttons.
+     6. `TC_PORTAL_STAGE5C_06_remarks_approved_locked_state.png` (1280x800): Approved remark locked state banner and disabled controls.
+     7. `TC_PORTAL_STAGE5C_07_remarks_coteacher_submission_restricted.png` (1280x800): Co-teacher view showing primary-only submission restrictions.
+     8. `TC_PORTAL_STAGE5C_08_cbt_studio_overview_desktop.png` (1280x800): CBT Assessment Studio with authored assessment cards, status pills, KPI cards.
+     9. `TC_PORTAL_STAGE5C_09_cbt_studio_overview_mobile.png` (390x844): Mobile CBT assessment studio view.
+     10. `TC_PORTAL_STAGE5C_10_cbt_create_modal_desktop.png` (1280x800): Create CBT Assessment dialog with duration, marks, dates, and randomized options.
+     11. `TC_PORTAL_STAGE5C_11_cbt_question_bank_editor_desktop.png` (1280x800): Question authoring drawer with questions, points, options, and correct answer flags.
+     12. `TC_PORTAL_STAGE5C_12_cbt_exam_workflow_lifecycle_desktop.png` (1280x800): CBT assessment lifecycle transitions across draft, pending approval, live, closed, and synced.
+3. **Monorepo Production Builds (Exit Code 0):**
+   - `@schoolos/web`: `next build` (Turbopack) passed cleanly; all **51 / 51 routes** generated (including `/portal/teacher/remarks` and `/portal/teacher/cbt`).
+   - `@schoolos/api`: `tsc` compiled cleanly with 0 type errors.
+4. **Database Safety Invariants:**
+   - `schoolos_v2_dev`: Read-only verification confirmed strictly frozen at **21 tables** (`scripts/verify-dev-db-readonly.js`).
+   - `schoolos_v2_test`: Operating at baseline **91 tables**; zero schema alterations or migrations.
+   - `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`: Untracked and untouched.
+
+### 45.3 Milestone Status & Closeout Checkpoint
+- **Implementation Status:** **STAGE 5C FULLY COMPLETE, HARDENED & ACCEPTED**
+- **Teacher Portal Overall Status:** **STAGES 5A, 5B & 5C FULLY COMPLETED AND SEALED**
+- **Date:** 19 November 2026
+- **Next Roadmap Position:** Teacher Portal completely delivered across all approved phases. Await explicit Project Owner directive for subsequent portal experiences or platform milestones.
+
 
 
 

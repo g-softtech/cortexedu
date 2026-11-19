@@ -17,12 +17,47 @@ import {
   GenerateReportCardCommentsDto,
   UpdateReportCardCommentDto,
   QueryReportCardCommentsDto,
+  CreateReportCardCommentDto,
 } from "../dto/report-card-comment.dto.js";
 
 @Controller("api/v1/academics/report-cards/comments")
 @UseGuards(JwtAuthGuard)
 export class ReportCardCommentController {
   constructor(private readonly commentsService: IndividualizedCommentsService) {}
+
+  /**
+   * Create or upsert manual comment for a student.
+   */
+  @Post()
+  @HttpCode(HttpStatus.OK)
+  async createOrUpsertComment(
+    @Req() req: any,
+    @Body() dto: CreateReportCardCommentDto
+  ) {
+    const data = await this.commentsService.createOrUpsertComment(req.user, dto);
+    return {
+      success: true,
+      message: "Report card comment successfully saved.",
+      data,
+    };
+  }
+
+  /**
+   * Submit cohort comments for administrative approval.
+   */
+  @Post("cohort/submit")
+  @HttpCode(HttpStatus.OK)
+  async submitCohortComments(
+    @Req() req: any,
+    @Body() dto: QueryReportCardCommentsDto
+  ) {
+    const result = await this.commentsService.submitCohortComments(req.user, dto);
+    return {
+      success: true,
+      message: result.message,
+      data: result,
+    };
+  }
 
   /**
    * Deterministically generate individualized comments for a student or cohort.

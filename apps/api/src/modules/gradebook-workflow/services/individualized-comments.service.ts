@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
 } from "@nestjs/common";
 import {
   db,
@@ -15,6 +16,7 @@ import {
   GenerateReportCardCommentsDto,
   UpdateReportCardCommentDto,
   QueryReportCardCommentsDto,
+  CreateReportCardCommentDto,
 } from "../dto/report-card-comment.dto.js";
 
 export interface EvaluatedStudentProfile {
@@ -101,6 +103,7 @@ export class IndividualizedCommentsService {
     }
 
     if (roles.includes("TEACHER")) {
+      let teacherRole = "PRIMARY";
       if (cohortScope?.studentId) {
         const studentEnrollment = await db.studentEnrollment.findFirst({
           where: {
@@ -113,7 +116,7 @@ export class IndividualizedCommentsService {
         if (!studentEnrollment) {
           throw new ForbiddenException("Student enrollment not found in this school");
         }
-        const assignment = await db.teacherSubjectAssignment.findFirst({
+        const assignments = await db.teacherSubjectAssignment.findMany({
           where: {
             tenantId: school.tenantId,
             schoolId: school.id,
@@ -126,14 +129,16 @@ export class IndividualizedCommentsService {
             status: "ACTIVE",
           },
         });
-        if (!assignment) {
+        if (assignments.length === 0) {
           throw new ForbiddenException({
             code: "TEACHER_NOT_ASSIGNED",
             message: "You are not authorized to manage comments for this student.",
           });
         }
+        const hasPrimary = assignments.some((a) => a.role === "PRIMARY");
+        teacherRole = hasPrimary ? "PRIMARY" : assignments[0].role;
       } else if (cohortScope?.classId) {
-        const assignment = await db.teacherSubjectAssignment.findFirst({
+        const assignments = await db.teacherSubjectAssignment.findMany({
           where: {
             tenantId: school.tenantId,
             schoolId: school.id,
@@ -144,15 +149,17 @@ export class IndividualizedCommentsService {
           },
         });
 
-        if (!assignment) {
+        if (assignments.length === 0) {
           throw new ForbiddenException({
             code: "TEACHER_NOT_ASSIGNED",
             message: "You are not authorized to manage comments for this class cohort.",
           });
         }
+        const hasPrimary = assignments.some((a) => a.role === "PRIMARY");
+        teacherRole = hasPrimary ? "PRIMARY" : assignments[0].role;
       }
 
-      return { tenantId: school.tenantId, schoolId: school.id, role: "TEACHER", user };
+      return { tenantId: school.tenantId, schoolId: school.id, role: "TEACHER", teacherRole, user };
     }
 
     if (roles.includes("STUDENT")) {
@@ -769,6 +776,139 @@ export class IndividualizedCommentsService {
   }
 
   /**
+   * Create or upsert manual comment for a student.
+   */
+  async createOrUpsertComment(authUser: any, dto: CreateReportCardCommentDto) {
+    const auth = await this.authorizeCaller(authUser, dto.schoolId, {
+      classId: dto.classId,
+      classArmId: dto.classArmId,
+      studentId: dto.studentId,
+    });
+
+    if (auth.role === "STUDENT" || auth.role === "GUARDIAN") {
+      throw new ForbiddenException("Students and guardians cannot create comments");
+    }
+
+    const existing = await db.studentReportCardComment.findUnique({
+      where: {
+        tenantId_schoolId_academicYearId_termId_studentId: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          studentId: dto.studentId,
+        },
+      },
+    });
+
+    if (existing && existing.status === ReportCardCommentStatus.APPROVED && auth.role === "TEACHER") {
+      throw new ConflictException({
+        code: "COMMENT_LOCKED",
+        message: "Cannot modify approved report card comments. Approved remarks are locked.",
+      });
+    }
+
+    if (dto.status === ReportCardCommentStatus.SUBMITTED && auth.role === "TEACHER" && auth.teacherRole !== "PRIMARY") {
+      throw new ForbiddenException({
+        code: "PRIMARY_TEACHER_REQUIRED",
+        message: "Only primary assigned teachers can submit remarks for review/approval.",
+      });
+    }
+
+    const comment = await db.studentReportCardComment.upsert({
+      where: {
+        tenantId_schoolId_academicYearId_termId_studentId: {
+          tenantId: auth.tenantId,
+          schoolId: auth.schoolId,
+          academicYearId: dto.academicYearId,
+          termId: dto.termId,
+          studentId: dto.studentId,
+        },
+      },
+      create: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        academicYearId: dto.academicYearId,
+        termId: dto.termId,
+        classId: dto.classId,
+        classArmId: dto.classArmId || null,
+        studentId: dto.studentId,
+        commentText: dto.commentText,
+        recommendation: dto.recommendation || null,
+        status: dto.status || ReportCardCommentStatus.DRAFT,
+        isEdited: true,
+        authorUserId: auth.user.id,
+      },
+      update: {
+        classId: dto.classId,
+        classArmId: dto.classArmId !== undefined ? dto.classArmId : existing?.classArmId,
+        commentText: dto.commentText,
+        recommendation: dto.recommendation !== undefined ? dto.recommendation : existing?.recommendation,
+        status: dto.status || existing?.status || ReportCardCommentStatus.DRAFT,
+        isEdited: true,
+        authorUserId: auth.user.id,
+      },
+    });
+
+    return comment;
+  }
+
+  /**
+   * Submit all comments for a cohort for administrative approval.
+   */
+  async submitCohortComments(authUser: any, dto: QueryReportCardCommentsDto) {
+    const auth = await this.authorizeCaller(authUser, dto.schoolId, {
+      classId: dto.classId,
+      classArmId: dto.classArmId,
+    });
+
+    if (auth.role === "STUDENT" || auth.role === "GUARDIAN") {
+      throw new ForbiddenException("Students and guardians cannot submit comments");
+    }
+
+    if (auth.role === "TEACHER" && auth.teacherRole !== "PRIMARY") {
+      throw new ForbiddenException({
+        code: "PRIMARY_TEACHER_REQUIRED",
+        message: "Only primary assigned teachers can submit cohort remarks for review/approval.",
+      });
+    }
+
+    const commentsToUpdate = await db.studentReportCardComment.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        academicYearId: dto.academicYearId,
+        termId: dto.termId,
+        classId: dto.classId,
+        ...(dto.classArmId ? { classArmId: dto.classArmId } : {}),
+        status: { in: [ReportCardCommentStatus.DRAFT, ReportCardCommentStatus.NEEDS_REVISION] },
+      },
+      select: { id: true },
+    });
+
+    if (commentsToUpdate.length === 0) {
+      return {
+        count: 0,
+        message: "No draft or revision-pending comments found to submit.",
+      };
+    }
+
+    const updateResult = await db.studentReportCardComment.updateMany({
+      where: {
+        id: { in: commentsToUpdate.map((c) => c.id) },
+      },
+      data: {
+        status: ReportCardCommentStatus.SUBMITTED,
+      },
+    });
+
+    return {
+      count: updateResult.count,
+      message: `Successfully submitted ${updateResult.count} report card comment(s) for administrative approval.`,
+    };
+  }
+
+  /**
    * Edit comment narrative (Teacher or Admin review workflow).
    */
   async updateComment(
@@ -792,6 +932,20 @@ export class IndividualizedCommentsService {
 
     if (auth.role === "STUDENT" || auth.role === "GUARDIAN") {
       throw new ForbiddenException("Students and guardians cannot modify comments");
+    }
+
+    if (comment.status === ReportCardCommentStatus.APPROVED && auth.role === "TEACHER") {
+      throw new ConflictException({
+        code: "COMMENT_LOCKED",
+        message: "Cannot modify approved report card comments. Approved remarks are locked.",
+      });
+    }
+
+    if (dto.status === ReportCardCommentStatus.SUBMITTED && auth.role === "TEACHER" && auth.teacherRole !== "PRIMARY") {
+      throw new ForbiddenException({
+        code: "PRIMARY_TEACHER_REQUIRED",
+        message: "Only primary assigned teachers can submit remarks for review/approval.",
+      });
     }
 
     const updated = await db.studentReportCardComment.update({

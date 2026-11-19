@@ -820,14 +820,17 @@ async function runStage5bBrowserAcceptance() {
     });
     await sleep(1500);
 
-    // Set date input to finalizedDate
+    // Set date input to finalizedDate using React synthetic event dispatch
     const setDateScript = `
-      const dateInput = document.querySelector('input[type="date"]');
-      if (dateInput) {
-        dateInput.value = '${finalizedDate}';
-        dateInput.dispatchEvent(new Event('input', { bubbles: true }));
-        dateInput.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+      (() => {
+        const dateInput = document.querySelector('input[type="date"]');
+        if (dateInput) {
+          const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          nativeSetter.call(dateInput, '${finalizedDate}');
+          dateInput.dispatchEvent(new Event('input', { bubbles: true }));
+          dateInput.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      })();
     `;
     await cdp.send('Runtime.evaluate', { expression: setDateScript });
     await sleep(3500);

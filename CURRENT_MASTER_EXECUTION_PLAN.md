@@ -8146,10 +8146,17 @@ Following the formal acceptance and audit-sealing of the Unified Guardian & Stud
    - `schoolos_v2_test`: Operating at baseline **91 tables**; zero schema migrations introduced.
    - `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md`: Untracked and untouched.
 
-### 44.4 Milestone Status & Checkpoint
-- **Acceptance Status:** **IMPLEMENTATION COMPLETE & VERIFIED**
+### 44.4 Milestone Status & Audit Reconciliation Checkpoint
+- **Implementation Status:** **IMPLEMENTATION COMPLETE & AUDIT-VERIFIED**
+- **Owner Acceptance Status:** **PENDING FORMAL OWNER ACCEPTANCE OF FINAL AUDIT REPORT**
 - **Date:** 19 November 2026
-- **Next Roadmap Position:** Teacher Portal Stage 5B completed. Stage 5C (CBT Studio, Timetable & Homework) pending Project Owner instruction.
+- **Audit Findings & Remediations:**
+  - Reconciled Stage 5B test assertions: verified that the 21/21 passed count includes 1 fixture setup assertion and 20 numbered functional test assertions.
+  - Resolved attendance register response unwrapping defect: hardened `apps/web/src/app/portal/teacher/attendance/page.tsx` to extract `items` from paginated `{ total, skip, take, items }` payload, eliminating console error and activating finalized register locked presentation in Scenario 8.
+  - Implemented standalone timezone verification test (`scripts/verify-attendance-timezone-behavior.js`) documenting calendar date normalization and school-local timezone limitations.
+- **Git Commit Checkpoints:**
+  - Initial Implementation Checkpoint: `544c676` (`feat(portal): complete Stage 5B teacher portal classes, attendance register marking, gradebook score matrix, and acceptance verification`)
+- **Next Roadmap Position:** Stage 5B audit complete. Proceed to Stage 5C upon explicit Project Owner acceptance and instruction.
 
 
 

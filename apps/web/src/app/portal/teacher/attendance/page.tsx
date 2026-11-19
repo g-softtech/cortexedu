@@ -187,7 +187,10 @@ export default function TeacherAttendancePage() {
       const regUrl = `api/v1/attendance/registers?schoolId=${activeSchoolId}&classId=${selectedCohort.classId}${armParam}&date=${selectedDate}`;
       const regRes = await apiFetch<{ data?: AttendanceRegisterData[]; registers?: AttendanceRegisterData[] }>(regUrl);
 
-      const registerList: AttendanceRegisterData[] = (regRes.data as any)?.data || (regRes.data as any) || [];
+      const regPayload: any = (regRes.data as any)?.data || regRes.data;
+      const registerList: AttendanceRegisterData[] = Array.isArray(regPayload)
+        ? regPayload
+        : (regPayload?.items || []);
       const existing = registerList.find(
         (r) =>
           r.classId === selectedCohort.classId &&

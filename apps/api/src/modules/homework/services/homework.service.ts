@@ -566,8 +566,19 @@ export class HomeworkService {
 
     const existingSubmission = await this.repo.findSubmission(auth.tenantId, schoolId, assignmentId, student.id);
 
-    if (existingSubmission && existingSubmission.status === HomeworkSubmissionStatus.GRADED) {
-      throw new BadRequestException("This homework has already been graded and cannot be resubmitted without teacher authorization.");
+    if (existingSubmission) {
+      if (existingSubmission.status === HomeworkSubmissionStatus.GRADED) {
+        throw new BadRequestException("This homework has already been graded and cannot be resubmitted without teacher authorization.");
+      }
+      if (
+        existingSubmission.status === HomeworkSubmissionStatus.SUBMITTED ||
+        existingSubmission.status === HomeworkSubmissionStatus.LATE_SUBMITTED
+      ) {
+        throw new BadRequestException("Your deliverable is already submitted. Resubmission is permitted only when requested by your instructor.");
+      }
+      if (existingSubmission.status !== HomeworkSubmissionStatus.RESUBMISSION_REQUESTED) {
+        throw new BadRequestException("Resubmission is only permitted when requested by your teacher.");
+      }
     }
 
     const status = isLate ? HomeworkSubmissionStatus.LATE_SUBMITTED : HomeworkSubmissionStatus.SUBMITTED;
@@ -580,6 +591,21 @@ export class HomeworkService {
         isLate,
         textSubmission: dto.textSubmission,
       });
+
+      await this.repo.createAuditLog({
+        tenantId: auth.tenantId,
+        schoolId,
+        homeworkAssignmentId: assignmentId,
+        actorUserId: userId,
+        actorRole: "STUDENT",
+        action: HomeworkAuditAction.SUBMISSION_UPDATED,
+        details: {
+          submissionId: submissionRecord.id,
+          previousText: existingSubmission.textSubmission,
+          isLate,
+          isResubmission: true,
+        },
+      });
     } else {
       submissionRecord = await this.repo.createSubmission({
         tenantId: auth.tenantId,
@@ -591,17 +617,17 @@ export class HomeworkService {
         isLate,
         textSubmission: dto.textSubmission,
       });
-    }
 
-    await this.repo.createAuditLog({
-      tenantId: auth.tenantId,
-      schoolId,
-      homeworkAssignmentId: assignmentId,
-      actorUserId: userId,
-      actorRole: "STUDENT",
-      action: HomeworkAuditAction.SUBMISSION_CREATED,
-      details: { submissionId: submissionRecord.id, isLate },
-    });
+      await this.repo.createAuditLog({
+        tenantId: auth.tenantId,
+        schoolId,
+        homeworkAssignmentId: assignmentId,
+        actorUserId: userId,
+        actorRole: "STUDENT",
+        action: HomeworkAuditAction.SUBMISSION_CREATED,
+        details: { submissionId: submissionRecord.id, isLate },
+      });
+    }
 
     return submissionRecord;
   }
@@ -714,7 +740,8 @@ export class HomeworkService {
     userId: string,
     schoolId: string,
     submissionId: string,
-    dto: GradeSubmissionDto
+    dto: GradeSubmissionDto,
+    expectedAssignmentId?: string
   ) {
     const auth = await this.authorizeUser(userId, schoolId);
     const submission = await this.repo.client.homeworkSubmission.findUnique({
@@ -726,13 +753,21 @@ export class HomeworkService {
       throw new NotFoundException("Submission not found.");
     }
 
+    if (expectedAssignmentId && submission.homeworkAssignmentId !== expectedAssignmentId) {
+      throw new BadRequestException("Submission does not belong to the specified assignment.");
+    }
+
+    if (submission.status === HomeworkSubmissionStatus.RESUBMISSION_REQUESTED) {
+      throw new BadRequestException("Cannot grade submission while awaiting student correction/resubmission.");
+    }
+
     const staff = await this.repo.findStaffProfile(userId, auth.tenantId, schoolId);
     if (!auth.isAdmin && (!staff || submission.assignment.teacherProfileId !== staff.id)) {
       throw new ForbiddenException("Only the authoring teacher or an admin can grade this submission.");
     }
 
-    if (dto.score > Number(submission.assignment.totalMarks)) {
-      throw new BadRequestException(`Score cannot exceed total marks (${submission.assignment.totalMarks}).`);
+    if (dto.score < 0 || dto.score > Number(submission.assignment.totalMarks)) {
+      throw new BadRequestException(`Score must be between 0 and total marks (${submission.assignment.totalMarks}).`);
     }
 
     const updated = await this.repo.updateSubmission(submissionId, {
@@ -752,7 +787,9 @@ export class HomeworkService {
         submission.assignment,
         submission.studentId,
         dto,
-        userId
+        userId,
+        auth,
+        staff
       );
     }
 
@@ -780,7 +817,8 @@ export class HomeworkService {
     userId: string,
     schoolId: string,
     submissionId: string,
-    dto: RequestResubmissionDto
+    dto: RequestResubmissionDto,
+    expectedAssignmentId?: string
   ) {
     const auth = await this.authorizeUser(userId, schoolId);
     const submission = await this.repo.client.homeworkSubmission.findUnique({
@@ -790,6 +828,10 @@ export class HomeworkService {
 
     if (!submission || submission.tenantId !== auth.tenantId || submission.schoolId !== schoolId) {
       throw new NotFoundException("Submission not found.");
+    }
+
+    if (expectedAssignmentId && submission.homeworkAssignmentId !== expectedAssignmentId) {
+      throw new BadRequestException("Submission does not belong to the specified assignment.");
     }
 
     const staff = await this.repo.findStaffProfile(userId, auth.tenantId, schoolId);
@@ -824,7 +866,9 @@ export class HomeworkService {
     assignment: any,
     studentId: string,
     dto: GradeSubmissionDto,
-    actorUserId: string
+    actorUserId: string,
+    auth?: any,
+    staff?: any
   ): Promise<boolean> {
     const component = await this.repo.client.assessmentComponent.findUnique({
       where: { id: assignment.assessmentComponentId },
@@ -832,9 +876,9 @@ export class HomeworkService {
     if (!component) return false;
 
     const score = dto.score;
-    if (score > Number(component.maxScore)) {
+    if (score < 0 || score > Number(component.maxScore)) {
       throw new BadRequestException(
-        `Score (${score}) exceeds assessment component maximum score (${component.maxScore}).`
+        `Score (${score}) out of bounds. Must be between 0 and assessment component maximum score (${component.maxScore}).`
       );
     }
 
@@ -892,15 +936,29 @@ export class HomeworkService {
       },
     });
 
+    // Repeated grading with exact identical score is an idempotent no-op (no duplicate audit records)
+    if (existingScore && Number(existingScore.score) === score) {
+      return true;
+    }
+
     let targetScoreId = "";
     if (existingScore) {
-      if (
-        existingScore.provenance === ScoreProvenance.CBT_MANUAL_OVERRIDE &&
-        !dto.forceGradebookOverride
-      ) {
-        throw new ConflictException(
-          "Assessment score in Gradebook was manually overridden. Automated homework synchronization cannot silently overwrite manual overrides without explicit force override."
-        );
+      if (existingScore.provenance === ScoreProvenance.CBT_MANUAL_OVERRIDE) {
+        if (!dto.forceGradebookOverride) {
+          throw new ConflictException(
+            "Assessment score in Gradebook was manually overridden. Automated homework synchronization cannot silently overwrite manual overrides without explicit force override."
+          );
+        }
+
+        // Client-supplied boolean alone cannot authorize override: backend verifies actor authority
+        const isAuthorizedToOverride =
+          auth?.isAdmin ||
+          (auth?.isTeacher && staff && assignment.teacherProfileId === staff.id);
+        if (!isAuthorizedToOverride) {
+          throw new ForbiddenException(
+            "You do not have administrative or primary educator authority to override manual Gradebook adjustments."
+          );
+        }
       }
 
       const updated = await this.repo.client.assessmentScore.update({
@@ -928,6 +986,7 @@ export class HomeworkService {
       targetScoreId = created.id;
     }
 
+    const isOverride = existingScore?.provenance === ScoreProvenance.CBT_MANUAL_OVERRIDE;
     // Record ScoreAuditLog for full provenance traceability
     await this.repo.client.scoreAuditLog.create({
       data: {
@@ -937,10 +996,12 @@ export class HomeworkService {
         assessmentScoreId: targetScoreId,
         studentId,
         actorUserId,
-        actorRole: "TEACHER",
+        actorRole: auth?.isAdmin ? "ADMIN" : "TEACHER",
         previousScore: existingScore?.score ?? null,
         newScore: new Prisma.Decimal(score),
-        reason: `Synchronized from Homework Assignment: ${assignment.title} (ID: ${assignment.id})`,
+        reason: isOverride
+          ? `Authorized manual override via Homework: ${assignment.title} (Assignment ID: ${assignment.id})`
+          : `Synchronized from Homework Assignment: ${assignment.title} (Assignment ID: ${assignment.id})`,
       },
     });
 
@@ -981,6 +1042,17 @@ export class HomeworkService {
       if (!student) {
         throw new ForbiddenException("Active enrolled student required to upload submission deliverable.");
       }
+      if (dto.submissionId) {
+        const submission = await this.repo.client.homeworkSubmission.findUnique({
+          where: { id: dto.submissionId },
+        });
+        if (!submission || submission.homeworkAssignmentId !== assignmentId) {
+          throw new BadRequestException("Submission does not belong to this homework assignment.");
+        }
+        if (submission.studentId !== student.id) {
+          throw new ForbiddenException("Cannot attach deliverable to another student's submission.");
+        }
+      }
     }
 
     const buffer = Buffer.from(dto.contentBase64, "base64");
@@ -993,50 +1065,61 @@ export class HomeworkService {
       buffer,
     });
 
-    const attachment = await this.repo.client.$transaction(async (tx) => {
-      const attach = await tx.homeworkAttachment.create({
-        data: {
-          tenantId: auth.tenantId,
-          schoolId,
-          homeworkAssignmentId: assignmentId,
-          submissionId: dto.submissionId || null,
-          contextType,
-          fileName: stored.fileName,
-          originalFileName: stored.originalFileName,
-          fileSize: stored.fileSize,
-          mimeType: stored.mimeType,
-          storageKey: stored.storageKey,
-          fileUrl: "",
-          uploadedByUserId: userId,
-        },
-      });
-
-      const finalAttach = await tx.homeworkAttachment.update({
-        where: { id: attach.id },
-        data: {
-          fileUrl: `/api/v1/homework/attachments/${attach.id}/download`,
-        },
-      });
-
-      await tx.homeworkAuditLog.create({
-        data: {
-          tenantId: auth.tenantId,
-          schoolId,
-          homeworkAssignmentId: assignmentId,
-          actorUserId: userId,
-          actorRole: auth.roles[0] || "USER",
-          action: HomeworkAuditAction.ATTACHMENT_UPLOADED,
-          details: {
-            attachmentId: finalAttach.id,
-            fileName: finalAttach.fileName,
-            storageKey: finalAttach.storageKey,
-            fileSize: finalAttach.fileSize,
+    let attachment;
+    try {
+      attachment = await this.repo.client.$transaction(async (tx) => {
+        const attach = await tx.homeworkAttachment.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId,
+            homeworkAssignmentId: assignmentId,
+            submissionId: dto.submissionId || null,
+            contextType,
+            fileName: stored.fileName,
+            originalFileName: stored.originalFileName,
+            fileSize: stored.fileSize,
+            mimeType: stored.mimeType,
+            storageKey: stored.storageKey,
+            fileUrl: "",
+            uploadedByUserId: userId,
           },
-        },
-      });
+        });
 
-      return finalAttach;
-    });
+        const finalAttach = await tx.homeworkAttachment.update({
+          where: { id: attach.id },
+          data: {
+            fileUrl: `/api/v1/homework/attachments/${attach.id}/download`,
+          },
+        });
+
+        await tx.homeworkAuditLog.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId,
+            homeworkAssignmentId: assignmentId,
+            actorUserId: userId,
+            actorRole: auth.roles[0] || "USER",
+            action: HomeworkAuditAction.ATTACHMENT_UPLOADED,
+            details: {
+              attachmentId: finalAttach.id,
+              fileName: finalAttach.fileName,
+              storageKey: finalAttach.storageKey,
+              fileSize: finalAttach.fileSize,
+            },
+          },
+        });
+
+        return finalAttach;
+      });
+    } catch (txErr) {
+      // Transactional compensation: delete stored binary file if database record creation failed
+      try {
+        await this.storage.deleteBinaryFile(stored.storageKey);
+      } catch (cleanupErr) {
+        // Log cleanup error if any
+      }
+      throw txErr;
+    }
 
     return attachment;
   }

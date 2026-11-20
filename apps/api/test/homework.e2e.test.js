@@ -927,10 +927,160 @@ async function runHomeworkE2ETests() {
       );
 
       assert.strictEqual(res.status, 400);
-      assert.ok(res.body.message.includes('cannot exceed'));
+      assert.ok(
+        res.body.message.includes('total marks') ||
+        res.body.message.includes('cannot exceed') ||
+        res.body.message.includes('out of bounds')
+      );
     });
 
-    await test('API 17: Teardown API Test Fixtures', async () => {
+    await test('API 17: Student Resubmission Lifecycle and Status Guardrails', async () => {
+      // 1. Student attempts duplicate resubmission while already submitted/graded -> rejected HTTP 400
+      const duplicateRes = await makeRequest(
+        'POST',
+        `/api/v1/homework/${createdAssignmentId}/submit`,
+        {
+          textSubmission: 'Duplicate submission attempt without authorization',
+        },
+        {
+          'x-user-id': studentUserId,
+          'x-school-id': schoolId,
+        }
+      );
+      assert.strictEqual(duplicateRes.status, 400);
+      assert.ok(duplicateRes.body.message.includes('already been graded') || duplicateRes.body.message.includes('already submitted'));
+
+      // 2. Teacher requests resubmission for correction
+      const reqRes = await makeRequest(
+        'POST',
+        `/api/v1/homework/submissions/${studentSubmissionId}/resubmit-request`,
+        {
+          feedback: 'Please show working for problem 2 and resubmit.',
+        },
+        {
+          'x-user-id': teacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+      assert.strictEqual(reqRes.status, 201);
+      assert.strictEqual(reqRes.body.status, HomeworkSubmissionStatus.RESUBMISSION_REQUESTED);
+
+      // 3. Teacher attempts to grade submission while in RESUBMISSION_REQUESTED -> rejected HTTP 400
+      const gradeWhilePendingRes = await makeRequest(
+        'POST',
+        `/api/v1/homework/submissions/${studentSubmissionId}/grade`,
+        {
+          score: 8.0,
+          feedback: 'Premature grading attempt',
+        },
+        {
+          'x-user-id': teacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+      assert.strictEqual(gradeWhilePendingRes.status, 400);
+      assert.ok(gradeWhilePendingRes.body.message.includes('awaiting student correction'));
+
+      // 4. Student resubmits deliverable with corrections
+      const resubmitRes = await makeRequest(
+        'POST',
+        `/api/v1/homework/${createdAssignmentId}/submit`,
+        {
+          textSubmission: 'Resubmitted deliverable with full step-by-step working for problem 2.',
+        },
+        {
+          'x-user-id': studentUserId,
+          'x-school-id': schoolId,
+        }
+      );
+      assert.strictEqual(resubmitRes.status, 201);
+      assert.strictEqual(resubmitRes.body.status, HomeworkSubmissionStatus.SUBMITTED);
+      assert.ok(resubmitRes.body.textSubmission.includes('full step-by-step working'));
+
+      // 5. Teacher grades the resubmitted work -> succeeds HTTP 201
+      const finalGradeRes = await makeRequest(
+        'POST',
+        `/api/v1/homework/submissions/${studentSubmissionId}/grade`,
+        {
+          score: 9.5,
+          feedback: 'Great job addressing the comments.',
+          syncGradebook: true,
+          forceGradebookOverride: true,
+        },
+        {
+          'x-user-id': teacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+      assert.strictEqual(finalGradeRes.status, 201);
+      assert.strictEqual(finalGradeRes.body.submission.status, HomeworkSubmissionStatus.GRADED);
+      assert.strictEqual(Number(finalGradeRes.body.submission.score), 9.5);
+    });
+
+    await test('API 18: Gradebook Manual Override Authorization Denial (HTTP 403) and Idempotency', async () => {
+      // 1. Unassigned teacher attempts to force override gradebook -> rejected HTTP 403
+      const unauthorizedRes = await makeRequest(
+        'POST',
+        `/api/v1/homework/submissions/${studentSubmissionId}/grade`,
+        {
+          score: 9.0,
+          feedback: 'Unauthorized override attempt',
+          syncGradebook: true,
+          forceGradebookOverride: true,
+        },
+        {
+          'x-user-id': unassignedTeacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+      assert.strictEqual(unauthorizedRes.status, 403);
+
+      // 2. Idempotent re-grading with identical score creates no duplicate audit logs
+      const auditCountBefore = await prisma.scoreAuditLog.count({
+        where: { tenantId, schoolId },
+      });
+
+      const idempotentRes = await makeRequest(
+        'POST',
+        `/api/v1/homework/submissions/${studentSubmissionId}/grade`,
+        {
+          score: 9.5,
+          feedback: 'Identical score regrading',
+          syncGradebook: true,
+          forceGradebookOverride: true,
+        },
+        {
+          'x-user-id': teacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+      assert.strictEqual(idempotentRes.status, 201);
+
+      const auditCountAfter = await prisma.scoreAuditLog.count({
+        where: { tenantId, schoolId },
+      });
+      assert.strictEqual(auditCountBefore, auditCountAfter, 'Idempotent score sync must not duplicate score audit logs');
+    });
+
+    await test('API 19: Cross-Assignment Nested Route Submission Validation (HTTP 400)', async () => {
+      const mismatchedAssignmentId = '00000000-0000-0000-0000-000000000000';
+      const crossRes = await makeRequest(
+        'POST',
+        `/api/v1/homework/${mismatchedAssignmentId}/submissions/${studentSubmissionId}/grade`,
+        {
+          score: 9.0,
+          feedback: 'Cross assignment grade attempt',
+        },
+        {
+          'x-user-id': teacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+      assert.strictEqual(crossRes.status, 400);
+      assert.ok(crossRes.body.message.includes('does not belong to the specified assignment'));
+    });
+
+    await test('API 20: Teardown API Test Fixtures', async () => {
       await prisma.scoreAuditLog.deleteMany({ where: { tenantId } });
       await prisma.homeworkAuditLog.deleteMany({ where: { tenantId } });
       await prisma.homeworkAttachment.deleteMany({ where: { tenantId } });

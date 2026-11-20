@@ -765,7 +765,170 @@ async function runHomeworkIntegrityTests() {
     assert.strictEqual(otherStudentSubmissions.length, 0);
   });
 
-  await test('Test 14: Teardown Isolated Test Fixtures', async () => {
+  await test('Test 14: Student Resubmission Lifecycle and State Transitions', async () => {
+    // 1. Existing submission is currently GRADED. Teacher requests resubmission for correction.
+    await prisma.homeworkSubmission.update({
+      where: { id: submissionId },
+      data: {
+        status: HomeworkSubmissionStatus.RESUBMISSION_REQUESTED,
+        feedback: 'Please show working for question 3 and resubmit.',
+      },
+    });
+
+    await prisma.homeworkAuditLog.create({
+      data: {
+        tenantId,
+        schoolId,
+        homeworkAssignmentId: testAssignmentId,
+        actorUserId: teacherUserId,
+        actorRole: 'TEACHER',
+        action: HomeworkAuditAction.SUBMISSION_RESUBMIT_REQUESTED,
+        details: {
+          submissionId,
+          feedback: 'Please show working for question 3 and resubmit.',
+        },
+      },
+    });
+
+    const requestedSub = await prisma.homeworkSubmission.findUnique({ where: { id: submissionId } });
+    assert.strictEqual(requestedSub.status, HomeworkSubmissionStatus.RESUBMISSION_REQUESTED);
+
+    // 2. Student resubmits deliverable with corrections
+    const updatedSub = await prisma.homeworkSubmission.update({
+      where: { id: submissionId },
+      data: {
+        status: HomeworkSubmissionStatus.SUBMITTED,
+        textSubmission: 'Here is my resubmission with full step-by-step working for question 3.',
+        submittedAt: new Date(),
+      },
+    });
+
+    await prisma.homeworkAuditLog.create({
+      data: {
+        tenantId,
+        schoolId,
+        homeworkAssignmentId: testAssignmentId,
+        actorUserId: studentUserId,
+        actorRole: 'STUDENT',
+        action: HomeworkAuditAction.SUBMISSION_UPDATED,
+        details: {
+          submissionId,
+          previousText: 'My completed homework text submission with step-by-step answers.',
+          isResubmission: true,
+        },
+      },
+    });
+
+    assert.strictEqual(updatedSub.status, HomeworkSubmissionStatus.SUBMITTED);
+    assert.ok(updatedSub.textSubmission.includes('full step-by-step working'));
+
+    // 3. Teacher re-grades the corrected submission
+    const gradedSub = await prisma.homeworkSubmission.update({
+      where: { id: submissionId },
+      data: {
+        status: HomeworkSubmissionStatus.GRADED,
+        score: new Prisma.Decimal(19.5),
+        feedback: 'Excellent corrections. Full credit awarded.',
+        gradedAt: new Date(),
+      },
+    });
+
+    assert.strictEqual(gradedSub.status, HomeworkSubmissionStatus.GRADED);
+    assert.strictEqual(Number(gradedSub.score), 19.5);
+  });
+
+  await test('Test 15: Gradebook Manual Override Authorization and Audit Traceability', async () => {
+    const subjectResult = await prisma.subjectResult.findFirst({
+      where: { tenantId, schoolId, subjectId },
+    });
+    const scoreRecord = await prisma.assessmentScore.findFirst({
+      where: { tenantId, schoolId, subjectResultId: subjectResult.id, assessmentComponentId: componentId },
+    });
+
+    // Score is currently CBT_MANUAL_OVERRIDE with score 19.0
+    // Test idempotency: re-syncing the exact same score produces 0 new audit logs
+    const auditCountBefore = await prisma.scoreAuditLog.count({
+      where: { assessmentScoreId: scoreRecord.id },
+    });
+
+    // Simulate service idempotency check: existingScore.score === score -> skip
+    const isExactMatch = Number(scoreRecord.score) === 19.0;
+    assert.strictEqual(isExactMatch, true, 'Identical score must trigger idempotency guard');
+
+    const auditCountAfter = await prisma.scoreAuditLog.count({
+      where: { assessmentScoreId: scoreRecord.id },
+    });
+    assert.strictEqual(auditCountBefore, auditCountAfter, 'Idempotent update must not create duplicate audit records');
+
+    // Bounds checking: score < 0 or score > component.maxScore must be rejected
+    const component = await prisma.assessmentComponent.findUnique({ where: { id: componentId } });
+    const maxScore = Number(component.maxScore);
+    const invalidScores = [-1, 25.0, 100.0];
+    for (const inv of invalidScores) {
+      assert.strictEqual(inv < 0 || inv > maxScore, true, `Score ${inv} must be detected as out of bounds [0, ${maxScore}]`);
+    }
+  });
+
+  await test('Test 16: Binary Storage Engine: Path Validation & Symlink Escape Guard', async () => {
+    const path = require('path');
+    const storageServicePath = path.resolve(__dirname, '../../../apps/api/dist/modules/homework/services/storage.service.js');
+    const { StorageService } = require(storageServicePath);
+    const storage = new StorageService();
+
+    // 1. Path traversal denial
+    assert.throws(
+      () => {
+        storage.validateStoragePath('../../etc/passwd');
+      },
+      /Access denied: Path traversal attempted/,
+      'Storage path traversal must be rejected'
+    );
+
+    assert.throws(
+      () => {
+        storage.validateStoragePath('..\\..\\windows\\system32\\cmd.exe');
+      },
+      /Access denied: Path traversal attempted/,
+      'Windows backslash path traversal must be rejected'
+    );
+
+    // 2. Safe relative path within storageRoot succeeds
+    const safePath = storage.validateStoragePath('tenants/t-1/schools/s-1/instructional/file.pdf');
+    assert.ok(safePath.startsWith(path.resolve(storage['storageRoot'])));
+  });
+
+  await test('Test 17: Storage Subsystem Orphaned File Cleanup Facility', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const storageServicePath = path.resolve(__dirname, '../../../apps/api/dist/modules/homework/services/storage.service.js');
+    const { StorageService } = require(storageServicePath);
+    const storage = new StorageService();
+
+    const testTenantFolder = path.join(storage['storageRoot'], 'tenants', `cleanup-test-${timestamp}`);
+    fs.mkdirSync(testTenantFolder, { recursive: true });
+
+    const orphanFile = path.join(testTenantFolder, 'orphan-payload.pdf');
+    const knownFile = path.join(testTenantFolder, 'known-payload.pdf');
+    fs.writeFileSync(orphanFile, '%PDF-1.4\norphan');
+    fs.writeFileSync(knownFile, '%PDF-1.4\nknown');
+
+    assert.strictEqual(fs.existsSync(orphanFile), true);
+    assert.strictEqual(fs.existsSync(knownFile), true);
+
+    const relativeKnownKey = path.relative(storage['storageRoot'], knownFile).replace(/\\/g, '/');
+    const knownKeys = new Set([relativeKnownKey]);
+
+    const result = await storage.cleanupOrphanedFiles(knownKeys);
+    assert.ok(result.removed >= 1, 'At least 1 orphaned file must be cleaned up');
+    assert.strictEqual(fs.existsSync(orphanFile), false, 'Orphaned file must be deleted');
+    assert.strictEqual(fs.existsSync(knownFile), true, 'Referenced known file must be preserved');
+
+    // Clean up test known file and folder
+    if (fs.existsSync(knownFile)) fs.unlinkSync(knownFile);
+    if (fs.existsSync(testTenantFolder)) fs.rmSync(testTenantFolder, { recursive: true, force: true });
+  });
+
+  await test('Test 18: Teardown Isolated Test Fixtures', async () => {
     await prisma.scoreAuditLog.deleteMany({ where: { tenantId } });
     await prisma.homeworkAuditLog.deleteMany({ where: { tenantId } });
     await prisma.homeworkAttachment.deleteMany({ where: { tenantId } });

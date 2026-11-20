@@ -207,7 +207,36 @@ export class StorageService {
    */
   sanitizeFileName(fileName: string): string {
     const base = path.basename(fileName);
-    return base.replace(/[^a-zA-Z0-9._-]/g, "_");
+    let sanitized = base.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "");
+    if (!sanitized || sanitized.trim() === "" || sanitized === "_") {
+      sanitized = "attachment.bin";
+    }
+    return sanitized;
+  }
+
+  /**
+   * Validates and normalizes storage key preventing traversal or symlink escape.
+   */
+  public validateStoragePath(storageKey: string): string {
+    if (!storageKey || typeof storageKey !== "string") {
+      throw new ForbiddenException("Invalid storage key format.");
+    }
+
+    if (storageKey.includes("..") || path.isAbsolute(storageKey)) {
+      throw new ForbiddenException("Access denied: Path traversal attempted.");
+    }
+
+    const normalizedKey = path.normalize(storageKey);
+    const absolutePath = path.resolve(this.storageRoot, normalizedKey);
+
+    const resolvedRoot = path.resolve(this.storageRoot);
+    const rootPrefix = resolvedRoot.endsWith(path.sep) ? resolvedRoot : resolvedRoot + path.sep;
+
+    if (!absolutePath.startsWith(rootPrefix) && absolutePath !== resolvedRoot) {
+      throw new ForbiddenException("Access denied: Path traversal attempted.");
+    }
+
+    return absolutePath;
   }
 
   /**
@@ -239,8 +268,9 @@ export class StorageService {
     const relativeDir = path.join("tenants", tenantId, "schools", schoolId, contextType.toLowerCase());
     const absoluteDir = path.resolve(this.storageRoot, relativeDir);
 
-    // Path traversal check
-    if (!absoluteDir.startsWith(path.resolve(this.storageRoot))) {
+    const resolvedRoot = path.resolve(this.storageRoot);
+    const rootPrefix = resolvedRoot.endsWith(path.sep) ? resolvedRoot : resolvedRoot + path.sep;
+    if (!absoluteDir.startsWith(rootPrefix) && absoluteDir !== resolvedRoot) {
       throw new ForbiddenException("Invalid storage path: Path traversal detected.");
     }
 
@@ -269,19 +299,21 @@ export class StorageService {
   }
 
   /**
-   * Retrieve file buffer safely by storageKey with path traversal protection.
+   * Retrieve file buffer safely by storageKey with path traversal and symlink protection.
    */
   async getBinaryFile(storageKey: string): Promise<{ buffer: Buffer; exists: boolean }> {
-    // Prevent directory traversal in storage key
-    const normalizedKey = path.normalize(storageKey).replace(/^(\.\.[\/\\])+/, "");
-    const absolutePath = path.resolve(this.storageRoot, normalizedKey);
-
-    if (!absolutePath.startsWith(path.resolve(this.storageRoot))) {
-      throw new ForbiddenException("Invalid storage key: Path traversal attempt.");
-    }
+    const absolutePath = this.validateStoragePath(storageKey);
 
     if (!fs.existsSync(absolutePath)) {
       return { buffer: Buffer.alloc(0), exists: false };
+    }
+
+    // Symbolic link check: verify realpath does not escape storageRoot
+    const realPath = fs.realpathSync(absolutePath);
+    const realRoot = fs.realpathSync(path.resolve(this.storageRoot));
+    const realRootPrefix = realRoot.endsWith(path.sep) ? realRoot : realRoot + path.sep;
+    if (!realPath.startsWith(realRootPrefix) && realPath !== realRoot) {
+      throw new ForbiddenException("Invalid storage key: Symlink traversal attempt.");
     }
 
     const buffer = fs.readFileSync(absolutePath);
@@ -289,18 +321,19 @@ export class StorageService {
   }
 
   /**
-   * Safely delete file from storage.
+   * Safely delete file from storage with path traversal and symlink protection.
    */
   async deleteBinaryFile(storageKey: string): Promise<boolean> {
     try {
-      const normalizedKey = path.normalize(storageKey).replace(/^(\.\.[\/\\])+/, "");
-      const absolutePath = path.resolve(this.storageRoot, normalizedKey);
-
-      if (!absolutePath.startsWith(path.resolve(this.storageRoot))) {
-        return false;
-      }
+      const absolutePath = this.validateStoragePath(storageKey);
 
       if (fs.existsSync(absolutePath)) {
+        const realPath = fs.realpathSync(absolutePath);
+        const realRoot = fs.realpathSync(path.resolve(this.storageRoot));
+        const realRootPrefix = realRoot.endsWith(path.sep) ? realRoot : realRoot + path.sep;
+        if (!realPath.startsWith(realRootPrefix) && realPath !== realRoot) {
+          return false;
+        }
         fs.unlinkSync(absolutePath);
         return true;
       }
@@ -308,5 +341,38 @@ export class StorageService {
       this.logger.warn(`Failed to delete storage file ${storageKey}: ${err.message}`);
     }
     return false;
+  }
+
+  /**
+   * Scan storage directory and safely clean up unreferenced/orphaned files on disk.
+   */
+  async cleanupOrphanedFiles(knownStorageKeys: Set<string>): Promise<{ scanned: number; removed: number }> {
+    let scanned = 0;
+    let removed = 0;
+
+    const walk = (dir: string) => {
+      if (!fs.existsSync(dir)) return;
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(fullPath);
+        } else if (entry.isFile()) {
+          scanned++;
+          const relativeKey = path.posix.join(...path.relative(this.storageRoot, fullPath).split(path.sep));
+          if (!knownStorageKeys.has(relativeKey)) {
+            try {
+              fs.unlinkSync(fullPath);
+              removed++;
+            } catch (err: any) {
+              this.logger.warn(`Failed to remove orphaned file ${fullPath}: ${err.message}`);
+            }
+          }
+        }
+      }
+    };
+
+    walk(this.storageRoot);
+    return { scanned, removed };
   }
 }

@@ -302,12 +302,13 @@ export class HomeworkController {
   @Post(":id/submissions/:submissionId/grade")
   async gradeSubmissionNested(
     @Headers() headers: Record<string, string | undefined>,
+    @Param("id") assignmentId: string,
     @Param("submissionId") submissionId: string,
     @Body() dto: GradeSubmissionDto,
     @Query("schoolId") schoolId?: string
   ) {
     const auth = await this.extractAuth(headers, schoolId);
-    return this.service.gradeSubmission(auth.userId, auth.schoolId, submissionId, dto);
+    return this.service.gradeSubmission(auth.userId, auth.schoolId, submissionId, dto, assignmentId);
   }
 
   @Post("submissions/:submissionId/resubmit-request")
@@ -324,12 +325,13 @@ export class HomeworkController {
   @Post(":id/submissions/:submissionId/resubmit-request")
   async requestResubmissionNested(
     @Headers() headers: Record<string, string | undefined>,
+    @Param("id") assignmentId: string,
     @Param("submissionId") submissionId: string,
     @Body() dto: RequestResubmissionDto,
     @Query("schoolId") schoolId?: string
   ) {
     const auth = await this.extractAuth(headers, schoolId);
-    return this.service.requestResubmission(auth.userId, auth.schoolId, submissionId, dto);
+    return this.service.requestResubmission(auth.userId, auth.schoolId, submissionId, dto, assignmentId);
   }
 
   // -------------------------------------------------------------

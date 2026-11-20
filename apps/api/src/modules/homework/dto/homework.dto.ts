@@ -9,6 +9,7 @@ import {
   Min,
   Max,
   MinLength,
+  MaxLength,
   IsNotEmpty,
 } from "class-validator";
 import { Type } from "class-transformer";
@@ -191,6 +192,7 @@ export class UploadAttachmentBinaryDto {
 
   @IsNotEmpty()
   @IsString()
+  @MaxLength(21 * 1024 * 1024, { message: "Base64 payload exceeds 15MB binary equivalent limit." })
   contentBase64!: string;
 
   @IsOptional()

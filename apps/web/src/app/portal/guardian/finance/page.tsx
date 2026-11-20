@@ -336,6 +336,7 @@ export default function GuardianFinancePage() {
                   }}
                 >
                   <div
+                    data-testid={`invoice-card-header-${inv.id}`}
                     style={{
                       padding: '1.25rem',
                       display: 'flex',
@@ -397,6 +398,7 @@ export default function GuardianFinancePage() {
                   {/* Expanded Itemized Line Items & Allocation Details */}
                   {isExpanded && (
                     <div
+                      data-testid="itemized-invoice-components"
                       style={{
                         padding: '1.25rem',
                         borderTop: '1px solid var(--border-subtle)',

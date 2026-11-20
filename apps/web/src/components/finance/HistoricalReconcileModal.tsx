@@ -95,8 +95,6 @@ export function HistoricalReconcileModal({
     }
   }, [isOpen, invoice]);
 
-  if (!isOpen || !invoice) return null;
-
   // Sum of currently entered allocations
   const currentAllocatedTotal = useMemo(() => {
     let sum = 0;
@@ -108,6 +106,8 @@ export function HistoricalReconcileModal({
     }
     return Number(sum.toFixed(2));
   }, [allocations]);
+
+  if (!isOpen || !invoice) return null;
 
   const remainingToAllocate = Number((unitemizedLegacyPaid - currentAllocatedTotal).toFixed(2));
   const isBalanced = Math.abs(remainingToAllocate) <= 0.05 && currentAllocatedTotal > 0;
@@ -187,25 +187,30 @@ export function HistoricalReconcileModal({
 
   return (
     <div
+      data-testid="historical-reconcile-modal-overlay"
       style={{
         position: 'fixed',
-        inset: 0,
+        top: 0,
+        left: 0,
+        width: '100vw',
+        height: '100vh',
         zIndex: 60,
         background: 'rgba(0, 0, 0, 0.75)',
         backdropFilter: 'blur(4px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '1rem',
+        padding: '0.75rem',
       }}
     >
       <div
+        data-testid="historical-reconcile-modal-container"
         style={{
           background: 'var(--bg-secondary)',
           border: '1px solid var(--border-card)',
           borderRadius: '16px',
           width: '100%',
-          maxWidth: '780px',
+          maxWidth: 'min(780px, calc(100vw - 1.5rem))',
           maxHeight: '92vh',
           display: 'flex',
           flexDirection: 'column',

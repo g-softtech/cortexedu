@@ -1,6 +1,8 @@
 /**
  * SchoolOS v2 — Finance Cross-Portal Browser Acceptance Suite
  * Covers Admin, Parent, and Student Portals with Headless Chrome + CDP
+ * Viewports: Desktop (1280x850) & Mobile (390x844)
+ * Server Target: Production Next.js (next start)
  */
 
 const { spawn } = require('child_process');
@@ -8,6 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const assert = require('assert');
 const http = require('http');
+const crypto = require('crypto');
 const { CDP } = require('./cdp-client');
 const {
   PrismaClient,
@@ -102,10 +105,21 @@ function makeApiRequest(method, endpointPath, body = null, token = null) {
   });
 }
 
+function getFileHashAndSize(filepath) {
+  assert.ok(fs.existsSync(filepath), `File must exist: ${filepath}`);
+  const stats = fs.statSync(filepath);
+  assert.ok(stats.size > 0, `File must not be empty: ${filepath}`);
+  const data = fs.readFileSync(filepath);
+  const hash = crypto.createHash('sha256').update(data).digest('hex');
+  return { size: stats.size, hash };
+}
+
 async function runCrossPortalBrowserAcceptance() {
   console.log('========================================================================');
-  console.log(' SchoolOS v2 — Finance Cross-Portal Browser Acceptance Execution');
+  console.log(' SchoolOS v2 — Section 46.14 Finance Browser Acceptance Execution');
   console.log(' Portals: Admin Invoicing & Reconciliation | Parent Portal | Student Portal');
+  console.log(' Viewports: Desktop (1280x850) & Mobile (390x844)');
+  console.log(' Server Target: Next.js Production (next start)');
   console.log(' Target DB: schoolos_v2_test | Target Browser: Headless Chrome via CDP');
   console.log('========================================================================\n');
 
@@ -359,7 +373,7 @@ async function runCrossPortalBrowserAcceptance() {
     data: { status: FinInvoiceStatus.ISSUED },
   });
 
-  // Invoice 2: Ambiguous Historical Invoice for Admin Invoices page
+  // Invoice 2: Ambiguous Historical Invoice for Admin Invoices & Reconciliation testing
   const invAmbiguous = await db.finInvoice.create({
     data: {
       tenantId,
@@ -443,18 +457,19 @@ async function runCrossPortalBrowserAcceptance() {
 
     const isWebUp = await checkPort(WEB_PORT, '/login');
     if (!isWebUp) {
-      console.log('[PROCESSES] Launching Web server on port ' + WEB_PORT + '...');
-      webProc = spawn('cmd.exe', ['/c', 'npx next dev -p 3002'], {
+      console.log('[PROCESSES] Launching Production Web server on port ' + WEB_PORT + ' (next start)...');
+      webProc = spawn('cmd.exe', ['/c', 'npx next start -p 3002'], {
         cwd: path.resolve(REPO_ROOT, 'apps/web'),
         env: {
           ...process.env,
+          NODE_ENV: 'production',
           PORT: WEB_PORT.toString(),
           NEXT_PUBLIC_API_URL: `http://127.0.0.1:${API_PORT}`,
         },
         stdio: 'ignore',
       });
-      assert.ok(await waitForPort(WEB_PORT, '/login', 45000), 'Web server failed to start on port ' + WEB_PORT);
-      console.log('✓ [PROCESSES] Web server ready.');
+      assert.ok(await waitForPort(WEB_PORT, '/login', 45000), 'Production Web server failed to start on port ' + WEB_PORT);
+      console.log('✓ [PROCESSES] Production Web server ready (next start).');
     } else {
       console.log('✓ [PROCESSES] Web server already running on port ' + WEB_PORT);
     }
@@ -516,17 +531,41 @@ async function runCrossPortalBrowserAcceptance() {
       return token;
     }
 
-    // Set Desktop Viewport
-    await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 1280,
-      height: 850,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
+    async function setDesktopViewport() {
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width: 1280,
+        height: 850,
+        deviceScaleFactor: 1,
+        mobile: false,
+        hasTouch: false,
+      });
+      await sleep(400);
+    }
+
+    async function setMobileViewport() {
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width: 390,
+        height: 844,
+        deviceScaleFactor: 3,
+        mobile: true,
+        hasTouch: true,
+      });
+      await sleep(400);
+    }
+
+    const executedArtifacts = [];
 
     // ========================================================================
-    // SCENARIO 1: ADMIN INVOICES WORKSPACE DESKTOP
+    // PART 1: DESKTOP ACCEPTANCE SUITE (1280 x 850)
     // ========================================================================
+    console.log('\n========================================================================');
+    console.log(' PART 1: DESKTOP ACCEPTANCE SUITE (1280 x 850)');
+    console.log('========================================================================');
+    await setDesktopViewport();
+
+    // ------------------------------------------------------------------------
+    // SCENARIO 1: ADMIN INVOICES WORKSPACE DESKTOP
+    // ------------------------------------------------------------------------
     console.log('\n--- Scenario 1: Admin Finance Invoices Workspace Desktop ---');
     await authenticateInBrowser(bursarUser, 'BURSAR');
     await cdp.send('Page.navigate', { url: `http://localhost:${WEB_PORT}/dashboard/finance/invoices` });
@@ -535,34 +574,89 @@ async function runCrossPortalBrowserAcceptance() {
     const invoiceTableLoaded = await cdp.evaluate(`(() => {
       return document.body.innerText.includes('Invoicing') || document.body.innerText.includes('INV-');
     })()`);
+    assert.ok(invoiceTableLoaded, 'Admin invoices table must be rendered');
     console.log(`  Admin invoices workspace rendered: ${invoiceTableLoaded}`);
 
     const scr1Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_01_admin_invoices_workspace_desktop.png');
     await cdp.captureScreenshot(scr1Path);
-    console.log(`✓ [SCREENSHOT 1/6] Saved: TC_FIN_CROSS_PORTAL_01_admin_invoices_workspace_desktop.png`);
+    executedArtifacts.push({
+      scenario: 'Scenario 1: Admin Invoices Workspace (Desktop)',
+      file: 'TC_FIN_CROSS_PORTAL_01_admin_invoices_workspace_desktop.png',
+      path: scr1Path,
+      viewport: '1280x850 (Desktop)',
+    });
+    console.log(`✓ [SCREENSHOT 1/14] Saved: TC_FIN_CROSS_PORTAL_01_admin_invoices_workspace_desktop.png`);
 
-    // ========================================================================
-    // SCENARIO 2: ADMIN HISTORICAL RECONCILIATION MODAL DESKTOP
-    // ========================================================================
+    // ------------------------------------------------------------------------
+    // SCENARIO 2: ADMIN HISTORICAL RECONCILIATION MODAL DESKTOP (REPAIRED)
+    // ------------------------------------------------------------------------
     console.log('\n--- Scenario 2: Admin Historical Reconciliation Modal Desktop ---');
-    // Open the historical reconciliation modal for the ambiguous invoice
-    await cdp.evaluate(`(() => {
-      // Find ambiguous invoice row and click reconcile button or trigger modal directly
-      const buttons = Array.from(document.querySelectorAll('button'));
-      const reconBtn = buttons.find(b => b.innerText.includes('Reconcile') || b.title?.includes('Reconcile'));
-      if (reconBtn) {
-        reconBtn.click();
+    // Step 2.1: Locate ambiguous historical invoice row and open details drawer
+    const openedDrawer = await cdp.evaluate(`(() => {
+      const rows = Array.from(document.querySelectorAll('#invoices-data-table tbody tr'));
+      const targetRow = rows.find(r => r.innerText.includes('${invAmbiguous.invoiceNumber}') || r.innerText.includes('INV-HIST-AMB'));
+      if (!targetRow) return false;
+      const buttons = Array.from(targetRow.querySelectorAll('button'));
+      const viewBtn = buttons.find(b => b.innerText.includes('${invAmbiguous.invoiceNumber}') || b.innerText.includes('View') || (b.getAttribute('data-testid') && b.getAttribute('data-testid').includes('btn-view')));
+      if (viewBtn) {
+        viewBtn.click();
+        return true;
       }
+      return false;
     })()`);
-    await sleep(1500);
+    assert.ok(openedDrawer, `Must locate and click ambiguous invoice ${invAmbiguous.invoiceNumber} in invoices table`);
+
+    // Step 2.2: Assert InvoiceDetailsDrawer is open and visible
+    await cdp.waitFor(`Boolean(document.querySelector('[data-testid="btn-drawer-reconcile-historical"]'))`, 10000);
+    const drawerVisible = await cdp.evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="btn-drawer-reconcile-historical"]');
+      const text = document.body.innerText;
+      return !!btn && text.includes('Official Financial Obligation');
+    })()`);
+    assert.ok(drawerVisible, 'InvoiceDetailsDrawer must be open with "Reconcile Historical" action available');
+    console.log('  Invoice details drawer is open and verified visible.');
+
+    // Step 2.3: Click "Reconcile Historical" button inside the drawer
+    const clickedReconcile = await cdp.evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="btn-drawer-reconcile-historical"]');
+      if (btn) {
+        btn.click();
+        return true;
+      }
+      return false;
+    })()`);
+    assert.ok(clickedReconcile, 'Must successfully click "Reconcile Historical" button inside drawer');
+
+    // Step 2.4: Assert Historical Reconciliation Modal is visible with expected fields
+    await cdp.waitFor(`Boolean(document.body.innerText.includes('Historical Invoice Reconciliation'))`, 10000);
+    const modalFields = await cdp.evaluate(`(() => {
+      const text = document.body.innerText;
+      const hasTitle = text.includes('Historical Invoice Reconciliation');
+      const hasSubtitle = text.includes('Itemize legacy collected payments');
+      const hasItems = text.includes('Tuition Fee') || text.includes('Science Laboratory Materials');
+      const inputCount = document.querySelectorAll('input').length;
+      return { hasTitle, hasSubtitle, hasItems, inputCount };
+    })()`);
+
+    assert.ok(modalFields.hasTitle, 'Historical Reconciliation Modal title must be visible');
+    assert.ok(modalFields.hasSubtitle, 'Historical Reconciliation Modal subtitle must be visible');
+    assert.ok(modalFields.hasItems, 'Historical invoice fee items must be listed in modal');
+    assert.ok(modalFields.inputCount >= 2, 'Allocation inputs must be rendered in modal');
+    console.log(`  Historical reconciliation modal rendered: title=${modalFields.hasTitle}, inputs=${modalFields.inputCount}`);
 
     const scr2Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_02_admin_historical_reconciliation_modal_desktop.png');
     await cdp.captureScreenshot(scr2Path);
-    console.log(`✓ [SCREENSHOT 2/6] Saved: TC_FIN_CROSS_PORTAL_02_admin_historical_reconciliation_modal_desktop.png`);
+    executedArtifacts.push({
+      scenario: 'Scenario 2: Admin Historical Reconciliation Modal (Desktop)',
+      file: 'TC_FIN_CROSS_PORTAL_02_admin_historical_reconciliation_modal_desktop.png',
+      path: scr2Path,
+      viewport: '1280x850 (Desktop)',
+    });
+    console.log(`✓ [SCREENSHOT 2/14] Saved: TC_FIN_CROSS_PORTAL_02_admin_historical_reconciliation_modal_desktop.png`);
 
-    // ========================================================================
+    // ------------------------------------------------------------------------
     // SCENARIO 3: PARENT PORTAL WARD 1 FINANCE LEDGER DESKTOP
-    // ========================================================================
+    // ------------------------------------------------------------------------
     console.log('\n--- Scenario 3: Parent Portal Ward 1 Finance Ledger Desktop ---');
     await authenticateInBrowser(guardianUser, 'GUARDIAN');
     await cdp.send('Page.navigate', { url: `http://localhost:${WEB_PORT}/portal/guardian/finance` });
@@ -571,39 +665,51 @@ async function runCrossPortalBrowserAcceptance() {
     const parentPageLoaded = await cdp.evaluate(`(() => {
       return document.body.innerText.includes('Tuition') || document.body.innerText.includes('Adeleke');
     })()`);
+    assert.ok(parentPageLoaded, 'Parent portal financial ledger must be rendered');
     console.log(`  Parent portal financial ledger rendered: ${parentPageLoaded}`);
 
     const scr3Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_03_parent_portal_ward1_finance_desktop.png');
     await cdp.captureScreenshot(scr3Path);
-    console.log(`✓ [SCREENSHOT 3/6] Saved: TC_FIN_CROSS_PORTAL_03_parent_portal_ward1_finance_desktop.png`);
+    executedArtifacts.push({
+      scenario: 'Scenario 3: Parent Portal Ward 1 Finance (Desktop)',
+      file: 'TC_FIN_CROSS_PORTAL_03_parent_portal_ward1_finance_desktop.png',
+      path: scr3Path,
+      viewport: '1280x850 (Desktop)',
+    });
+    console.log(`✓ [SCREENSHOT 3/14] Saved: TC_FIN_CROSS_PORTAL_03_parent_portal_ward1_finance_desktop.png`);
 
-    // ========================================================================
+    // ------------------------------------------------------------------------
     // SCENARIO 4: PARENT PORTAL PAYSTACK MODAL & FEE DISCLOSURE DESKTOP
-    // ========================================================================
+    // ------------------------------------------------------------------------
     console.log('\n--- Scenario 4: Parent Portal Paystack Checkout Initiation Modal ---');
-    // Click "Pay Online" or "Pay with Paystack" on the active invoice card
     await cdp.evaluate(`(() => {
       const payButtons = Array.from(document.querySelectorAll('button'));
-      const payBtn = payButtons.find(b => b.innerText.includes('Pay Online') || b.innerText.includes('Pay Now') || b.innerText.includes('Paystack'));
+      const payBtn = payButtons.find(b => b.innerText.includes('Pay Online') || b.innerText.includes('Pay Now') || b.innerText.includes('Paystack') || (b.id && b.id.includes('pay-btn')));
       if (payBtn) payBtn.click();
     })()`);
     await sleep(1500);
 
     const modalRendered = await cdp.evaluate(`(() => {
-      const modal = document.getElementById('payment-modal-backdrop') || document.querySelector('[role="dialog"]');
-      return !!modal;
+      const text = document.body.innerText;
+      return text.includes('Invoice Payment Breakdown') && text.includes('1.5%') && text.includes('Included in School Fee');
     })()`);
+    assert.ok(modalRendered, 'Paystack payment breakdown modal must be rendered with 1.5% parent fee and platform fee notice');
     console.log(`  Paystack payment modal rendered: ${modalRendered}`);
 
     const scr4Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_04_parent_portal_paystack_modal_desktop.png');
     await cdp.captureScreenshot(scr4Path);
-    console.log(`✓ [SCREENSHOT 4/6] Saved: TC_FIN_CROSS_PORTAL_04_parent_portal_paystack_modal_desktop.png`);
+    executedArtifacts.push({
+      scenario: 'Scenario 4: Parent Portal Paystack Modal (Desktop)',
+      file: 'TC_FIN_CROSS_PORTAL_04_parent_portal_paystack_modal_desktop.png',
+      path: scr4Path,
+      viewport: '1280x850 (Desktop)',
+    });
+    console.log(`✓ [SCREENSHOT 4/14] Saved: TC_FIN_CROSS_PORTAL_04_parent_portal_paystack_modal_desktop.png`);
 
-    // ========================================================================
+    // ------------------------------------------------------------------------
     // SCENARIO 5: STUDENT PORTAL PERMITTED READ-ONLY STATEMENT DESKTOP
-    // ========================================================================
+    // ------------------------------------------------------------------------
     console.log('\n--- Scenario 5: Student Portal Permitted Read-Only Statement ---');
-    // Ensure allowStudentFinancials is true
     await db.portalSchoolConfig.update({
       where: { tenantId_schoolId: { tenantId, schoolId } },
       data: { isStudentPortalEnabled: true, allowStudentFinancials: true },
@@ -614,19 +720,29 @@ async function runCrossPortalBrowserAcceptance() {
     await sleep(2500);
 
     const studentLedgerLoaded = await cdp.evaluate(`(() => {
-      return document.body.innerText.includes('Financial Overview') || document.body.innerText.includes('Senior Tuition') || document.body.innerText.includes('INV-BRW');
+      const text = document.body.innerText;
+      const hasFees = text.includes('Financial Overview') || text.includes('Senior Tuition') || text.includes('INV-BRW');
+      const hasPaymentButtons = Array.from(document.querySelectorAll('button')).some(b => b.innerText.includes('Pay') || b.innerText.includes('Checkout'));
+      return { hasFees, hasPaymentButtons };
     })()`);
-    console.log(`  Student portal financial statement rendered: ${studentLedgerLoaded}`);
+    assert.ok(studentLedgerLoaded.hasFees, 'Permitted student must see financial statement overview');
+    assert.ok(!studentLedgerLoaded.hasPaymentButtons, 'Permitted student must NOT have payment action controls');
+    console.log(`  Student portal financial statement rendered (read-only): hasFees=${studentLedgerLoaded.hasFees}, hasPaymentButtons=${studentLedgerLoaded.hasPaymentButtons}`);
 
     const scr5Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_05_student_portal_permitted_finance_desktop.png');
     await cdp.captureScreenshot(scr5Path);
-    console.log(`✓ [SCREENSHOT 5/6] Saved: TC_FIN_CROSS_PORTAL_05_student_portal_permitted_finance_desktop.png`);
+    executedArtifacts.push({
+      scenario: 'Scenario 5: Student Portal Permitted Finance (Desktop)',
+      file: 'TC_FIN_CROSS_PORTAL_05_student_portal_permitted_finance_desktop.png',
+      path: scr5Path,
+      viewport: '1280x850 (Desktop)',
+    });
+    console.log(`✓ [SCREENSHOT 5/14] Saved: TC_FIN_CROSS_PORTAL_05_student_portal_permitted_finance_desktop.png`);
 
-    // ========================================================================
-    // SCENARIO 6: STUDENT PORTAL RESTRICTED FINANCIAL VISIBILITY DESKTOP
-    // ========================================================================
+    // ------------------------------------------------------------------------
+    // SCENARIO 6: STUDENT PORTAL RESTRICTED FINANCIAL VISIBILITY DESKTOP (REPAIRED)
+    // ------------------------------------------------------------------------
     console.log('\n--- Scenario 6: Student Portal Restricted Financial Policy Banner ---');
-    // Switch allowStudentFinancials to false
     await db.portalSchoolConfig.update({
       where: { tenantId_schoolId: { tenantId, schoolId } },
       data: { allowStudentFinancials: false },
@@ -635,17 +751,395 @@ async function runCrossPortalBrowserAcceptance() {
     await cdp.send('Page.navigate', { url: `http://localhost:${WEB_PORT}/portal/student/finance` });
     await sleep(2500);
 
-    const bannerRendered = await cdp.evaluate(`(() => {
-      return document.body.innerText.includes('disabled by school administration') || document.body.innerText.includes('Financial Visibility Disabled');
+    // Assert exact rendered restriction text and privacy boundary
+    const restrictedVerification = await cdp.evaluate(`(() => {
+      const text = document.body.innerText;
+      const bannerVisible = text.includes('Student Financial View Restricted');
+      const bannerDescription = text.includes('managed exclusively by registered parents and guardians');
+      const hasPaymentButtons = Array.from(document.querySelectorAll('button')).some(b =>
+        b.innerText.includes('Pay') || b.innerText.includes('Checkout')
+      );
+      const hasInvoiceTable = !!document.querySelector('.portal-table') || !!document.querySelector('#invoices-data-table');
+      const exposesTuition = text.includes('Senior Tuition') || text.includes('INV-BRW');
+      return { bannerVisible, bannerDescription, hasPaymentButtons, hasInvoiceTable, exposesTuition };
     })()`);
-    console.log(`  Restricted policy banner rendered: ${bannerRendered}`);
+
+    assert.ok(restrictedVerification.bannerVisible, 'Restriction banner "Student Financial View Restricted" must be strictly rendered');
+    assert.ok(restrictedVerification.bannerDescription, 'Restriction explanatory text must be rendered');
+    assert.ok(!restrictedVerification.hasPaymentButtons, 'Restricted student must not see payment buttons');
+    assert.ok(!restrictedVerification.hasInvoiceTable, 'Restricted student must not see invoice tables');
+    assert.ok(!restrictedVerification.exposesTuition, 'Restricted student must not see confidential tuition fee lines');
+    console.log(`  Restricted policy banner strictly verified: bannerVisible=${restrictedVerification.bannerVisible}, exposesTuition=${restrictedVerification.exposesTuition}`);
 
     const scr6Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_06_student_portal_restricted_policy_desktop.png');
     await cdp.captureScreenshot(scr6Path);
-    console.log(`✓ [SCREENSHOT 6/6] Saved: TC_FIN_CROSS_PORTAL_06_student_portal_restricted_policy_desktop.png`);
+    executedArtifacts.push({
+      scenario: 'Scenario 6: Student Portal Restricted Banner (Desktop)',
+      file: 'TC_FIN_CROSS_PORTAL_06_student_portal_restricted_policy_desktop.png',
+      path: scr6Path,
+      viewport: '1280x850 (Desktop)',
+    });
+    console.log(`✓ [SCREENSHOT 6/14] Saved: TC_FIN_CROSS_PORTAL_06_student_portal_restricted_policy_desktop.png`);
+
+    // ========================================================================
+    // PART 2: MOBILE ACCEPTANCE SUITE (390 x 844)
+    // ========================================================================
+    console.log('\n========================================================================');
+    console.log(' PART 2: MOBILE ACCEPTANCE SUITE (390 x 844)');
+    console.log('========================================================================');
+    await setMobileViewport();
+
+    // ------------------------------------------------------------------------
+    // SCENARIO 7: ADMIN INVOICES WORKSPACE MOBILE
+    // ------------------------------------------------------------------------
+    console.log('\n--- Scenario 7: Admin Finance Invoices Workspace Mobile ---');
+    await authenticateInBrowser(bursarUser, 'BURSAR');
+    await cdp.send('Page.navigate', { url: `http://localhost:${WEB_PORT}/dashboard/finance/invoices` });
+    await sleep(2500);
+
+    const adminMobileLoaded = await cdp.evaluate(`(() => {
+      const text = document.body.innerText;
+      const isLoaded = text.includes('Invoicing') || text.includes('INV-');
+      const tableContainer = document.querySelector('#invoices-data-table')?.parentElement;
+      const hasHorizontalScroll = tableContainer ? tableContainer.scrollWidth > tableContainer.clientWidth : false;
+      return { isLoaded, hasHorizontalScroll };
+    })()`);
+    assert.ok(adminMobileLoaded.isLoaded, 'Admin invoices workspace must load on mobile');
+    console.log(`  Admin invoices workspace mobile rendered: ${adminMobileLoaded.isLoaded} (table responsive scroll: ${adminMobileLoaded.hasHorizontalScroll})`);
+
+    const scr7Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_07_admin_invoices_workspace_mobile.png');
+    await cdp.captureScreenshot(scr7Path);
+    executedArtifacts.push({
+      scenario: 'Scenario 7: Admin Invoices Workspace (Mobile)',
+      file: 'TC_FIN_CROSS_PORTAL_07_admin_invoices_workspace_mobile.png',
+      path: scr7Path,
+      viewport: '390x844 (Mobile)',
+    });
+    console.log(`✓ [SCREENSHOT 7/14] Saved: TC_FIN_CROSS_PORTAL_07_admin_invoices_workspace_mobile.png`);
+
+    // ------------------------------------------------------------------------
+    // SCENARIO 8: ADMIN INVOICE DETAILS DRAWER MOBILE
+    // ------------------------------------------------------------------------
+    console.log('\n--- Scenario 8: Admin Invoice Details Drawer Mobile ---');
+    const openedMobileDrawer = await cdp.evaluate(`(() => {
+      const rows = Array.from(document.querySelectorAll('#invoices-data-table tbody tr'));
+      const targetRow = rows.find(r => r.innerText.includes('${invAmbiguous.invoiceNumber}') || r.innerText.includes('INV-HIST-AMB'));
+      if (!targetRow) return false;
+      const buttons = Array.from(targetRow.querySelectorAll('button'));
+      const viewBtn = buttons.find(b => b.innerText.includes('${invAmbiguous.invoiceNumber}') || b.innerText.includes('View') || (b.getAttribute('data-testid') && b.getAttribute('data-testid').includes('btn-view')));
+      if (viewBtn) {
+        viewBtn.click();
+        return true;
+      }
+      return false;
+    })()`);
+    assert.ok(openedMobileDrawer, 'Must click ambiguous invoice to open drawer on mobile');
+
+    await cdp.waitFor(`Boolean(document.querySelector('[data-testid="btn-drawer-reconcile-historical"]'))`, 10000);
+    const mobileDrawerVisible = await cdp.evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="btn-drawer-reconcile-historical"]');
+      const text = document.body.innerText;
+      return !!btn && text.includes('Official Financial Obligation');
+    })()`);
+    assert.ok(mobileDrawerVisible, 'Invoice details drawer must open cleanly on mobile viewport');
+    console.log('  Admin invoice details drawer verified visible on mobile.');
+    await sleep(1500);
+
+    const scr8Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_08_admin_invoice_details_drawer_mobile.png');
+    await cdp.captureScreenshot(scr8Path);
+    executedArtifacts.push({
+      scenario: 'Scenario 8: Admin Invoice Details Drawer (Mobile)',
+      file: 'TC_FIN_CROSS_PORTAL_08_admin_invoice_details_drawer_mobile.png',
+      path: scr8Path,
+      viewport: '390x844 (Mobile)',
+    });
+    console.log(`✓ [SCREENSHOT 8/14] Saved: TC_FIN_CROSS_PORTAL_08_admin_invoice_details_drawer_mobile.png`);
+
+    // ------------------------------------------------------------------------
+    // SCENARIO 9: ADMIN HISTORICAL RECONCILIATION MODAL MOBILE
+    // ------------------------------------------------------------------------
+    console.log('\n--- Scenario 9: Admin Historical Reconciliation Modal Mobile ---');
+    const clickedMobileReconcile = await cdp.evaluate(`(() => {
+      const btn = document.querySelector('[data-testid="btn-drawer-reconcile-historical"]');
+      if (btn) {
+        btn.click();
+        return true;
+      }
+      return false;
+    })()`);
+    assert.ok(clickedMobileReconcile, 'Must click Reconcile Historical button on mobile');
+
+    await cdp.waitFor(`Boolean(document.body.innerText.includes('Historical Invoice Reconciliation'))`, 10000);
+    const mobileModalFields = await cdp.evaluate(`(() => {
+      const text = document.body.innerText;
+      const hasTitle = text.includes('Historical Invoice Reconciliation');
+      const inputCount = document.querySelectorAll('input').length;
+      return { hasTitle, inputCount };
+    })()`);
+    assert.ok(mobileModalFields.hasTitle, 'Historical Reconciliation Modal title must be visible on mobile');
+    assert.ok(mobileModalFields.inputCount >= 2, 'Allocation inputs must be accessible on mobile');
+    console.log(`  Historical reconciliation modal verified on mobile: hasTitle=${mobileModalFields.hasTitle}`);
+    await sleep(1500);
+
+    const scr9Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_09_admin_historical_reconciliation_modal_mobile.png');
+    await cdp.captureScreenshot(scr9Path);
+    executedArtifacts.push({
+      scenario: 'Scenario 9: Admin Historical Reconciliation Modal (Mobile)',
+      file: 'TC_FIN_CROSS_PORTAL_09_admin_historical_reconciliation_modal_mobile.png',
+      path: scr9Path,
+      viewport: '390x844 (Mobile)',
+    });
+    console.log(`✓ [SCREENSHOT 9/14] Saved: TC_FIN_CROSS_PORTAL_09_admin_historical_reconciliation_modal_mobile.png`);
+
+    // ------------------------------------------------------------------------
+    // SCENARIO 10: PARENT PORTAL WARD 1 FINANCE MOBILE
+    // ------------------------------------------------------------------------
+    console.log('\n--- Scenario 10: Parent Portal Ward 1 Finance Mobile ---');
+    await authenticateInBrowser(guardianUser, 'GUARDIAN');
+    await cdp.send('Page.navigate', { url: `http://localhost:${WEB_PORT}/portal/guardian/finance` });
+    await sleep(2500);
+
+    // Ensure David Adeleke (Ward 1) is selected if ward switcher is present
+    await cdp.evaluate(`(() => {
+      const pills = Array.from(document.querySelectorAll('.ward-pill-card'));
+      const davidPill = pills.find(p => p.innerText.includes('David'));
+      if (davidPill && !davidPill.className.includes('selected')) {
+        davidPill.click();
+      }
+    })()`);
+    await sleep(1500);
+
+    const parentMobileLoaded = await cdp.evaluate(`(() => {
+      const text = document.body.innerText;
+      const isRendered = text.includes('Adeleke') || text.includes('Outstanding');
+      const docWidth = document.documentElement.scrollWidth;
+      const winWidth = window.innerWidth;
+      return { isRendered, docWidth, winWidth, hasOverflow: docWidth > winWidth + 5 };
+    })()`);
+    assert.ok(parentMobileLoaded.isRendered, 'Parent portal finance view must render on mobile');
+    console.log(`  Parent portal mobile rendered: ${parentMobileLoaded.isRendered} (overflow: ${parentMobileLoaded.hasOverflow})`);
+    await sleep(1500);
+
+    const scr10Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_10_parent_portal_ward1_finance_mobile.png');
+    await cdp.captureScreenshot(scr10Path);
+    executedArtifacts.push({
+      scenario: 'Scenario 10: Parent Portal Ward 1 Finance (Mobile)',
+      file: 'TC_FIN_CROSS_PORTAL_10_parent_portal_ward1_finance_mobile.png',
+      path: scr10Path,
+      viewport: '390x844 (Mobile)',
+    });
+    console.log(`✓ [SCREENSHOT 10/14] Saved: TC_FIN_CROSS_PORTAL_10_parent_portal_ward1_finance_mobile.png`);
+
+    // ------------------------------------------------------------------------
+    // SCENARIO 11: PARENT PORTAL EXPANDED ITEMIZED LINE ITEMS MOBILE
+    // ------------------------------------------------------------------------
+    console.log('\n--- Scenario 11: Parent Portal Expanded Itemized Line Items Mobile ---');
+    // Click the invoice card header to expand accordion
+    const expandedAccordion = await cdp.evaluate(`(() => {
+      const header = document.querySelector('[data-testid^="invoice-card-header-"]') ||
+                     Array.from(document.querySelectorAll('div')).find(d => d.style && d.style.cursor === 'pointer');
+      if (header) {
+        header.click();
+        return true;
+      }
+      return false;
+    })()`);
+    assert.ok(expandedAccordion, 'Must click invoice card header to expand itemized line items on mobile');
+
+    await cdp.waitFor(`Boolean(document.querySelector('[data-testid="itemized-invoice-components"]') || document.body.innerText.includes('Itemized Invoice Components'))`, 10000);
+    const itemizedDetails = await cdp.evaluate(`(() => {
+      const text = document.body.innerText;
+      const hasHeading = text.toUpperCase().includes('ITEMIZED INVOICE COMPONENTS');
+      const hasTuition = text.includes('Senior Tuition') && text.includes('85,000');
+      const hasUniform = text.includes('Uniform Set') && text.includes('15,000');
+      return { hasHeading, hasTuition, hasUniform };
+    })()`);
+
+    assert.ok(itemizedDetails.hasHeading, 'Itemized Invoice Components header must be visible');
+    assert.ok(itemizedDetails.hasTuition, 'Tuition line item (₦85,000) must be rendered in breakdown table');
+    assert.ok(itemizedDetails.hasUniform, 'Non-tuition uniform item (₦15,000) must be rendered in breakdown table');
+    console.log(`  Parent itemized line items verified on mobile: tuition=${itemizedDetails.hasTuition}, uniform=${itemizedDetails.hasUniform}`);
+
+    // Scroll down to the expanded invoice card so its itemized breakdown is front and center
+    await cdp.evaluate(`(() => {
+      window.scrollTo(0, 480);
+    })()`);
+    await sleep(1500);
+
+    const scr11Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_11_parent_portal_invoice_itemized_mobile.png');
+    await cdp.captureScreenshot(scr11Path);
+    executedArtifacts.push({
+      scenario: 'Scenario 11: Parent Portal Itemized Invoice Details (Mobile)',
+      file: 'TC_FIN_CROSS_PORTAL_11_parent_portal_invoice_itemized_mobile.png',
+      path: scr11Path,
+      viewport: '390x844 (Mobile)',
+    });
+    console.log(`✓ [SCREENSHOT 11/14] Saved: TC_FIN_CROSS_PORTAL_11_parent_portal_invoice_itemized_mobile.png`);
+
+    // ------------------------------------------------------------------------
+    // SCENARIO 12: PARENT PORTAL PAYSTACK CHECKOUT MODAL MOBILE
+    // ------------------------------------------------------------------------
+    console.log('\n--- Scenario 12: Parent Portal Paystack Checkout Modal Mobile ---');
+    await cdp.evaluate(`(() => {
+      const payBtn = document.querySelector('[id^="pay-btn-"]') || Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Pay Now'));
+      if (payBtn) payBtn.click();
+    })()`);
+    await sleep(1500);
+
+    const mobilePaymentModal = await cdp.evaluate(`(() => {
+      const text = document.body.innerText;
+      const hasHeader = text.includes('Invoice Payment Breakdown');
+      const hasGatewayFee = text.includes('1.5%');
+      const hasPlatformFeeNote = text.includes('Included in School Fee');
+      return { hasHeader, hasGatewayFee, hasPlatformFeeNote };
+    })()`);
+    assert.ok(mobilePaymentModal.hasHeader, 'Payment breakdown modal must be visible on mobile');
+    assert.ok(mobilePaymentModal.hasGatewayFee, '1.5% gateway fee must be disclosed on mobile');
+    assert.ok(mobilePaymentModal.hasPlatformFeeNote, 'Platform fee notice must be present on mobile');
+    console.log(`  Parent Paystack checkout modal verified on mobile: hasHeader=${mobilePaymentModal.hasHeader}`);
+
+    const scr12Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_12_parent_portal_paystack_modal_mobile.png');
+    await cdp.captureScreenshot(scr12Path);
+    executedArtifacts.push({
+      scenario: 'Scenario 12: Parent Portal Paystack Checkout Modal (Mobile)',
+      file: 'TC_FIN_CROSS_PORTAL_12_parent_portal_paystack_modal_mobile.png',
+      path: scr12Path,
+      viewport: '390x844 (Mobile)',
+    });
+    console.log(`✓ [SCREENSHOT 12/14] Saved: TC_FIN_CROSS_PORTAL_12_parent_portal_paystack_modal_mobile.png`);
+
+    // ------------------------------------------------------------------------
+    // SCENARIO 13: STUDENT PORTAL PERMITTED READ-ONLY MOBILE
+    // ------------------------------------------------------------------------
+    console.log('\n--- Scenario 13: Student Portal Permitted Read-Only Mobile ---');
+    await db.portalSchoolConfig.update({
+      where: { tenantId_schoolId: { tenantId, schoolId } },
+      data: { isStudentPortalEnabled: true, allowStudentFinancials: true },
+    });
+
+    await authenticateInBrowser(studentUser, 'STUDENT');
+    await cdp.send('Page.navigate', { url: `http://localhost:${WEB_PORT}/portal/student/finance` });
+    await sleep(2500);
+
+    const mobileStudentPermitted = await cdp.evaluate(`(() => {
+      const text = document.body.innerText;
+      const hasOverview = text.includes('School Fees') || text.includes('Registered Invoices') || text.includes('INV-BRW') || text.includes('Total Invoiced');
+      const hasPaymentButtons = Array.from(document.querySelectorAll('button')).some(b => b.innerText.includes('Pay') || b.innerText.includes('Checkout'));
+      return { hasOverview, hasPaymentButtons };
+    })()`);
+    assert.ok(mobileStudentPermitted.hasOverview, 'Permitted student must see financial overview on mobile');
+    assert.ok(!mobileStudentPermitted.hasPaymentButtons, 'Permitted student must not see payment buttons on mobile');
+    console.log(`  Student permitted view verified on mobile: hasOverview=${mobileStudentPermitted.hasOverview}, hasPaymentButtons=${mobileStudentPermitted.hasPaymentButtons}`);
+
+    const scr13Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_13_student_portal_permitted_finance_mobile.png');
+    await cdp.captureScreenshot(scr13Path);
+    executedArtifacts.push({
+      scenario: 'Scenario 13: Student Portal Permitted Finance (Mobile)',
+      file: 'TC_FIN_CROSS_PORTAL_13_student_portal_permitted_finance_mobile.png',
+      path: scr13Path,
+      viewport: '390x844 (Mobile)',
+    });
+    console.log(`✓ [SCREENSHOT 13/14] Saved: TC_FIN_CROSS_PORTAL_13_student_portal_permitted_finance_mobile.png`);
+
+    // ------------------------------------------------------------------------
+    // SCENARIO 14: STUDENT PORTAL RESTRICTED POLICY BANNER MOBILE
+    // ------------------------------------------------------------------------
+    console.log('\n--- Scenario 14: Student Portal Restricted Policy Banner Mobile ---');
+    await db.portalSchoolConfig.update({
+      where: { tenantId_schoolId: { tenantId, schoolId } },
+      data: { allowStudentFinancials: false },
+    });
+
+    await cdp.send('Page.navigate', { url: `http://localhost:${WEB_PORT}/portal/student/finance` });
+    await sleep(2500);
+
+    const mobileRestrictedVerification = await cdp.evaluate(`(() => {
+      const text = document.body.innerText;
+      const bannerVisible = text.includes('Student Financial View Restricted');
+      const bannerDescription = text.includes('managed exclusively by registered parents and guardians');
+      const hasPaymentButtons = Array.from(document.querySelectorAll('button')).some(b =>
+        b.innerText.includes('Pay') || b.innerText.includes('Checkout')
+      );
+      const exposesTuition = text.includes('Senior Tuition') || text.includes('INV-BRW');
+      return { bannerVisible, bannerDescription, hasPaymentButtons, exposesTuition };
+    })()`);
+
+    assert.ok(mobileRestrictedVerification.bannerVisible, 'Restriction banner must be visible on mobile');
+    assert.ok(mobileRestrictedVerification.bannerDescription, 'Restriction description must be visible on mobile');
+    assert.ok(!mobileRestrictedVerification.hasPaymentButtons, 'Restricted student must not see payment buttons on mobile');
+    assert.ok(!mobileRestrictedVerification.exposesTuition, 'Restricted student must not see tuition fee lines on mobile');
+    console.log(`  Student restricted banner verified on mobile: bannerVisible=${mobileRestrictedVerification.bannerVisible}`);
+
+    const scr14Path = path.join(ARTIFACT_DIR, 'TC_FIN_CROSS_PORTAL_14_student_portal_restricted_policy_mobile.png');
+    await cdp.captureScreenshot(scr14Path);
+    executedArtifacts.push({
+      scenario: 'Scenario 14: Student Portal Restricted Banner (Mobile)',
+      file: 'TC_FIN_CROSS_PORTAL_14_student_portal_restricted_policy_mobile.png',
+      path: scr14Path,
+      viewport: '390x844 (Mobile)',
+    });
+    console.log(`✓ [SCREENSHOT 14/14] Saved: TC_FIN_CROSS_PORTAL_14_student_portal_restricted_policy_mobile.png`);
+
+    // ========================================================================
+    // CRYPTOGRAPHIC HASH & ARTIFACT UNIQUENESS VERIFICATION
+    // ========================================================================
+    console.log('\n========================================================================');
+    console.log(' ARTIFACT INTEGRITY & CRYPTOGRAPHIC VERIFICATION');
+    console.log('========================================================================\n');
+
+    const artifactResults = executedArtifacts.map((art, idx) => {
+      const meta = getFileHashAndSize(art.path);
+      return {
+        index: idx + 1,
+        scenario: art.scenario,
+        filename: art.file,
+        viewport: art.viewport,
+        sizeBytes: meta.size,
+        sha256: meta.hash,
+      };
+    });
+
+    console.table(
+      artifactResults.map((r) => ({
+        '#': r.index,
+        Viewport: r.viewport,
+        Filename: r.filename,
+        Bytes: r.sizeBytes,
+        'SHA-256 (first 16)': r.sha256.slice(0, 16) + '...',
+      }))
+    );
+
+    // Assert that Scenario 1 and Scenario 2 are NOT identical (Admin Workspace vs Admin Modal)
+    assert.notStrictEqual(
+      artifactResults[0].sha256,
+      artifactResults[1].sha256,
+      'CRITICAL REGRESSION PREVENTED: Scenario 1 and Scenario 2 screenshots must NOT have identical SHA-256 hashes!'
+    );
+    console.log('✓ [INTEGRITY] Scenario 1 (Workspace) and Scenario 2 (Modal) hashes are strictly distinct.');
+
+    // Assert that Scenario 7, 8, and 9 are NOT identical (Admin Mobile Workspace vs Drawer vs Modal)
+    assert.notStrictEqual(
+      artifactResults[6].sha256,
+      artifactResults[7].sha256,
+      'Scenario 7 and Scenario 8 screenshots must have distinct hashes'
+    );
+    assert.notStrictEqual(
+      artifactResults[7].sha256,
+      artifactResults[8].sha256,
+      'Scenario 8 and Scenario 9 screenshots must have distinct hashes'
+    );
+    console.log('✓ [INTEGRITY] Mobile Admin scenarios (Workspace, Drawer, Modal) hashes are strictly distinct.');
+
+    // Assert that Scenario 10 and Scenario 11 are NOT identical (Parent Mobile collapsed vs expanded)
+    assert.notStrictEqual(
+      artifactResults[9].sha256,
+      artifactResults[10].sha256,
+      'Scenario 10 and Scenario 11 screenshots must have distinct hashes'
+    );
+    console.log('✓ [INTEGRITY] Parent mobile collapsed vs expanded itemized hashes are strictly distinct.');
 
     console.log('\n========================================================================');
-    console.log(' ALL 6 BROWSER ACCEPTANCE SCENARIOS COMPLETED SUCCESSFULLY (100%)');
+    console.log(' ALL 14 BROWSER ACCEPTANCE SCENARIOS (6 DESKTOP + 8 MOBILE) PASSED (100%)');
     console.log('========================================================================\n');
   } finally {
     if (cdp) {
@@ -670,6 +1164,9 @@ async function runCrossPortalBrowserAcceptance() {
 }
 
 runCrossPortalBrowserAcceptance()
+  .then(() => {
+    process.exit(0);
+  })
   .catch((err) => {
     console.error('FATAL BROWSER ACCEPTANCE ERROR:', err);
     process.exit(1);

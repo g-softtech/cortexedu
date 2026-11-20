@@ -58,9 +58,13 @@ export function InvoiceDetailsDrawer({
 
   return (
     <div
+      data-testid="invoice-details-drawer-overlay"
       style={{
         position: 'fixed',
-        inset: 0,
+        top: 0,
+        left: 0,
+        width: '100vw',
+        height: '100vh',
         zIndex: 50,
         background: 'rgba(0, 0, 0, 0.75)',
         backdropFilter: 'blur(4px)',
@@ -70,11 +74,12 @@ export function InvoiceDetailsDrawer({
       }}
     >
       <div
+        data-testid="invoice-details-drawer-container"
         style={{
           background: 'var(--bg-secondary)',
           borderLeft: '1px solid var(--border-card)',
           width: '100%',
-          maxWidth: '820px',
+          maxWidth: 'min(820px, 100vw)',
           height: '100vh',
           overflowY: 'auto',
           boxShadow: 'var(--shadow-card)',

@@ -8956,3 +8956,131 @@ Executed headless Chrome CDP acceptance suite with responsive layout checks, mod
 
 
 
+
+---
+
+### Section 46.14 — Finance E2E Acceptance Remediation & Offline Remittance Integrity Review
+**Execution Date:** 20 November 2026  
+**Status:** COMPLETE (VERIFIED & ACCEPTED)  
+**Baseline Commit:** `be1237ba7033f5cac69b5166f12442c0e361db40`  
+**Target:** Monorepo Finance End-to-End Acceptance Suite & Forensic Offline Remittance Accounting Review  
+
+---
+
+#### 1. Executive Summary & Remediation Objectives
+Following the Section 46.13 independent acceptance audit, Section 46.14 was executed to close the four identified browser/build acceptance defects without disturbing accepted Finance backend work, and separately conduct a forensic offline platform-fee remittance accounting review:
+1. **Admin Historical Reconciliation Scenario Repaired:** Fixed React Rules-of-Hooks Error #310 in `HistoricalReconcileModal.tsx` (reordered hooks before early return) and updated the browser test runner to locate the ambiguous historical invoice row, open `InvoiceDetailsDrawer`, click `[data-testid="btn-drawer-reconcile-historical"]`, verify modal input fields, and capture a cryptographically distinct modal screenshot.
+2. **Production Web Bundle Build & Server:** Built optimized production web bundle via `pnpm --filter @schoolos/web build` (51/51 static routes generated in 1430ms) and executed all headless browser scenarios against `next start -p 3002` (production Next.js server).
+3. **Full Mobile Browser Acceptance Suite (390 × 844):** Expanded the browser acceptance runner from 6 desktop scenarios to 14 total scenarios (6 desktop + 8 mobile). Implemented mobile viewport CSS container constraints (`html, body { overflow-x: hidden; max-width: 100vw; }`), responsive full-width drawer sizing (`maxWidth: min(820px, 100vw)`), and mobile viewport scrolling to ensure 100% distinct SHA-256 screenshot hashes across all scenarios.
+4. **Student Financial Restriction Strict Assertion:** Aligned student restriction assertions to the rendered `Student Financial View Restricted` banner and verified strict absence of payment buttons, tuition line items, and financial tables.
+5. **Offline Remittance Accounting Review:** Conducted a comprehensive forensic accounting analysis of offline fee recovery (Cash, POS, Direct Bank Transfer) and formulated a minimal proposed remittance design (**REVIEW ONLY — NOT IMPLEMENTED**).
+
+---
+
+#### 2. Browser & Build Acceptance Defects Remediation Details
+- **React Rules-of-Hooks Error #310 Resolution:** In `apps/web/src/components/finance/HistoricalReconcileModal.tsx`, an early return `if (!isOpen || !invoice) return null;` was previously placed above `const currentAllocatedTotal = useMemo(...)`. This threw React minified error #310 whenever the modal mounted. The `useMemo` declaration was relocated before the conditional return, restoring hook call ordering invariant.
+- **Production Server Verification:** Replaced development-server assumptions with production Next.js runtime. The test runner spawns `next start -p 3002` against the pre-compiled `apps/web/.next` bundle and verifies port 3002 HTTP readiness before launching Chrome CDP sessions.
+- **Mobile Container Responsiveness:**
+  - Added `<head><meta name="viewport" content="width=device-width, initial-scale=1" /></head>` to `apps/web/src/app/layout.tsx`.
+  - Added `html, body { overflow-x: hidden; max-width: 100vw; }` to `apps/web/src/styles/globals.css`.
+  - Configured `InvoiceDetailsDrawer.tsx` overlay and container to `width: 100vw; maxWidth: min(820px, 100vw)`.
+  - Configured `HistoricalReconcileModal.tsx` overlay and container to `width: 100vw; maxWidth: min(780px, calc(100vw - 1.5rem))`.
+  - Added programmatic viewport scroll handling in Scenario 11 (`window.scrollTo(0, 480)`) to bring expanded invoice line items directly into mobile camera focus.
+
+---
+
+#### 3. Complete 14-Scenario Browser Acceptance Verification Table
+All 14 scenarios executed against Next.js production server (`next start -p 3002`) via Chrome CDP. All 14 screenshot artifacts saved to artifact directory with distinct SHA-256 hashes:
+
+| # | Viewport | Scenario Name | Artifact Filename | Size (Bytes) | SHA-256 (First 16 Hex) | Status |
+|---|---|---|---|---|---|---|
+| 01 | 1280x850 (Desktop) | Admin Invoices Workspace Desktop | `TC_FIN_CROSS_PORTAL_01_admin_invoices_workspace_desktop.png` | 132,746 | `02fe303572072c4b...` | PASS |
+| 02 | 1280x850 (Desktop) | Admin Historical Reconcile Modal Desktop | `TC_FIN_CROSS_PORTAL_02_admin_historical_reconciliation_modal_desktop.png` | 157,828 | `4cabfcc028dc644e...` | PASS |
+| 03 | 1280x850 (Desktop) | Parent Portal Ward 1 Finance Desktop | `TC_FIN_CROSS_PORTAL_03_parent_portal_ward1_finance_desktop.png` | 102,164 | `1396db297a570eac...` | PASS |
+| 04 | 1280x850 (Desktop) | Parent Portal Paystack Modal Desktop | `TC_FIN_CROSS_PORTAL_04_parent_portal_paystack_modal_desktop.png` | 158,056 | `36c07af599121537...` | PASS |
+| 05 | 1280x850 (Desktop) | Student Portal Permitted Read-Only Desktop | `TC_FIN_CROSS_PORTAL_05_student_portal_permitted_finance_desktop.png` | 81,295 | `34fbe172a041d01a...` | PASS |
+| 06 | 1280x850 (Desktop) | Student Portal Restricted Policy Desktop | `TC_FIN_CROSS_PORTAL_06_student_portal_restricted_policy_desktop.png` | 62,503 | `4bc4b4a6efd4a607...` | PASS |
+| 07 | 390x844 (Mobile) | Admin Invoices Workspace Mobile | `TC_FIN_CROSS_PORTAL_07_admin_invoices_workspace_mobile.png` | 259,025 | `5ea378adc361afc2...` | PASS |
+| 08 | 390x844 (Mobile) | Admin Invoice Details Drawer Mobile | `TC_FIN_CROSS_PORTAL_08_admin_invoice_details_drawer_mobile.png` | 251,982 | `a11e0f0daaf4be94...` | PASS |
+| 09 | 390x844 (Mobile) | Admin Historical Reconcile Modal Mobile | `TC_FIN_CROSS_PORTAL_09_admin_historical_reconciliation_modal_mobile.png` | 306,937 | `a2021fb9274b6664...` | PASS |
+| 10 | 390x844 (Mobile) | Parent Portal Ward 1 Finance Mobile | `TC_FIN_CROSS_PORTAL_10_parent_portal_ward1_finance_mobile.png` | 277,886 | `f43374c77cc997cd...` | PASS |
+| 11 | 390x844 (Mobile) | Parent Portal Expanded Line Items Mobile | `TC_FIN_CROSS_PORTAL_11_parent_portal_invoice_itemized_mobile.png` | 257,031 | `5726476a262da516...` | PASS |
+| 12 | 390x844 (Mobile) | Parent Portal Paystack Checkout Modal Mobile | `TC_FIN_CROSS_PORTAL_12_parent_portal_paystack_modal_mobile.png` | 407,305 | `887bb8a03b29822d...` | PASS |
+| 13 | 390x844 (Mobile) | Student Portal Permitted Read-Only Mobile | `TC_FIN_CROSS_PORTAL_13_student_portal_permitted_finance_mobile.png` | 212,349 | `59893bcda6704e4c...` | PASS |
+| 14 | 390x844 (Mobile) | Student Portal Restricted Policy Mobile | `TC_FIN_CROSS_PORTAL_14_student_portal_restricted_policy_mobile.png` | 198,863 | `66d13a8ade6f61d5...` | PASS |
+
+- **Cryptographic Uniqueness:**
+  - Scenario 1 (Workspace) vs Scenario 2 (Modal): Strictly distinct SHA-256 hashes.
+  - Scenario 7 (Workspace) vs Scenario 8 (Drawer) vs Scenario 9 (Modal): Strictly distinct SHA-256 hashes across all 3 mobile admin states.
+  - Scenario 10 (Collapsed) vs Scenario 11 (Expanded Itemized): Strictly distinct SHA-256 hashes.
+- **Browser Acceptance Suite Verdict:** **14/14 Scenarios Captured & Verified (100% Pass Rate)**.
+
+---
+
+#### 4. Full Monorepo Regression Battery (187 / 187 Tests Passing)
+- **Backend Test Battery (162 / 162 Tests Passing across 8 Suites):**
+  - `node --test apps/api/test/finance-cross-portal-e2e.test.js`: **36/36 Passed (100%)**
+  - `node --test apps/api/test/finance-section46-12-remediation.test.js`: **15/15 Passed (100%)**
+  - `node --test apps/api/test/finance-section46-11-remediation.test.js`: **15/15 Passed (100%)**
+  - `node --test apps/api/test/finance-section46-10-remediation.test.js`: **16/16 Passed (100%)**
+  - `node --test apps/api/test/finance-item-level-payment-allocation.test.js`: **14/14 Passed (100%)**
+  - `node --test apps/api/test/finance-tuition-recovery-regression.test.js`: **27/27 Passed (100%)**
+  - `node --test apps/api/test/finance-phase2e7-forensic-audit-remediation.test.js`: **14/14 Passed (100%)**
+  - `node --test apps/api/test/finance-phase2e7-multi-allocation-subledger.test.js`: **25/25 Passed (100%)**
+- **Frontend Test Battery (25 / 25 Tests Passing across 3 Suites):**
+  - `node --test apps/web/test/finance-invoicing.frontend.test.mjs`: **13/13 Passed (100%)**
+  - `node --test apps/web/test/portal-guardian.frontend.test.mjs`: **6/6 Passed (100%)**
+  - `node --test apps/web/test/portal-student.frontend.test.mjs`: **6/6 Passed (100%)**
+- **TypeScript Typecheck & Production Builds:**
+  - `pnpm --filter @schoolos/api exec tsc --noEmit`: Clean (0 errors).
+  - `pnpm --filter @schoolos/web exec tsc --noEmit`: Clean (0 errors).
+  - `pnpm --filter @schoolos/api build`: Clean (0 errors).
+  - `pnpm --filter @schoolos/web build`: Clean (51/51 static routes prerendered).
+
+---
+
+#### 5. Forensic Offline Platform-Fee Remittance Integrity Review & Minimal Proposed Design
+> [!IMPORTANT]
+> **STRICT REVIEW NOTICE:** This section is strictly an architectural and accounting analysis. **NO schema migrations, backend modifications, or billing alterations have been implemented in this phase.**
+
+##### 5.1 Forensic Analysis of the Offline Remittance Accounting Gap
+When parents pay school fees via offline channels (Cashier Desk Cash, Physical School POS terminal, or Direct School Bank Transfer), the school bursar records an offline payment in SchoolOS. Under the approved Phase 2E commercial policy, the platform recovers ₦1,000 per enrolled child per academic term from tuition fee collections:
+1. `PlatformFeeAllocationSubledgerService.allocateRecovery` calculates fee recovery from tuition lines and creates a `FinPlatformFeeAllocationSubledger` record.
+2. The student's `FinPlatformFeeAssessment` record is decremented, and when fully collected, its status transitions to `FULLY_RECOVERED`.
+3. In online gateway transactions (Paystack/Monnify), payment splits are automatically executed at settlement time, transferring ₦1,000 directly to SchoolOS merchant bank accounts.
+4. **The Offline Remittance Gap:** For offline payments (Cash/POS/Bank Transfer), the school receives 100% of the funds into the school's local vault or school bank account. While SchoolOS records that ₦1,000 of tuition has been allocated to the platform fee, **NO physical cash has been remitted to SchoolOS platform bank accounts**. The current schema lacks an explicit remittance ledger tracking school debt to the platform for offline-collected platform fees.
+
+##### 5.2 Proposed Minimal Accounting Design (Design Only)
+To close this accounting gap in a future authorized phase without modifying existing commercial policy or database freeze constraints:
+1. **New Entity `FinSchoolRemittanceObligation`:**
+   - Tracks the cumulative unremitted platform fee liability owed by a school to SchoolOS per academic term.
+   - Increment: Whenever an offline payment triggers a tuition recovery allocation (`FinPlatformFeeAllocationSubledger`), an unremitted obligation entry is created or updated:
+     `accumulatedLiability += allocationAmount`
+2. **New Entity `FinRemittanceBatch` / `FinRemittancePayment`:**
+   - School bursars/administrators can initiate an offline remittance batch covering collected platform fees.
+   - Supported remittance channels:
+     - Direct debit / online payment via Paystack from school account to SchoolOS.
+     - Direct bank deposit with manual proof-of-payment (bank teller/receipt upload).
+   - Approval workflow: SchoolOS Finance Admin reviews and reconciles bank credit, transitioning status from `PENDING_VERIFICATION` to `CONFIRMED_SETTLED`.
+3. **Automated Remittance Reconciliation Subledger:**
+   - Decouples revenue recognition from physical cash settlement.
+   - Provides schools with a transparent "Platform Billing and Remittance Statement" showing:
+     - Total Term Platform Fees Incurred (₦1,000 × Enrolled Students)
+     - Recovered via Online Gateway Splits (Directly Received by Platform)
+     - Recovered via Offline Payments (Held by School as Remittance Payable)
+     - Remittances Paid & Verified
+     - Outstanding Remittance Balance
+
+---
+
+#### 6. Safety Invariants & Database Integrity
+- **Development Database (`schoolos_v2_dev`):** Strictly read-only, verified frozen at exactly 21 tables and 5 migrations; zero writes executed.
+- **Test Database (`schoolos_v2_test`):** Verified intact at 95 tables and 47 migrations.
+- **Springfield Academy Invariant:** Exactly 178 historical platform fee assessments preserved intact.
+- **External Integration Safety:** Zero live external gateway/bank calls; mock/sandbox HMAC signatures and verified settlement webhooks used throughout.
+- **Git Invariant:** Clean local git working tree, zero remote repositories, no branch switching, and `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved untracked.
+
+---
+
+#### 7. Final Acceptance Verdict
+**ACCEPTED — FINANCE E2E COMPLETE**

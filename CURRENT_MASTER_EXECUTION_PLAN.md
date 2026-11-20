@@ -9457,6 +9457,77 @@ To close this accounting gap in a future authorized phase without modifying exis
 - **Legacy Isolation:** `schoolOS` legacy repository untouched.
 - **Scope Limit:** Implementation stopped strictly at Stage 1. Stages 2 and 3 remain deferred pending authorization.
 
+---
+
+### Timetable Stage 1 Security & Integrity Remediation Checkpoint (20 November 2026)
+
+#### 1. Baseline & Objective
+- **Authorization:** Project Owner approval — Timetable Stage 1 Security & Integrity Remediation.
+- **Repository:** `C:\Users\gbemi\OneDrive\Desktop\schoolOS-v2`
+- **Baseline Commit:** `7ba203c`
+- **Target Database:** `schoolos_v2_test` only. `schoolos_v2_dev` strictly preserved and frozen.
+- **Objective:** Eliminate PostgreSQL session-setting bypass vulnerability, replace with non-forgeable PL/pgSQL engine execution diagnostic, enforce clock-minute temporal exclusion triggers for teachers and venues, add scope consistency composite foreign keys, and execute comprehensive integrity and concurrency test battery.
+
+#### 2. Security Bypass Investigation & Remediation
+- **Vulnerability Confirmed:** Under Migration 49 (`20261120160000_add_timetable_allocation_grid`), the trigger `trg_fn_enforce_schedule_status_lifecycle` evaluated `current_setting('schoolos.in_timetable_procedure', true) = 'true'`. An ordinary non-superuser application session running as `schoolos` could execute `PERFORM set_config('schoolos.in_timetable_procedure', 'true', true);` (or `SET LOCAL schoolos.in_timetable_procedure = 'true';`) inside a transaction or DO block, directly mutating a draft timetable schedule to `PUBLISHED` without invoking `sp_publish_timetable_schedule`, bypassing all 8 in-flight validation audits and predecessor archiving.
+- **Trigger Column Scope Gap:** In Migration 49, `trg_enforce_schedule_status_lifecycle` was declared as `BEFORE UPDATE OF status`, leaving `publishedAt`, `publishedBy`, and `archivedAt` exposed to direct unvetted modification if updated without modifying `status`.
+- **Non-Forgeable Architectural Correction:**
+  - Rewrote `trg_fn_enforce_schedule_status_lifecycle` to inspect the internal PL/pgSQL execution call stack via the engine diagnostic:
+    `GET DIAGNOSTICS v_stack = PG_CONTEXT;`
+  - Strict pattern matching confirms that `sp_publish_timetable_schedule` or `sp_archive_timetable_schedule` is actively present in the execution frame stack. Session settings, DO blocks, and spoofed user functions cannot inject engine call-stack frames; any unauthorized update attempt is unconditionally rejected with SQLSTATE `42501` (`DIRECT_STATUS_MUTATION_FORBIDDEN`).
+  - Recreated `trg_enforce_schedule_status_lifecycle` to monitor `BEFORE UPDATE OF status, "publishedAt", "publishedBy", "archivedAt"`.
+  - Stored procedures `sp_publish_timetable_schedule` and `sp_archive_timetable_schedule` were cleaned to remove all `set_config` and custom GUC calls.
+
+#### 3. Database Invariant Hardening & Schema Corrections
+- **Teacher Temporal Exclusion Trigger (`trg_timetable_teacher_temporal_exclusion`):**
+  - Enforces clock-minute interval exclusion (`startMinute < other.endMinute AND other.startMinute < endMinute`) across different period slot IDs on the same day for the same teacher within the same schedule.
+- **Venue Temporal Exclusion Trigger (`trg_timetable_venue_temporal_exclusion`):**
+  - Enforces clock-minute interval exclusion across different period slot IDs on the same day for the same venue within the same schedule.
+- **Venue/Campus Consistency Trigger (`trg_timetable_entry_venue_campus_consistency`):**
+  - Validates that allocated classroom venues belong to the exact campus to which the parent timetable schedule is scoped.
+- **Academic Term Scope Foreign Keys:**
+  - Hardened `TimetableSchedule` and `TimetableAllocationEntry` in `schema.prisma` to reference `academic_terms` via 4-column composite key `(tenantId, schoolId, academicYearId, academicTermId)` targeting `(tenantId, schoolId, academicYearId, id)`. Prevents cross-year academic term mismatches.
+- **Migration:** Applied `packages/database/prisma/migrations/20261120170000_timetable_stage1_security_and_conflict_remediation/migration.sql` to `schoolos_v2_test`.
+
+#### 4. Test Battery & Verification
+- **New Remediation Test Suite (`packages/database/test/timetable-stage1-remediation.integrity.test.js`):**
+  - **23 / 23 Tests PASS (100%)**:
+    1. Direct SQL UPDATE status to PUBLISHED rejected by PG_CONTEXT trigger (`DIRECT_STATUS_MUTATION_FORBIDDEN`)
+    2. SET LOCAL session variable bypass attempt rejected by PG_CONTEXT trigger
+    3. Custom function call-stack spoofing attempt rejected by PG_CONTEXT trigger
+    4. Direct update to publishedAt timestamp rejected by PG_CONTEXT trigger
+    5. Schedule status is verified unmodified in DRAFT after all bypass attempts
+    6. Same teacher + exact same slot in same schedule rejected by unique index (`idx_timetable_teacher_slot_unique`)
+    7. Same teacher + different period slot with overlapping clock minutes rejected by trigger (`TEACHER_TIME_OVERLAP`)
+    8. Same teacher + non-overlapping period slot (P2: 525-570) successfully permitted
+    9. Different teacher in same slot successfully permitted
+    10. Same venue + exact same slot in same schedule rejected by unique index (`idx_timetable_venue_slot_unique`)
+    11. Same venue + different slot with overlapping clock minutes rejected by trigger (`VENUE_TIME_OVERLAP`)
+    12. Class-wide lesson exists; arm-specific insert for same class overlapping time rejected (`COHORT_TEMPORAL_COLLISION`)
+    13. Arm-specific lesson exists; class-wide insert for same class overlapping time rejected (`COHORT_TEMPORAL_COLLISION`)
+    14. Two distinct arms of same class at same slot permitted (arm-level parallelism)
+    15. Entry venue from different campus than schedule campus rejected by consistency trigger (`VENUE_CAMPUS_MISMATCH`)
+    16. Schedule referencing academicTerm from different academicYear rejected by composite FK
+    17. Allocation entry referencing academicTerm from different academicYear rejected by composite FK
+    18. Concurrent competing allocation inserts: exactly 1 succeeds, 1 rejected
+    19. Stored procedure publication succeeds and enforces post-publication immutability (`IMMUTABLE_ENTRY`)
+    20. Atomic predecessor revision replacement & archival
+    21. Direct mutation or reactivation of ARCHIVED schedule rejected
+    22. Pre-flight rollback guarantee: invalid break slot allocation rolls back publication (`INSTRUCTIONAL_SLOT_VIOLATION`)
+    23. Competing concurrent publications for same scope serialize; exactly 1 succeeds
+- **Existing Timetable Battery (`packages/database/test/timetable-integrity.test.js`):** **18 / 18 Tests PASS (100%)**
+- **Homework Regression Battery (`packages/database/test/homework.integrity.test.js`):** **18 / 18 Tests PASS (100%)**
+- **Build Verifications:**
+  - `@schoolos/database`: `tsc -b` passed.
+  - `@schoolos/api`: `tsc` passed with 0 errors.
+  - `@schoolos/web`: `next build` passed across 55 static and dynamic routes.
+
+#### 5. Database Inventory & Verification Checkpoint
+- **`schoolos_v2_test`:** 105 base tables, 54 migration records (50 net applied migrations, latest: `20261120170000_timetable_stage1_security_and_conflict_remediation`).
+- **`schoolos_v2_dev`:** strictly frozen at 21 base tables, 5 migrations (latest: `20261015060000_add_student_enrollments`). Zero modifications.
+- **Untracked File Safeguard:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved untracked.
+- **Scope Limit:** Implementation stopped strictly at Stage 1 Remediation. No Stage 2 API or Stage 3 frontend work initiated.
+
 
 
 

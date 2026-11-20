@@ -4412,7 +4412,7 @@ model TimetableSchedule {
   tenant       Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school       School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   academicYear AcademicYear               @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  academicTerm AcademicTerm               @relation(fields: [tenantId, schoolId, academicTermId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  academicTerm AcademicTerm               @relation(fields: [tenantId, schoolId, academicYearId, academicTermId], references: [tenantId, schoolId, academicYearId, id], onDelete: Restrict)
   campus       Campus?                    @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Restrict)
   bellSchedule BellSchedule               @relation(fields: [tenantId, schoolId, bellScheduleId], references: [tenantId, schoolId, id], onDelete: Restrict)
   entries      TimetableAllocationEntry[]
@@ -4451,7 +4451,7 @@ model TimetableAllocationEntry {
   school       School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   schedule     TimetableSchedule   @relation(fields: [tenantId, schoolId, scheduleId], references: [tenantId, schoolId, id], onDelete: Cascade)
   academicYear AcademicYear        @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
-  academicTerm AcademicTerm        @relation(fields: [tenantId, schoolId, academicTermId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  academicTerm AcademicTerm        @relation(fields: [tenantId, schoolId, academicYearId, academicTermId], references: [tenantId, schoolId, academicYearId, id], onDelete: Restrict)
   class        Class               @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
   classArm     ClassArm?           @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
   subject      Subject             @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)

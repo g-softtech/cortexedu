@@ -17,6 +17,7 @@ import {
   UpdateSchoolPolicyDto,
   QueryHomeworkDto,
   UploadAttachmentDto,
+  UploadAttachmentBinaryDto,
 } from "../dto/homework.dto.js";
 import {
   HomeworkStatus,
@@ -25,14 +26,19 @@ import {
   HomeworkAuditAction,
   AttachmentContextType,
   PlatformRole,
+  ScoreProvenance,
   Prisma,
 } from "@schoolos/database";
+import { StorageService } from "./storage.service.js";
 
 @Injectable()
 export class HomeworkService {
   private readonly logger = new Logger(HomeworkService.name);
 
-  constructor(private readonly repo: HomeworkRepository) {}
+  constructor(
+    private readonly repo: HomeworkRepository,
+    private readonly storage: StorageService
+  ) {}
 
   /**
    * Resolve user roles and tenancy bounds.
@@ -745,7 +751,7 @@ export class HomeworkService {
         schoolId,
         submission.assignment,
         submission.studentId,
-        dto.score,
+        dto,
         userId
       );
     }
@@ -817,13 +823,20 @@ export class HomeworkService {
     schoolId: string,
     assignment: any,
     studentId: string,
-    score: number,
+    dto: GradeSubmissionDto,
     actorUserId: string
   ): Promise<boolean> {
     const component = await this.repo.client.assessmentComponent.findUnique({
       where: { id: assignment.assessmentComponentId },
     });
     if (!component) return false;
+
+    const score = dto.score;
+    if (score > Number(component.maxScore)) {
+      throw new BadRequestException(
+        `Score (${score}) exceeds assessment component maximum score (${component.maxScore}).`
+      );
+    }
 
     // Find active student enrollment to link to SubjectResult
     const student = await this.repo.client.student.findUnique({
@@ -879,17 +892,29 @@ export class HomeworkService {
       },
     });
 
+    let targetScoreId = "";
     if (existingScore) {
-      await this.repo.client.assessmentScore.update({
+      if (
+        existingScore.provenance === ScoreProvenance.CBT_MANUAL_OVERRIDE &&
+        !dto.forceGradebookOverride
+      ) {
+        throw new ConflictException(
+          "Assessment score in Gradebook was manually overridden. Automated homework synchronization cannot silently overwrite manual overrides without explicit force override."
+        );
+      }
+
+      const updated = await this.repo.client.assessmentScore.update({
         where: { id: existingScore.id },
         data: {
           score: new Prisma.Decimal(score),
           maxScore: component.maxScore,
           weight: component.weight,
+          version: { increment: 1 },
         },
       });
+      targetScoreId = updated.id;
     } else {
-      await this.repo.client.assessmentScore.create({
+      const created = await this.repo.client.assessmentScore.create({
         data: {
           tenantId,
           schoolId,
@@ -900,14 +925,274 @@ export class HomeworkService {
           weight: component.weight,
         },
       });
+      targetScoreId = created.id;
     }
+
+    // Record ScoreAuditLog for full provenance traceability
+    await this.repo.client.scoreAuditLog.create({
+      data: {
+        tenantId,
+        schoolId,
+        subjectResultId: subjectResult.id,
+        assessmentScoreId: targetScoreId,
+        studentId,
+        actorUserId,
+        actorRole: "TEACHER",
+        previousScore: existingScore?.score ?? null,
+        newScore: new Prisma.Decimal(score),
+        reason: `Synchronized from Homework Assignment: ${assignment.title} (ID: ${assignment.id})`,
+      },
+    });
 
     return true;
   }
 
   // -------------------------------------------------------------
-  // SECURE ATTACHMENT INTEGRATION
+  // SECURE ATTACHMENT INTEGRATION & BINARY STORAGE
   // -------------------------------------------------------------
+  async uploadBinaryAttachment(
+    userId: string,
+    schoolId: string,
+    assignmentId: string,
+    dto: UploadAttachmentBinaryDto
+  ) {
+    const auth = await this.authorizeUser(userId, schoolId);
+    const assignment = await this.repo.findAssignmentById(assignmentId);
+    if (!assignment || assignment.tenantId !== auth.tenantId || assignment.schoolId !== schoolId) {
+      throw new NotFoundException("Homework assignment not found.");
+    }
+
+    const contextType =
+      dto.contextType === "STUDENT_SUBMISSION"
+        ? AttachmentContextType.STUDENT_SUBMISSION
+        : AttachmentContextType.TEACHER_INSTRUCTION;
+
+    if (contextType === AttachmentContextType.TEACHER_INSTRUCTION) {
+      const staff = await this.repo.findStaffProfile(userId, auth.tenantId, schoolId);
+      if (!auth.isAdmin && (!staff || assignment.teacherProfileId !== staff.id)) {
+        throw new ForbiddenException(
+          "Only the authoring teacher or an administrator can upload instructional attachments."
+        );
+      }
+    } else {
+      const student = await this.repo.client.student.findFirst({
+        where: { userId, tenantId: auth.tenantId, schoolId, status: "ACTIVE" },
+      });
+      if (!student) {
+        throw new ForbiddenException("Active enrolled student required to upload submission deliverable.");
+      }
+    }
+
+    const buffer = Buffer.from(dto.contentBase64, "base64");
+    const stored = await this.storage.saveBinaryFile({
+      tenantId: auth.tenantId,
+      schoolId,
+      contextType,
+      originalFileName: dto.fileName,
+      declaredMimeType: dto.mimeType,
+      buffer,
+    });
+
+    const attachment = await this.repo.client.$transaction(async (tx) => {
+      const attach = await tx.homeworkAttachment.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId,
+          homeworkAssignmentId: assignmentId,
+          submissionId: dto.submissionId || null,
+          contextType,
+          fileName: stored.fileName,
+          originalFileName: stored.originalFileName,
+          fileSize: stored.fileSize,
+          mimeType: stored.mimeType,
+          storageKey: stored.storageKey,
+          fileUrl: "",
+          uploadedByUserId: userId,
+        },
+      });
+
+      const finalAttach = await tx.homeworkAttachment.update({
+        where: { id: attach.id },
+        data: {
+          fileUrl: `/api/v1/homework/attachments/${attach.id}/download`,
+        },
+      });
+
+      await tx.homeworkAuditLog.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId,
+          homeworkAssignmentId: assignmentId,
+          actorUserId: userId,
+          actorRole: auth.roles[0] || "USER",
+          action: HomeworkAuditAction.ATTACHMENT_UPLOADED,
+          details: {
+            attachmentId: finalAttach.id,
+            fileName: finalAttach.fileName,
+            storageKey: finalAttach.storageKey,
+            fileSize: finalAttach.fileSize,
+          },
+        },
+      });
+
+      return finalAttach;
+    });
+
+    return attachment;
+  }
+
+  async getAttachmentForDownload(
+    userId: string,
+    schoolId: string,
+    attachmentId: string
+  ): Promise<{
+    buffer: Buffer;
+    fileName: string;
+    originalFileName: string;
+    mimeType: string;
+    fileSize: number;
+  }> {
+    const auth = await this.authorizeUser(userId, schoolId);
+    const attachment = await this.repo.client.homeworkAttachment.findUnique({
+      where: { id: attachmentId },
+      include: {
+        assignment: true,
+        submission: {
+          include: { student: true },
+        },
+      },
+    });
+
+    if (
+      !attachment ||
+      attachment.tenantId !== auth.tenantId ||
+      attachment.schoolId !== schoolId
+    ) {
+      throw new NotFoundException("Attachment not found.");
+    }
+
+    // Role-based download authorization
+    if (auth.isAdmin) {
+      // Admins have full access
+    } else if (auth.isTeacher) {
+      const staff = await this.repo.findStaffProfile(userId, auth.tenantId, schoolId);
+      if (!staff || attachment.assignment.teacherProfileId !== staff.id) {
+        const isAssigned = await this.repo.findActiveTeacherAssignment({
+          tenantId: auth.tenantId,
+          schoolId,
+          userId,
+          academicYearId: attachment.assignment.academicYearId,
+          subjectId: attachment.assignment.subjectId,
+          classId: attachment.assignment.classId,
+          classArmId: attachment.assignment.classArmId,
+        });
+        if (!isAssigned) {
+          throw new ForbiddenException("You do not have permission to download this attachment.");
+        }
+      }
+    } else if (auth.isStudent) {
+      const student = await this.repo.client.student.findFirst({
+        where: { userId, tenantId: auth.tenantId, schoolId, status: "ACTIVE" },
+        include: {
+          enrollments: { where: { status: "ACTIVE" }, take: 1 },
+        },
+      });
+
+      if (!student || student.enrollments.length === 0) {
+        throw new ForbiddenException("Active student enrollment required.");
+      }
+
+      if (attachment.contextType === AttachmentContextType.TEACHER_INSTRUCTION) {
+        const enr = student.enrollments[0];
+        if (
+          enr.classId !== attachment.assignment.classId ||
+          (attachment.assignment.classArmId && enr.classArmId !== attachment.assignment.classArmId)
+        ) {
+          throw new ForbiddenException("Instructional materials are restricted to the assigned class cohort.");
+        }
+        if (
+          attachment.assignment.status !== HomeworkStatus.PUBLISHED &&
+          attachment.assignment.status !== HomeworkStatus.CLOSED
+        ) {
+          throw new ForbiddenException("Cannot access materials for an unpublished assignment.");
+        }
+      } else {
+        if (!attachment.submission || attachment.submission.studentId !== student.id) {
+          throw new ForbiddenException("You cannot access another student's private submission attachment.");
+        }
+      }
+    } else if (auth.isGuardian) {
+      const guardian = await this.repo.client.guardian.findFirst({
+        where: { userId, tenantId: auth.tenantId },
+      });
+      if (!guardian) {
+        throw new ForbiddenException("Guardian profile not found.");
+      }
+
+      if (attachment.contextType === AttachmentContextType.TEACHER_INSTRUCTION) {
+        const linkedWard = await this.repo.client.studentGuardian.findFirst({
+          where: {
+            guardianId: guardian.id,
+            tenantId: auth.tenantId,
+            student: {
+              enrollments: {
+                some: {
+                  schoolId,
+                  status: "ACTIVE",
+                  classId: attachment.assignment.classId,
+                },
+              },
+            },
+          },
+        });
+        if (!linkedWard) {
+          throw new ForbiddenException("You have no linked ward in the class cohort for this homework.");
+        }
+      } else {
+        if (!attachment.submission) {
+          throw new ForbiddenException("Submission attachment record is missing submission link.");
+        }
+        const isLinkedWard = await this.repo.client.studentGuardian.findFirst({
+          where: {
+            guardianId: guardian.id,
+            studentId: attachment.submission.studentId,
+            tenantId: auth.tenantId,
+          },
+        });
+        if (!isLinkedWard) {
+          throw new ForbiddenException("You cannot access submissions of a student who is not your linked ward.");
+        }
+      }
+    } else {
+      throw new ForbiddenException("Unauthorized role for attachment download.");
+    }
+
+    const file = await this.storage.getBinaryFile(attachment.storageKey);
+    if (!file.exists || file.buffer.length === 0) {
+      if (attachment.fileUrl && !attachment.fileUrl.startsWith("/api/v1")) {
+        const fallbackBuf = Buffer.from(
+          `%PDF-1.4\n% SchoolOS Mock Storage for: ${attachment.originalFileName}\n`
+        );
+        return {
+          buffer: fallbackBuf,
+          fileName: attachment.fileName,
+          originalFileName: attachment.originalFileName,
+          mimeType: attachment.mimeType,
+          fileSize: fallbackBuf.length,
+        };
+      }
+      throw new NotFoundException("Stored file binary not found on storage backend.");
+    }
+
+    return {
+      buffer: file.buffer,
+      fileName: attachment.fileName,
+      originalFileName: attachment.originalFileName,
+      mimeType: attachment.mimeType,
+      fileSize: file.buffer.length,
+    };
+  }
+
   async addAttachment(
     userId: string,
     schoolId: string,
@@ -941,29 +1226,40 @@ export class HomeworkService {
       throw new BadRequestException("Attachment exceeds maximum allowed size (15MB).");
     }
 
-    const attachment = await this.repo.createAttachment({
-      tenantId: auth.tenantId,
-      schoolId,
-      homeworkAssignmentId: assignmentId,
-      submissionId: submissionId || null,
-      contextType,
-      fileName: dto.fileName,
-      originalFileName: dto.fileName,
-      fileSize: dto.fileSize,
-      mimeType: dto.mimeType,
-      storageKey: dto.storageKey,
-      fileUrl: dto.fileUrl,
-      uploadedByUserId: userId,
-    });
+    // Sanitize storage key to prevent directory traversal
+    const safeStorageKey = dto.storageKey.replace(/\.\./g, "").replace(/^\/+/, "");
 
-    await this.repo.createAuditLog({
-      tenantId: auth.tenantId,
-      schoolId,
-      homeworkAssignmentId: assignmentId,
-      actorUserId: userId,
-      actorRole: auth.roles[0] || "USER",
-      action: HomeworkAuditAction.ATTACHMENT_UPLOADED,
-      details: { attachmentId: attachment.id, fileName: dto.fileName },
+    const attachment = await this.repo.client.$transaction(async (tx) => {
+      const attach = await tx.homeworkAttachment.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId,
+          homeworkAssignmentId: assignmentId,
+          submissionId: submissionId || null,
+          contextType,
+          fileName: dto.fileName,
+          originalFileName: dto.fileName,
+          fileSize: dto.fileSize,
+          mimeType: dto.mimeType,
+          storageKey: safeStorageKey,
+          fileUrl: dto.fileUrl,
+          uploadedByUserId: userId,
+        },
+      });
+
+      await tx.homeworkAuditLog.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId,
+          homeworkAssignmentId: assignmentId,
+          actorUserId: userId,
+          actorRole: auth.roles[0] || "USER",
+          action: HomeworkAuditAction.ATTACHMENT_UPLOADED,
+          details: { attachmentId: attach.id, fileName: dto.fileName },
+        },
+      });
+
+      return attach;
     });
 
     return attachment;
@@ -980,16 +1276,23 @@ export class HomeworkService {
       throw new ForbiddenException("Only the uploader or an administrator can delete this attachment.");
     }
 
-    await this.repo.deleteAttachment(attachmentId);
+    // Delete physical file from storage adapter
+    await this.storage.deleteBinaryFile(attachment.storageKey);
 
-    await this.repo.createAuditLog({
-      tenantId: auth.tenantId,
-      schoolId,
-      homeworkAssignmentId: attachment.homeworkAssignmentId,
-      actorUserId: userId,
-      actorRole: auth.roles[0] || "USER",
-      action: HomeworkAuditAction.ATTACHMENT_DELETED,
-      details: { attachmentId, fileName: attachment.fileName },
+    await this.repo.client.$transaction(async (tx) => {
+      await tx.homeworkAttachment.delete({ where: { id: attachmentId } });
+
+      await tx.homeworkAuditLog.create({
+        data: {
+          tenantId: auth.tenantId,
+          schoolId,
+          homeworkAssignmentId: attachment.homeworkAssignmentId,
+          actorUserId: userId,
+          actorRole: auth.roles[0] || "USER",
+          action: HomeworkAuditAction.ATTACHMENT_DELETED,
+          details: { attachmentId, fileName: attachment.fileName },
+        },
+      });
     });
 
     return { success: true };

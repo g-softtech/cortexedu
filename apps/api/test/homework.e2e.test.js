@@ -773,7 +773,165 @@ async function runHomeworkE2ETests() {
       assert.strictEqual(res.status, 403);
     });
 
-    await test('API 11: Teardown API Test Fixtures', async () => {
+    let uploadedBinaryAttachmentId = '';
+
+    await test('API 11: Binary Upload with Magic Byte File Signature Verification (Valid PDF Accepted)', async () => {
+      const realPdfBuffer = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Title (Homework Instructions) >>\nendobj\ntrailer\n<< >>\n%%EOF');
+      const base64Content = realPdfBuffer.toString('base64');
+
+      const res = await makeRequest(
+        'POST',
+        `/api/v1/homework/${createdAssignmentId}/upload-binary`,
+        {
+          fileName: 'homework_exercise.pdf',
+          mimeType: 'application/pdf',
+          contentBase64: base64Content,
+          contextType: 'TEACHER_INSTRUCTION',
+        },
+        {
+          'x-user-id': teacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+
+      assert.strictEqual(res.status, 201);
+      assert.ok(res.body.id);
+      assert.strictEqual(res.body.fileName, 'homework_exercise.pdf');
+      assert.strictEqual(res.body.mimeType, 'application/pdf');
+      assert.ok(res.body.storageKey.includes(tenantId));
+      assert.ok(res.body.fileUrl.includes(`/api/v1/homework/attachments/${res.body.id}/download`));
+      uploadedBinaryAttachmentId = res.body.id;
+    });
+
+    await test('API 12: Binary Upload Rejection for Forged Payload Disguised as PDF (HTTP 400)', async () => {
+      const forgedContent = Buffer.from('console.log("malicious script pretending to be pdf");').toString('base64');
+
+      const res = await makeRequest(
+        'POST',
+        `/api/v1/homework/${createdAssignmentId}/upload-binary`,
+        {
+          fileName: 'forged_document.pdf',
+          mimeType: 'application/pdf',
+          contentBase64: forgedContent,
+          contextType: 'TEACHER_INSTRUCTION',
+        },
+        {
+          'x-user-id': teacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+
+      assert.strictEqual(res.status, 400);
+      assert.ok(
+        res.body.message.includes('File signature') || res.body.message.includes('mismatch') || res.body.message.includes('MIME'),
+        `Unexpected error message: ${res.body.message}`
+      );
+    });
+
+    await test('API 13: Authorized Attachment Download for Enrolled Student (HTTP 200 with security headers)', async () => {
+      const res = await makeRequest(
+        'GET',
+        `/api/v1/homework/attachments/${uploadedBinaryAttachmentId}/download`,
+        null,
+        {
+          'x-user-id': studentUserId,
+          'x-school-id': schoolId,
+        }
+      );
+
+      assert.strictEqual(res.status, 200);
+      assert.ok(res.body);
+    });
+
+    await test('API 14: Unauthorized Attachment Download Prevention for Cross-Cohort / Unlinked Guardian (HTTP 403)', async () => {
+      const unlinkedUser = crypto.randomUUID();
+      const res = await makeRequest(
+        'GET',
+        `/api/v1/homework/attachments/${uploadedBinaryAttachmentId}/download`,
+        null,
+        {
+          'x-user-id': unassignedTeacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+
+      assert.strictEqual(res.status, 403);
+    });
+
+    await test('API 15: Gradebook Manual Override Protection (HTTP 409 Conflict)', async () => {
+      // 1. Manually mark the AssessmentScore in Gradebook as overridden
+      await prisma.assessmentScore.updateMany({
+        where: {
+          tenantId,
+          schoolId,
+          assessmentComponentId: componentId,
+        },
+        data: {
+          provenance: 'CBT_MANUAL_OVERRIDE',
+        },
+      });
+
+      // 2. Teacher attempts automated sync without force flag -> must receive HTTP 409
+      const conflictRes = await makeRequest(
+        'POST',
+        `/api/v1/homework/submissions/${studentSubmissionId}/grade`,
+        {
+          score: 8.0,
+          feedback: 'Automated re-grade attempt',
+          syncGradebook: true,
+        },
+        {
+          'x-user-id': teacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+
+      assert.strictEqual(conflictRes.status, 409);
+      assert.ok(conflictRes.body.message.includes('manually overridden'));
+
+      // 3. Teacher provides forceGradebookOverride = true -> succeeds with HTTP 201
+      const forceRes = await makeRequest(
+        'POST',
+        `/api/v1/homework/submissions/${studentSubmissionId}/grade`,
+        {
+          score: 8.5,
+          feedback: 'Forced re-grade override',
+          syncGradebook: true,
+          forceGradebookOverride: true,
+        },
+        {
+          'x-user-id': teacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+
+      assert.strictEqual(forceRes.status, 201);
+      assert.strictEqual(Number(forceRes.body.submission.score), 8.5);
+      assert.strictEqual(forceRes.body.gradebookSynced, true);
+    });
+
+    await test('API 16: Score Exceeding Assessment Component Max Marks is Rejected (HTTP 400)', async () => {
+      // Component maxScore is 10.0, attempt grading with 15.0
+      const res = await makeRequest(
+        'POST',
+        `/api/v1/homework/submissions/${studentSubmissionId}/grade`,
+        {
+          score: 15.0,
+          feedback: 'Exceeding score attempt',
+          syncGradebook: true,
+        },
+        {
+          'x-user-id': teacherUserId,
+          'x-school-id': schoolId,
+        }
+      );
+
+      assert.strictEqual(res.status, 400);
+      assert.ok(res.body.message.includes('cannot exceed'));
+    });
+
+    await test('API 17: Teardown API Test Fixtures', async () => {
+      await prisma.scoreAuditLog.deleteMany({ where: { tenantId } });
       await prisma.homeworkAuditLog.deleteMany({ where: { tenantId } });
       await prisma.homeworkAttachment.deleteMany({ where: { tenantId } });
       await prisma.homeworkSubmission.deleteMany({ where: { tenantId } });

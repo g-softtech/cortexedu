@@ -38,3 +38,6 @@ apps/web/CLAUDE.md
 
 # Scratch directory
 scratch/
+uploads/
+apps/api/uploads/
+

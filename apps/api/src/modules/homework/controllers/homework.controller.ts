@@ -10,7 +10,9 @@ import {
   Query,
   Headers,
   BadRequestException,
+  Res,
 } from "@nestjs/common";
+import { Response } from "express";
 import { HomeworkService } from "../services/homework.service.js";
 import {
   CreateHomeworkDto,
@@ -22,6 +24,7 @@ import {
   UpdateSchoolPolicyDto,
   QueryHomeworkDto,
   UploadAttachmentDto,
+  UploadAttachmentBinaryDto,
 } from "../dto/homework.dto.js";
 
 @Controller("api/v1/homework")
@@ -341,6 +344,42 @@ export class HomeworkController {
   ) {
     const auth = await this.extractAuth(headers, schoolId);
     return this.service.addAttachment(auth.userId, auth.schoolId, id, dto);
+  }
+
+  @Post(":id/upload-binary")
+  async uploadBinaryAttachment(
+    @Headers() headers: Record<string, string | undefined>,
+    @Param("id") id: string,
+    @Body() dto: UploadAttachmentBinaryDto,
+    @Query("schoolId") schoolId?: string
+  ) {
+    const auth = await this.extractAuth(headers, schoolId);
+    return this.service.uploadBinaryAttachment(auth.userId, auth.schoolId, id, dto);
+  }
+
+  @Get("attachments/:attachmentId/download")
+  async downloadAttachment(
+    @Headers() headers: Record<string, string | undefined>,
+    @Param("attachmentId") attachmentId: string,
+    @Res() res: Response,
+    @Query("schoolId") schoolId?: string
+  ) {
+    const auth = await this.extractAuth(headers, schoolId);
+    const file = await this.service.getAttachmentForDownload(
+      auth.userId,
+      auth.schoolId,
+      attachmentId
+    );
+
+    res.set({
+      "Content-Type": file.mimeType,
+      "Content-Disposition": `attachment; filename="${encodeURIComponent(file.originalFileName)}"`,
+      "Content-Length": file.fileSize.toString(),
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-cache, no-store, must-revalidate",
+    });
+
+    res.end(file.buffer);
   }
 
   @Delete("attachments/:attachmentId")

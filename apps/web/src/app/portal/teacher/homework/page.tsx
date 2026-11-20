@@ -199,7 +199,7 @@ export default function TeacherHomeworkStudioPage() {
     try {
       const res = await apiFetch<any>(`api/v1/portal/teacher/cohorts?schoolId=${activeSchoolId}`);
       if (res.success && res.data) {
-        const assignedCohorts: AssignedCohort[] = res.data.assignedCohorts || [];
+        const assignedCohorts: AssignedCohort[] = res.data.cohorts || res.data.assignedCohorts || [];
         setCohorts(assignedCohorts);
         if (assignedCohorts.length > 0) {
           setFormCohortKey(assignedCohorts[0].cohortKey);
@@ -313,19 +313,17 @@ export default function TeacherHomeworkStudioPage() {
 
     setIsSubmitting(true);
     try {
-      const payload = {
+      const payload: any = {
         title: formTitle.trim(),
-        description: formDescription.trim() || undefined,
+        description: formDescription.trim() || 'No description provided.',
         classId: cohort.classId,
         classArmId: cohort.classArmId || undefined,
         subjectId: formSubjectId,
-        academicYearId: activeYear?.id || cohort.classId,
-        termId: activeTerm?.id || cohort.classId,
+        academicYearId: activeYear?.id,
+        termId: activeTerm?.id,
         dueDate: new Date(formDueDate).toISOString(),
-        maxScore: Number(formMaxScore) || 20,
-        passScore: Number(formPassScore) || 10,
+        totalMarks: Number(formMaxScore) || 20,
         allowLateSubmission: formAllowLate,
-        attachments: formAttachments,
       };
 
       const endpoint = `api/v1/homework?schoolId=${activeSchoolId}`;
@@ -334,19 +332,18 @@ export default function TeacherHomeworkStudioPage() {
         body: JSON.stringify(payload),
       });
 
-      if (!res.success) {
-        throw new Error(res.message || 'Failed to save homework.');
+      const createdId = (res as any)?.id || res?.data?.id;
+      if (!createdId && !res?.success) {
+        throw new Error(res?.message || 'Failed to save homework.');
       }
-
-      const createdId = res.data?.id;
 
       if (action === 'PUBLISH' && createdId) {
         const pubRes = await apiFetch<any>(
           `api/v1/homework/${createdId}/publish?schoolId=${activeSchoolId}`,
           { method: 'POST' }
         );
-        if (!pubRes.success) {
-          throw new Error(pubRes.message || 'Draft saved, but failed to publish.');
+        if (!(pubRes as any)?.id && !pubRes?.success) {
+          throw new Error(pubRes?.message || 'Draft saved, but failed to publish.');
         }
         setSuccessMessage(
           schoolPolicy === 'REQUIRE_APPROVAL'
@@ -375,7 +372,7 @@ export default function TeacherHomeworkStudioPage() {
         `api/v1/homework/${hwId}/publish?schoolId=${activeSchoolId}`,
         { method: 'POST' }
       );
-      if (res.success) {
+      if (res?.success || (res as any)?.id) {
         setSuccessMessage(
           schoolPolicy === 'REQUIRE_APPROVAL'
             ? 'Assignment submitted for administrator review.'
@@ -383,7 +380,7 @@ export default function TeacherHomeworkStudioPage() {
         );
         fetchHomework();
       } else {
-        setError(res.message || 'Failed to publish assignment.');
+        setError(res?.message || 'Failed to publish assignment.');
       }
     } catch (err: any) {
       setError(err.message || 'Error publishing assignment.');
@@ -398,11 +395,11 @@ export default function TeacherHomeworkStudioPage() {
         `api/v1/homework/${hwId}/close?schoolId=${activeSchoolId}`,
         { method: 'POST' }
       );
-      if (res.success) {
+      if (res?.success || (res as any)?.id) {
         setSuccessMessage('Assignment marked as closed.');
         fetchHomework();
       } else {
-        setError(res.message || 'Failed to close assignment.');
+        setError(res?.message || 'Failed to close assignment.');
       }
     } catch (err: any) {
       setError(err.message || 'Error closing assignment.');

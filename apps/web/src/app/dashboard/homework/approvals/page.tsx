@@ -195,7 +195,7 @@ export default function AdminHomeworkApprovalsPage() {
         { method: 'POST' }
       );
 
-      if (res.success) {
+      if (res?.success || (res as any)?.id) {
         setSuccessMessage(`Assignment "${item.title}" approved and published to students.`);
         setInspectingItem(null);
         fetchApprovalsQueue();
@@ -228,7 +228,7 @@ export default function AdminHomeworkApprovalsPage() {
         }
       );
 
-      if (res.success) {
+      if (res?.success || (res as any)?.id) {
         setSuccessMessage(`Assignment "${item.title}" returned to teacher for revision.`);
         setInspectingItem(null);
         setReturnReason('');

@@ -159,7 +159,7 @@ export default function StudentHomeworkPage() {
         }),
       });
 
-      if (res.success) {
+      if (res?.success || (res as any)?.id) {
         setSuccessMessage(`Assignment "${submittingItem.title}" submitted successfully!`);
         setSubmittingItem(null);
         fetchHomework();

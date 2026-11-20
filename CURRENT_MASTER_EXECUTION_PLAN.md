@@ -9165,5 +9165,101 @@ To close this accounting gap in a future authorized phase without modifying exis
 #### Final Acceptance Verdict
 **ACCEPTED — SECTION 47: ASSIGNMENTS & HOMEWORK THREE-STAGE IMPLEMENTATION COMPLETE**
 
+---
+
+### Section 47.1 — Homework Security Hardening and Acceptance Remediation (20 November 2026)
+
+#### Overview & Authorization
+- **Authorization:** Project Owner explicit authorization for Section 47.1: Homework Security Hardening and Acceptance Remediation.
+- **Baseline Commit:** `dabdaca5be00d7262a0d4cbf1a8f930fda15eae5`
+- **Scope:** Address identified security gaps (controlled private storage adapter with magic-byte file signature verification, authenticated download endpoint, path traversal denial, physical attachment deletion), gradebook safety guardrails (max score validation, manual override protection, audit logs), and interactive browser acceptance remediation (14 verified workflows with real form inputs and 14 distinct screenshot checksums).
+
+#### 1. Secure Binary Attachment Architecture
+- **Local Private Storage Adapter (`apps/api/src/modules/homework/services/storage.service.ts`):**
+  - **Magic-Byte Signature Verification:** Enforces binary content validation inspecting raw buffer header signatures rather than trusting client-supplied MIME types:
+    - PDF: `%PDF-` (`0x25 0x50 0x44 0x46`)
+    - PNG: `\x89PNG\r\n\x1a\n` (`0x89 0x50 0x4E 0x47 0x0D 0x0A 0x1A 0x0A`)
+    - JPEG: `\xFF\xD8\xFF` (`0xFF 0xD8 0xFF`)
+    - WebP: `RIFF....WEBP`
+    - DOCX / XLSX: ZIP container header `PK\x03\x04` (`0x50 0x4B 0x03 0x04`)
+    - Legacy DOC / XLS: Compound File Binary format (`0xD0 0xCF 0x11 0xE0 0xA1 0xB1 0x1A 0xE1`)
+    - Text: UTF-8 / ASCII validation rejecting embedded null and binary control characters.
+    - Rejects forged payloads disguised with matching extensions with HTTP 400.
+  - **Directory & Filename Isolation:** Server-generated UUID storage keys (`<storageRoot>/tenants/<tenantId>/schools/<schoolId>/<contextType>/<uuid>_<sanitizedName>`).
+  - **Path Traversal Denial:** Enforces strict boundary checks (`absoluteDir.startsWith(storageRoot)`); strips `..`, directory separators, and control characters from client file names.
+  - **Binary Upload Endpoint:** `POST /api/v1/homework/:id/upload-binary` supporting Base64-encoded payloads with 15MB file size constraint.
+  - **Authenticated Download Endpoint:** `GET /api/v1/homework/attachments/:attachmentId/download` with strict multi-role authorization (Teacher of subject/class, enrolled student, linked guardian, or school admin) and security headers (`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-transform`, `Content-Disposition`).
+  - **Physical Storage Cleanup:** Removes binary files from disk upon attachment removal via `removeAttachment`.
+
+#### 2. Gradebook Safety Hardening
+- **Score Cap Enforcement:** In `HomeworkService.syncScoreToGradebook`, scores exceeding `component.maxScore` are rejected with HTTP 400 `BadRequestException`.
+- **Manual Override Protection:** If `existingScore.provenance === ScoreProvenance.CBT_MANUAL_OVERRIDE`, automatic re-grading throws HTTP 409 `ConflictException` unless `dto.forceGradebookOverride: true` is explicitly provided.
+- **Traceable Score Audit Logging:** Creates `ScoreAuditLog` records linking homework assignment IDs, titles, and teacher designations.
+
+#### 3. Test Suites & Verification Results
+- **Database Integrity Test Battery (`packages/database/test/homework.integrity.test.js`):**
+  - **14 / 14 Tests PASS (100%)**:
+    1. Default School Publishing Policy is DIRECT_PUBLISH
+    2. Create Homework Draft by assigned Teacher
+    3. Direct Publish transitions Draft to PUBLISHED
+    4. Enforce REQUIRE_APPROVAL Policy Workflow
+    5. Attachments Storage Metadata Verification
+    6. Student Submits HomeworkDeliverable (Text & File)
+    7. Teacher Grades Submission and Syncs to Gradebook
+    8. Guardian Access Scoped to Linked Ward
+    9. Cross-Cohort Protection: Student in Silver Arm has 0 visible assignments
+    10. Gradebook Score Bounds & Idempotent Update
+    11. Gradebook Manual Override Protection & Audit Provenance
+    12. Binary Storage Engine: Magic-byte inspection & Path Traversal Denial
+    13. Student Submission Attachment Privacy Isolation
+    14. Teardown Isolated Test Fixtures
+- **API E2E Integration Battery (`apps/api/test/homework.e2e.test.js`):**
+  - **17 / 17 Tests PASS (100%)**:
+    1. Teacher without active TeacherSubjectAssignment receives HTTP 403
+    2. Authorized Teacher creates Homework Draft successfully
+    3. Add Secure Instruction Attachment to Homework Draft
+    4. Direct Publish transitions Draft to PUBLISHED under default policy
+    5. Enforce REQUIRE_APPROVAL Policy Workflow via API
+    6. Enrolled Student views Published Homework List
+    7. Student submits homework deliverable
+    8. Teacher views submissions and grades with Gradebook sync
+    9. Guardian views linked ward homework progress
+    10. Guardian unlinked ward access is strictly rejected with HTTP 403
+    11. Binary Upload with Magic Byte File Signature Verification (Valid PDF Accepted)
+    12. Binary Upload Rejection for Forged Payload Disguised as PDF (HTTP 400)
+    13. Authorized Attachment Download for Enrolled Student (HTTP 200 with security headers)
+    14. Unauthorized Attachment Download Prevention for Cross-Cohort / Unlinked Guardian (HTTP 403)
+    15. Gradebook Manual Override Protection (HTTP 409 Conflict)
+    16. Score Exceeding Assessment Component Max Marks is Rejected (HTTP 400)
+    17. Teardown API Test Fixtures
+- **Remediated Browser Acceptance Suite (`scripts/execute-homework-browser-acceptance.js`):**
+  - **14 / 14 Interactive Workflows PASS (100%)** with real DOM interactions, API calls, and DB state assertions:
+    1. `TC_HW_ACCEPTANCE_01_teacher_creates_assignment_desktop.png` (127,871 bytes, SHA256: `9c225696cf32...`)
+    2. `TC_HW_ACCEPTANCE_02_teacher_direct_publish_desktop.png` (83,339 bytes, SHA256: `20eb6acc0175...`)
+    3. `TC_HW_ACCEPTANCE_03_teacher_submit_for_approval_desktop.png` (84,741 bytes, SHA256: `1f51b571bba2...`)
+    4. `TC_HW_ACCEPTANCE_04_admin_moderation_approval_desktop.png` (45,967 bytes, SHA256: `cda8e98a8f85...`)
+    5. `TC_HW_ACCEPTANCE_05_admin_return_for_correction_desktop.png` (45,952 bytes, SHA256: `704bf7d5c10e...`)
+    6. `TC_HW_ACCEPTANCE_06_teacher_resubmits_corrected_desktop.png` (89,908 bytes, SHA256: `beceac4cbbc3...`)
+    7. `TC_HW_ACCEPTANCE_07_student_sees_published_only_desktop.png` (79,249 bytes, SHA256: `c4bebd472800...`)
+    8. `TC_HW_ACCEPTANCE_08_student_submits_deliverable_desktop.png` (102,062 bytes, SHA256: `e8fef97acaf0...`)
+    9. `TC_HW_ACCEPTANCE_09_teacher_grades_with_sync_desktop.png` (75,052 bytes, SHA256: `75015d3d2767...`)
+    10. `TC_HW_ACCEPTANCE_10_student_views_graded_deliverable_desktop.png` (66,491 bytes, SHA256: `bbe6210263b2...`)
+    11. `TC_HW_ACCEPTANCE_11_guardian_views_ward_progress_desktop.png` (82,728 bytes, SHA256: `30000658c7b8...`)
+    12. `TC_HW_ACCEPTANCE_12_guardian_unlinked_ward_denial_desktop.png` (83,695 bytes, SHA256: `bffb203ef05c...`)
+    13. `TC_HW_ACCEPTANCE_13_unauthorized_teacher_denial_desktop.png` (89,701 bytes, SHA256: `187d7f25d544...`)
+    14. `TC_HW_ACCEPTANCE_14_mobile_cross_portal_responsive.png` (227,597 bytes, SHA256: `241b1b7d2ccd...`)
+  - **Visual Uniqueness Verification:** **14 / 14 (100%)** unique SHA256 checksums verified programmatically via assertions.
+
+#### 4. Safety Invariants Maintained
+- **Development Database (`schoolos_v2_dev`):** Strictly frozen at 21 base tables and 5 migrations; zero writes or schema mutations.
+- **Test Database (`schoolos_v2_test`):** 100 base tables and 48 applied migrations.
+- **Untracked Preservation:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved untracked.
+- **Finance Section 46 Preservation:** All Finance routes, database records, and execution logs untouched.
+- **Git:** Zero remote repositories configured; local commits only.
+
+#### Final Acceptance Verdict
+**ACCEPTED — SECTION 47.1: HOMEWORK SECURITY HARDENING & ACCEPTANCE REMEDIATION COMPLETE**
+
+
 
 

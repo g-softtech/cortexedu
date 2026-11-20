@@ -111,6 +111,10 @@ export class GradeSubmissionDto {
   @IsOptional()
   @IsBoolean()
   syncGradebook?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  forceGradebookOverride?: boolean;
 }
 
 export class RequestResubmissionDto {
@@ -174,4 +178,26 @@ export class UploadAttachmentDto {
   @IsNotEmpty()
   @IsString()
   storageKey!: string;
+}
+
+export class UploadAttachmentBinaryDto {
+  @IsNotEmpty()
+  @IsString()
+  fileName!: string;
+
+  @IsNotEmpty()
+  @IsString()
+  mimeType!: string;
+
+  @IsNotEmpty()
+  @IsString()
+  contentBase64!: string;
+
+  @IsOptional()
+  @IsString()
+  contextType?: string;
+
+  @IsOptional()
+  @IsUUID()
+  submissionId?: string;
 }

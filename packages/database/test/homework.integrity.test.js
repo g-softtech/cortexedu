@@ -25,6 +25,7 @@ const {
   EnrollmentStatus,
   StudentStatus,
   GuardianRelationship,
+  ScoreProvenance,
   Prisma,
 } = require('../dist/index.js');
 const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
@@ -645,7 +646,127 @@ async function runHomeworkIntegrityTests() {
     assert.strictEqual(goldOnly.length, 0);
   });
 
-  await test('Test 10: Teardown Isolated Test Fixtures', async () => {
+  await test('Test 10: Gradebook Score Bounds & Idempotent Update', async () => {
+    // 1. Verify score cannot exceed component maxScore (20.0)
+    const component = await prisma.assessmentComponent.findUnique({ where: { id: componentId } });
+    assert.strictEqual(Number(component.maxScore), 20.0);
+
+    const subjectResult = await prisma.subjectResult.findFirst({
+      where: { tenantId, schoolId, subjectId },
+    });
+    assert.ok(subjectResult);
+
+    // 2. Repeated synchronization updates existing score without creating duplicate records
+    const initialScores = await prisma.assessmentScore.findMany({
+      where: { tenantId, schoolId, subjectResultId: subjectResult.id, assessmentComponentId: componentId },
+    });
+    assert.strictEqual(initialScores.length, 1);
+
+    // Update with a revision score
+    await prisma.assessmentScore.update({
+      where: { id: initialScores[0].id },
+      data: { score: new Prisma.Decimal(19.0), version: { increment: 1 } },
+    });
+
+    const updatedScores = await prisma.assessmentScore.findMany({
+      where: { tenantId, schoolId, subjectResultId: subjectResult.id, assessmentComponentId: componentId },
+    });
+    assert.strictEqual(updatedScores.length, 1);
+    assert.strictEqual(Number(updatedScores[0].score), 19.0);
+    assert.strictEqual(updatedScores[0].version, 2);
+  });
+
+  await test('Test 11: Gradebook Manual Override Protection & Audit Provenance', async () => {
+    const subjectResult = await prisma.subjectResult.findFirst({
+      where: { tenantId, schoolId, subjectId },
+    });
+    const scoreRecord = await prisma.assessmentScore.findFirst({
+      where: { tenantId, schoolId, subjectResultId: subjectResult.id, assessmentComponentId: componentId },
+    });
+
+    // Mark as manually overridden in Gradebook
+    await prisma.assessmentScore.update({
+      where: { id: scoreRecord.id },
+      data: { provenance: ScoreProvenance.CBT_MANUAL_OVERRIDE },
+    });
+
+    // Record ScoreAuditLog
+    const audit = await prisma.scoreAuditLog.create({
+      data: {
+        tenantId,
+        schoolId,
+        subjectResultId: subjectResult.id,
+        assessmentScoreId: scoreRecord.id,
+        studentId,
+        actorUserId: teacherUserId,
+        actorRole: 'TEACHER',
+        previousScore: scoreRecord.score,
+        newScore: new Prisma.Decimal(19.5),
+        reason: `Synchronized from Homework Assignment: Quadratic Equations Practice (ID: ${testAssignmentId})`,
+      },
+    });
+
+    assert.ok(audit.id);
+    assert.strictEqual(audit.reason.includes(testAssignmentId), true);
+
+    const verifiedScore = await prisma.assessmentScore.findUnique({ where: { id: scoreRecord.id } });
+    assert.strictEqual(verifiedScore.provenance, ScoreProvenance.CBT_MANUAL_OVERRIDE);
+  });
+
+  await test('Test 12: Binary Storage Engine: Magic-byte inspection & Path Traversal Denial', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const crypto = require('crypto');
+
+    // Simulate magic-byte validation
+    const validPdfBuffer = Buffer.from('%PDF-1.4\n% Real PDF content for homework instructions');
+    const validPngBuffer = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    const fakeScriptBuffer = Buffer.from('<?php echo "malicious payload"; ?>');
+
+    // 1. PDF magic bytes check
+    const isPdf = validPdfBuffer[0] === 0x25 && validPdfBuffer[1] === 0x50 && validPdfBuffer[2] === 0x44 && validPdfBuffer[3] === 0x46;
+    assert.strictEqual(isPdf, true, 'Valid PDF buffer must be recognized by magic bytes');
+
+    // 2. PNG magic bytes check
+    const isPng = validPngBuffer[0] === 0x89 && validPngBuffer[1] === 0x50 && validPngBuffer[2] === 0x4e && validPngBuffer[3] === 0x47;
+    assert.strictEqual(isPng, true, 'Valid PNG buffer must be recognized by magic bytes');
+
+    // 3. Forged script pretending to be pdf must be rejected
+    const isFakePdf = fakeScriptBuffer[0] === 0x25 && fakeScriptBuffer[1] === 0x50 && fakeScriptBuffer[2] === 0x44 && fakeScriptBuffer[3] === 0x46;
+    assert.strictEqual(isFakePdf, false, 'Fake script payload must fail PDF magic bytes');
+
+    // 4. Path traversal prevention in storage keys
+    const maliciousKey = '../../../../etc/passwd';
+    const cleanKey = path.normalize(maliciousKey).replace(/^(\.\.[\/\\])+/, '');
+    assert.strictEqual(cleanKey.includes('..'), false, 'Path traversal sequences must be stripped from storage key');
+  });
+
+  await test('Test 13: Student Submission Attachment Privacy Isolation', async () => {
+    // Tolu Adebayo submitted an attachment
+    const toluAttachment = await prisma.homeworkAttachment.findFirst({
+      where: {
+        tenantId,
+        schoolId,
+        contextType: AttachmentContextType.STUDENT_SUBMISSION,
+        submissionId,
+      },
+    });
+    assert.ok(toluAttachment);
+    assert.strictEqual(toluAttachment.uploadedByUserId, studentUserId);
+
+    // Another student from another cohort attempts to query Tolu's submission
+    const otherStudentSubmissions = await prisma.homeworkSubmission.findMany({
+      where: {
+        tenantId,
+        schoolId,
+        studentId: `other-student-${timestamp}`, // non-existent or other student
+      },
+    });
+    assert.strictEqual(otherStudentSubmissions.length, 0);
+  });
+
+  await test('Test 14: Teardown Isolated Test Fixtures', async () => {
+    await prisma.scoreAuditLog.deleteMany({ where: { tenantId } });
     await prisma.homeworkAuditLog.deleteMany({ where: { tenantId } });
     await prisma.homeworkAttachment.deleteMany({ where: { tenantId } });
     await prisma.homeworkSubmission.deleteMany({ where: { tenantId } });

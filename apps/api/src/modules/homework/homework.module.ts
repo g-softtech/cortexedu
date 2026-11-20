@@ -4,11 +4,12 @@ import { GradebookConfigModule } from "../gradebook-config/gradebook-config.modu
 import { HomeworkController } from "./controllers/homework.controller.js";
 import { HomeworkService } from "./services/homework.service.js";
 import { HomeworkRepository } from "./repositories/homework.repository.js";
+import { StorageService } from "./services/storage.service.js";
 
 @Module({
   imports: [IdentityModule, GradebookConfigModule],
   controllers: [HomeworkController],
-  providers: [HomeworkService, HomeworkRepository],
-  exports: [HomeworkService, HomeworkRepository],
+  providers: [HomeworkService, HomeworkRepository, StorageService],
+  exports: [HomeworkService, HomeworkRepository, StorageService],
 })
 export class HomeworkModule {}

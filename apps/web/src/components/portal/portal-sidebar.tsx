@@ -73,6 +73,12 @@ export function PortalSidebar({ isOpen, onClose }: PortalSidebarProps) {
       icon: CreditCard,
       id: 'nav-guardian-finance',
     },
+    {
+      label: 'Homework & Tasks',
+      href: '/portal/guardian/homework',
+      icon: BookOpen,
+      id: 'nav-guardian-homework',
+    },
   ];
 
   // Student Navigation Items
@@ -89,6 +95,13 @@ export function PortalSidebar({ isOpen, onClose }: PortalSidebarProps) {
       href: '/portal/student/profile',
       icon: UserCheck,
       id: 'nav-student-profile',
+      isPermitted: true,
+    },
+    {
+      label: 'My Homework',
+      href: '/portal/student/homework',
+      icon: BookOpen,
+      id: 'nav-student-homework',
       isPermitted: true,
     },
     {
@@ -166,6 +179,13 @@ export function PortalSidebar({ isOpen, onClose }: PortalSidebarProps) {
       href: '/portal/teacher/cbt',
       icon: Laptop,
       id: 'nav-teacher-cbt',
+      isPermitted: true,
+    },
+    {
+      label: 'Homework Studio',
+      href: '/portal/teacher/homework',
+      icon: BookOpen,
+      id: 'nav-teacher-homework',
       isPermitted: true,
     },
   ];

@@ -825,6 +825,16 @@ export default function DashboardPage() {
                       <Settings size={15} color="#D2AD36" />
                       <span>Settings</span>
                     </button>
+                    <button
+                      id="nav-admin-homework-approvals-btn"
+                      onClick={() => router.push('/dashboard/homework/approvals')}
+                      className="btn-secondary"
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', padding: '0.75rem 1rem' }}
+                      title="Homework Oversight & Policy"
+                    >
+                      <BookOpen size={15} color="#0284c7" />
+                      <span>Homework</span>
+                    </button>
                   </>
                 )}
               </div>
@@ -1313,6 +1323,15 @@ export default function DashboardPage() {
               >
                 <Settings size={15} color="#D2AD36" />
                 <span>Policy Settings</span>
+              </button>
+              <button
+                id="nav-homework-approvals-btn"
+                onClick={() => router.push('/dashboard/homework/approvals')}
+                className="btn-secondary"
+                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.65rem 1rem' }}
+              >
+                <BookOpen size={15} color="#0284c7" />
+                <span>Homework Approvals</span>
               </button>
             </>
           )}

@@ -9107,3 +9107,21 @@ To close this accounting gap in a future authorized phase without modifying exis
   - API E2E Suite (`apps/api/test/homework.e2e.test.js`): **11/11 PASS (100%)**.
   - API Production Build (`pnpm --filter @schoolos/api build`): Clean, exit code 0.
 
+#### Status: Stage 2 (Teacher & Admin Portals) COMPLETED & VERIFIED (20 November 2026)
+- **Teacher Homework Studio (`/portal/teacher/homework`):**
+  - Summary metrics: Active Published, Submissions Received, Pending Approval, Drafts.
+  - Interactive filters: Assigned Subject, Class Cohort, Status, Search.
+  - Assignment Authoring Modal: Enforces selection of teacher's actively assigned subjects and cohorts; deadline picker; max/pass score configuration; late submission policy toggle; instructional resource attachments; "Save Draft" vs "Publish / Submit for Moderation" actions depending on school policy.
+  - Submissions Review Drawer: Detailed review of student deliverables (text answers and attached files); scoring input bounded by max score; feedback notes; "Request Resubmission" workflow; automated Gradebook sync upon grade submission.
+- **Admin Approval Queue & Settings (`/dashboard/homework/approvals`):**
+  - **Zero Admin Creation**: Enforces Project Owner mandate that administrators oversee and moderate assignments, not duplicate teacher authoring.
+  - Moderation Queue: Inspects teacher assignments awaiting review; one-click "Approve & Publish" and "Return for Revision" with feedback comment.
+  - Schoolwide Publishing Policy Settings: Seamless switching between `DIRECT_PUBLISH` (autonomous teacher release) and `REQUIRE_APPROVAL` (mandatory admin moderation).
+  - Registry & History: Read-only directory of all school assignments across class cohorts and academic sessions.
+- **Navigation Integration:**
+  - Added "Homework Studio" to Teacher Portal sidebar (`apps/web/src/components/portal/portal-sidebar.tsx`).
+  - Added "Homework" oversight buttons to Admin Dashboard (`apps/web/src/app/dashboard/page.tsx`).
+- **Web Typecheck:**
+  - Clean TypeScript build (`pnpm --filter @schoolos/web exec tsc --noEmit` exit code 0).
+
+

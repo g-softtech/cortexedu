@@ -179,6 +179,47 @@ enum AuditAction {
   STAFF_ACCOUNT_UNLINKED
   PORTAL_IDENTITY_LINKED
   PORTAL_IDENTITY_UNLINKED
+  TIMETABLE_PUBLISHED
+  TIMETABLE_PUBLICATION_FAILED
+  TIMETABLE_ARCHIVED
+}
+
+enum TimetableScheduleStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum PeriodSlotType {
+  LESSON
+  BREAK
+  ASSEMBLY
+  HOMEROOM
+}
+
+enum VenueStatus {
+  AVAILABLE
+  MAINTENANCE
+  INACTIVE
+}
+
+enum VenueType {
+  CLASSROOM
+  LABORATORY
+  WORKSHOP
+  SPORTS_FACILITY
+  HALL
+  OTHER
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
 }
 
 enum PortalTargetType {
@@ -588,6 +629,11 @@ model Tenant {
   homeworkSubmissions                HomeworkSubmission[]
   homeworkAttachments                HomeworkAttachment[]
   homeworkAuditLogs                  HomeworkAuditLog[]
+  classroomVenues                    ClassroomVenue[]
+  bellSchedules                      BellSchedule[]
+  timetablePeriodSlots               TimetablePeriodSlot[]
+  timetableSchedules                 TimetableSchedule[]
+  timetableEntries                   TimetableAllocationEntry[]
 
   @@index([slug])
   @@index([status])
@@ -687,6 +733,11 @@ model School {
   homeworkSubmissions                HomeworkSubmission[]
   homeworkAttachments                HomeworkAttachment[]
   homeworkAuditLogs                  HomeworkAuditLog[]
+  classroomVenues                    ClassroomVenue[]
+  bellSchedules                      BellSchedule[]
+  timetablePeriodSlots               TimetablePeriodSlot[]
+  timetableSchedules                 TimetableSchedule[]
+  timetableEntries                   TimetableAllocationEntry[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -724,6 +775,9 @@ model Campus {
   finCreditNotes         FinCreditNote[]
   finCashierShifts       FinCashierShift[]
   finGatewayTransactions FinGatewayTransaction[]
+  classroomVenues        ClassroomVenue[]
+  bellSchedules          BellSchedule[]
+  timetableSchedules     TimetableSchedule[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -989,6 +1043,9 @@ model AcademicYear {
   finBillingRuns                FinBillingRun[]
   finInvoices                   FinInvoice[]
   homeworkAssignments           HomeworkAssignment[]
+  bellSchedules                 BellSchedule[]
+  timetableSchedules            TimetableSchedule[]
+  timetableEntries              TimetableAllocationEntry[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -1029,6 +1086,8 @@ model AcademicTerm {
   platformFeeAssessments        FinPlatformFeeAssessment[]
   platformFeeStatements         FinPlatformFeeStatement[]
   homeworkAssignments           HomeworkAssignment[]
+  timetableSchedules            TimetableSchedule[]
+  timetableEntries              TimetableAllocationEntry[]
 
   @@unique([academicYearId, code])
   @@unique([tenantId, schoolId, id])
@@ -1064,6 +1123,7 @@ model Class {
   attendanceRegisters       AttendanceRegister[]
   finFeeStructures          FinFeeStructure[]
   homeworkAssignments       HomeworkAssignment[]
+  timetableEntries          TimetableAllocationEntry[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -1099,6 +1159,7 @@ model ClassArm {
   attendanceRegisters       AttendanceRegister[]
   finFeeStructures          FinFeeStructure[]
   homeworkAssignments       HomeworkAssignment[]
+  timetableEntries          TimetableAllocationEntry[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([classId, code])
@@ -1318,6 +1379,7 @@ model StaffProfile {
   cbtExams                  CBTExam[]
   authoredHomework          HomeworkAssignment[]
   gradedSubmissions         HomeworkSubmission[]
+  timetableEntries          TimetableAllocationEntry[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, staffNumber])
@@ -1413,6 +1475,7 @@ model Subject {
   gradebookSubmissions      GradebookSubmission[]
   cbtExams                  CBTExam[]
   homeworkAssignments       HomeworkAssignment[]
+  timetableEntries          TimetableAllocationEntry[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, normalizedName])
@@ -4240,4 +4303,169 @@ model HomeworkAuditLog {
   @@index([action])
   @@index([createdAt])
   @@map("acd_homework_audit_logs")
+}
+
+// -------------------------------------------------------------
+// TIMETABLE SCHEDULING & ALLOCATION GRID (Step 5D.4)
+// -------------------------------------------------------------
+
+model ClassroomVenue {
+  id        String      @id @default(uuid())
+  tenantId  String
+  schoolId  String
+  campusId  String
+  name      String
+  code      String?
+  type      VenueType   @default(CLASSROOM)
+  capacity  Int?
+  status    VenueStatus @default(AVAILABLE)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  tenant           Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school           School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  campus           Campus                     @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  timetableEntries TimetableAllocationEntry[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, campusId, name])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([campusId])
+  @@index([status])
+  @@map("classroom_venues")
+}
+
+model BellSchedule {
+  id             String   @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  academicYearId String
+  campusId       String?
+  name           String
+  description    String?
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant       Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School                @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear AcademicYear          @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  campus       Campus?               @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  periodSlots  TimetablePeriodSlot[]
+  schedules    TimetableSchedule[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, academicYearId, name])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([academicYearId])
+  @@index([campusId])
+  @@map("bell_schedules")
+}
+
+model TimetablePeriodSlot {
+  id             String         @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  bellScheduleId String
+  name           String
+  periodOrder    Int
+  slotType       PeriodSlotType @default(LESSON)
+  dayOfWeek      DayOfWeek?
+  startTime      String
+  endTime        String
+  startMinute    Int
+  endMinute      Int
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  tenant           Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school           School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  bellSchedule     BellSchedule               @relation(fields: [tenantId, schoolId, bellScheduleId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  timetableEntries TimetableAllocationEntry[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([bellScheduleId])
+  @@map("timetable_period_slots")
+}
+
+model TimetableSchedule {
+  id             String                  @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  academicYearId String
+  academicTermId String
+  campusId       String?
+  bellScheduleId String
+  name           String
+  description    String?
+  status         TimetableScheduleStatus @default(DRAFT)
+  publishedAt    DateTime?
+  publishedBy    String?
+  archivedAt     DateTime?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  tenant       Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear AcademicYear               @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  academicTerm AcademicTerm               @relation(fields: [tenantId, schoolId, academicTermId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  campus       Campus?                    @relation(fields: [tenantId, schoolId, campusId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  bellSchedule BellSchedule               @relation(fields: [tenantId, schoolId, bellScheduleId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  entries      TimetableAllocationEntry[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([academicTermId])
+  @@index([campusId])
+  @@index([status])
+  @@map("timetable_schedules")
+}
+
+model TimetableAllocationEntry {
+  id             String              @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  scheduleId     String
+  academicYearId String
+  academicTermId String
+  classId        String
+  classArmId     String?
+  subjectId      String
+  staffProfileId String?
+  venueId        String?
+  periodSlotId   String
+  dayOfWeek      DayOfWeek
+  startTime      String
+  endTime        String
+  startMinute    Int
+  endMinute      Int
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  schedule     TimetableSchedule   @relation(fields: [tenantId, schoolId, scheduleId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  academicYear AcademicYear        @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  academicTerm AcademicTerm        @relation(fields: [tenantId, schoolId, academicTermId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  class        Class               @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  classArm     ClassArm?           @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
+  subject      Subject             @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  teacher      StaffProfile?       @relation(fields: [tenantId, schoolId, staffProfileId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  venue        ClassroomVenue?     @relation(fields: [tenantId, schoolId, venueId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  periodSlot   TimetablePeriodSlot @relation(fields: [tenantId, schoolId, periodSlotId], references: [tenantId, schoolId, id], onDelete: Restrict)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([scheduleId])
+  @@index([academicTermId])
+  @@index([classId, classArmId])
+  @@index([staffProfileId])
+  @@index([venueId])
+  @@map("timetable_entries")
 }

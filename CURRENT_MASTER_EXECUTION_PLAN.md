@@ -108,7 +108,7 @@
       - Strict multi-layer production safeguards: server-only Route Handler `/api/dev/test-accounts` rejects with HTTP 404 in production runtime (`NODE_ENV === 'production'`) or when `SCHOOLOS_ENABLE_DEV_TEST_LOGIN === 'false'`. Next.js build-time dead-code elimination completely strips test accounts selector JSX and fetch logic from production client bundles (`.next/static/**`). Verified via zero leakage audit of `.next/static/**`.
       - Masked password input by default (`type="password"` with reveal toggle); manual submission via "Sign In to SchoolOS" submit button preserved with zero auth flow bypass.
       - Full test suites passing: 50/50 frontend unit tests across 6 suites, 11/11 auth E2E, 18/18 teacher self-service, 26/26 multi-campus scope tests, clean Next.js and API TypeScript builds.
-    - [ ] **Step 5D.4 (DEFERRED / PRESERVED IN RECOVERY BRANCH):** Timetable Scheduling and Allocation Grid — Stage A and Stage B implementation preserved intact at commit `9dfadbc` on branch `recovery/step-5d4-work`. Re-engagement deferred until core academic evaluation (Gradebook) and instructional delivery (Lesson Notes) are stabilized.
+    - [ ] **Step 5D.4: Timetable Scheduling & Allocation Grid (STAGE 1 COMPLETED — 20 NOVEMBER 2026):** Schema, Forward Migration 49 & Database Integrity Engine. Successfully added 5 Prisma models (`ClassroomVenue`, `BellSchedule`, `TimetablePeriodSlot`, `TimetableSchedule`, `TimetableAllocationEntry`), 5 enums (`TimetableScheduleStatus`, `PeriodSlotType`, `VenueStatus`, `VenueType`, `DayOfWeek`), and 3 `AuditAction` enum values (`TIMETABLE_PUBLISHED`, `TIMETABLE_PUBLICATION_FAILED`, `TIMETABLE_ARCHIVED`). Authored and deployed Migration 49 (`20261120160000_add_timetable_allocation_grid`) to `schoolos_v2_test`. Eliminating all legacy cluster superuser and `schoolos_definer` privileges in favor of clean standard database role ownership and transaction-local lifecycle enforcement (`current_setting('schoolos.in_timetable_procedure')`). Verified via 18/18 database integrity tests including genuine concurrency publication and allocation races, zero regressions across Homework (18/18 pass), `@schoolos/api` TypeScript compilation, and `@schoolos/web` Next.js production build. Stages 2 and 3 remain pending.
   - [x] **Step 5E (COMPLETE, HARDENED & OWNER ACCEPTANCE RECONCILED — 28 OCTOBER 2026):** Gradebook & Academic Results Foundation:
     - Authoritative Design Contract: [`docs/STEP_5E_FINAL_DESIGN_CONTRACT.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5E_FINAL_DESIGN_CONTRACT.md)
     - Staged Implementation Plan: [`docs/STEP_5E_IMPLEMENTATION_PLAN.md`](file:///c:/Users/gbemi/OneDrive/Desktop/schoolOS-v2/docs/STEP_5E_IMPLEMENTATION_PLAN.md)
@@ -9383,6 +9383,80 @@ To close this accounting gap in a future authorized phase without modifying exis
 
 #### Final Acceptance Verdict
 **ACCEPTED — SECTION 47.2: FINAL HOMEWORK SECURITY, GRADEBOOK AND OPERATIONAL ACCEPTANCE CLOSURE COMPLETE**
+
+---
+
+### Timetable Scheduling & Allocation Grid — Stage 1 Execution Record (20 November 2026)
+
+#### 1. Executive Summary & Authorization
+- **Directive:** Project Owner explicit authorization for Timetable Stage 1 (Schema, Forward Migration & Database Integrity).
+- **Scope Boundary:** Strictly restricted to database layer (`packages/database`). Zero API routes, zero frontend pages, zero feeds or external syncs created.
+- **Baseline Git HEAD:** `e8a08e69907ea9369b50f235eb29374cef7ecdc5` (`main`).
+- **Target Test Database:** `schoolos_v2_test` (105 base tables, 49 applied migrations).
+- **Frozen Dev Database:** `schoolos_v2_dev` (strictly preserved at 21 tables and 5 migrations; zero writes/migrations).
+
+#### 2. Schema and Forward Migration (Migration 49)
+- **Prisma Schema (`packages/database/prisma/schema.prisma`):**
+  - Integrated 5 Prisma models:
+    - `ClassroomVenue` (`classroom_venues`): Physical campus-scoped venues with capacity and availability status.
+    - `BellSchedule` (`bell_schedules`): Academic year/campus bell schedule configurations with default flags.
+    - `TimetablePeriodSlot` (`timetable_period_slots`): Bell schedule slots with ordering, slot type (`LESSON`, `BREAK`, `ASSEMBLY`, `HOMEROOM`), day of week, and start/end clock minutes.
+    - `TimetableSchedule` (`timetable_schedules`): Master schedule headers supporting both school-wide (`campusId IS NULL`) and campus-specific allocations, status lifecycle (`DRAFT`, `PUBLISHED`, `ARCHIVED`), and publication/archival provenance timestamps.
+    - `TimetableAllocationEntry` (`timetable_entries`): High-resolution allocation grid entries linking schedules, classes, class arms, subjects, teachers, venues, and period slots with clock-minute bounds.
+  - Added 5 domain enums: `TimetableScheduleStatus`, `PeriodSlotType`, `VenueStatus`, `VenueType`, `DayOfWeek`.
+  - Added 3 audit actions to `AuditAction`: `TIMETABLE_PUBLISHED`, `TIMETABLE_PUBLICATION_FAILED`, `TIMETABLE_ARCHIVED`.
+  - Added relation fields to existing models: `Tenant`, `School`, `Campus`, `AcademicYear`, `AcademicTerm`, `Class`, `ClassArm`, `Subject`, `StaffProfile`.
+- **Database Role Decoupling (Security Hardening):**
+  - Completely eliminated all dependencies on cluster superuser privileges, hardcoded `schoolos_definer` roles, and unsafe `SECURITY DEFINER` procedures.
+  - Procedures `sp_publish_timetable_schedule` and `sp_archive_timetable_schedule` are created under standard database ownership (`schoolos` / `CURRENT_USER`).
+  - Direct status mutation denial (`DIRECT_STATUS_MUTATION_FORBIDDEN`) is enforced inside the lifecycle trigger via transaction-local session state (`current_setting('schoolos.in_timetable_procedure', true) = 'true'`), which is exclusively set inside the stored procedures.
+- **Forward Migration File:** `packages/database/prisma/migrations/20261120160000_add_timetable_allocation_grid/migration.sql` (applied cleanly to `schoolos_v2_test`).
+- **Database Catalog Invariants Enforced:**
+  - Dual partial unique indexes for single published schedule (`idx_single_published_school_wide_schedule`, `idx_single_published_campus_specific_schedule`).
+  - Exact-slot unique indexes on `timetable_entries` (`idx_timetable_arm_slot_unique`, `idx_timetable_class_wide_slot_unique`, `idx_timetable_teacher_slot_unique`, `idx_timetable_venue_slot_unique`).
+  - Constraint triggers:
+    - Scope mutual exclusion (`check_timetable_scope_mutual_exclusion`): prevents simultaneous publishing of conflicting school-wide and campus-specific timetables for the same term.
+    - Cohort mutual exclusion (`check_timetable_cohort_mutual_exclusion`): enforces strict clock-minute interval overlap protection (`startMinute < other.endMinute AND other.startMinute < endMinute`) preventing class-wide and arm conflicts.
+    - Draft creation enforcement (`trg_fn_enforce_schedule_initial_draft`): forces status `DRAFT` and nullifies timestamps on insert.
+    - Lifecycle transition enforcement (`trg_fn_enforce_schedule_status_lifecycle`): validates legal state transitions (`DRAFT -> PUBLISHED`, `PUBLISHED -> ARCHIVED`).
+    - Immutability guards (`trg_fn_prevent_published_schedule_delete`, `trg_fn_prevent_published_entry_mutation`): prevents deletion of published/archived schedules and modification of entries on non-draft schedules.
+  - Stored procedures:
+    - `public.sp_publish_timetable_schedule`: comprehensive 8-audit hierarchical lock-mutex preflight checks and atomic revision replacement.
+    - `public.sp_archive_timetable_schedule`: atomic archival of published schedules.
+
+#### 3. Verification & Test Execution
+- **Timetable Storage Integrity Battery (`packages/database/test/timetable-integrity.test.js`):**
+  - **18 / 18 Tests PASS (100%)**:
+    1. `trg_enforce_schedule_initial_draft`: Forces status to DRAFT and timestamps to null on insert
+    2. `trg_enforce_schedule_initial_draft`: Rejects inserting schedule directly as PUBLISHED
+    3. `trg_enforce_schedule_status_lifecycle`: Rejects direct status mutation outside procedure (`DIRECT_STATUS_MUTATION_FORBIDDEN`)
+    4. `Exact-slot unique index`: allows identical slots in separate drafts (Draft Isolation)
+    5. `idx_timetable_arm_slot_unique`: Rejects duplicate exact-slot within same draft
+    6. `trg_timetable_cohort_mutual_exclusion`: Rejects overlapping class-wide and arm lessons
+    7. `sp_publish_timetable_schedule`: Initial publication under STATE 0 succeeds
+    8. `Dual Partial Unique Index`: Rejects second concurrent published schedule for same campus
+    9. `sp_publish_timetable_schedule`: Atomic revision replacement archives predecessor
+    10. `trg_prevent_published_schedule_delete`: Rejects deleting PUBLISHED schedule
+    11. `trg_prevent_published_schedule_delete`: Rejects deleting ARCHIVED schedule
+    12. `trg_prevent_published_entry_mutation`: Rejects mutating entries on PUBLISHED schedule
+    13. `Audit 2 (Break slot)`: Publication rejects schedule containing lessons in non-teaching slots
+    14. `sp_archive_timetable_schedule`: Archives active published schedule
+    15. `Composite Foreign Key`: Rejects cross-tenant schedule reference
+    16. `Concurrency 1`: Competing concurrent publications for same scope serialize; exactly 1 published schedule survives
+    17. `Concurrency 2`: Competing concurrent conflicting allocations; exactly 1 succeeds and 1 rejected
+    18. `Rollback Guarantee`: Failed publication leaves candidate schedule unmodified in DRAFT status
+- **Regression Verification:**
+  - `packages/database/test/homework.integrity.test.js`: **18 / 18 Tests PASS (100%)**
+  - `@schoolos/api`: `tsc` compilation passed with 0 errors.
+  - `@schoolos/web`: `next build` production build passed cleanly across 55 static and dynamic routes.
+
+#### 4. Safety Guardrails Maintained
+- **Development Database (`schoolos_v2_dev`):** Strictly frozen at 21 base tables and 5 migrations; zero writes or schema mutations.
+- **Test Database (`schoolos_v2_test`):** Confirmed at 105 base tables and 49 applied migrations.
+- **Untracked Preservation:** `docs/ATTENDANCE_PARITY_AND_ARCHITECTURE_DESIGN.md` preserved untracked.
+- **Legacy Isolation:** `schoolOS` legacy repository untouched.
+- **Scope Limit:** Implementation stopped strictly at Stage 1. Stages 2 and 3 remain deferred pending authorization.
+
 
 
 

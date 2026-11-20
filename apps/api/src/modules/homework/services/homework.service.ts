@@ -770,6 +770,48 @@ export class HomeworkService {
     };
   }
 
+  async requestResubmission(
+    userId: string,
+    schoolId: string,
+    submissionId: string,
+    dto: RequestResubmissionDto
+  ) {
+    const auth = await this.authorizeUser(userId, schoolId);
+    const submission = await this.repo.client.homeworkSubmission.findUnique({
+      where: { id: submissionId },
+      include: { assignment: true, student: true },
+    });
+
+    if (!submission || submission.tenantId !== auth.tenantId || submission.schoolId !== schoolId) {
+      throw new NotFoundException("Submission not found.");
+    }
+
+    const staff = await this.repo.findStaffProfile(userId, auth.tenantId, schoolId);
+    if (!auth.isAdmin && (!staff || submission.assignment.teacherProfileId !== staff.id)) {
+      throw new ForbiddenException("Only the authoring teacher or an admin can request resubmission.");
+    }
+
+    const updated = await this.repo.updateSubmission(submissionId, {
+      status: HomeworkSubmissionStatus.RESUBMISSION_REQUESTED,
+      feedback: dto.feedback,
+    });
+
+    await this.repo.createAuditLog({
+      tenantId: auth.tenantId,
+      schoolId,
+      homeworkAssignmentId: submission.homeworkAssignmentId,
+      actorUserId: userId,
+      actorRole: auth.isAdmin ? "ADMIN" : "TEACHER",
+      action: HomeworkAuditAction.SUBMISSION_RESUBMIT_REQUESTED,
+      details: {
+        submissionId,
+        feedback: dto.feedback,
+      },
+    });
+
+    return updated;
+  }
+
   private async syncScoreToGradebook(
     tenantId: string,
     schoolId: string,
@@ -982,5 +1024,29 @@ export class HomeworkService {
       throw new NotFoundException("Homework assignment not found.");
     }
     return assignment;
+  }
+
+  async findStudentSchool(userId: string): Promise<{ schoolId: string } | null> {
+    const student = await this.repo.client.student.findFirst({
+      where: { userId, status: "ACTIVE" },
+      select: { schoolId: true },
+    });
+    return student;
+  }
+
+  async findGuardianSchool(userId: string): Promise<{ schoolId: string } | null> {
+    const guardian = await this.repo.client.guardian.findFirst({
+      where: { userId },
+      include: {
+        students: {
+          include: { student: { select: { schoolId: true } } },
+          take: 1,
+        },
+      },
+    });
+    if (guardian && guardian.students.length > 0) {
+      return { schoolId: guardian.students[0].student.schoolId };
+    }
+    return null;
   }
 }

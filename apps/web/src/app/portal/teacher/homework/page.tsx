@@ -218,8 +218,9 @@ export default function TeacherHomeworkStudioPage() {
     if (!activeSchoolId) return;
     try {
       const res = await apiFetch<any>(`api/v1/homework/school-policy?schoolId=${activeSchoolId}`);
-      if (res.success && res.data?.publishingPolicy) {
-        setSchoolPolicy(res.data.publishingPolicy);
+      const policy = (res as any)?.publishingPolicy || res?.data?.publishingPolicy;
+      if (policy) {
+        setSchoolPolicy(policy);
       }
     } catch {
       // default
@@ -237,12 +238,8 @@ export default function TeacherHomeworkStudioPage() {
       if (statusFilter !== 'ALL') url += `&status=${statusFilter}`;
 
       const res = await apiFetch<any>(url);
-      if (res.success && res.data) {
-        const items = Array.isArray(res.data) ? res.data : res.data.items || [];
-        setHomeworkList(items);
-      } else {
-        setError(res.message || 'Failed to retrieve homework assignments.');
-      }
+      const items = Array.isArray(res as any) ? (res as any) : Array.isArray(res?.data) ? res.data : [];
+      setHomeworkList(items);
     } catch (err: any) {
       setError(err.message || 'Error connecting to homework service.');
     } finally {
@@ -1093,6 +1090,7 @@ export default function TeacherHomeworkStudioPage() {
                   type="button"
                   onClick={() => setIsModalOpen(false)}
                   className="px-4 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium"
+                  data-testid="cancel-create-btn"
                 >
                   Cancel
                 </button>
@@ -1353,6 +1351,7 @@ export default function TeacherHomeworkStudioPage() {
                 <button
                   onClick={() => setSelectedHomework(null)}
                   className="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-medium"
+                  data-testid="close-submissions-roster-btn"
                 >
                   Close Roster
                 </button>

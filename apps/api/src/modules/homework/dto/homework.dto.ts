@@ -127,6 +127,10 @@ export class UpdateSchoolPolicyDto {
 export class QueryHomeworkDto {
   @IsOptional()
   @IsUUID()
+  schoolId?: string;
+
+  @IsOptional()
+  @IsUUID()
   academicYearId?: string;
 
   @IsOptional()

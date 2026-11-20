@@ -112,11 +112,8 @@ export default function AdminHomeworkApprovalsPage() {
       const res = await apiFetch<any>(
         `api/v1/homework/admin/approvals?schoolId=${currentSchoolId}`
       );
-      if (res.success && res.data) {
-        setQueueItems(res.data);
-      } else {
-        setQueueItems([]);
-      }
+      const items = Array.isArray(res as any) ? (res as any) : Array.isArray(res?.data) ? res.data : [];
+      setQueueItems(items);
     } catch (err: any) {
       setError(err.message || 'Failed to retrieve approval queue.');
     } finally {
@@ -131,9 +128,10 @@ export default function AdminHomeworkApprovalsPage() {
       const res = await apiFetch<any>(
         `api/v1/homework/school-policy?schoolId=${currentSchoolId}`
       );
-      if (res.success && res.data?.publishingPolicy) {
-        setCurrentPolicy(res.data.publishingPolicy);
-        setSelectedPolicy(res.data.publishingPolicy);
+      const policy = (res as any)?.publishingPolicy || res?.data?.publishingPolicy;
+      if (policy) {
+        setCurrentPolicy(policy);
+        setSelectedPolicy(policy);
       }
     } catch {
       // default
@@ -147,10 +145,8 @@ export default function AdminHomeworkApprovalsPage() {
       const res = await apiFetch<any>(
         `api/v1/homework?schoolId=${currentSchoolId}`
       );
-      if (res.success && res.data) {
-        const items = Array.isArray(res.data) ? res.data : res.data.items || [];
-        setAllItems(items);
-      }
+      const items = Array.isArray(res as any) ? (res as any) : Array.isArray(res?.data) ? res.data : [];
+      setAllItems(items);
     } catch {
       // ignore
     }

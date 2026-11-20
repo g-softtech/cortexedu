@@ -9084,3 +9084,26 @@ To close this accounting gap in a future authorized phase without modifying exis
 
 #### 7. Final Acceptance Verdict
 **ACCEPTED — FINANCE E2E COMPLETE**
+
+---
+
+### Section 47: Assignments & Homework Implementation
+
+#### Status: Stage 1 (Backend & Database Foundation) COMPLETED & VERIFIED (20 November 2026)
+- **Target Databases:**
+  - `schoolos_v2_dev`: Strictly frozen at 21 tables and 5 migrations; zero writes executed.
+  - `schoolos_v2_test`: 100 tables and 48 applied migrations (migration 48 applied: `20261120080000_add_assignments_and_homework`).
+- **Domain Models & Enums Added:**
+  - Enums: `HomeworkPublishingPolicy`, `HomeworkStatus`, `HomeworkSubmissionStatus`, `HomeworkAuditAction`, `AttachmentContextType`.
+  - Models: `HomeworkSchoolConfig`, `HomeworkAssignment`, `HomeworkSubmission`, `HomeworkAttachment`, `HomeworkAuditLog`.
+  - Foreign relationships integrated into `Tenant`, `School`, `AcademicYear`, `AcademicTerm`, `Class`, `ClassArm`, `Subject`, `StaffProfile`, `AssessmentComponent`, `Student`.
+- **Backend Architecture & Controls:**
+  - NestJS `HomeworkModule` registered into `AppModule`.
+  - Multi-tenant role authorization: enforces `TeacherSubjectAssignment` validation for authoring and direct publishing; admin-only school policy configuration; student enrollment check; guardian ward relationship verification.
+  - Optional Gradebook synchronization: automatically syncs submission score to `AssessmentScore` with compound uniqueness and audit log trace.
+  - Secure Attachment Handling: URL validation, MIME type checks, and maximum size enforcement (25MB).
+- **Automated Verification:**
+  - Database Integrity Suite (`packages/database/test/homework.integrity.test.js`): **10/10 PASS (100%)**.
+  - API E2E Suite (`apps/api/test/homework.e2e.test.js`): **11/11 PASS (100%)**.
+  - API Production Build (`pnpm --filter @schoolos/api build`): Clean, exit code 0.
+

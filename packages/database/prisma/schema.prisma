@@ -583,6 +583,11 @@ model Tenant {
   FinRefundItemAllocation            FinRefundItemAllocation[]
   FinPlatformFeeReservation          FinPlatformFeeReservation[]
   FinHistoricalInvoiceReconciliation FinHistoricalInvoiceReconciliation[]
+  homeworkSchoolConfigs              HomeworkSchoolConfig[]
+  homeworkAssignments                HomeworkAssignment[]
+  homeworkSubmissions                HomeworkSubmission[]
+  homeworkAttachments                HomeworkAttachment[]
+  homeworkAuditLogs                  HomeworkAuditLog[]
 
   @@index([slug])
   @@index([status])
@@ -677,6 +682,11 @@ model School {
   FinRefundItemAllocation            FinRefundItemAllocation[]
   FinPlatformFeeReservation          FinPlatformFeeReservation[]
   FinHistoricalInvoiceReconciliation FinHistoricalInvoiceReconciliation[]
+  homeworkSchoolConfigs              HomeworkSchoolConfig[]
+  homeworkAssignments                HomeworkAssignment[]
+  homeworkSubmissions                HomeworkSubmission[]
+  homeworkAttachments                HomeworkAttachment[]
+  homeworkAuditLogs                  HomeworkAuditLog[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -978,6 +988,7 @@ model AcademicYear {
   finFeeStructures              FinFeeStructure[]
   finBillingRuns                FinBillingRun[]
   finInvoices                   FinInvoice[]
+  homeworkAssignments           HomeworkAssignment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -1017,6 +1028,7 @@ model AcademicTerm {
   finInvoices                   FinInvoice[]
   platformFeeAssessments        FinPlatformFeeAssessment[]
   platformFeeStatements         FinPlatformFeeStatement[]
+  homeworkAssignments           HomeworkAssignment[]
 
   @@unique([academicYearId, code])
   @@unique([tenantId, schoolId, id])
@@ -1051,6 +1063,7 @@ model Class {
   reportCardComments        StudentReportCardComment[]
   attendanceRegisters       AttendanceRegister[]
   finFeeStructures          FinFeeStructure[]
+  homeworkAssignments       HomeworkAssignment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -1085,6 +1098,7 @@ model ClassArm {
   reportCardComments        StudentReportCardComment[]
   attendanceRegisters       AttendanceRegister[]
   finFeeStructures          FinFeeStructure[]
+  homeworkAssignments       HomeworkAssignment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([classId, code])
@@ -1137,6 +1151,7 @@ model Student {
   gatewayTransactions           FinGatewayTransaction[]
   platformFeeAssessments        FinPlatformFeeAssessment[]
   finNotifications              FinNotification[]
+  homeworkSubmissions           HomeworkSubmission[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -1301,6 +1316,8 @@ model StaffProfile {
   statusHistories           StaffStatusHistory[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
   cbtExams                  CBTExam[]
+  authoredHomework          HomeworkAssignment[]
+  gradedSubmissions         HomeworkSubmission[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, staffNumber])
@@ -1395,6 +1412,7 @@ model Subject {
   subjectResults            SubjectResult[]
   gradebookSubmissions      GradebookSubmission[]
   cbtExams                  CBTExam[]
+  homeworkAssignments       HomeworkAssignment[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, normalizedName])
@@ -1654,6 +1672,7 @@ model AssessmentComponent {
   assessmentType AssessmentType    @relation(fields: [tenantId, schoolId, assessmentTypeId], references: [tenantId, schoolId, id], onDelete: Restrict)
   scores         AssessmentScore[]
   cbtExam        CBTExam?
+  homeworkAssignments HomeworkAssignment[]
 
   @@unique([tenantId, schoolId, id])
   @@index([tenantId])
@@ -3991,4 +4010,234 @@ model FinManualRemittanceClaim {
   @@index([assessmentId])
   @@index([createdAt])
   @@map("fin_manual_remittance_claims")
+}
+
+
+// -------------------------------------------------------------
+// SECTION 47: ASSIGNMENTS & HOMEWORK VERTICAL
+// -------------------------------------------------------------
+
+enum HomeworkPublishingPolicy {
+  DIRECT_PUBLISH
+  REQUIRE_APPROVAL
+}
+
+enum HomeworkStatus {
+  DRAFT
+  PENDING_APPROVAL
+  RETURNED_FOR_CORRECTION
+  PUBLISHED
+  CLOSED
+  ARCHIVED
+}
+
+enum HomeworkSubmissionStatus {
+  PENDING
+  SUBMITTED
+  LATE_SUBMITTED
+  GRADED
+  RESUBMISSION_REQUESTED
+}
+
+enum HomeworkAuditAction {
+  CONFIG_UPDATED
+  HOMEWORK_CREATED
+  HOMEWORK_UPDATED
+  HOMEWORK_SUBMITTED_FOR_APPROVAL
+  HOMEWORK_APPROVED
+  HOMEWORK_RETURNED_FOR_CORRECTION
+  HOMEWORK_RESUBMITTED
+  HOMEWORK_PUBLISHED
+  HOMEWORK_CLOSED
+  HOMEWORK_ARCHIVED
+  SUBMISSION_CREATED
+  SUBMISSION_UPDATED
+  SUBMISSION_GRADED
+  SUBMISSION_RESUBMIT_REQUESTED
+  ATTACHMENT_UPLOADED
+  ATTACHMENT_DELETED
+}
+
+enum AttachmentContextType {
+  TEACHER_INSTRUCTION
+  STUDENT_SUBMISSION
+}
+
+model HomeworkSchoolConfig {
+  id               String                   @id @default(uuid())
+  tenantId         String
+  schoolId         String
+  publishingPolicy HomeworkPublishingPolicy @default(DIRECT_PUBLISH)
+  updatedByUserId  String?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@map("acd_homework_school_configs")
+}
+
+model HomeworkAssignment {
+  id                    String         @id @default(uuid())
+  tenantId              String
+  schoolId              String
+  academicYearId        String
+  termId                String
+  subjectId             String
+  classId               String
+  classArmId            String?
+  teacherProfileId      String
+  assessmentComponentId String?
+
+  title                 String
+  description           String         @db.Text
+  totalMarks            Decimal        @db.Decimal(5, 2)
+  dueDate               DateTime
+  allowLateSubmission   Boolean        @default(false)
+  status                HomeworkStatus @default(DRAFT)
+
+  // Administrative approval fields
+  submittedForReviewAt  DateTime?
+  reviewedByUserId      String?
+  reviewedAt            DateTime?
+  rejectionReason       String?
+
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  tenant              Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school              School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear        AcademicYear           @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  term                AcademicTerm           @relation(fields: [termId], references: [id], onDelete: Restrict)
+  subject             Subject                @relation(fields: [tenantId, schoolId, subjectId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  class               Class                  @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  classArm            ClassArm?              @relation(fields: [tenantId, schoolId, classId, classArmId], references: [tenantId, schoolId, classId, id], onDelete: Restrict)
+  teacher             StaffProfile           @relation(fields: [tenantId, schoolId, teacherProfileId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  assessmentComponent AssessmentComponent?   @relation(fields: [tenantId, schoolId, assessmentComponentId], references: [tenantId, schoolId, id], onDelete: SetNull)
+
+  submissions         HomeworkSubmission[]
+  attachments         HomeworkAttachment[]
+  auditLogs           HomeworkAuditLog[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([academicYearId])
+  @@index([termId])
+  @@index([subjectId])
+  @@index([classId])
+  @@index([classArmId])
+  @@index([teacherProfileId])
+  @@index([status])
+  @@index([dueDate])
+  @@index([assessmentComponentId])
+  @@index([tenantId, schoolId, academicYearId, termId, classId, subjectId])
+  @@map("acd_homework_assignments")
+}
+
+model HomeworkSubmission {
+  id                   String                   @id @default(uuid())
+  tenantId             String
+  schoolId             String
+  homeworkAssignmentId String
+  studentId            String
+
+  status               HomeworkSubmissionStatus @default(PENDING)
+  submittedAt          DateTime?
+  isLate               Boolean                  @default(false)
+  textSubmission       String?                  @db.Text
+
+  // Grading & feedback
+  score                Decimal?                 @db.Decimal(5, 2)
+  feedback             String?                  @db.Text
+  gradedByStaffId      String?
+  gradedAt             DateTime?
+
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+
+  tenant     Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school     School               @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  assignment HomeworkAssignment   @relation(fields: [tenantId, schoolId, homeworkAssignmentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  student    Student              @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  grader     StaffProfile?        @relation(fields: [tenantId, schoolId, gradedByStaffId], references: [tenantId, schoolId, id], onDelete: SetNull)
+
+  attachments HomeworkAttachment[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, homeworkAssignmentId, studentId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([homeworkAssignmentId])
+  @@index([studentId])
+  @@index([status])
+  @@index([gradedByStaffId])
+  @@map("acd_homework_submissions")
+}
+
+model HomeworkAttachment {
+  id                   String                 @id @default(uuid())
+  tenantId             String
+  schoolId             String
+  homeworkAssignmentId String
+  submissionId         String?
+  contextType          AttachmentContextType  @default(TEACHER_INSTRUCTION)
+
+  fileName             String
+  originalFileName     String
+  fileSize             Int
+  mimeType             String
+  storageKey           String
+  fileUrl              String
+
+  uploadedByUserId     String
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  tenant     Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school     School               @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  assignment HomeworkAssignment   @relation(fields: [tenantId, schoolId, homeworkAssignmentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  submission HomeworkSubmission?  @relation(fields: [tenantId, schoolId, submissionId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([homeworkAssignmentId])
+  @@index([submissionId])
+  @@index([contextType])
+  @@index([uploadedByUserId])
+  @@map("acd_homework_attachments")
+}
+
+model HomeworkAuditLog {
+  id                   String              @id @default(uuid())
+  tenantId             String
+  schoolId             String
+  homeworkAssignmentId String?
+  actorUserId          String
+  actorRole            String
+  action               HomeworkAuditAction
+  fromStatus           String?
+  toStatus             String?
+  reason               String?
+  details              Json?
+  createdAt            DateTime            @default(now())
+
+  tenant     Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school     School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  assignment HomeworkAssignment? @relation(fields: [tenantId, schoolId, homeworkAssignmentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([homeworkAssignmentId])
+  @@index([actorUserId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("acd_homework_audit_logs")
 }

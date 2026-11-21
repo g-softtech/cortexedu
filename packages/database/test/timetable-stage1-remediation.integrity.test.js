@@ -476,7 +476,136 @@ async function runRemediationTests() {
       },
     });
 
-    console.log('--- Group 1: Security Bypass Elimination & PG_CONTEXT Enforcement ---');
+    // Cross-tenant & cross-school isolation fixtures
+    const tenantOther = await prisma.tenant.create({
+      data: {
+        name: `Other Tenant ${ts}`,
+        slug: `other-tenant-${ts}`,
+        status: TenantStatus.ACTIVE,
+      },
+    });
+    tracked.tenantIds.push(tenantOther.id);
+
+    const schoolOtherTenant = await prisma.school.create({
+      data: {
+        tenantId: tenantOther.id,
+        name: 'Other Tenant School',
+        code: `OTH-SCH-${ts}`,
+        status: SchoolStatus.ACTIVE,
+      },
+    });
+    tracked.schoolIds.push(schoolOtherTenant.id);
+
+    const yearOtherTenant = await prisma.academicYear.create({
+      data: {
+        tenantId: tenantOther.id,
+        schoolId: schoolOtherTenant.id,
+        name: `Year Other Tenant ${ts}`,
+        code: `AY-OTH-${ts}`,
+        startDate: new Date('2026-09-01'),
+        endDate: new Date('2027-07-31'),
+        status: AcademicStatus.ACTIVE,
+      },
+    });
+    tracked.academicYearIds.push(yearOtherTenant.id);
+
+    const bellOtherTenant = await prisma.bellSchedule.create({
+      data: {
+        tenantId: tenantOther.id,
+        schoolId: schoolOtherTenant.id,
+        academicYearId: yearOtherTenant.id,
+        name: 'Other Tenant Bell Schedule',
+      },
+    });
+    tracked.bellScheduleIds.push(bellOtherTenant.id);
+
+    const school2 = await prisma.school.create({
+      data: {
+        tenantId: tenant.id,
+        name: 'Second School Same Tenant',
+        code: `SCH2-${ts}`,
+        status: SchoolStatus.ACTIVE,
+      },
+    });
+    tracked.schoolIds.push(school2.id);
+
+    const campusSchool2 = await prisma.campus.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school2.id,
+        name: 'Campus School 2',
+        code: `CMP-SCH2-${ts}`,
+        status: SchoolStatus.ACTIVE,
+      },
+    });
+    tracked.campusIds.push(campusSchool2.id);
+
+    const yearSchool2 = await prisma.academicYear.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school2.id,
+        name: `Year School 2 ${ts}`,
+        code: `AY-SCH2-${ts}`,
+        startDate: new Date('2026-09-01'),
+        endDate: new Date('2027-07-31'),
+        status: AcademicStatus.ACTIVE,
+      },
+    });
+    tracked.academicYearIds.push(yearSchool2.id);
+
+    const bellSchool2 = await prisma.bellSchedule.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school2.id,
+        academicYearId: yearSchool2.id,
+        name: 'School 2 Bell Schedule',
+      },
+    });
+    tracked.bellScheduleIds.push(bellSchool2.id);
+
+    const venueSchool2 = await prisma.classroomVenue.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school2.id,
+        campusId: campusSchool2.id,
+        name: 'School 2 Hall',
+        type: VenueType.HALL,
+        capacity: 100,
+        status: VenueStatus.AVAILABLE,
+      },
+    });
+    tracked.venueIds.push(venueSchool2.id);
+
+    const teacherSchool2 = await prisma.staffProfile.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school2.id,
+        primaryCampusId: campusSchool2.id,
+        staffNumber: `STF-SCH2-${ts}`,
+        firstName: 'Cross',
+        lastName: 'Teacher',
+        gender: 'FEMALE',
+        dateOfBirth: new Date('1991-03-03'),
+        joiningDate: new Date('2026-01-01'),
+        status: StaffStatus.ACTIVE,
+      },
+    });
+    tracked.staffProfileIds.push(teacherSchool2.id);
+
+    const armJss2A = await prisma.classArm.create({
+      data: {
+        tenantId: tenant.id,
+        schoolId: school.id,
+        classId: classJss2.id,
+        campusId: campus1.id,
+        name: 'JSS 2A',
+        code: `JSS2A-${ts}`,
+        status: AcademicStatus.ACTIVE,
+      },
+    });
+    tracked.classArmIds.push(armJss2A.id);
+
+    console.log('--- Group 1: Security Bypass Elimination & Adversarial PG_CONTEXT Enforcement ---');
 
     let scheduleSec = await prisma.timetableSchedule.create({
       data: {
@@ -491,7 +620,7 @@ async function runRemediationTests() {
     });
     tracked.scheduleIds.push(scheduleSec.id);
 
-    await test('1. Direct SQL UPDATE status to PUBLISHED rejected by PG_CONTEXT trigger', async () => {
+    await test('1. Direct status mutation without any session-variable manipulation rejected', async () => {
       let rejected = false;
       try {
         await prisma.$executeRawUnsafe(`
@@ -509,7 +638,7 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Direct SQL update must be rejected');
     });
 
-    await test('2. SET LOCAL session variable bypass attempt rejected by PG_CONTEXT trigger', async () => {
+    await test('2. Direct status mutation after setting former custom GUC to true rejected', async () => {
       let rejected = false;
       try {
         await prisma.$executeRawUnsafe(`
@@ -531,33 +660,7 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Session variable bypass must be rejected');
     });
 
-    await test('3. Custom function call-stack spoofing attempt rejected by PG_CONTEXT trigger', async () => {
-      const spoofFnName = `fn_spoof_bypass_${ts}`;
-      await prisma.$executeRawUnsafe(`
-        CREATE OR REPLACE FUNCTION public.${spoofFnName}(p_id text)
-        RETURNS void LANGUAGE plpgsql AS $$
-        BEGIN
-          UPDATE public.timetable_schedules
-          SET status = 'PUBLISHED', "updatedAt" = NOW()
-          WHERE id = p_id;
-        END $$;
-      `);
-      let rejected = false;
-      try {
-        await prisma.$executeRawUnsafe(`SELECT public.${spoofFnName}('${scheduleSec.id}');`);
-      } catch (err) {
-        rejected = true;
-        assert(
-          err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
-          `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
-        );
-      } finally {
-        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${spoofFnName}(text);`);
-      }
-      assert.strictEqual(rejected, true, 'Custom function caller must be rejected');
-    });
-
-    await test('4. Direct update to publishedAt timestamp rejected by PG_CONTEXT trigger', async () => {
+    await test('3. Direct publishedAt lifecycle timestamp mutation rejected', async () => {
       let rejected = false;
       try {
         await prisma.$executeRawUnsafe(`
@@ -575,12 +678,138 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Direct timestamp mutation must be rejected');
     });
 
-    await test('5. Schedule status is verified unmodified in DRAFT after all bypass attempts', async () => {
+    await test('4. Direct publishedBy lifecycle actor mutation rejected', async () => {
+      let rejected = false;
+      try {
+        await prisma.$executeRawUnsafe(`
+          UPDATE timetable_schedules
+          SET "publishedBy" = 'fake-actor', "updatedAt" = NOW()
+          WHERE id = '${scheduleSec.id}'
+        `);
+      } catch (err) {
+        rejected = true;
+        assert(
+          err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
+          `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+        );
+      }
+      assert.strictEqual(rejected, true, 'Direct actor mutation must be rejected');
+    });
+
+    await test('5. Caller-created wrapper function attempting mutation rejected', async () => {
+      const spoofFnName = `fn_wrapper_bypass_${ts}`;
+      await prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION public.${spoofFnName}(p_id text)
+        RETURNS void LANGUAGE plpgsql AS $$
+        BEGIN
+          UPDATE public.timetable_schedules
+          SET status = 'PUBLISHED', "publishedBy" = 'hacker', "updatedAt" = NOW()
+          WHERE id = p_id;
+        END $$;
+      `);
+      let rejected = false;
+      try {
+        await prisma.$executeRawUnsafe(`SELECT public.${spoofFnName}('${scheduleSec.id}');`);
+      } catch (err) {
+        rejected = true;
+        assert(
+          err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
+          `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+        );
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${spoofFnName}(text);`);
+      }
+      assert.strictEqual(rejected, true, 'Custom wrapper function caller must be rejected');
+    });
+
+    await test('6. Malicious function whose name contains procedure-name substring rejected', async () => {
+      const evilFnName = `evil_sp_publish_timetable_schedule_${ts}`;
+      await prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION public.${evilFnName}(p_id text)
+        RETURNS void LANGUAGE plpgsql AS $$
+        BEGIN
+          UPDATE public.timetable_schedules
+          SET status = 'PUBLISHED', "publishedBy" = 'hacker', "updatedAt" = NOW()
+          WHERE id = p_id;
+        END $$;
+      `);
+      let rejected = false;
+      try {
+        await prisma.$executeRawUnsafe(`SELECT public.${evilFnName}('${scheduleSec.id}');`);
+      } catch (err) {
+        rejected = true;
+        assert(
+          err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
+          `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+        );
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${evilFnName}(text);`);
+      }
+      assert.strictEqual(rejected, true, 'Substring-matching malicious function must be rejected');
+    });
+
+    await test('7. Malicious procedure in another schema with search_path manipulation rejected', async () => {
+      await prisma.$executeRawUnsafe(`CREATE SCHEMA IF NOT EXISTS evil_schema_${ts};`);
+      await prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE PROCEDURE evil_schema_${ts}.sp_publish_timetable_schedule(a text, b text, c text, d text, e text, f text)
+        LANGUAGE plpgsql
+        SET search_path = evil_schema_${ts}, public
+        AS $$
+        BEGIN
+          UPDATE public.timetable_schedules SET status = 'PUBLISHED', "publishedBy" = 'hacker' WHERE id = d;
+        END;
+        $$;
+      `);
+      await prisma.$executeRawUnsafe(`SET search_path = evil_schema_${ts}, public;`);
+
+      let rejected = false;
+      try {
+        await prisma.$executeRawUnsafe(`CALL sp_publish_timetable_schedule('1','2','3','${scheduleSec.id}','5','6');`);
+      } catch (err) {
+        rejected = true;
+        assert(
+          err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
+          `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+        );
+      } finally {
+        await prisma.$executeRawUnsafe(`SET search_path = public;`);
+        await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS evil_schema_${ts} CASCADE;`);
+      }
+      assert.strictEqual(rejected, true, 'Procedure in foreign schema with search_path manipulation must be rejected');
+    });
+
+    await test('8. Malicious overloaded function with wrong signature in public rejected', async () => {
+      const overloadFn = `fn_overload_test_${ts}`;
+      await prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION public.${overloadFn}(p_id text)
+        RETURNS void LANGUAGE plpgsql AS $$
+        BEGIN
+          UPDATE public.timetable_schedules SET status = 'PUBLISHED', "publishedBy" = 'hacker' WHERE id = p_id;
+        END;
+        $$;
+      `);
+      let rejected = false;
+      try {
+        await prisma.$executeRawUnsafe(`SELECT public.${overloadFn}('${scheduleSec.id}');`);
+      } catch (err) {
+        rejected = true;
+        assert(
+          err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
+          `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+        );
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${overloadFn}(text);`);
+      }
+      assert.strictEqual(rejected, true, 'Overloaded wrong-signature function must be rejected');
+    });
+
+    await test('9. Schedule status is verified unmodified in DRAFT after all bypass attempts', async () => {
       const verify = await prisma.timetableSchedule.findUnique({
         where: { id: scheduleSec.id },
       });
       assert.strictEqual(verify.status, TimetableScheduleStatus.DRAFT);
       assert.strictEqual(verify.publishedAt, null);
+      assert.strictEqual(verify.publishedBy, null);
       assert.strictEqual(verify.archivedAt, null);
     });
 
@@ -621,7 +850,7 @@ async function runRemediationTests() {
     });
     tracked.entryIds.push(entryTeacherP1.id);
 
-    await test('6. Same teacher + exact same slot in same schedule rejected by unique index', async () => {
+    await test('10. Same teacher + exact same slot in same schedule rejected by unique index', async () => {
       let rejected = false;
       try {
         await prisma.timetableAllocationEntry.create({
@@ -656,7 +885,7 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Duplicate teacher exact slot must be rejected');
     });
 
-    await test('7. Same teacher + different period slot with overlapping clock minutes rejected by trigger', async () => {
+    await test('11. Same teacher + different period slot with overlapping clock minutes rejected by trigger', async () => {
       let rejected = false;
       try {
         // slotOverlapP1 is 500-545; overlaps slotP1 (480-525)
@@ -691,7 +920,7 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Teacher interval overlap must be rejected');
     });
 
-    await test('8. Same teacher + non-overlapping period slot (P2: 525-570) successfully permitted', async () => {
+    await test('12. Same teacher + non-overlapping period slot (P2: 525-570) successfully permitted', async () => {
       const entryP2 = await prisma.timetableAllocationEntry.create({
         data: {
           tenantId: tenant.id,
@@ -716,7 +945,7 @@ async function runRemediationTests() {
       assert.ok(entryP2.id);
     });
 
-    await test('9. Different teacher in same slot successfully permitted', async () => {
+    await test('13. Different teacher in same slot successfully permitted', async () => {
       const entryBola = await prisma.timetableAllocationEntry.create({
         data: {
           tenantId: tenant.id,
@@ -743,7 +972,7 @@ async function runRemediationTests() {
 
     console.log('\n--- Group 3: Venue Temporal Exclusion & Clock Interval Conflicts ---');
 
-    await test('10. Same venue + exact same slot in same schedule rejected by unique index', async () => {
+    await test('14. Same venue + exact same slot in same schedule rejected by unique index', async () => {
       let rejected = false;
       try {
         await prisma.timetableAllocationEntry.create({
@@ -777,7 +1006,7 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Duplicate venue exact slot must be rejected');
     });
 
-    await test('11. Same venue + different slot with overlapping clock minutes rejected by trigger', async () => {
+    await test('15. Same venue + different slot with overlapping clock minutes rejected by trigger', async () => {
       let rejected = false;
       try {
         await prisma.timetableAllocationEntry.create({
@@ -848,7 +1077,7 @@ async function runRemediationTests() {
     });
     tracked.entryIds.push(classWideEntry.id);
 
-    await test('12. Class-wide lesson exists; arm-specific insert for same class overlapping time rejected', async () => {
+    await test('16. Class-wide lesson exists; arm-specific insert for same class overlapping time rejected', async () => {
       let rejected = false;
       try {
         await prisma.timetableAllocationEntry.create({
@@ -882,7 +1111,7 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Arm-specific insert must conflict with existing class-wide lesson');
     });
 
-    await test('13. Arm-specific lesson exists; class-wide insert for same class overlapping time rejected', async () => {
+    await test('17. Arm-specific lesson exists; class-wide insert for same class overlapping time rejected', async () => {
       let scheduleCohort2 = await prisma.timetableSchedule.create({
         data: {
           tenantId: tenant.id,
@@ -951,7 +1180,7 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Class-wide insert must conflict with existing arm lesson');
     });
 
-    await test('14. Two distinct arms of same class at same slot permitted (arm-level parallelism)', async () => {
+    await test('18. Two distinct arms of same class at same slot permitted (arm-level parallelism)', async () => {
       let scheduleArms = await prisma.timetableSchedule.create({
         data: {
           tenantId: tenant.id,
@@ -1015,7 +1244,7 @@ async function runRemediationTests() {
 
     console.log('\n--- Group 5: Cross-Scope Isolation & Consistency Triggers ---');
 
-    await test('15. Entry venue from different campus than schedule campus rejected by consistency trigger', async () => {
+    await test('19. Entry venue from different campus than schedule campus rejected by consistency trigger', async () => {
       let rejected = false;
       try {
         await prisma.timetableAllocationEntry.create({
@@ -1047,7 +1276,7 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Venue campus mismatch must be rejected');
     });
 
-    await test('16. Schedule referencing academicTerm from different academicYear rejected by composite FK', async () => {
+    await test('20. Schedule referencing academicTerm from different academicYear rejected by composite FK', async () => {
       let rejected = false;
       try {
         // term2InYear2 belongs to year2, but we assign academicYearId: year1.id
@@ -1075,7 +1304,7 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Term/Year mismatch on schedule must be rejected by composite FK');
     });
 
-    await test('17. Allocation entry referencing academicTerm from different academicYear rejected by composite FK', async () => {
+    await test('21. Allocation entry referencing academicTerm from different academicYear rejected by composite FK', async () => {
       let rejected = false;
       try {
         await prisma.timetableAllocationEntry.create({
@@ -1108,9 +1337,166 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Term/Year mismatch on entry must be rejected by composite FK');
     });
 
+    await test('22. Schedule referencing bellSchedule from different tenant rejected by composite FK', async () => {
+      let rejected = false;
+      try {
+        await prisma.timetableSchedule.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            academicYearId: year1.id,
+            academicTermId: term1.id,
+            campusId: campus1.id,
+            bellScheduleId: bellOtherTenant.id, // from tenantOther!
+            name: 'Cross Tenant Bell Schedule',
+          },
+        });
+      } catch (err) {
+        rejected = true;
+        assert(
+          err.message.includes('Foreign key') ||
+          err.message.includes('foreign key') ||
+          err.message.includes('violated') ||
+          err.message.includes('bellScheduleId'),
+          `Expected composite FK failure, got: ${err.message}`
+        );
+      }
+      assert.strictEqual(rejected, true, 'Cross-tenant bell schedule reference must be rejected by composite FK');
+    });
+
+    await test('23. Schedule referencing bellSchedule from different school (same tenant) rejected by composite FK', async () => {
+      let rejected = false;
+      try {
+        await prisma.timetableSchedule.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            academicYearId: year1.id,
+            academicTermId: term1.id,
+            campusId: campus1.id,
+            bellScheduleId: bellSchool2.id, // from school2 in same tenant!
+            name: 'Cross School Bell Schedule',
+          },
+        });
+      } catch (err) {
+        rejected = true;
+        assert(
+          err.message.includes('Foreign key') ||
+          err.message.includes('foreign key') ||
+          err.message.includes('violated') ||
+          err.message.includes('bellScheduleId'),
+          `Expected composite FK failure, got: ${err.message}`
+        );
+      }
+      assert.strictEqual(rejected, true, 'Cross-school bell schedule reference must be rejected by composite FK');
+    });
+
+    await test('24. Entry referencing classroom venue from different school (same tenant) rejected by composite FK', async () => {
+      let rejected = false;
+      try {
+        await prisma.timetableAllocationEntry.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            scheduleId: scheduleCohort.id,
+            academicYearId: year1.id,
+            academicTermId: term1.id,
+            classId: classJss1.id,
+            subjectId: subjectMath.id,
+            venueId: venueSchool2.id, // venue from school2!
+            periodSlotId: slotP2.id,
+            dayOfWeek: DayOfWeek.MONDAY,
+            startTime: '08:45',
+            endTime: '09:30',
+            startMinute: 525,
+            endMinute: 570,
+          },
+        });
+      } catch (err) {
+        rejected = true;
+        assert(
+          err.message.includes('Foreign key') ||
+          err.message.includes('foreign key') ||
+          err.message.includes('violated') ||
+          err.message.includes('venueId'),
+          `Expected composite FK failure, got: ${err.message}`
+        );
+      }
+      assert.strictEqual(rejected, true, 'Cross-school venue reference on entry must be rejected by composite FK');
+    });
+
+    await test('25. Entry referencing teacher from different school (same tenant) rejected by composite FK', async () => {
+      let rejected = false;
+      try {
+        await prisma.timetableAllocationEntry.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            scheduleId: scheduleCohort.id,
+            academicYearId: year1.id,
+            academicTermId: term1.id,
+            classId: classJss1.id,
+            subjectId: subjectMath.id,
+            staffProfileId: teacherSchool2.id, // teacher from school2!
+            periodSlotId: slotP2.id,
+            dayOfWeek: DayOfWeek.MONDAY,
+            startTime: '08:45',
+            endTime: '09:30',
+            startMinute: 525,
+            endMinute: 570,
+          },
+        });
+      } catch (err) {
+        rejected = true;
+        assert(
+          err.message.includes('Foreign key') ||
+          err.message.includes('foreign key') ||
+          err.message.includes('violated') ||
+          err.message.includes('staffProfileId'),
+          `Expected composite FK failure, got: ${err.message}`
+        );
+      }
+      assert.strictEqual(rejected, true, 'Cross-school teacher reference on entry must be rejected by composite FK');
+    });
+
+    await test('26. Entry referencing class arm belonging to different class rejected by composite FK', async () => {
+      let rejected = false;
+      try {
+        await prisma.timetableAllocationEntry.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            scheduleId: scheduleCohort.id,
+            academicYearId: year1.id,
+            academicTermId: term1.id,
+            classId: classJss1.id,          // JSS 1
+            classArmId: armJss2A.id,        // JSS 2A belongs to JSS 2!
+            subjectId: subjectMath.id,
+            periodSlotId: slotP2.id,
+            dayOfWeek: DayOfWeek.MONDAY,
+            startTime: '08:45',
+            endTime: '09:30',
+            startMinute: 525,
+            endMinute: 570,
+          },
+        });
+      } catch (err) {
+        rejected = true;
+        assert(
+          err.message.includes('Foreign key') ||
+          err.message.includes('foreign key') ||
+          err.message.includes('violated') ||
+          err.message.includes('classArmId') ||
+          err.message.includes('timetable_entries_tenantId_schoolId_classId_classArmId'),
+          `Expected composite FK failure, got: ${err.message}`
+        );
+      }
+      assert.strictEqual(rejected, true, 'Mismatched class arm on entry must be rejected by composite FK');
+    });
+
     console.log('\n--- Group 6: Concurrency, Immutability & Rollback Invariants ---');
 
-    await test('18. Concurrent competing allocation inserts: exactly 1 succeeds, 1 rejected', async () => {
+    await test('27. Concurrent competing allocation inserts: exactly 1 succeeds, 1 rejected', async () => {
       let scheduleConc = await prisma.timetableSchedule.create({
         data: {
           tenantId: tenant.id,
@@ -1174,7 +1560,7 @@ async function runRemediationTests() {
       tracked.entryIds.push(fulfilled[0].value.id);
     });
 
-    await test('19. Stored procedure publication succeeds and enforces post-publication immutability', async () => {
+    await test('28. Stored procedure publication succeeds and enforces post-publication immutability', async () => {
       let pubSchedule = await prisma.timetableSchedule.create({
         data: {
           tenantId: tenant.id,
@@ -1283,7 +1669,7 @@ async function runRemediationTests() {
       assert.strictEqual(deleteRejected, true, 'Delete on PUBLISHED entry must be rejected');
     });
 
-    await test('20. Atomic predecessor revision replacement & archival', async () => {
+    await test('29. Atomic predecessor revision replacement & archival', async () => {
       // Find the current PUBLISHED schedule for campus1
       const activePub = await prisma.timetableSchedule.findFirst({
         where: {
@@ -1357,7 +1743,7 @@ async function runRemediationTests() {
       assert.ok(candidateAfter.publishedAt !== null);
     });
 
-    await test('21. Direct mutation or reactivation of ARCHIVED schedule rejected', async () => {
+    await test('30. Direct mutation or reactivation of ARCHIVED schedule rejected', async () => {
       const archivedSched = await prisma.timetableSchedule.findFirst({
         where: {
           tenantId: tenant.id,
@@ -1385,7 +1771,7 @@ async function runRemediationTests() {
       assert.strictEqual(rejected, true, 'Reactivating ARCHIVED schedule to DRAFT must be rejected');
     });
 
-    await test('22. Pre-flight rollback guarantee: invalid break slot allocation rolls back publication', async () => {
+    await test('31. Pre-flight rollback guarantee: invalid break slot allocation rolls back publication', async () => {
       let rollbackSched = await prisma.timetableSchedule.create({
         data: {
           tenantId: tenant.id,
@@ -1451,7 +1837,7 @@ async function runRemediationTests() {
       assert.strictEqual(verifiedRollback.publishedAt, null);
     });
 
-    await test('23. Competing concurrent publications for same scope serialize; exactly 1 succeeds', async () => {
+    await test('32. Competing concurrent publications for same scope serialize; exactly 1 succeeds', async () => {
       // Create two candidate schedules for campus2
       let compSched1 = await prisma.timetableSchedule.create({
         data: {

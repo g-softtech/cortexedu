@@ -18,9 +18,10 @@ const {
   Gender,
   PrismaClient,
 } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 // Secondary independent client to test multi-client transaction concurrency
 const prisma2 = new PrismaClient({
@@ -940,8 +941,9 @@ async function runAttendanceIntegrityTests() {
       assert.strictEqual(regAfterDeactivate.classArmId, classArmGold.id);
 
       // Verify that physical DELETE on classArmGold is strictly rejected by foreign key constraint (onDelete: Restrict)
+      const deleteClient = maintPrisma || prisma;
       await assert.rejects(
-        prisma.classArm.delete({ where: { id: classArmGold.id } }),
+        deleteClient.classArm.delete({ where: { id: classArmGold.id } }),
         /Foreign key constraint (failed|violated)|violates foreign key constraint/
       );
 
@@ -1817,7 +1819,7 @@ async function runAttendanceIntegrityTests() {
           where: { tenantId_schoolId_id: { tenantId: tenantA.id, schoolId: schoolA.id, id: testAuditLog.id } },
           data: { reason: 'Tampered reason attempting unauthorized mutation' },
         }),
-        /AUDIT_LOG_IMMUTABLE|AttendanceAuditLog records are strictly immutable/
+        /AUDIT_LOG_IMMUTABLE|AttendanceAuditLog records are strictly immutable|permission denied/
       );
     });
 
@@ -1826,7 +1828,7 @@ async function runAttendanceIntegrityTests() {
         prisma.attendanceAuditLog.delete({
           where: { tenantId_schoolId_id: { tenantId: tenantA.id, schoolId: schoolA.id, id: testAuditLog.id } },
         }),
-        /AUDIT_LOG_IMMUTABLE|AttendanceAuditLog records are strictly immutable/
+        /AUDIT_LOG_IMMUTABLE|AttendanceAuditLog records are strictly immutable|permission denied/
       );
     });
 
@@ -1836,7 +1838,7 @@ async function runAttendanceIntegrityTests() {
         prisma.attendanceAuditLog.delete({
           where: { tenantId_schoolId_id: { tenantId: tenantA.id, schoolId: schoolA.id, id: testAuditLog.id } },
         }),
-        /AUDIT_LOG_IMMUTABLE/
+        /(AUDIT_LOG_IMMUTABLE|permission denied)/
       );
     });
 
@@ -1863,28 +1865,30 @@ async function runAttendanceIntegrityTests() {
     console.log(`ALL ${passed}/${total} STUDENT ATTENDANCE INTEGRITY TESTS PASSED!`);
     console.log(`===============================================================\n`);
   } finally {
-    // Teardown tracked test records in reverse dependency order
+    // Teardown tracked test records in reverse dependency order via test maintenance client
+    const cleanupClient = maintPrisma || prisma;
     try {
       // Clean up audit logs using TRUNCATE (which does not fire row triggers)
-      await prisma.$executeRawUnsafe('TRUNCATE TABLE "att_audit_logs" CASCADE;');
+      await cleanupClient.$executeRawUnsafe('TRUNCATE TABLE "att_audit_logs" CASCADE;');
 
       if (tracked.tenantIds.length) {
-        await prisma.attendanceRecord.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.attendanceRegister.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.attendanceSchoolPolicy.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.studentEnrollment.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.student.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.classArm.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.class.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.academicTerm.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.academicYear.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.campus.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.school.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
-        await prisma.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
+        await cleanupClient.attendanceRecord.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.attendanceRegister.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.attendanceSchoolPolicy.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.studentEnrollment.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.student.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.classArm.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.class.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.academicTerm.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.academicYear.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.campus.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.school.deleteMany({ where: { tenantId: { in: tracked.tenantIds } } });
+        await cleanupClient.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
       }
     } catch (cleanupErr) {
       console.warn('Cleanup warning:', cleanupErr.message);
     }
+    if (maintPrisma) await maintPrisma.$disconnect();
     await prisma.$disconnect();
     await prisma2.$disconnect();
   }

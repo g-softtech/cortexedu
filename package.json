@@ -7,6 +7,7 @@
     "dev:api": "pnpm --filter @schoolos/api dev",
     "dev:web": "pnpm --filter @schoolos/web dev",
     "build": "pnpm -r build",
+    "db:verify:tiers": "pnpm --filter @schoolos/database verify:tiers",
     "test": "pnpm -r test",
     "lint": "pnpm -r lint"
   },

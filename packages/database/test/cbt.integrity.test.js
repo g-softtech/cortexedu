@@ -18,9 +18,10 @@ const {
   StaffStatus,
   SubjectStatus,
 } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -658,8 +659,9 @@ async function runCBTIntegrityTests() {
       const aId = attempt.id;
       const ansId = attempt.answers[0].id;
 
-      // Now delete the exam
-      await prisma.cBTExam.delete({ where: { id: examToDelete.id } });
+      // Now delete the exam using test-maintenance client to verify database cascading foreign keys
+      const deleteClient = maintPrisma || prisma;
+      await deleteClient.cBTExam.delete({ where: { id: examToDelete.id } });
 
       // Verify cascading removal
       const checkExam = await prisma.cBTExam.findUnique({ where: { id: examToDelete.id } });
@@ -681,89 +683,95 @@ async function runCBTIntegrityTests() {
     // -------------------------------------------------------------
     console.log('\nStarting complete fixture cleanup and verification...');
     let deletedRecords = 0;
+    const cleanupClient = maintPrisma || prisma;
 
-    if (tracked.attemptAnswerIds.length > 0) {
-      const res = await prisma.cBTAttemptAnswer.deleteMany({ where: { id: { in: tracked.attemptAnswerIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.attemptIds.length > 0) {
-      const res = await prisma.cBTAttempt.deleteMany({ where: { id: { in: tracked.attemptIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.optionIds.length > 0) {
-      const res = await prisma.cBTOption.deleteMany({ where: { id: { in: tracked.optionIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.questionIds.length > 0) {
-      const res = await prisma.cBTQuestion.deleteMany({ where: { id: { in: tracked.questionIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.examIds.length > 0) {
-      const res = await prisma.cBTExam.deleteMany({ where: { id: { in: tracked.examIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.componentIds.length > 0) {
-      const res = await prisma.assessmentComponent.deleteMany({ where: { id: { in: tracked.componentIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.assessmentTypeIds.length > 0) {
-      const res = await prisma.assessmentType.deleteMany({ where: { id: { in: tracked.assessmentTypeIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.gradingScaleIds.length > 0) {
-      const res = await prisma.gradingScale.deleteMany({ where: { id: { in: tracked.gradingScaleIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.enrollmentIds.length > 0) {
-      const res = await prisma.studentEnrollment.deleteMany({ where: { id: { in: tracked.enrollmentIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.studentIds.length > 0) {
-      const res = await prisma.student.deleteMany({ where: { id: { in: tracked.studentIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.staffProfileIds.length > 0) {
-      const res = await prisma.staffProfile.deleteMany({ where: { id: { in: tracked.staffProfileIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.userIds.length > 0) {
-      const res = await prisma.user.deleteMany({ where: { id: { in: tracked.userIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.subjectIds.length > 0) {
-      const res = await prisma.subject.deleteMany({ where: { id: { in: tracked.subjectIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.classArmIds.length > 0) {
-      const res = await prisma.classArm.deleteMany({ where: { id: { in: tracked.classArmIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.classIds.length > 0) {
-      const res = await prisma.class.deleteMany({ where: { id: { in: tracked.classIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.termIds.length > 0) {
-      const res = await prisma.academicTerm.deleteMany({ where: { id: { in: tracked.termIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.academicYearIds.length > 0) {
-      const res = await prisma.academicYear.deleteMany({ where: { id: { in: tracked.academicYearIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.campusIds.length > 0) {
-      const res = await prisma.campus.deleteMany({ where: { id: { in: tracked.campusIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.schoolIds.length > 0) {
-      const res = await prisma.school.deleteMany({ where: { id: { in: tracked.schoolIds } } });
-      deletedRecords += res.count;
-    }
-    if (tracked.tenantIds.length > 0) {
-      const res = await prisma.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
-      deletedRecords += res.count;
+    try {
+      if (tracked.attemptAnswerIds.length > 0) {
+        const res = await cleanupClient.cBTAttemptAnswer.deleteMany({ where: { id: { in: tracked.attemptAnswerIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.attemptIds.length > 0) {
+        const res = await cleanupClient.cBTAttempt.deleteMany({ where: { id: { in: tracked.attemptIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.optionIds.length > 0) {
+        const res = await cleanupClient.cBTOption.deleteMany({ where: { id: { in: tracked.optionIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.questionIds.length > 0) {
+        const res = await cleanupClient.cBTQuestion.deleteMany({ where: { id: { in: tracked.questionIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.examIds.length > 0) {
+        const res = await cleanupClient.cBTExam.deleteMany({ where: { id: { in: tracked.examIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.componentIds.length > 0) {
+        const res = await cleanupClient.assessmentComponent.deleteMany({ where: { id: { in: tracked.componentIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.assessmentTypeIds.length > 0) {
+        const res = await cleanupClient.assessmentType.deleteMany({ where: { id: { in: tracked.assessmentTypeIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.gradingScaleIds.length > 0) {
+        const res = await cleanupClient.gradingScale.deleteMany({ where: { id: { in: tracked.gradingScaleIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.enrollmentIds.length > 0) {
+        const res = await cleanupClient.studentEnrollment.deleteMany({ where: { id: { in: tracked.enrollmentIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.studentIds.length > 0) {
+        const res = await cleanupClient.student.deleteMany({ where: { id: { in: tracked.studentIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.staffProfileIds.length > 0) {
+        const res = await cleanupClient.staffProfile.deleteMany({ where: { id: { in: tracked.staffProfileIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.userIds.length > 0) {
+        const res = await cleanupClient.user.deleteMany({ where: { id: { in: tracked.userIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.subjectIds.length > 0) {
+        const res = await cleanupClient.subject.deleteMany({ where: { id: { in: tracked.subjectIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.classArmIds.length > 0) {
+        const res = await cleanupClient.classArm.deleteMany({ where: { id: { in: tracked.classArmIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.classIds.length > 0) {
+        const res = await cleanupClient.class.deleteMany({ where: { id: { in: tracked.classIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.termIds.length > 0) {
+        const res = await cleanupClient.academicTerm.deleteMany({ where: { id: { in: tracked.termIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.academicYearIds.length > 0) {
+        const res = await cleanupClient.academicYear.deleteMany({ where: { id: { in: tracked.academicYearIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.campusIds.length > 0) {
+        const res = await cleanupClient.campus.deleteMany({ where: { id: { in: tracked.campusIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.schoolIds.length > 0) {
+        const res = await cleanupClient.school.deleteMany({ where: { id: { in: tracked.schoolIds } } });
+        deletedRecords += res.count;
+      }
+      if (tracked.tenantIds.length > 0) {
+        const res = await cleanupClient.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
+        deletedRecords += res.count;
+      }
+    } catch (cleanupErr) {
+      console.warn('CBT cleanup warning:', cleanupErr.message);
     }
 
     console.log(`Cleanup complete: ${deletedRecords} test fixture records purged cleanly.`);
+    if (maintPrisma) await maintPrisma.$disconnect();
     await prisma.$disconnect();
   }
 

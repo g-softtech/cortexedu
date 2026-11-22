@@ -24,6 +24,9 @@ const prisma = new PrismaClient({
   },
 });
 
+const { createTestMaintenanceClient } = require('./test-helper.js');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
+
 describe('Finance Stage 2 Phase 2A — Schema & Database Integrity Test Suite', async () => {
   let tenantA;
   let schoolA;
@@ -272,6 +275,9 @@ describe('Finance Stage 2 Phase 2A — Schema & Database Integrity Test Suite', 
   });
 
   after(async () => {
+    if (maintPrisma) {
+      await maintPrisma.$disconnect();
+    }
     await prisma.$disconnect();
   });
 
@@ -783,9 +789,11 @@ describe('Finance Stage 2 Phase 2A — Schema & Database Integrity Test Suite', 
     );
 
     // Attempting to delete line item on ISSUED invoice -> BLOCKED BY TRIGGER
+    // Use maintenance client to verify DB-level immutability trigger rather than failing at role permission boundary
+    const deleteClient = maintPrisma || prisma;
     await assert.rejects(
       async () => {
-        await prisma.finInvoiceItem.delete({
+        await deleteClient.finInvoiceItem.delete({
           where: { id: item.id },
         });
       },

@@ -1186,6 +1186,55 @@ export default function DashboardPage() {
         </button>
       </section>
 
+      {/* Section 48: Timetable & Master Scheduling Quick Access Banner */}
+      <section className="glass-panel" style={{
+        padding: '1.25rem 1.75rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(16, 185, 129, 0.15) 100%)',
+        border: '1px solid rgba(245, 158, 11, 0.35)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '10px',
+            background: 'rgba(245, 158, 11, 0.2)',
+            border: '1px solid var(--gold-glow)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#FDE68A'
+          }}>
+            <Calendar size={22} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              Timetable & Master Schedules
+              <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.2)', color: '#FDE68A', border: '1px solid rgba(245, 158, 11, 0.4)' }}>
+                Section 48
+              </span>
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Weekly Grid Editor, 40-Period Curriculum Generator, Conflict Inspector, Bell Schedules & Published Views
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="nav-timetable-btn"
+          onClick={() => router.push('/dashboard/timetable')}
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem' }}
+        >
+          <span>Open Timetable</span>
+          <ArrowRight size={16} />
+        </button>
+      </section>
+
       {/* Step 5E Stage 3: Gradebook Configuration & Validation Quick Access Banner */}
       <section className="glass-panel" style={{
         padding: '1.25rem 1.75rem',

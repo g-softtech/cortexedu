@@ -19,23 +19,23 @@
   --text-secondary: #94A3B8;
   --text-muted: #64748B;
 
-  --navy-primary: #0A192F;
+  --navy-primary: #0A192E;
   --navy-accent: #1E3A8A;
   
-  --gold-primary: #D97706;
-  --gold-glow: #F59E0B;
+  --gold-primary: #D2AD36;
+  --gold-glow: #D2AD36;
   --gold-light: #FDE68A;
 
-  --teal-primary: #0D9488;
-  --teal-accent: #14B8A6;
-  --teal-glow: rgba(20, 184, 166, 0.2);
+  --teal-primary: #039771;
+  --teal-accent: #039771;
+  --teal-glow: rgba(3, 151, 113, 0.2);
 
   --danger: #EF4444;
   --danger-bg: rgba(239, 68, 68, 0.14);
   --danger-text: #FCA5A5;
-  --success: #10B981;
-  --success-bg: rgba(16, 185, 129, 0.12);
-  --bg-table-header: #0A192F;
+  --success: #039771;
+  --success-bg: rgba(3, 151, 113, 0.12);
+  --bg-table-header: #0A192E;
 
   --shadow-card: 0 20px 40px -15px rgba(0, 0, 0, 0.7), 0 0 25px rgba(217, 119, 6, 0.08);
   --shadow-btn: 0 10px 20px -5px rgba(217, 119, 6, 0.4);

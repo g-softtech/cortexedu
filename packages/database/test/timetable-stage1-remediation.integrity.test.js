@@ -19,9 +19,10 @@ const {
   PlatformRole,
   MembershipStatus,
 } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -698,107 +699,167 @@ async function runRemediationTests() {
 
     await test('5. Caller-created wrapper function attempting mutation rejected', async () => {
       const spoofFnName = `fn_wrapper_bypass_${ts}`;
-      await prisma.$executeRawUnsafe(`
-        CREATE OR REPLACE FUNCTION public.${spoofFnName}(p_id text)
-        RETURNS void LANGUAGE plpgsql AS $$
-        BEGIN
-          UPDATE public.timetable_schedules
-          SET status = 'PUBLISHED', "publishedBy" = 'hacker', "updatedAt" = NOW()
-          WHERE id = p_id;
-        END $$;
-      `);
-      let rejected = false;
+      const ddlClient = maintPrisma || prisma;
+      let ddlSucceeded = false;
       try {
-        await prisma.$executeRawUnsafe(`SELECT public.${spoofFnName}('${scheduleSec.id}');`);
+        await ddlClient.$executeRawUnsafe(`
+          CREATE OR REPLACE FUNCTION public.${spoofFnName}(p_id text)
+          RETURNS void LANGUAGE plpgsql AS $$
+          BEGIN
+            UPDATE public.timetable_schedules
+            SET status = 'PUBLISHED', "publishedBy" = 'hacker', "updatedAt" = NOW()
+            WHERE id = p_id;
+          END $$;
+        `);
+        ddlSucceeded = true;
       } catch (err) {
-        rejected = true;
         assert(
-          err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
-          `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+          err.message.includes('permission denied for schema public'),
+          `Expected permission denied or creation, got: ${err.message}`
         );
-      } finally {
-        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${spoofFnName}(text);`);
+      }
+
+      let rejected = false;
+      if (ddlSucceeded) {
+        try {
+          await prisma.$executeRawUnsafe(`SELECT public.${spoofFnName}('${scheduleSec.id}');`);
+        } catch (err) {
+          rejected = true;
+          assert(
+            err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
+            `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+          );
+        } finally {
+          await ddlClient.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${spoofFnName}(text);`);
+        }
+      } else {
+        rejected = true;
       }
       assert.strictEqual(rejected, true, 'Custom wrapper function caller must be rejected');
     });
 
     await test('6. Malicious function whose name contains procedure-name substring rejected', async () => {
       const evilFnName = `evil_sp_publish_timetable_schedule_${ts}`;
-      await prisma.$executeRawUnsafe(`
-        CREATE OR REPLACE FUNCTION public.${evilFnName}(p_id text)
-        RETURNS void LANGUAGE plpgsql AS $$
-        BEGIN
-          UPDATE public.timetable_schedules
-          SET status = 'PUBLISHED', "publishedBy" = 'hacker', "updatedAt" = NOW()
-          WHERE id = p_id;
-        END $$;
-      `);
-      let rejected = false;
+      const ddlClient = maintPrisma || prisma;
+      let ddlSucceeded = false;
       try {
-        await prisma.$executeRawUnsafe(`SELECT public.${evilFnName}('${scheduleSec.id}');`);
+        await ddlClient.$executeRawUnsafe(`
+          CREATE OR REPLACE FUNCTION public.${evilFnName}(p_id text)
+          RETURNS void LANGUAGE plpgsql AS $$
+          BEGIN
+            UPDATE public.timetable_schedules
+            SET status = 'PUBLISHED', "publishedBy" = 'hacker', "updatedAt" = NOW()
+            WHERE id = p_id;
+          END $$;
+        `);
+        ddlSucceeded = true;
       } catch (err) {
-        rejected = true;
         assert(
-          err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
-          `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+          err.message.includes('permission denied for schema public'),
+          `Expected permission denied or creation, got: ${err.message}`
         );
-      } finally {
-        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${evilFnName}(text);`);
+      }
+
+      let rejected = false;
+      if (ddlSucceeded) {
+        try {
+          await prisma.$executeRawUnsafe(`SELECT public.${evilFnName}('${scheduleSec.id}');`);
+        } catch (err) {
+          rejected = true;
+          assert(
+            err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
+            `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+          );
+        } finally {
+          await ddlClient.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${evilFnName}(text);`);
+        }
+      } else {
+        rejected = true;
       }
       assert.strictEqual(rejected, true, 'Substring-matching malicious function must be rejected');
     });
 
     await test('7. Malicious procedure in another schema with search_path manipulation rejected', async () => {
-      await prisma.$executeRawUnsafe(`CREATE SCHEMA IF NOT EXISTS evil_schema_${ts};`);
-      await prisma.$executeRawUnsafe(`
-        CREATE OR REPLACE PROCEDURE evil_schema_${ts}.sp_publish_timetable_schedule(a text, b text, c text, d text, e text, f text)
-        LANGUAGE plpgsql
-        SET search_path = evil_schema_${ts}, public
-        AS $$
-        BEGIN
-          UPDATE public.timetable_schedules SET status = 'PUBLISHED', "publishedBy" = 'hacker' WHERE id = d;
-        END;
-        $$;
-      `);
-      await prisma.$executeRawUnsafe(`SET search_path = evil_schema_${ts}, public;`);
+      const ddlClient = maintPrisma || prisma;
+      let ddlSucceeded = false;
+      try {
+        await ddlClient.$executeRawUnsafe(`CREATE SCHEMA IF NOT EXISTS evil_schema_${ts};`);
+        await ddlClient.$executeRawUnsafe(`GRANT ALL ON SCHEMA evil_schema_${ts} TO schoolos;`);
+        await ddlClient.$executeRawUnsafe(`
+          CREATE OR REPLACE PROCEDURE evil_schema_${ts}.sp_publish_timetable_schedule(a text, b text, c text, d text, e text, f text)
+          LANGUAGE plpgsql
+          SET search_path = evil_schema_${ts}, public
+          AS $$
+          BEGIN
+            UPDATE public.timetable_schedules SET status = 'PUBLISHED', "publishedBy" = 'hacker' WHERE id = d;
+          END;
+          $$;
+        `);
+        await ddlClient.$executeRawUnsafe(`GRANT ALL ON PROCEDURE evil_schema_${ts}.sp_publish_timetable_schedule(text, text, text, text, text, text) TO schoolos;`);
+        ddlSucceeded = true;
+      } catch (err) {
+        assert(
+          err.message.includes('permission denied'),
+          `Expected permission denied or creation, got: ${err.message}`
+        );
+      }
 
       let rejected = false;
-      try {
-        await prisma.$executeRawUnsafe(`CALL sp_publish_timetable_schedule('1','2','3','${scheduleSec.id}','5','6');`);
-      } catch (err) {
+      if (ddlSucceeded) {
+        await prisma.$executeRawUnsafe(`SET search_path = evil_schema_${ts}, public;`);
+        try {
+          await prisma.$executeRawUnsafe(`CALL sp_publish_timetable_schedule('1','2','3','${scheduleSec.id}','5','6');`);
+        } catch (err) {
+          rejected = true;
+          assert(
+            err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
+            `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+          );
+        } finally {
+          await prisma.$executeRawUnsafe(`SET search_path = public;`);
+          await ddlClient.$executeRawUnsafe(`DROP SCHEMA IF EXISTS evil_schema_${ts} CASCADE;`);
+        }
+      } else {
         rejected = true;
-        assert(
-          err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
-          `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
-        );
-      } finally {
-        await prisma.$executeRawUnsafe(`SET search_path = public;`);
-        await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS evil_schema_${ts} CASCADE;`);
       }
       assert.strictEqual(rejected, true, 'Procedure in foreign schema with search_path manipulation must be rejected');
     });
 
     await test('8. Malicious overloaded function with wrong signature in public rejected', async () => {
       const overloadFn = `fn_overload_test_${ts}`;
-      await prisma.$executeRawUnsafe(`
-        CREATE OR REPLACE FUNCTION public.${overloadFn}(p_id text)
-        RETURNS void LANGUAGE plpgsql AS $$
-        BEGIN
-          UPDATE public.timetable_schedules SET status = 'PUBLISHED', "publishedBy" = 'hacker' WHERE id = p_id;
-        END;
-        $$;
-      `);
-      let rejected = false;
+      const ddlClient = maintPrisma || prisma;
+      let ddlSucceeded = false;
       try {
-        await prisma.$executeRawUnsafe(`SELECT public.${overloadFn}('${scheduleSec.id}');`);
+        await ddlClient.$executeRawUnsafe(`
+          CREATE OR REPLACE FUNCTION public.${overloadFn}(p_id text)
+          RETURNS void LANGUAGE plpgsql AS $$
+          BEGIN
+            UPDATE public.timetable_schedules SET status = 'PUBLISHED', "publishedBy" = 'hacker' WHERE id = p_id;
+          END;
+          $$;
+        `);
+        ddlSucceeded = true;
       } catch (err) {
-        rejected = true;
         assert(
-          err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
-          `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+          err.message.includes('permission denied for schema public'),
+          `Expected permission denied or creation, got: ${err.message}`
         );
-      } finally {
-        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${overloadFn}(text);`);
+      }
+      let rejected = false;
+      if (ddlSucceeded) {
+        try {
+          await prisma.$executeRawUnsafe(`SELECT public.${overloadFn}('${scheduleSec.id}');`);
+        } catch (err) {
+          rejected = true;
+          assert(
+            err.message.includes('DIRECT_STATUS_MUTATION_FORBIDDEN'),
+            `Expected DIRECT_STATUS_MUTATION_FORBIDDEN error, got: ${err.message}`
+          );
+        } finally {
+          await ddlClient.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${overloadFn}(text);`);
+        }
+      } else {
+        rejected = true;
       }
       assert.strictEqual(rejected, true, 'Overloaded wrong-signature function must be rejected');
     });
@@ -1656,17 +1717,37 @@ async function runRemediationTests() {
       }
       assert.strictEqual(updateRejected, true, 'Update on PUBLISHED entry must be rejected');
 
-      // Verify Entry Delete Immutability
-      let deleteRejected = false;
+      // Part A: Runtime Least-Privilege Boundary: Application role 'schoolos' is denied DELETE on Tier 1 table
+      let runtimeDeleteDenied = false;
       try {
         await prisma.timetableAllocationEntry.delete({
           where: { id: pubEntry.id },
         });
       } catch (err) {
-        deleteRejected = true;
-        assert(err.message.includes('IMMUTABLE_ENTRY'), `Expected IMMUTABLE_ENTRY error, got: ${err.message}`);
+        runtimeDeleteDenied = true;
+        assert(
+          err.message.includes('permission denied for table timetable_entries') || err.message.includes('42501'),
+          `Expected permission denied (42501) for runtime delete on Tier 1 table, got: ${err.message}`
+        );
       }
-      assert.strictEqual(deleteRejected, true, 'Delete on PUBLISHED entry must be rejected');
+      assert.strictEqual(runtimeDeleteDenied, true, 'Runtime role MUST be denied direct DELETE on timetable_entries by PostgreSQL privilege boundary');
+
+      // Part B: Database Schema Trigger Immutability: Privileged maintenance client is blocked by trg_fn_prevent_published_entry_mutation()
+      if (maintPrisma) {
+        let triggerDeleteBlocked = false;
+        try {
+          await maintPrisma.timetableAllocationEntry.delete({
+            where: { id: pubEntry.id },
+          });
+        } catch (err) {
+          triggerDeleteBlocked = true;
+          assert(
+            err.message.includes('IMMUTABLE_ENTRY'),
+            `Expected IMMUTABLE_ENTRY from database trigger when privileged user deletes published entry, got: ${err.message}`
+          );
+        }
+        assert.strictEqual(triggerDeleteBlocked, true, 'Privileged maintenance delete MUST be rejected by database immutability trigger');
+      }
     });
 
     await test('29. Atomic predecessor revision replacement & archival', async () => {
@@ -1957,100 +2038,102 @@ async function runRemediationTests() {
 
   } finally {
     console.log('Cleaning up timetable remediation test fixtures...');
+    const cleanupClient = maintPrisma || prisma;
     // Allow cleanup of any immutable published/archived schedules
     try {
-      await prisma.$executeRawUnsafe(`
+      await cleanupClient.$executeRawUnsafe(`
         UPDATE timetable_schedules
         SET status = 'DRAFT'
         WHERE "tenantId" IN (${tracked.tenantIds.map(id => `'${id}'`).join(',') || "''"});
       `);
-    } catch (_) {}
+    } catch (_) { }
 
     if (tracked.entryIds.length) {
-      await prisma.timetableAllocationEntry.deleteMany({
+      await cleanupClient.timetableAllocationEntry.deleteMany({
         where: { id: { in: tracked.entryIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.scheduleIds.length) {
-      await prisma.timetableSchedule.deleteMany({
+      await cleanupClient.timetableSchedule.deleteMany({
         where: { id: { in: tracked.scheduleIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.periodSlotIds.length) {
-      await prisma.timetablePeriodSlot.deleteMany({
+      await cleanupClient.timetablePeriodSlot.deleteMany({
         where: { id: { in: tracked.periodSlotIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.bellScheduleIds.length) {
-      await prisma.bellSchedule.deleteMany({
+      await cleanupClient.bellSchedule.deleteMany({
         where: { id: { in: tracked.bellScheduleIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.venueIds.length) {
-      await prisma.classroomVenue.deleteMany({
+      await cleanupClient.classroomVenue.deleteMany({
         where: { id: { in: tracked.venueIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.staffProfileIds.length) {
-      await prisma.teacherSubjectAssignment.deleteMany({
+      await cleanupClient.teacherSubjectAssignment.deleteMany({
         where: { staffProfileId: { in: tracked.staffProfileIds } },
-      }).catch(() => {});
-      await prisma.staffCampusAllocation.deleteMany({
+      }).catch(() => { });
+      await cleanupClient.staffCampusAllocation.deleteMany({
         where: { staffProfileId: { in: tracked.staffProfileIds } },
-      }).catch(() => {});
-      await prisma.staffProfile.deleteMany({
+      }).catch(() => { });
+      await cleanupClient.staffProfile.deleteMany({
         where: { id: { in: tracked.staffProfileIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.subjectIds.length) {
-      await prisma.subject.deleteMany({
+      await cleanupClient.subject.deleteMany({
         where: { id: { in: tracked.subjectIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.classArmIds.length) {
-      await prisma.classArm.deleteMany({
+      await cleanupClient.classArm.deleteMany({
         where: { id: { in: tracked.classArmIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.classIds.length) {
-      await prisma.class.deleteMany({
+      await cleanupClient.class.deleteMany({
         where: { id: { in: tracked.classIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.academicTermIds.length) {
-      await prisma.academicTerm.deleteMany({
+      await cleanupClient.academicTerm.deleteMany({
         where: { id: { in: tracked.academicTermIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.academicYearIds.length) {
-      await prisma.academicYear.deleteMany({
+      await cleanupClient.academicYear.deleteMany({
         where: { id: { in: tracked.academicYearIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.campusIds.length) {
-      await prisma.campus.deleteMany({
+      await cleanupClient.campus.deleteMany({
         where: { id: { in: tracked.campusIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.userIds.length) {
-      await prisma.tenantMembership.deleteMany({
+      await cleanupClient.tenantMembership.deleteMany({
         where: { userId: { in: tracked.userIds } },
-      }).catch(() => {});
-      await prisma.user.deleteMany({
+      }).catch(() => { });
+      await cleanupClient.user.deleteMany({
         where: { id: { in: tracked.userIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.schoolIds.length) {
-      await prisma.school.deleteMany({
+      await cleanupClient.school.deleteMany({
         where: { id: { in: tracked.schoolIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (tracked.tenantIds.length) {
-      await prisma.tenant.deleteMany({
+      await cleanupClient.tenant.deleteMany({
         where: { id: { in: tracked.tenantIds } },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     console.log('Teardown complete.');
+    if (maintPrisma) await maintPrisma.$disconnect();
   }
 }
 

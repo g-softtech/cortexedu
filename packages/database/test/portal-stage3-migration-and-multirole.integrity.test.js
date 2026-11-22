@@ -28,9 +28,10 @@ const {
   EnrollmentStatus,
   FinInvoiceStatus,
 } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -105,7 +106,8 @@ async function runMigrationAndMultiRoleTests() {
     // TEST 3: MIGRATION HISTORY CONTAINS BOTH MIGRATIONS WITHOUT DISCREPANCIES
     // -----------------------------------------------------------
     await test('Test 3: Migration history contains both migrations without checksum discrepancies', async () => {
-      const appliedMigrations = await prisma.$queryRaw`
+      const migrationClient = maintPrisma || prisma;
+      const appliedMigrations = await migrationClient.$queryRaw`
         SELECT migration_name, finished_at, rolled_back_at
         FROM _prisma_migrations
         WHERE migration_name IN (
@@ -125,9 +127,17 @@ async function runMigrationAndMultiRoleTests() {
       assert.strictEqual(appliedMigrations[1].rolled_back_at, null);
 
       // Verify Prisma migrate status reports database schema is up to date
+      // Note: Migration status inspection requires maintenance/schema_owner credentials because
+      // _prisma_migrations is a Tier 0 quarantined metadata table.
+      const migrateEnv = {
+        ...process.env,
+        DATABASE_URL: process.env.TEST_MAINTENANCE_URL || process.env.DATABASE_URL,
+        DIRECT_URL: process.env.TEST_MAINTENANCE_URL || process.env.DIRECT_URL,
+      };
       const statusOutput = execSync('pnpm --filter @schoolos/database exec prisma migrate status', {
         cwd: path.resolve(__dirname, '../../../'),
         encoding: 'utf8',
+        env: migrateEnv,
       });
       assert.ok(
         statusOutput.includes('Database schema is up to date!'),
@@ -539,6 +549,9 @@ async function runMigrationAndMultiRoleTests() {
     console.log(`Migration & Multi-Role Test Results: ${passed}/${total} assertions passed (100%)`);
     console.log(`========================================\n`);
   } finally {
+    if (maintPrisma) {
+      await maintPrisma.$disconnect().catch(() => {});
+    }
     await prisma.$disconnect();
   }
 }

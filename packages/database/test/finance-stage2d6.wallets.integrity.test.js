@@ -25,6 +25,9 @@ const prisma = new PrismaClient({
   datasources: { db: { url: TEST_DB_URL } },
 });
 
+const { createTestMaintenanceClient } = require('./test-helper.js');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
+
 test('Finance Stage 2 Phase 2D.6 — Family Wallets Database Integrity & Safeguards', async (t) => {
   // 1. Safety verification
   const [dbInfo] = await prisma.$queryRaw`SELECT current_database() as db_name;`;
@@ -273,9 +276,11 @@ test('Finance Stage 2 Phase 2D.6 — Family Wallets Database Integrity & Safegua
       where: { schoolId_transactionNumber: { schoolId: school.id, transactionNumber: `WTX-2026-${suffix}01` } },
     });
 
+    // Use maintenance client to verify DB-level immutability trigger rather than failing at role permission boundary
+    const mutateClient = maintPrisma || prisma;
     await assert.rejects(
       async () => {
-        await prisma.finWalletTransaction.update({
+        await mutateClient.finWalletTransaction.update({
           where: { id: tx.id },
           data: { amount: 99999.0 },
         });
@@ -290,9 +295,11 @@ test('Finance Stage 2 Phase 2D.6 — Family Wallets Database Integrity & Safegua
       where: { schoolId_transactionNumber: { schoolId: school.id, transactionNumber: `WTX-2026-${suffix}01` } },
     });
 
+    // Use maintenance client to verify DB-level immutability trigger rather than failing at role permission boundary
+    const deleteClient = maintPrisma || prisma;
     await assert.rejects(
       async () => {
-        await prisma.finWalletTransaction.delete({
+        await deleteClient.finWalletTransaction.delete({
           where: { id: tx.id },
         });
       },
@@ -325,9 +332,11 @@ test('Finance Stage 2 Phase 2D.6 — Family Wallets Database Integrity & Safegua
       where: { schoolId_guardianId: { schoolId: school.id, guardianId: guardian.id } },
     });
 
+    // Use maintenance client to verify DB-level immutability trigger rather than failing at role permission boundary
+    const deleteClient = maintPrisma || prisma;
     await assert.rejects(
       async () => {
-        await prisma.finFamilyWallet.delete({
+        await deleteClient.finFamilyWallet.delete({
           where: { id: wallet.id },
         });
       },
@@ -576,6 +585,9 @@ test('Finance Stage 2 Phase 2D.6 — Family Wallets Database Integrity & Safegua
     }
   });
 
+  if (maintPrisma) {
+    await maintPrisma.$disconnect();
+  }
   await prisma.$disconnect();
 });
 

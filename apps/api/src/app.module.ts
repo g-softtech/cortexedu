@@ -15,6 +15,7 @@ import { AttendanceModule } from "./modules/attendance/attendance.module.js";
 import { FinanceModule } from "./modules/finance/finance.module.js";
 import { PortalModule } from "./modules/portal/portal.module.js";
 import { HomeworkModule } from "./modules/homework/homework.module.js";
+import { TimetableModule } from "./modules/timetable/timetable.module.js";
 import { HealthController } from "./health.controller.js";
 
 @Module({
@@ -35,6 +36,7 @@ import { HealthController } from "./health.controller.js";
     FinanceModule,
     PortalModule,
     HomeworkModule,
+    TimetableModule,
   ],
   controllers: [HealthController],
 })

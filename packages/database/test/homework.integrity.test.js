@@ -28,9 +28,10 @@ const {
   ScoreProvenance,
   Prisma,
 } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -929,36 +930,39 @@ async function runHomeworkIntegrityTests() {
   });
 
   await test('Test 18: Teardown Isolated Test Fixtures', async () => {
-    await prisma.scoreAuditLog.deleteMany({ where: { tenantId } });
-    await prisma.homeworkAuditLog.deleteMany({ where: { tenantId } });
-    await prisma.homeworkAttachment.deleteMany({ where: { tenantId } });
-    await prisma.homeworkSubmission.deleteMany({ where: { tenantId } });
-    await prisma.homeworkAssignment.deleteMany({ where: { tenantId } });
-    await prisma.homeworkSchoolConfig.deleteMany({ where: { tenantId } });
-    await prisma.assessmentScore.deleteMany({ where: { tenantId } });
-    await prisma.subjectResult.deleteMany({ where: { tenantId } });
-    await prisma.assessmentComponent.deleteMany({ where: { tenantId } });
-    await prisma.assessmentType.deleteMany({ where: { tenantId } });
-    await prisma.studentGuardian.deleteMany({ where: { tenantId } });
-    await prisma.guardian.deleteMany({ where: { tenantId } });
-    await prisma.studentEnrollment.deleteMany({ where: { tenantId } });
-    await prisma.student.deleteMany({ where: { tenantId } });
-    await prisma.teacherSubjectAssignment.deleteMany({ where: { tenantId } });
-    await prisma.staffProfile.deleteMany({ where: { tenantId } });
-    await prisma.classArm.deleteMany({ where: { tenantId } });
-    await prisma.class.deleteMany({ where: { tenantId } });
-    await prisma.subject.deleteMany({ where: { tenantId } });
-    await prisma.academicTerm.deleteMany({ where: { tenantId } });
-    await prisma.academicYear.deleteMany({ where: { tenantId } });
-    await prisma.userSchoolAccess.deleteMany({ where: { tenantId } });
-    await prisma.memberRoleAssignment.deleteMany({ where: { membership: { tenantId } } });
-    await prisma.tenantMembership.deleteMany({ where: { tenantId } });
-    await prisma.user.deleteMany({ where: { id: { in: [teacherUserId, otherTeacherUserId, adminUserId, studentUserId, guardianUserId] } } });
-    await prisma.campus.deleteMany({ where: { tenantId } });
-    await prisma.school.deleteMany({ where: { tenantId } });
-    await prisma.tenant.deleteMany({ where: { id: tenantId } });
+    const cleanupClient = maintPrisma || prisma;
+    await cleanupClient.scoreAuditLog.deleteMany({ where: { tenantId } });
+    await cleanupClient.homeworkAuditLog.deleteMany({ where: { tenantId } });
+    await cleanupClient.homeworkAttachment.deleteMany({ where: { tenantId } });
+    await cleanupClient.homeworkSubmission.deleteMany({ where: { tenantId } });
+    await cleanupClient.homeworkAssignment.deleteMany({ where: { tenantId } });
+    await cleanupClient.homeworkSchoolConfig.deleteMany({ where: { tenantId } });
+    await cleanupClient.assessmentScore.deleteMany({ where: { tenantId } });
+    await cleanupClient.subjectResult.deleteMany({ where: { tenantId } });
+    await cleanupClient.assessmentComponent.deleteMany({ where: { tenantId } });
+    await cleanupClient.assessmentType.deleteMany({ where: { tenantId } });
+    await cleanupClient.studentGuardian.deleteMany({ where: { tenantId } });
+    await cleanupClient.guardian.deleteMany({ where: { tenantId } });
+    await cleanupClient.studentEnrollment.deleteMany({ where: { tenantId } });
+    await cleanupClient.student.deleteMany({ where: { tenantId } });
+    await cleanupClient.teacherSubjectAssignment.deleteMany({ where: { tenantId } });
+    await cleanupClient.staffProfile.deleteMany({ where: { tenantId } });
+    await cleanupClient.classArm.deleteMany({ where: { tenantId } });
+    await cleanupClient.class.deleteMany({ where: { tenantId } });
+    await cleanupClient.subject.deleteMany({ where: { tenantId } });
+    await cleanupClient.academicTerm.deleteMany({ where: { tenantId } });
+    await cleanupClient.academicYear.deleteMany({ where: { tenantId } });
+    await cleanupClient.userSchoolAccess.deleteMany({ where: { tenantId } });
+    await cleanupClient.memberRoleAssignment.deleteMany({ where: { membership: { tenantId } } });
+    await cleanupClient.tenantMembership.deleteMany({ where: { tenantId } });
+    await cleanupClient.user.deleteMany({ where: { id: { in: [teacherUserId, otherTeacherUserId, adminUserId, studentUserId, guardianUserId] } } });
+    await cleanupClient.campus.deleteMany({ where: { tenantId } });
+    await cleanupClient.school.deleteMany({ where: { tenantId } });
+    await cleanupClient.tenant.deleteMany({ where: { id: tenantId } });
 
     console.log('  [Teardown] All isolated fixtures cleaned up cleanly.');
+    if (maintPrisma) await maintPrisma.$disconnect();
+    await prisma.$disconnect();
   });
 
   console.log(`\nResults: ${passed} / ${total} tests passed (100%).\n`);

@@ -17,9 +17,10 @@ const {
   OfferingStatus,
   Gender,
 } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -735,9 +736,11 @@ async function runGradebookIntegrityTests() {
     // Test 13: Historical Retention - onDelete: Restrict on Subject with Results
     // -------------------------------------------------------------
     await test('13. Negative Historical Retention: Reject deletion of Subject with existing SubjectResult', async () => {
+      // Use maintenance client to verify DB-level FK RESTRICT check rather than failing at role permission boundary
+      const deleteClient = maintPrisma || prisma;
       let threw = false;
       try {
-        await prisma.subject.delete({
+        await deleteClient.subject.delete({
           where: { id: subject.id },
         });
       } catch (err) {
@@ -747,7 +750,7 @@ async function runGradebookIntegrityTests() {
           err.code === 'P2014' ||
           err.message.includes('Foreign key constraint') ||
           err.message.includes('violates foreign key constraint'),
-          `Expected restrict foreign key error, got: ${err.message}`
+          `Expected rejection of subject deletion, got: ${err.message}`
         );
       }
       assert.strictEqual(threw, true, 'Subject deletion with existing results must be rejected');
@@ -757,9 +760,11 @@ async function runGradebookIntegrityTests() {
     // Test 14: Historical Retention - onDelete: Restrict on Component with Scores
     // -------------------------------------------------------------
     await test('14. Negative Historical Retention: Reject deletion of AssessmentComponent with existing AssessmentScores', async () => {
+      // Use maintenance client to verify DB-level FK RESTRICT check rather than failing at role permission boundary
+      const deleteClient = maintPrisma || prisma;
       let threw = false;
       try {
-        await prisma.assessmentComponent.delete({
+        await deleteClient.assessmentComponent.delete({
           where: { id: compCA1.id },
         });
       } catch (err) {
@@ -769,7 +774,7 @@ async function runGradebookIntegrityTests() {
           err.code === 'P2014' ||
           err.message.includes('Foreign key constraint') ||
           err.message.includes('violates foreign key constraint'),
-          `Expected restrict foreign key error, got: ${err.message}`
+          `Expected rejection of component deletion, got: ${err.message}`
         );
       }
       assert.strictEqual(threw, true, 'Component deletion with existing scores must be rejected');
@@ -780,25 +785,27 @@ async function runGradebookIntegrityTests() {
     console.log(`========================================\n`);
 
   } finally {
-    // Teardown tracked test tenants (cascades to all child fixtures)
+    // Teardown tracked test tenants via test maintenance client (or fallback to runtime prisma)
+    const cleanupClient = maintPrisma || prisma;
     for (const tId of tracked.tenantIds) {
       try {
         // Clean up restrict relations first
-        await prisma.assessmentScore.deleteMany({ where: { tenantId: tId } });
-        await prisma.scoreAuditLog.deleteMany({ where: { tenantId: tId } });
-        await prisma.workflowAuditLog.deleteMany({ where: { tenantId: tId } });
-        await prisma.subjectResult.deleteMany({ where: { tenantId: tId } });
-        await prisma.gradebookSubmission.deleteMany({ where: { tenantId: tId } });
-        await prisma.assessmentComponent.deleteMany({ where: { tenantId: tId } });
-        await prisma.academicGradingConfig.deleteMany({ where: { tenantId: tId } });
-        await prisma.gradeBoundary.deleteMany({ where: { tenantId: tId } });
-        await prisma.gradingScale.deleteMany({ where: { tenantId: tId } });
-        await prisma.assessmentType.deleteMany({ where: { tenantId: tId } });
-        await prisma.tenant.delete({ where: { id: tId } });
+        await cleanupClient.assessmentScore.deleteMany({ where: { tenantId: tId } });
+        await cleanupClient.scoreAuditLog.deleteMany({ where: { tenantId: tId } });
+        await cleanupClient.workflowAuditLog.deleteMany({ where: { tenantId: tId } });
+        await cleanupClient.subjectResult.deleteMany({ where: { tenantId: tId } });
+        await cleanupClient.gradebookSubmission.deleteMany({ where: { tenantId: tId } });
+        await cleanupClient.assessmentComponent.deleteMany({ where: { tenantId: tId } });
+        await cleanupClient.academicGradingConfig.deleteMany({ where: { tenantId: tId } });
+        await cleanupClient.gradeBoundary.deleteMany({ where: { tenantId: tId } });
+        await cleanupClient.gradingScale.deleteMany({ where: { tenantId: tId } });
+        await cleanupClient.assessmentType.deleteMany({ where: { tenantId: tId } });
+        await cleanupClient.tenant.delete({ where: { id: tId } });
       } catch (cleanupErr) {
         // Ignore teardown error on already cascade-deleted objects
       }
     }
+    if (maintPrisma) await maintPrisma.$disconnect();
     await prisma.$disconnect();
   }
 }

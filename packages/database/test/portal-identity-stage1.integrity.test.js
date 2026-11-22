@@ -31,9 +31,10 @@ const {
   AuditAction,
 } = require('../dist/index.js');
 
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -344,8 +345,9 @@ async function runStage1Tests() {
         },
       });
 
-      // Delete sacrificial user
-      await prisma.user.delete({ where: { id: sacrificialUser.id } });
+      // Delete sacrificial user via test-maintenance client to verify foreign key SetNull
+      const adminClient = maintPrisma || prisma;
+      await adminClient.user.delete({ where: { id: sacrificialUser.id } });
 
       // Verify student and guardian remain intact with userId = null
       const studentAfter = await prisma.student.findUnique({ where: { id: tempStudent.id } });
@@ -358,8 +360,8 @@ async function runStage1Tests() {
       assert.strictEqual(guardianAfter.userId, null, 'guardian.userId must be set to null on user deletion');
 
       // Cleanup temp records
-      await prisma.student.delete({ where: { id: tempStudent.id } });
-      await prisma.guardian.delete({ where: { id: tempGuardian.id } });
+      await adminClient.student.delete({ where: { id: tempStudent.id } });
+      await adminClient.guardian.delete({ where: { id: tempGuardian.id } });
     });
 
     // -----------------------------------------------------------
@@ -380,7 +382,8 @@ async function runStage1Tests() {
       });
 
       assert.strictEqual(auditLog.action, 'PORTAL_IDENTITY_LINKED');
-      await prisma.securityAuditLog.delete({ where: { id: auditLog.id } });
+      const adminClient = maintPrisma || prisma;
+      await adminClient.securityAuditLog.delete({ where: { id: auditLog.id } });
     });
 
     // -----------------------------------------------------------
@@ -471,27 +474,29 @@ async function runStage1Tests() {
     console.log(`========================================\n`);
 
   } finally {
-    // Teardown test fixtures
+    // Teardown test fixtures via test-maintenance client
+    const cleanupClient = maintPrisma || prisma;
     try {
       if (tenantA) {
-        await prisma.tenantMembership.deleteMany({ where: { tenantId: tenantA.id } });
-        await prisma.student.deleteMany({ where: { tenantId: tenantA.id } });
-        await prisma.guardian.deleteMany({ where: { tenantId: tenantA.id } });
-        await prisma.school.deleteMany({ where: { tenantId: tenantA.id } });
-        await prisma.tenant.delete({ where: { id: tenantA.id } });
+        await cleanupClient.tenantMembership.deleteMany({ where: { tenantId: tenantA.id } });
+        await cleanupClient.student.deleteMany({ where: { tenantId: tenantA.id } });
+        await cleanupClient.guardian.deleteMany({ where: { tenantId: tenantA.id } });
+        await cleanupClient.school.deleteMany({ where: { tenantId: tenantA.id } });
+        await cleanupClient.tenant.delete({ where: { id: tenantA.id } });
       }
       if (tenantB) {
-        await prisma.tenantMembership.deleteMany({ where: { tenantId: tenantB.id } });
-        await prisma.student.deleteMany({ where: { tenantId: tenantB.id } });
-        await prisma.guardian.deleteMany({ where: { tenantId: tenantB.id } });
-        await prisma.school.deleteMany({ where: { tenantId: tenantB.id } });
-        await prisma.tenant.delete({ where: { id: tenantB.id } });
+        await cleanupClient.tenantMembership.deleteMany({ where: { tenantId: tenantB.id } });
+        await cleanupClient.student.deleteMany({ where: { tenantId: tenantB.id } });
+        await cleanupClient.guardian.deleteMany({ where: { tenantId: tenantB.id } });
+        await cleanupClient.school.deleteMany({ where: { tenantId: tenantB.id } });
+        await cleanupClient.tenant.delete({ where: { id: tenantB.id } });
       }
-      if (user1) await prisma.user.delete({ where: { id: user1.id } }).catch(() => {});
-      if (user2) await prisma.user.delete({ where: { id: user2.id } }).catch(() => {});
+      if (user1) await cleanupClient.user.delete({ where: { id: user1.id } }).catch(() => {});
+      if (user2) await cleanupClient.user.delete({ where: { id: user2.id } }).catch(() => {});
     } catch (cleanupErr) {
       console.warn('Test teardown warning:', cleanupErr.message);
     }
+    if (maintPrisma) await maintPrisma.$disconnect();
     await prisma.$disconnect();
   }
 }

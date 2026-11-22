@@ -13,9 +13,10 @@ const {
   SchoolStatus,
   TenantStatus,
 } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -416,60 +417,74 @@ async function runClassCurriculumIntegrityTests() {
     console.log('\n--- Test Group 4: onDelete Restrict Integrity ---');
 
     await test('onDelete Restrict prevents dropping Subject when offerings reference it', async () => {
+      // Use maintenance client to verify DB-level FK RESTRICT check
+      const deleteClient = maintPrisma || prisma;
       let restrictErr = null;
       try {
-        await prisma.subject.delete({ where: { id: subjectMath.id } });
+        await deleteClient.subject.delete({ where: { id: subjectMath.id } });
       } catch (e) {
         restrictErr = e;
       }
-      assert.ok(restrictErr, 'Expected onDelete Restrict foreign key violation when deleting referenced Subject');
+      assert.ok(
+        restrictErr && (restrictErr.code === 'P2003' || restrictErr.message.includes('foreign key') || restrictErr.message.includes('Foreign key')),
+        'Expected onDelete Restrict foreign key violation when deleting referenced Subject'
+      );
     });
 
     await test('onDelete Restrict prevents dropping SubjectGroup when offerings reference it', async () => {
+      // Use maintenance client to verify DB-level FK RESTRICT check
+      const deleteClient = maintPrisma || prisma;
       let restrictErr = null;
       try {
-        await prisma.subjectGroup.delete({ where: { id: groupSciences.id } });
+        await deleteClient.subjectGroup.delete({ where: { id: groupSciences.id } });
       } catch (e) {
         restrictErr = e;
       }
-      assert.ok(restrictErr, 'Expected onDelete Restrict foreign key violation when deleting referenced SubjectGroup');
+      assert.ok(
+        restrictErr && (restrictErr.code === 'P2003' || restrictErr.message.includes('foreign key') || restrictErr.message.includes('Foreign key')),
+        'Expected onDelete Restrict foreign key violation when deleting referenced SubjectGroup'
+      );
     });
 
     console.log(`\nAll ${passed}/${total} Class Curriculum Integrity Tests PASSED cleanly!`);
 
   } finally {
-    // Teardown tracked fixtures in reverse order
+    // Teardown tracked fixtures in reverse order using maintenance client for privileged cleanup
     try {
+      const cleanupClient = maintPrisma || prisma;
       if (tracked.offeringIds.length > 0) {
-        await prisma.classSubjectOffering.deleteMany({ where: { id: { in: tracked.offeringIds } } });
+        await cleanupClient.classSubjectOffering.deleteMany({ where: { id: { in: tracked.offeringIds } } });
       }
       if (tracked.subjectGroupIds.length > 0) {
-        await prisma.subjectGroup.deleteMany({ where: { id: { in: tracked.subjectGroupIds } } });
+        await cleanupClient.subjectGroup.deleteMany({ where: { id: { in: tracked.subjectGroupIds } } });
       }
       if (tracked.subjectIds.length > 0) {
-        await prisma.subject.deleteMany({ where: { id: { in: tracked.subjectIds } } });
+        await cleanupClient.subject.deleteMany({ where: { id: { in: tracked.subjectIds } } });
       }
       if (tracked.classArmIds.length > 0) {
-        await prisma.classArm.deleteMany({ where: { id: { in: tracked.classArmIds } } });
+        await cleanupClient.classArm.deleteMany({ where: { id: { in: tracked.classArmIds } } });
       }
       if (tracked.classIds.length > 0) {
-        await prisma.class.deleteMany({ where: { id: { in: tracked.classIds } } });
+        await cleanupClient.class.deleteMany({ where: { id: { in: tracked.classIds } } });
       }
       if (tracked.academicYearIds.length > 0) {
-        await prisma.academicYear.deleteMany({ where: { id: { in: tracked.academicYearIds } } });
+        await cleanupClient.academicYear.deleteMany({ where: { id: { in: tracked.academicYearIds } } });
       }
       if (tracked.campusIds.length > 0) {
-        await prisma.campus.deleteMany({ where: { id: { in: tracked.campusIds } } });
+        await cleanupClient.campus.deleteMany({ where: { id: { in: tracked.campusIds } } });
       }
       if (tracked.schoolIds.length > 0) {
-        await prisma.school.deleteMany({ where: { id: { in: tracked.schoolIds } } });
+        await cleanupClient.school.deleteMany({ where: { id: { in: tracked.schoolIds } } });
       }
       if (tracked.tenantIds.length > 0) {
-        await prisma.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
+        await cleanupClient.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
       }
     } catch (teardownErr) {
       console.error('Teardown cleanup error:', teardownErr.message);
     } finally {
+      if (maintPrisma) {
+        await maintPrisma.$disconnect();
+      }
       await prisma.$disconnect();
     }
   }

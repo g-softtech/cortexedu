@@ -15,9 +15,10 @@ const {
   AcademicStatus, 
   Gender 
 } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -392,32 +393,36 @@ async function runTeacherAssignmentTests() {
 
   } finally {
     console.log('\nTearing down test fixtures...');
+    const cleanupClient = maintPrisma || prisma;
     if (tracked.assignmentIds.length > 0) {
-      await prisma.teacherSubjectAssignment.deleteMany({ where: { id: { in: tracked.assignmentIds } } });
+      await cleanupClient.teacherSubjectAssignment.deleteMany({ where: { id: { in: tracked.assignmentIds } } });
     }
     if (tracked.subjectIds.length > 0) {
-      await prisma.subject.deleteMany({ where: { id: { in: tracked.subjectIds } } });
+      await cleanupClient.subject.deleteMany({ where: { id: { in: tracked.subjectIds } } });
     }
     if (tracked.staffProfileIds.length > 0) {
-      await prisma.staffProfile.deleteMany({ where: { id: { in: tracked.staffProfileIds } } });
+      await cleanupClient.staffProfile.deleteMany({ where: { id: { in: tracked.staffProfileIds } } });
     }
     if (tracked.classArmIds.length > 0) {
-      await prisma.classArm.deleteMany({ where: { id: { in: tracked.classArmIds } } });
+      await cleanupClient.classArm.deleteMany({ where: { id: { in: tracked.classArmIds } } });
     }
     if (tracked.classIds.length > 0) {
-      await prisma.class.deleteMany({ where: { id: { in: tracked.classIds } } });
+      await cleanupClient.class.deleteMany({ where: { id: { in: tracked.classIds } } });
     }
     if (tracked.academicYearIds.length > 0) {
-      await prisma.academicYear.deleteMany({ where: { id: { in: tracked.academicYearIds } } });
+      await cleanupClient.academicYear.deleteMany({ where: { id: { in: tracked.academicYearIds } } });
     }
     if (tracked.campusIds.length > 0) {
-      await prisma.campus.deleteMany({ where: { id: { in: tracked.campusIds } } });
+      await cleanupClient.campus.deleteMany({ where: { id: { in: tracked.campusIds } } });
     }
     if (tracked.schoolIds.length > 0) {
-      await prisma.school.deleteMany({ where: { id: { in: tracked.schoolIds } } });
+      await cleanupClient.school.deleteMany({ where: { id: { in: tracked.schoolIds } } });
     }
     if (tracked.tenantIds.length > 0) {
-      await prisma.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
+      await cleanupClient.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
+    }
+    if (maintPrisma) {
+      await maintPrisma.$disconnect();
     }
     await prisma.$disconnect();
     console.log('Teardown complete.\n');

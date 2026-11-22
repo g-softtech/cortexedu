@@ -103,7 +103,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     return null;
   });
-  const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspace | null>(null);
+  const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspace | null>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = sessionStorage.getItem('schoolos_active_workspace') || localStorage.getItem('schoolos_active_workspace');
+        if (stored) return JSON.parse(stored);
+      } catch {}
+    }
+    return null;
+  });
   const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -192,6 +200,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     setActiveWorkspace(res.data.activeWorkspace);
+    if (typeof window !== 'undefined') {
+      try {
+        sessionStorage.setItem('schoolos_active_workspace', JSON.stringify(res.data.activeWorkspace));
+        localStorage.setItem('schoolos_active_workspace', JSON.stringify(res.data.activeWorkspace));
+      } catch {}
+    }
     return res.data.activeWorkspace;
   };
 

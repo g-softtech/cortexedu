@@ -1,0 +1,980 @@
+{
+  "version": "1.0.0",
+  "description": "Authoritative source of truth for PostgreSQL table permission tiers in SchoolOS v2",
+  "tiers": {
+    "0": {
+      "name": "Tier 0: Quarantined Migration Metadata",
+      "privileges": [],
+      "description": "Internal migration metadata tables owned by schema migrator; inaccessible to runtime application role."
+    },
+    "1": {
+      "name": "Tier 1: Append-Only Audit & Historical Ledgers",
+      "privileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "description": "Immutable financial ledgers, audit trails, and historical snapshots. Update and Delete are strictly forbidden."
+    },
+    "2": {
+      "name": "Tier 2: Read-Write Non-Deletable Domain Entities",
+      "privileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "description": "Primary domain entities where data is updated in place, but historical records must not be hard deleted."
+    },
+    "3": {
+      "name": "Tier 3: Full DML Relational & Configuration Entities",
+      "privileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "description": "Join/junction tables, ephemeral invitations, and draft configurations where rows can be safely removed."
+    }
+  },
+  "tables": {
+    "_prisma_migrations": {
+      "tier": 0,
+      "runtimePrivileges": [],
+      "rationale": "Managed strictly by Prisma CLI engine via schoolos_migrator. Quarantined from runtime schoolos."
+    },
+    "academic_terms": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "academic_years": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_academic_grading_configs": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_assessment_components": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "acd_assessment_scores": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_assessment_types": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_cbt_attempt_answers": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_cbt_attempts": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_cbt_audit_logs": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "acd_cbt_exams": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_cbt_options": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "acd_cbt_questions": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "acd_cbt_school_configs": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_grade_boundaries": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "acd_gradebook_submissions": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_grading_scales": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_homework_assignments": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_homework_attachments": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "acd_homework_audit_logs": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "acd_homework_school_configs": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_homework_submissions": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_score_audit_logs": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "acd_subject_results": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "acd_workflow_audit_logs": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "att_audit_logs": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "att_records": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "att_registers": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "att_report_card_snapshots": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "att_school_policies": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "bell_schedules": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "campuses": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "class_arms": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "class_subject_offerings": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "classes": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "classroom_venues": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "departments": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_accounting_periods": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_accounts": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_billing_runs": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_cashier_shifts": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_credit_notes": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_family_wallets": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_fee_structure_items": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "fin_fee_structures": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_gateway_configs": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_gateway_transactions": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_guardian_notification_preferences": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_historical_invoice_reconciliations": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_invoice_audit_logs": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "fin_invoice_items": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_invoices": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_journal_entries": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Financial journal entry header requiring UPDATE privilege for draft entry maintenance and posting, and post-posting reversal transitions under enforce_journal_immutability(); hard DELETE is forbidden",
+      "lifecycleException": "The enforce_journal_immutability() trigger permits unconstrained updates while OLD.isPosted=false (the trigger does not enforce a formal one-way state transition constraint). Once an entry is posted (OLD.isPosted=true), the trigger strictly locks all core accounting attributes, permitting only isReversed and updatedAt to change, and forbids DELETE."
+    },
+    "fin_journal_lines": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "fin_manual_remittance_claims": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_notification_templates": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_notifications": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_payment_allocations": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_payment_item_allocations": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_payment_method_audit_logs": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "fin_payment_receipts": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "fin_payments": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_platform_commercial_policies": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_platform_commercial_policy_audits": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "fin_platform_fee_allocations": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_platform_fee_assessments": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_platform_fee_disputes": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_platform_fee_recovery_attempts": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_platform_fee_reservations": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_platform_fee_statements": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_platform_fee_suspense_entries": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_reconciliation_exceptions": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_refund_item_allocations": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_refunds": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_school_payment_mandates": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_school_payment_methods": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "fin_wallet_transactions": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "guardians": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "member_role_assignments": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "permissions": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "portal_invitations": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "portal_school_configs": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "role_permissions": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "roles": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "school_sequences": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "schools": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "schools_branding": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "security_audit_logs": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Immutable audit log / financial ledger"
+    },
+    "staff_campus_allocations": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "staff_profiles": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "staff_status_histories": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "student_enrollments": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "student_guardians": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "student_report_card_comments": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "students": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "subject_groups": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "subjects": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "teacher_subject_assignments": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "tenant_memberships": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "tenants": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "timetable_entries": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "timetable_period_slots": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "timetable_schedules": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    },
+    "user_school_access": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support"
+    },
+    "users": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable"
+    }
+  }
+}

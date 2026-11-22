@@ -5,9 +5,10 @@
 
 const assert = require('assert');
 const { PrismaClient, DepartmentStatus, SchoolStatus, TenantStatus } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -73,8 +74,9 @@ async function runDepartmentTests() {
       create: { tenantId: tenant1.id, schoolId: school2.id, name: 'Campus 2A', code: 'CAMP-D2A', status: SchoolStatus.ACTIVE }
     });
 
-    // Clean any prior fixture departments
-    await prisma.department.deleteMany({
+    // Clean any prior fixture departments using maintenance client for privileged cleanup
+    const cleanupClient = maintPrisma || prisma;
+    await cleanupClient.department.deleteMany({
       where: { schoolId: { in: [school1.id, school2.id] } }
     });
 
@@ -267,7 +269,7 @@ async function runDepartmentTests() {
     });
 
     // Cleanup fixtures
-    await prisma.department.deleteMany({
+    await cleanupClient.department.deleteMany({
       where: { schoolId: { in: [school1.id, school2.id] } }
     });
 
@@ -275,6 +277,9 @@ async function runDepartmentTests() {
     console.log(`ALL ${passed}/${total} DEPARTMENT DUAL SCOPE INTEGRITY TESTS PASSED!`);
     console.log(`======================================================\n`);
   } finally {
+    if (maintPrisma) {
+      await maintPrisma.$disconnect();
+    }
     await prisma.$disconnect();
   }
 }

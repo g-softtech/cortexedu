@@ -14,9 +14,10 @@ const {
   GuardianRelationship 
 } = require('../dist/index.js');
 
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -106,11 +107,12 @@ async function runStudentTests() {
       }
     });
 
-    // Clean previous test runs for these schools
-    await prisma.studentGuardian.deleteMany({ where: { tenantId: tenant.id } });
-    await prisma.student.deleteMany({ where: { tenantId: tenant.id } });
-    await prisma.guardian.deleteMany({ where: { tenantId: tenant.id } });
-    await prisma.schoolSequence.deleteMany({ where: { tenantId: tenant.id } });
+    // Clean previous test runs for these schools using maintenance client for privileged cleanup
+    const cleanupClient = maintPrisma || prisma;
+    await cleanupClient.studentGuardian.deleteMany({ where: { tenantId: tenant.id } });
+    await cleanupClient.student.deleteMany({ where: { tenantId: tenant.id } });
+    await cleanupClient.guardian.deleteMany({ where: { tenantId: tenant.id } });
+    await cleanupClient.schoolSequence.deleteMany({ where: { tenantId: tenant.id } });
 
     // -------------------------------------------------------------------------
     // TEST 1: Student Creation Scoped to Tenant & School
@@ -362,6 +364,9 @@ async function runStudentTests() {
     console.log(`===============================================================\n`);
 
   } finally {
+    if (maintPrisma) {
+      await maintPrisma.$disconnect();
+    }
     await prisma.$disconnect();
   }
 }

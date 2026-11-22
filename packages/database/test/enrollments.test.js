@@ -14,9 +14,10 @@ const {
   EnrollmentStatus 
 } = require('../dist/index.js');
 
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -208,8 +209,9 @@ async function runEnrollmentTests() {
       }
     });
 
-    // Clean up test enrollments from previous runs
-    await prisma.studentEnrollment.deleteMany({
+    // Clean up test enrollments from previous runs using maintenance client for privileged cleanup
+    const cleanupClient = maintPrisma || prisma;
+    await cleanupClient.studentEnrollment.deleteMany({
       where: { studentId: student.id }
     });
 
@@ -506,6 +508,9 @@ async function runEnrollmentTests() {
     console.log(`===============================================================\n`);
 
   } finally {
+    if (maintPrisma) {
+      await maintPrisma.$disconnect();
+    }
     await prisma.$disconnect();
   }
 }

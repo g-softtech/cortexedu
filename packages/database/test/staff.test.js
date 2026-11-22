@@ -12,9 +12,10 @@ const {
   SchoolStatus, 
   AuditAction 
 } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -500,9 +501,11 @@ async function runStaffTests() {
     // -------------------------------------------------------------------------
     await test('Direct Campus deletion is REJECTED when StaffProfile references it as primaryCampus', async () => {
       // campusA1 has staff1 referencing it as primaryCampusId
+      // Use maintenance client to verify DB-level FK RESTRICT check rather than failing at role permission boundary
+      const deleteClient = maintPrisma || prisma;
       let threw = false;
       try {
-        await prisma.campus.delete({
+        await deleteClient.campus.delete({
           where: { id: campusA1.id }
         });
       } catch (err) {
@@ -526,9 +529,11 @@ async function runStaffTests() {
     // -------------------------------------------------------------------------
     await test('School deletion is REJECTED by explicit School -> StaffProfile ON DELETE RESTRICT constraint', async () => {
       // schoolA has staff1 allocated to it
+      // Use maintenance client to verify DB-level FK RESTRICT check rather than failing at role permission boundary
+      const deleteClient = maintPrisma || prisma;
       let threw = false;
       try {
-        await prisma.school.delete({
+        await deleteClient.school.delete({
           where: { id: schoolA.id }
         });
       } catch (err) {
@@ -581,8 +586,9 @@ async function runStaffTests() {
         }
       });
 
-      // Execute Root-Level Tenant Deletion
-      await prisma.tenant.delete({
+      // Execute Root-Level Tenant Deletion using maintenance client to verify DB-level cascade behavior
+      const deleteClient = maintPrisma || prisma;
+      await deleteClient.tenant.delete({
         where: { id: ephemeralTenant.id }
       });
 
@@ -605,6 +611,16 @@ async function runStaffTests() {
     // TEST 14: Tenant Hard-Delete Rejection Under Statutory Retention (Tenant -> StaffProfile RESTRICT)
     // -------------------------------------------------------------------------
     await test('Tenant hard-deletion is REJECTED when StaffProfile exists under statutory retention (Tenant -> StaffProfile RESTRICT)', async () => {
+      // 0. Clean any prior retention test fixtures using maintenance client
+      const cleanupClient = maintPrisma || prisma;
+      const priorRetention = await prisma.tenant.findUnique({ where: { slug: 'staff-retention-test-org' } });
+      if (priorRetention) {
+        await cleanupClient.staffProfile.deleteMany({ where: { tenantId: priorRetention.id } });
+        await cleanupClient.campus.deleteMany({ where: { tenantId: priorRetention.id } });
+        await cleanupClient.school.deleteMany({ where: { tenantId: priorRetention.id } });
+        await cleanupClient.tenant.delete({ where: { id: priorRetention.id } });
+      }
+
       // 1. Create dedicated disposable tenant, school, campus, and staff profile
       const retentionTenant = await prisma.tenant.create({
         data: {
@@ -650,9 +666,11 @@ async function runStaffTests() {
       });
 
       // 2. Attempt to hard-delete the tenant (must fail on Tenant -> StaffProfile ON DELETE RESTRICT)
+      // Use maintenance client to verify DB-level FK RESTRICT check rather than failing at role permission boundary
+      const deleteClient = maintPrisma || prisma;
       let threw = false;
       try {
-        await prisma.tenant.delete({
+        await deleteClient.tenant.delete({
           where: { id: retentionTenant.id }
         });
       } catch (err) {
@@ -677,10 +695,10 @@ async function runStaffTests() {
       assert.ok(staffCheck, 'StaffProfile must remain intact in database');
 
       // 4. Safe test-fixture leaf-to-root teardown
-      await prisma.staffProfile.delete({ where: { id: retentionStaff.id } });
-      await prisma.campus.delete({ where: { id: retentionCampus.id } });
-      await prisma.school.delete({ where: { id: retentionSchool.id } });
-      await prisma.tenant.delete({ where: { id: retentionTenant.id } });
+      await cleanupClient.staffProfile.delete({ where: { id: retentionStaff.id } });
+      await cleanupClient.campus.delete({ where: { id: retentionCampus.id } });
+      await cleanupClient.school.delete({ where: { id: retentionSchool.id } });
+      await cleanupClient.tenant.delete({ where: { id: retentionTenant.id } });
 
       const finalCheck = await prisma.tenant.findUnique({ where: { id: retentionTenant.id } });
       assert.strictEqual(finalCheck, null, 'Tenant must be deleted after staff profile teardown');
@@ -740,8 +758,9 @@ async function runStaffTests() {
           }
         });
         assert.strictEqual(auditLog.action, actionName, `${actionName} must persist to security_audit_logs`);
-        // Clean up test audit log
-        await prisma.securityAuditLog.delete({ where: { id: auditLog.id } });
+        // Clean up test audit log using maintenance client for privileged ledger cleanup
+        const cleanupClient = maintPrisma || prisma;
+        await cleanupClient.securityAuditLog.delete({ where: { id: auditLog.id } });
       }
 
       // 3. Verify divergent names are NOT in the enum contract
@@ -762,31 +781,35 @@ async function runStaffTests() {
     // Safe Leaf-to-Root Teardown of Tracked Fixtures
     // -------------------------------------------------------------------------
     try {
+      const cleanupClient = maintPrisma || prisma;
       if (tracked.historyIds.length > 0) {
-        await prisma.staffStatusHistory.deleteMany({ where: { id: { in: tracked.historyIds } } });
+        await cleanupClient.staffStatusHistory.deleteMany({ where: { id: { in: tracked.historyIds } } });
       }
       if (tracked.allocationIds.length > 0) {
-        await prisma.staffCampusAllocation.deleteMany({ where: { id: { in: tracked.allocationIds } } });
+        await cleanupClient.staffCampusAllocation.deleteMany({ where: { id: { in: tracked.allocationIds } } });
       }
       if (tracked.staffProfileIds.length > 0) {
         // Also clear any untracked histories for these profiles
-        await prisma.staffStatusHistory.deleteMany({ where: { staffProfileId: { in: tracked.staffProfileIds } } });
-        await prisma.staffCampusAllocation.deleteMany({ where: { staffProfileId: { in: tracked.staffProfileIds } } });
-        await prisma.staffProfile.deleteMany({ where: { id: { in: tracked.staffProfileIds } } });
+        await cleanupClient.staffStatusHistory.deleteMany({ where: { staffProfileId: { in: tracked.staffProfileIds } } });
+        await cleanupClient.staffCampusAllocation.deleteMany({ where: { staffProfileId: { in: tracked.staffProfileIds } } });
+        await cleanupClient.staffProfile.deleteMany({ where: { id: { in: tracked.staffProfileIds } } });
       }
       if (tracked.campusIds.length > 0) {
-        await prisma.campus.deleteMany({ where: { id: { in: tracked.campusIds } } });
+        await cleanupClient.campus.deleteMany({ where: { id: { in: tracked.campusIds } } });
       }
       if (tracked.schoolIds.length > 0) {
-        await prisma.schoolSequence.deleteMany({ where: { schoolId: { in: tracked.schoolIds } } });
-        await prisma.school.deleteMany({ where: { id: { in: tracked.schoolIds } } });
+        await cleanupClient.schoolSequence.deleteMany({ where: { schoolId: { in: tracked.schoolIds } } });
+        await cleanupClient.school.deleteMany({ where: { id: { in: tracked.schoolIds } } });
       }
       if (tracked.tenantIds.length > 0) {
-        await prisma.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
+        await cleanupClient.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
       }
     } catch (teardownErr) {
       console.warn('Warning during test teardown:', teardownErr.message);
     } finally {
+      if (maintPrisma) {
+        await maintPrisma.$disconnect();
+      }
       await prisma.$disconnect();
     }
   }

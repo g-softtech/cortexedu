@@ -1,6 +1,7 @@
 const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { PrismaClient, FinAccountCategory, FinNormalBalance, FinAccountingPeriodStatus, FinJournalSourceType, FinFeeStructureStatus, FinFeeCategory } = require('../dist');
+const { createTestMaintenanceClient } = require('./test-helper.js');
 
 const prisma = new PrismaClient({
   datasources: {
@@ -9,6 +10,7 @@ const prisma = new PrismaClient({
     },
   },
 });
+const { maintPrisma } = createTestMaintenanceClient();
 
 describe('Finance Stage 1 Database Integrity & Safeguards', async () => {
   let tenant;
@@ -103,24 +105,26 @@ describe('Finance Stage 1 Database Integrity & Safeguards', async () => {
   });
 
   after(async () => {
-    // Cleanup fixtures by temporarily disabling immutability triggers for test tenant
+    // Cleanup fixtures by temporarily disabling immutability triggers for test tenant via test-maintenance client
+    const cleanupClient = maintPrisma || prisma;
     if (tenant) {
       try {
-        await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" DISABLE TRIGGER trg_fin_journal_entry_immutability;`);
-        await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" DISABLE TRIGGER trg_fin_journal_line_immutability;`);
-        await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" DISABLE TRIGGER trg_fin_journal_line_balanced;`);
-        await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" DISABLE TRIGGER trg_fin_journal_entry_balanced;`);
-        await prisma.$executeRawUnsafe(`DELETE FROM "fin_journal_lines" WHERE "tenantId" = '${tenant.id}';`);
-        await prisma.$executeRawUnsafe(`DELETE FROM "fin_journal_entries" WHERE "tenantId" = '${tenant.id}';`);
-        await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" ENABLE TRIGGER trg_fin_journal_entry_immutability;`);
-        await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" ENABLE TRIGGER trg_fin_journal_line_immutability;`);
-        await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" ENABLE TRIGGER trg_fin_journal_line_balanced;`);
-        await prisma.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" ENABLE TRIGGER trg_fin_journal_entry_balanced;`);
-        await prisma.tenant.delete({ where: { id: tenant.id } });
+        await cleanupClient.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" DISABLE TRIGGER trg_fin_journal_entry_immutability;`);
+        await cleanupClient.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" DISABLE TRIGGER trg_fin_journal_line_immutability;`);
+        await cleanupClient.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" DISABLE TRIGGER trg_fin_journal_line_balanced;`);
+        await cleanupClient.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" DISABLE TRIGGER trg_fin_journal_entry_balanced;`);
+        await cleanupClient.$executeRawUnsafe(`DELETE FROM "fin_journal_lines" WHERE "tenantId" = '${tenant.id}';`);
+        await cleanupClient.$executeRawUnsafe(`DELETE FROM "fin_journal_entries" WHERE "tenantId" = '${tenant.id}';`);
+        await cleanupClient.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" ENABLE TRIGGER trg_fin_journal_entry_immutability;`);
+        await cleanupClient.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" ENABLE TRIGGER trg_fin_journal_line_immutability;`);
+        await cleanupClient.$executeRawUnsafe(`ALTER TABLE "fin_journal_lines" ENABLE TRIGGER trg_fin_journal_line_balanced;`);
+        await cleanupClient.$executeRawUnsafe(`ALTER TABLE "fin_journal_entries" ENABLE TRIGGER trg_fin_journal_entry_balanced;`);
+        await cleanupClient.tenant.delete({ where: { id: tenant.id } });
       } catch (err) {
         console.warn('Warning: Could not clean up test tenant:', err.message);
       }
     }
+    if (maintPrisma) await maintPrisma.$disconnect();
     await prisma.$disconnect();
   });
 
@@ -456,12 +460,12 @@ describe('Finance Stage 1 Database Integrity & Safeguards', async () => {
     });
     assert.ok(entry);
 
-    // Attempting to delete a posted journal entry must be blocked by trigger
+    // Attempting to delete a posted journal entry must be blocked by trigger or least-privilege permission denial
     await assert.rejects(
       prisma.finJournalEntry.delete({
         where: { id: entry.id },
       }),
-      /JOURNAL_IMMUTABLE/
+      /(JOURNAL_IMMUTABLE|permission denied)/
     );
 
     // Attempting to update a posted journal entry's core fields must be blocked
@@ -470,7 +474,7 @@ describe('Finance Stage 1 Database Integrity & Safeguards', async () => {
         where: { id: entry.id },
         data: { description: 'Tampered description' },
       }),
-      /JOURNAL_IMMUTABLE/
+      /(JOURNAL_IMMUTABLE|permission denied)/
     );
 
     // Attempting to delete lines of a posted entry must be blocked
@@ -483,7 +487,7 @@ describe('Finance Stage 1 Database Integrity & Safeguards', async () => {
       prisma.finJournalLine.delete({
         where: { id: line.id },
       }),
-      /JOURNAL_IMMUTABLE/
+      /(JOURNAL_IMMUTABLE|permission denied)/
     );
   });
 

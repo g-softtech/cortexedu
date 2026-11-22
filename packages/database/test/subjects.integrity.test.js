@@ -10,9 +10,10 @@ const {
   TenantStatus, 
   SchoolStatus 
 } = require('../dist/index.js');
-const { createIsolatedTestClient, verifyLiveTargetConnection } = require('./test-helper.js');
+const { createIsolatedTestClient, createTestMaintenanceClient, verifyLiveTargetConnection } = require('./test-helper.js');
 
 const { prisma, targetDb } = createIsolatedTestClient('schoolos_v2_test');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
 
 let passed = 0;
 let total = 0;
@@ -210,9 +211,11 @@ async function runSubjectTests() {
     // Test 6: Safe Deletion Behavior: Restrict Department Deletion
     // -------------------------------------------------------------
     await test('Reject deleting a Department when subjects are assigned (onDelete: Restrict)', async () => {
+      // Use maintenance client to test DB-level FK RESTRICT check
+      const deleteClient = maintPrisma || prisma;
       let threw = false;
       try {
-        await prisma.department.delete({
+        await deleteClient.department.delete({
           where: { id: deptSciences.id },
         });
       } catch (err) {
@@ -272,19 +275,24 @@ async function runSubjectTests() {
   } finally {
     // Clean leaf-to-root teardown
     console.log('\nTearing down test fixtures...');
+    const cleanupClient = maintPrisma || prisma;
     if (tracked.subjectIds.length > 0) {
-      await prisma.subject.deleteMany({ where: { id: { in: tracked.subjectIds } } });
+      await cleanupClient.subject.deleteMany({ where: { id: { in: tracked.subjectIds } } });
     }
     if (tracked.departmentIds.length > 0) {
-      await prisma.department.deleteMany({ where: { id: { in: tracked.departmentIds } } });
+      await cleanupClient.department.deleteMany({ where: { id: { in: tracked.departmentIds } } });
     }
     if (tracked.schoolIds.length > 0) {
-      await prisma.school.deleteMany({ where: { id: { in: tracked.schoolIds } } });
+      await cleanupClient.school.deleteMany({ where: { id: { in: tracked.schoolIds } } });
     }
     if (tracked.tenantIds.length > 0) {
-      await prisma.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
+      await cleanupClient.tenant.deleteMany({ where: { id: { in: tracked.tenantIds } } });
     }
     console.log('Teardown complete.');
+    if (maintPrisma) {
+      await maintPrisma.$disconnect();
+    }
+    await prisma.$disconnect();
   }
 
   console.log(`\n======================================================`);

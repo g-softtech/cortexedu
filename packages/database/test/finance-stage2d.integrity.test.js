@@ -24,6 +24,9 @@ const prisma = new PrismaClient({
   },
 });
 
+const { createTestMaintenanceClient } = require('./test-helper.js');
+const { maintPrisma } = createTestMaintenanceClient('schoolos_v2_test');
+
 describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database Safeguards', async () => {
   let tenantA;
   let schoolA;
@@ -226,6 +229,9 @@ describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database 
   });
 
   after(async () => {
+    if (maintPrisma) {
+      await maintPrisma.$disconnect();
+    }
     await prisma.$disconnect();
   });
 
@@ -552,9 +558,11 @@ describe('Finance Stage 2 Phase 2D.1 — Payments, Receipts, Refunds & Database 
       },
     });
 
+    // Use maintenance client to verify DB-level immutability trigger rather than failing at role permission boundary
+    const deleteClient = maintPrisma || prisma;
     await assert.rejects(
       async () => {
-        await prisma.finPayment.delete({
+        await deleteClient.finPayment.delete({
           where: { id: payment.id },
         });
       },

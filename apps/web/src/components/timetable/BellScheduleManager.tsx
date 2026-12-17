@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Clock,
   Plus,
@@ -15,11 +15,13 @@ import {
   Users,
   Star,
   StarOff,
+  Tag,
 } from 'lucide-react';
 import {
   BellScheduleItem,
   PeriodSlotItem,
   PeriodSlotType,
+  TimetableActivityTypeItem,
   SLOT_TYPE_LABELS,
 } from './timetable-types';
 import { timetableApi } from './timetable-api';
@@ -37,6 +39,7 @@ interface SlotDraft {
   name: string;
   periodOrder: number;
   slotType: PeriodSlotType;
+  activityTypeId?: string | null;
   startTime: string;
   endTime: string;
 }
@@ -77,6 +80,90 @@ export function BellScheduleManager({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  // School Custom Activity Types State
+  const [activityTypes, setActivityTypes] = useState<TimetableActivityTypeItem[]>([]);
+  const [isActivitiesModalOpen, setIsActivitiesModalOpen] = useState(false);
+  const [activityNameInput, setActivityNameInput] = useState('');
+  const [activityBehaviorInput, setActivityBehaviorInput] = useState<PeriodSlotType>('HOMEROOM');
+  const [activityModalError, setActivityModalError] = useState<string | null>(null);
+  const [activitySaving, setActivitySaving] = useState(false);
+
+  const loadActivityTypes = useCallback(async () => {
+    if (!schoolId) return;
+    try {
+      const list = await timetableApi.getActivityTypes(schoolId);
+      setActivityTypes(list);
+    } catch (err) {
+      console.error('Failed to load timetable activity types:', err);
+    }
+  }, [schoolId]);
+
+  useEffect(() => {
+    loadActivityTypes();
+  }, [loadActivityTypes]);
+
+  const handleCreateActivityType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = activityNameInput.trim();
+    if (!cleanName) {
+      setActivityModalError('Activity name is required.');
+      return;
+    }
+    setActivitySaving(true);
+    setActivityModalError(null);
+    try {
+      await timetableApi.createActivityType(schoolId, {
+        name: cleanName,
+        baseSlotType: activityBehaviorInput,
+      });
+      setActivityNameInput('');
+      await loadActivityTypes();
+      setMessage(`Custom activity "${cleanName}" added.`);
+      setTimeout(() => setMessage(null), 3500);
+    } catch (err: any) {
+      setActivityModalError(err.message || 'Failed to create custom activity.');
+    } finally {
+      setActivitySaving(false);
+    }
+  };
+
+  const handleDeactivateActivityType = async (activity: TimetableActivityTypeItem) => {
+    setActivitySaving(true);
+    setActivityModalError(null);
+    try {
+      await timetableApi.deactivateActivityType(schoolId, activity.id);
+      await loadActivityTypes();
+      setMessage(`Custom activity "${activity.name}" deactivated.`);
+      setTimeout(() => setMessage(null), 3500);
+    } catch (err: any) {
+      setActivityModalError(err.message || 'Failed to deactivate activity.');
+    } finally {
+      setActivitySaving(false);
+    }
+  };
+
+  const handleSlotTypeSelect = (index: number, rawValue: string) => {
+    const next = [...formSlots];
+    if (rawValue.startsWith('custom:')) {
+      const customId = rawValue.slice('custom:'.length);
+      const found = activityTypes.find((a) => a.id === customId);
+      if (found) {
+        next[index] = {
+          ...next[index],
+          slotType: found.baseSlotType,
+          activityTypeId: found.id,
+        };
+      }
+    } else {
+      next[index] = {
+        ...next[index],
+        slotType: rawValue as PeriodSlotType,
+        activityTypeId: null,
+      };
+    }
+    setFormSlots(next);
+  };
 
   // Slot editing helpers
   const handleSlotChange = (index: number, field: keyof SlotDraft, val: any) => {
@@ -216,22 +303,37 @@ export function BellScheduleManager({
         </div>
 
         {isAdmin && (
-          <button
-            data-testid="create-bell-btn"
-            onClick={() => {
-              setFormName('');
-              setFormDesc('');
-              setFormIsDefault(bellSchedules.length === 0);
-              setFormSlots(defaultSlotsTemplate);
-              setError(null);
-              setIsCreateModalOpen(true);
-            }}
-            className="btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1rem' }}
-          >
-            <Plus size={16} />
-            <span>New Bell Schedule</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="manage-activities-btn"
+              onClick={() => {
+                setActivityModalError(null);
+                setIsActivitiesModalOpen(true);
+              }}
+              className="btn-secondary"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 0.95rem' }}
+            >
+              <Tag size={15} />
+              <span>Manage Activities ({activityTypes.length})</span>
+            </button>
+            <button
+              data-testid="create-bell-btn"
+              onClick={() => {
+                setFormName('');
+                setFormDesc('');
+                setFormIsDefault(bellSchedules.length === 0);
+                setFormSlots(defaultSlotsTemplate);
+                setError(null);
+                setIsCreateModalOpen(true);
+              }}
+              className="btn-primary"
+              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1rem' }}
+            >
+              <Plus size={16} />
+              <span>New Bell Schedule</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -326,7 +428,7 @@ export function BellScheduleManager({
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem' }}>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    {bell.slots?.length || 0} Period Slots
+                    {(bell.slots || (bell as any).periodSlots || []).length} Period Slots
                   </span>
 
                   {isAdmin && (
@@ -373,7 +475,7 @@ export function BellScheduleManager({
                   </tr>
                 </thead>
                 <tbody>
-                  {[...(selectedBell.slots || [])]
+                  {[...(selectedBell.slots || (selectedBell as any).periodSlots || [])]
                     .sort((a, b) => a.periodOrder - b.periodOrder)
                     .map((slot) => {
                       const isLesson = slot.slotType === 'LESSON';
@@ -399,7 +501,7 @@ export function BellScheduleManager({
                                 color: isLesson ? '#039771' : '#FDE68A',
                               }}
                             >
-                              {SLOT_TYPE_LABELS[slot.slotType] || slot.slotType}
+                              {slot.activityType?.name || SLOT_TYPE_LABELS[slot.slotType] || slot.slotType}
                             </span>
                           </td>
                           <td style={{ padding: '0.65rem 0.5rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
@@ -538,29 +640,40 @@ export function BellScheduleManager({
                                 background: 'var(--bg-input)',
                                 border: '1px solid var(--border-subtle)',
                                 borderRadius: '4px',
-                                color: '#FFF',
+                                color: 'var(--text-primary)',
                                 fontSize: '0.8rem',
                               }}
                             />
                           </td>
                           <td style={{ padding: '0.4rem 0.5rem' }}>
                             <select
-                              value={slot.slotType}
-                              onChange={(e) => handleSlotChange(idx, 'slotType', e.target.value)}
+                              value={slot.activityTypeId ? `custom:${slot.activityTypeId}` : slot.slotType}
+                              onChange={(e) => handleSlotTypeSelect(idx, e.target.value)}
                               style={{
                                 width: '100%',
                                 padding: '0.35rem 0.4rem',
                                 background: 'var(--bg-input)',
                                 border: '1px solid var(--border-subtle)',
                                 borderRadius: '4px',
-                                color: '#FFF',
+                                color: 'var(--text-primary)',
                                 fontSize: '0.78rem',
                               }}
                             >
-                              <option value="LESSON">Lesson</option>
-                              <option value="BREAK">Break</option>
-                              <option value="ASSEMBLY">Assembly</option>
-                              <option value="HOMEROOM">Homeroom</option>
+                              <optgroup label="Built-in Types">
+                                <option value="LESSON">Lesson</option>
+                                <option value="BREAK">Break</option>
+                                <option value="ASSEMBLY">Assembly</option>
+                                <option value="HOMEROOM">Homeroom</option>
+                              </optgroup>
+                              {activityTypes.length > 0 && (
+                                <optgroup label="School Custom Activities">
+                                  {activityTypes.map((act) => (
+                                    <option key={act.id} value={`custom:${act.id}`}>
+                                      {act.name} ({act.baseSlotType === 'LESSON' ? 'Allocatable' : 'Block'})
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
                             </select>
                           </td>
                           <td style={{ padding: '0.4rem 0.5rem' }}>
@@ -575,7 +688,7 @@ export function BellScheduleManager({
                                 background: 'var(--bg-input)',
                                 border: '1px solid var(--border-subtle)',
                                 borderRadius: '4px',
-                                color: '#FFF',
+                                color: 'var(--text-primary)',
                                 fontSize: '0.8rem',
                               }}
                             />
@@ -592,7 +705,7 @@ export function BellScheduleManager({
                                 background: 'var(--bg-input)',
                                 border: '1px solid var(--border-subtle)',
                                 borderRadius: '4px',
-                                color: '#FFF',
+                                color: 'var(--text-primary)',
                                 fontSize: '0.8rem',
                               }}
                             />
@@ -624,6 +737,179 @@ export function BellScheduleManager({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MANAGE SCHOOL CUSTOM ACTIVITIES MODAL */}
+      {isActivitiesModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.78)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 110,
+            padding: '1rem',
+          }}
+        >
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '540px', padding: '1.5rem', borderRadius: '16px', maxHeight: '88vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <div>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: 800 }}>Manage School Activities</h3>
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                  Add custom period slot activities (e.g. Sport, Science Practical, Clubs) and choose whether subjects/teachers can be scheduled into them.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsActivitiesModalOpen(false)}
+                className="btn-secondary"
+                style={{ padding: '0.35rem' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {activityModalError && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: '1rem',
+                  padding: '0.65rem 0.85rem',
+                  borderRadius: '10px',
+                  background: 'rgba(239, 68, 68, 0.16)',
+                  border: '1px solid #EF4444',
+                  color: '#FCA5A5',
+                  fontSize: '0.8rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}
+              >
+                <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                <span>{activityModalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateActivityType} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.25rem', padding: '0.9rem', borderRadius: '10px', border: '1px solid var(--border-subtle)', background: 'rgba(15, 23, 42, 0.45)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>Activity Name *</label>
+                  <input
+                    data-testid="activity-name-input"
+                    type="text"
+                    value={activityNameInput}
+                    onChange={(e) => setActivityNameInput(e.target.value)}
+                    placeholder="e.g. Sport, Science Practical"
+                    maxLength={60}
+                    style={{
+                      width: '100%',
+                      marginTop: '0.3rem',
+                      padding: '0.5rem 0.65rem',
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: '8px',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.82rem',
+                    }}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>Scheduling Behavior *</label>
+                  <select
+                    data-testid="activity-behavior-select"
+                    value={activityBehaviorInput}
+                    onChange={(e) => setActivityBehaviorInput(e.target.value as PeriodSlotType)}
+                    style={{
+                      width: '100%',
+                      marginTop: '0.3rem',
+                      padding: '0.5rem 0.65rem',
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: '8px',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.82rem',
+                    }}
+                  >
+                    <option value="HOMEROOM">Non-Teaching Block (Whole School / Cohort)</option>
+                    <option value="LESSON">Allocatable (Assign Subject / Teacher / Venue)</option>
+                    <option value="BREAK">Break / Recess Window</option>
+                  </select>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  data-testid="activity-submit-btn"
+                  type="submit"
+                  disabled={activitySaving}
+                  className="btn-primary"
+                  style={{ padding: '0.45rem 0.95rem', fontSize: '0.8rem', fontWeight: 700 }}
+                >
+                  {activitySaving ? 'Saving...' : 'Add Activity'}
+                </button>
+              </div>
+            </form>
+
+            <div>
+              <h4 style={{ fontSize: '0.8rem', fontWeight: 800, marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>
+                Active Custom Activities ({activityTypes.length})
+              </h4>
+              {activityTypes.length === 0 ? (
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '0.75rem 0' }}>
+                  No custom activities added yet. Built-in types (Lesson, Break, Assembly, Homeroom) remain available.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  {activityTypes.map((act) => (
+                    <div
+                      key={act.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '0.6rem 0.75rem',
+                        borderRadius: '8px',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-input)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.84rem' }}>{act.name}</span>
+                        <span
+                          style={{
+                            fontSize: '0.68rem',
+                            padding: '2px 7px',
+                            borderRadius: '4px',
+                            fontWeight: 700,
+                            background:
+                              act.baseSlotType === 'LESSON'
+                                ? 'rgba(20, 184, 166, 0.16)'
+                                : 'rgba(245, 158, 11, 0.16)',
+                            color: act.baseSlotType === 'LESSON' ? '#5EEAD4' : '#FDE68A',
+                          }}
+                        >
+                          {act.baseSlotType === 'LESSON' ? 'Allocatable (Teaching)' : 'Non-Teaching Block'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeactivateActivityType(act)}
+                        disabled={activitySaving}
+                        className="btn-secondary"
+                        style={{ padding: '0.3rem 0.55rem', fontSize: '0.72rem', color: '#FCA5A5' }}
+                        title="Deactivate Activity"
+                      >
+                        Deactivate
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

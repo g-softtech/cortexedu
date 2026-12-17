@@ -371,6 +371,8 @@ function GradebookConfigContent() {
       sequenceOrder: number;
     }>
   >([]);
+  const [isEditingMatrix, setIsEditingMatrix] = useState<boolean>(true);
+  const [isSavingComponents, setIsSavingComponents] = useState<boolean>(false);
 
   // Initialize selected school
   useEffect(() => {
@@ -402,7 +404,7 @@ function GradebookConfigContent() {
         // Load filter metadata
         const [yearsRes, classesRes, subjectsRes, typesRes] = await Promise.all([
           apiFetch(`/api/v1/academics/years?schoolId=${selectedSchoolId}`),
-          apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}`),
+          apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}&status=ACTIVE`),
           apiFetch(`/api/v1/subjects?schoolId=${selectedSchoolId}&status=ACTIVE&limit=100`),
           apiFetch(`/api/v1/academics/assessment-types?schoolId=${selectedSchoolId}`),
         ]);
@@ -516,16 +518,16 @@ function GradebookConfigContent() {
         const res = await apiFetch(url);
         if (res.success && res.data) {
           setComponentsData(res.data);
-          setEditingComponents(
-            (res.data.components || []).map((c: ResolvedComponent) => ({
-              id: c.id,
-              assessmentTypeId: c.assessmentTypeId,
-              title: c.title,
-              maxScore: c.maxScore,
-              weight: c.weight,
-              sequenceOrder: c.sequenceOrder,
-            }))
-          );
+          const loaded = (res.data.components || []).map((c: ResolvedComponent) => ({
+            id: c.id,
+            assessmentTypeId: c.assessmentTypeId,
+            title: c.title,
+            maxScore: Number(c.maxScore),
+            weight: Number(c.weight),
+            sequenceOrder: Number(c.sequenceOrder),
+          }));
+          setEditingComponents(loaded);
+          setIsEditingMatrix(loaded.length === 0);
         }
       } catch (err: any) {
         // Quietly handle or notify
@@ -703,6 +705,7 @@ function GradebookConfigContent() {
   const handleSaveBatchComponents = async () => {
     setErrorMessage(null);
     setSuccessMessage(null);
+    setIsSavingComponents(true);
 
     try {
       const res = await apiFetch(`/api/v1/academics/assessment-components/batch?schoolId=${selectedSchoolId}`, {
@@ -725,10 +728,22 @@ function GradebookConfigContent() {
         const refetch = await apiFetch(url);
         if (refetch.success && refetch.data) {
           setComponentsData(refetch.data);
+          const saved = (refetch.data.components || []).map((c: ResolvedComponent) => ({
+            id: c.id,
+            assessmentTypeId: c.assessmentTypeId,
+            title: c.title,
+            maxScore: Number(c.maxScore),
+            weight: Number(c.weight),
+            sequenceOrder: Number(c.sequenceOrder),
+          }));
+          setEditingComponents(saved);
+          setIsEditingMatrix(false);
         }
       }
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to save assessment components.');
+    } finally {
+      setIsSavingComponents(false);
     }
   };
 
@@ -1378,8 +1393,47 @@ function GradebookConfigContent() {
 
           {/* Aggregate Weight Progress Indicator */}
           <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>Aggregate Component Weight:</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>Aggregate Component Weight:</span>
+                {!isEditingMatrix && componentsData.components.length > 0 && componentsData.isValidWeightSum ? (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: '0.2rem 0.65rem',
+                      borderRadius: '999px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      background: 'rgba(3, 151, 113, 0.16)',
+                      color: '#34D399',
+                      border: '1px solid rgba(52, 211, 153, 0.35)',
+                    }}
+                  >
+                    <CheckCircle2 size={13} />
+                    <span>Saved &amp; Validated</span>
+                  </span>
+                ) : (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: '0.2rem 0.65rem',
+                      borderRadius: '999px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      background: 'rgba(245, 158, 11, 0.14)',
+                      color: '#FBBF24',
+                      border: '1px solid rgba(251, 191, 36, 0.3)',
+                    }}
+                  >
+                    <Edit2 size={12} />
+                    <span>{componentsData.components.length > 0 ? 'Editing Saved Matrix' : 'Draft'}</span>
+                  </span>
+                )}
+              </div>
               <span
                 style={{
                   fontSize: '1.1rem',
@@ -1415,143 +1469,239 @@ function GradebookConfigContent() {
           </div>
 
           {/* Component Rows Table */}
-          <div className="glass-panel" style={{ padding: '1rem', overflowX: 'auto' }}>
-            <table style={{ width: '100%', fontSize: '0.9rem', textAlign: 'left', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
-                  <th style={{ padding: '0.75rem' }}>Assessment Type</th>
-                  <th style={{ padding: '0.75rem' }}>Component Title</th>
-                  <th style={{ padding: '0.75rem' }}>Max Score</th>
-                  <th style={{ padding: '0.75rem' }}>Weight (%)</th>
-                  <th style={{ padding: '0.75rem' }}>Order</th>
-                  <th style={{ padding: '0.75rem' }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {editingComponents.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                      No assessment components configured for this cohort yet. Click &quot;Add Component&quot; below to configure weighting.
-                    </td>
-                  </tr>
-                ) : (
-                  editingComponents.map((comp, idx) => (
-                  <tr key={idx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
-                    <td style={{ padding: '0.75rem' }}>
-                      <select
-                        value={comp.assessmentTypeId}
-                        onChange={(e) => {
-                          const updated = [...editingComponents];
-                          updated[idx].assessmentTypeId = e.target.value;
-                          const t = assessmentTypes.find((item) => item.id === e.target.value);
-                          if (t) updated[idx].title = t.name;
-                          setEditingComponents(updated);
-                        }}
-                        style={{ background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '4px' }}
-                      >
-                        {assessmentTypes.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} ({t.code}) - {t.category === 'CONTINUOUS_ASSESSMENT' ? 'CA' : t.category === 'PAPER_EXAMINATION' ? 'Paper Exam' : t.category || 'Unclassified'}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td style={{ padding: '0.75rem' }}>
-                      <input
-                        type="text"
-                        value={comp.title}
-                        onChange={(e) => {
-                          const updated = [...editingComponents];
-                          updated[idx].title = e.target.value;
-                          setEditingComponents(updated);
-                        }}
-                        style={{ background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '4px', width: '180px' }}
-                      />
-                    </td>
-                    <td style={{ padding: '0.75rem' }}>
-                      <input
-                        type="number"
-                        min="1"
-                        max="1000"
-                        value={comp.maxScore}
-                        onChange={(e) => {
-                          const updated = [...editingComponents];
-                          updated[idx].maxScore = Number(e.target.value);
-                          setEditingComponents(updated);
-                        }}
-                        style={{ background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '4px', width: '80px' }}
-                      />
-                    </td>
-                    <td style={{ padding: '0.75rem' }}>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        max="100"
-                        value={comp.weight}
-                        onChange={(e) => {
-                          const updated = [...editingComponents];
-                          updated[idx].weight = Number(e.target.value);
-                          setEditingComponents(updated);
-                        }}
-                        style={{ background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '4px', width: '90px' }}
-                      />
-                    </td>
-                    <td style={{ padding: '0.75rem' }}>
-                      <input
-                        type="number"
-                        min="1"
-                        value={comp.sequenceOrder}
-                        onChange={(e) => {
-                          const updated = [...editingComponents];
-                          updated[idx].sequenceOrder = Number(e.target.value);
-                          setEditingComponents(updated);
-                        }}
-                        style={{ background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '4px', width: '60px' }}
-                      />
-                    </td>
-                    <td style={{ padding: '0.75rem' }}>
+          <div className="glass-panel" style={{ padding: '1.25rem', overflowX: 'auto' }}>
+            {!isEditingMatrix && componentsData.components.length > 0 ? (
+              <>
+                <table style={{ width: '100%', fontSize: '0.9rem', textAlign: 'left', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                      <th style={{ padding: '0.75rem' }}>Order</th>
+                      <th style={{ padding: '0.75rem' }}>Assessment Type</th>
+                      <th style={{ padding: '0.75rem' }}>Component Title</th>
+                      <th style={{ padding: '0.75rem' }}>Max Score</th>
+                      <th style={{ padding: '0.75rem' }}>Weight (%)</th>
+                      <th style={{ padding: '0.75rem' }}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {componentsData.components.map((comp) => (
+                      <tr key={comp.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                        <td style={{ padding: '0.85rem 0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                          #{comp.sequenceOrder}
+                        </td>
+                        <td style={{ padding: '0.85rem 0.75rem' }}>
+                          <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{comp.assessmentTypeName}</span>{' '}
+                          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                            ({comp.assessmentTypeCode})
+                          </span>
+                        </td>
+                        <td style={{ padding: '0.85rem 0.75rem', color: 'var(--text-primary)' }}>{comp.title}</td>
+                        <td style={{ padding: '0.85rem 0.75rem', fontFamily: 'monospace', fontWeight: 600 }}>
+                          {Number(comp.maxScore)}
+                        </td>
+                        <td style={{ padding: '0.85rem 0.75rem', fontFamily: 'monospace', fontWeight: 700, color: '#34D399' }}>
+                          {Number(comp.weight).toFixed(0)}%
+                        </td>
+                        <td style={{ padding: '0.85rem 0.75rem' }}>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.3rem',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              color: '#34D399',
+                            }}
+                          >
+                            <CheckCircle2 size={14} />
+                            <span>Active</span>
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.15rem', flexWrap: 'wrap', gap: '1rem' }}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    This cohort weighting matrix is saved and active for grade entry.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingMatrix(true)}
+                    className="btn-secondary"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.55rem 1.15rem' }}
+                  >
+                    <Edit2 size={15} />
+                    <span>Edit Weighting</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <table style={{ width: '100%', fontSize: '0.9rem', textAlign: 'left', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                      <th style={{ padding: '0.75rem' }}>Assessment Type</th>
+                      <th style={{ padding: '0.75rem' }}>Component Title</th>
+                      <th style={{ padding: '0.75rem' }}>Max Score</th>
+                      <th style={{ padding: '0.75rem' }}>Weight (%)</th>
+                      <th style={{ padding: '0.75rem' }}>Order</th>
+                      <th style={{ padding: '0.75rem' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {editingComponents.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                          No assessment components configured for this cohort yet. Click &quot;Add Component&quot; below to configure weighting.
+                        </td>
+                      </tr>
+                    ) : (
+                      editingComponents.map((comp, idx) => (
+                      <tr key={idx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                        <td style={{ padding: '0.75rem' }}>
+                          <select
+                            value={comp.assessmentTypeId}
+                            onChange={(e) => {
+                              const updated = [...editingComponents];
+                              updated[idx].assessmentTypeId = e.target.value;
+                              const t = assessmentTypes.find((item) => item.id === e.target.value);
+                              if (t) updated[idx].title = t.name;
+                              setEditingComponents(updated);
+                            }}
+                            style={{ background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '4px' }}
+                          >
+                            {assessmentTypes.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.name} ({t.code}) - {t.category === 'CONTINUOUS_ASSESSMENT' ? 'CA' : t.category === 'PAPER_EXAMINATION' ? 'Paper Exam' : t.category || 'Unclassified'}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td style={{ padding: '0.75rem' }}>
+                          <input
+                            type="text"
+                            value={comp.title}
+                            onChange={(e) => {
+                              const updated = [...editingComponents];
+                              updated[idx].title = e.target.value;
+                              setEditingComponents(updated);
+                            }}
+                            style={{ background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '4px', width: '180px' }}
+                          />
+                        </td>
+                        <td style={{ padding: '0.75rem' }}>
+                          <input
+                            type="number"
+                            min="1"
+                            max="1000"
+                            value={comp.maxScore ? Number(comp.maxScore) : ''}
+                            onChange={(e) => {
+                              const updated = [...editingComponents];
+                              updated[idx].maxScore = Number(e.target.value) || 0;
+                              setEditingComponents(updated);
+                            }}
+                            style={{ background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '4px', width: '80px' }}
+                          />
+                        </td>
+                        <td style={{ padding: '0.75rem' }}>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            max="100"
+                            value={comp.weight ? Number(comp.weight) : ''}
+                            onChange={(e) => {
+                              const updated = [...editingComponents];
+                              updated[idx].weight = Number(e.target.value) || 0;
+                              setEditingComponents(updated);
+                            }}
+                            style={{ background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '4px', width: '90px' }}
+                          />
+                        </td>
+                        <td style={{ padding: '0.75rem' }}>
+                          <input
+                            type="number"
+                            min="1"
+                            value={comp.sequenceOrder ? Number(comp.sequenceOrder) : ''}
+                            onChange={(e) => {
+                              const updated = [...editingComponents];
+                              updated[idx].sequenceOrder = Number(e.target.value) || 1;
+                              setEditingComponents(updated);
+                            }}
+                            style={{ background: '#0A192E', color: 'white', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '4px', width: '60px' }}
+                          />
+                        </td>
+                        <td style={{ padding: '0.75rem' }}>
+                          <button
+                            onClick={() => handleRemoveEditingRow(idx)}
+                            style={{ background: 'none', border: 'none', color: '#FCA5A5', cursor: 'pointer' }}
+                            title="Remove Component"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </td>
+                      </tr>
+                    )))}
+                  </tbody>
+                </table>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
+                  <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                    <button
+                      onClick={handleAddEditingRow}
+                      className="btn-secondary"
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}
+                    >
+                      <Plus size={16} />
+                      <span>Add Component</span>
+                    </button>
+                    {componentsData.components.length > 0 && (
                       <button
-                        onClick={() => handleRemoveEditingRow(idx)}
-                        style={{ background: 'none', border: 'none', color: '#FCA5A5', cursor: 'pointer' }}
-                        title="Remove Component"
+                        type="button"
+                        onClick={() => {
+                          setEditingComponents(
+                            componentsData.components.map((c) => ({
+                              id: c.id,
+                              assessmentTypeId: c.assessmentTypeId,
+                              title: c.title,
+                              maxScore: Number(c.maxScore),
+                              weight: Number(c.weight),
+                              sequenceOrder: Number(c.sequenceOrder),
+                            }))
+                          );
+                          setIsEditingMatrix(false);
+                        }}
+                        className="btn-secondary"
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 1rem' }}
                       >
-                        <Trash2 size={16} />
+                        <X size={15} />
+                        <span>Cancel</span>
                       </button>
-                    </td>
-                  </tr>
-                )))}
-              </tbody>
-            </table>
+                    )}
+                  </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
-              <button
-                onClick={handleAddEditingRow}
-                className="btn-secondary"
-                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}
-              >
-                <Plus size={16} />
-                <span>Add Component</span>
-              </button>
-
-              <button
-                id="save-components-batch-btn"
-                onClick={handleSaveBatchComponents}
-                disabled={!isWeightValid(currentEditingTotal)}
-                className="btn-primary"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  padding: '0.65rem 1.5rem',
-                  opacity: !isWeightValid(currentEditingTotal) ? 0.5 : 1,
-                  cursor: !isWeightValid(currentEditingTotal) ? 'not-allowed' : 'pointer',
-                }}
-              >
-                <Check size={16} />
-                <span>Save & Validate Weighting</span>
-              </button>
-            </div>
+                  <button
+                    id="save-components-batch-btn"
+                    onClick={handleSaveBatchComponents}
+                    disabled={!isWeightValid(currentEditingTotal) || isSavingComponents}
+                    className="btn-primary"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      padding: '0.65rem 1.5rem',
+                      opacity: !isWeightValid(currentEditingTotal) || isSavingComponents ? 0.5 : 1,
+                      cursor: !isWeightValid(currentEditingTotal) || isSavingComponents ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    <Check size={16} />
+                    <span>{isSavingComponents ? 'Saving...' : 'Save & Validate Weighting'}</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

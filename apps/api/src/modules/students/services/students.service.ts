@@ -4,21 +4,29 @@ import {
   ForbiddenException,
   BadRequestException,
 } from "@nestjs/common";
-import { db, PlatformRole, EnrollmentStatus } from "@schoolos/database";
+import { db, PlatformRole, EnrollmentStatus, AuditAction, AcademicStatus } from "@schoolos/database";
 import { StudentsRepository } from "../repositories/students.repository.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import {
   CreateStudentDto,
   UpdateStudentDto,
   CreateGuardianDto,
+  UpdateGuardianDto,
   LinkGuardianDto,
+  UpdateGuardianAuthorityDto,
   CreateEnrollmentDto,
   TransferEnrollmentDto,
   WithdrawEnrollmentDto,
 } from "../dto/students.dto.js";
 
+import { SupportAccessService } from "../../common/auth/support-access.service";
+
 @Injectable()
 export class StudentsService {
-  constructor(private readonly studentsRepo: StudentsRepository) {}
+  constructor(
+    private readonly studentsRepo: StudentsRepository,
+    private readonly supportAccessService: SupportAccessService,
+  ) {}
 
   /**
    * Authorize caller access to target school and derive tenant context
@@ -56,6 +64,10 @@ export class StudentsService {
     }
 
     if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      await this.supportAccessService.assertSupportReadAccess(userId, schoolId, {
+        resource: "students",
+        sensitive: true,
+      });
       return {
         tenantId: school.tenantId,
         school,
@@ -73,7 +85,7 @@ export class StudentsService {
     }
 
     // Check if user is a Tenant Admin
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const roles = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
     const isTenantAdmin = roles.includes("TENANT_ADMIN");
 
     if (isTenantAdmin) {
@@ -256,7 +268,16 @@ export class StudentsService {
   async searchGuardians(userId: string, schoolId: string, search?: string, page = 1, limit = 50) {
     const auth = await this.authorizeSchoolAccess(userId, schoolId);
     const skip = (Math.max(1, page) - 1) * limit;
-    return this.studentsRepo.findGuardians(auth.tenantId, search, skip, limit);
+    return this.studentsRepo.findGuardians(auth.tenantId, schoolId, search, skip, limit);
+  }
+
+  async getGuardianById(userId: string, schoolId: string, guardianId: string) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+    const guardian = await this.studentsRepo.findGuardianById(auth.tenantId, guardianId);
+    if (!guardian) {
+      throw new NotFoundException("Guardian not found in this tenant.");
+    }
+    return guardian;
   }
 
   async createGuardian(userId: string, schoolId: string, dto: CreateGuardianDto) {
@@ -282,6 +303,197 @@ export class StudentsService {
           }
         : null,
     };
+  }
+
+  async updateGuardian(userId: string, schoolId: string, guardianId: string, dto: UpdateGuardianDto) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+
+    // Enforce role authorization: Only SCHOOL_ADMIN, TENANT_ADMIN, or SUPER_ADMIN
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      include: {
+        tenantMemberships: {
+          include: {
+            roleAssignments: {
+              include: { role: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      throw new ForbiddenException("Authenticated user not found.");
+    }
+
+    const membership = user.tenantMemberships.find(
+      (m) => m.tenantId === auth.tenantId && m.status === "ACTIVE",
+    );
+    const roles = extractRolesForSchool(membership?.roleAssignments, auth.school.id, auth.tenantId);
+    const isSchoolAdmin = roles.includes("SCHOOL_ADMIN");
+    const isTenantAdmin = roles.includes("TENANT_ADMIN");
+    const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
+
+    if (!isSuperAdmin && !isTenantAdmin && !isSchoolAdmin) {
+      throw new ForbiddenException(
+        "Administrative privilege required: SCHOOL_ADMIN, TENANT_ADMIN, or SUPER_ADMIN required to edit guardian profiles.",
+      );
+    }
+
+    const existingGuardian = await this.studentsRepo.findGuardianById(auth.tenantId, guardianId);
+    if (!existingGuardian) {
+      throw new NotFoundException("Guardian not found in this organization.");
+    }
+
+    // Validate email change if provided
+    let normalizedEmail: string | undefined = undefined;
+    if (dto.email !== undefined) {
+      if (dto.email && dto.email.trim().length > 0) {
+        normalizedEmail = dto.email.toLowerCase().trim();
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(normalizedEmail)) {
+          throw new BadRequestException("Invalid email address format.");
+        }
+
+        // Check if another guardian in the tenant has this email
+        const duplicateGuardian = await db.guardian.findFirst({
+          where: {
+            tenantId: auth.tenantId,
+            email: normalizedEmail,
+            id: { not: guardianId },
+          },
+        });
+        if (duplicateGuardian) {
+          throw new BadRequestException("A guardian with this email address already exists in this organization.");
+        }
+
+        // If guardian is linked to user account, check if another user has this email
+        if (existingGuardian.userId) {
+          const duplicateUser = await db.user.findFirst({
+            where: {
+              email: normalizedEmail,
+              id: { not: existingGuardian.userId },
+            },
+          });
+          if (duplicateUser) {
+            throw new BadRequestException("A user account with this email address already exists.");
+          }
+        }
+      } else {
+        // Clearing email: allowed only if no active linked user
+        if (existingGuardian.userId) {
+          throw new BadRequestException("Cannot clear email address for a guardian with a linked portal account.");
+        }
+        normalizedEmail = null as any;
+      }
+    }
+
+    // Construct update data for permitted fields ONLY
+    const updateData: any = {};
+    if (dto.firstName !== undefined) {
+      if (!dto.firstName.trim()) throw new BadRequestException("First name cannot be empty.");
+      updateData.firstName = dto.firstName.trim();
+    }
+    if (dto.lastName !== undefined) {
+      if (!dto.lastName.trim()) throw new BadRequestException("Last name cannot be empty.");
+      updateData.lastName = dto.lastName.trim();
+    }
+    if (normalizedEmail !== undefined) {
+      updateData.email = normalizedEmail;
+    }
+    if (dto.phone !== undefined) {
+      updateData.phone = dto.phone ? dto.phone.trim() : null;
+    }
+    if (dto.address !== undefined) {
+      updateData.address = dto.address ? dto.address.trim() : null;
+    }
+    if (dto.occupation !== undefined) {
+      updateData.occupation = dto.occupation ? dto.occupation.trim() : null;
+    }
+
+    // Atomic transaction: update Guardian, sync User if applicable, create security audit log
+    const result = await db.$transaction(async (tx) => {
+      const updated = await tx.guardian.update({
+        where: { id: guardianId },
+        data: updateData,
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              isActive: true,
+              lastLoginAt: true,
+            },
+          },
+          students: {
+            include: {
+              student: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  studentNumber: true,
+                  schoolId: true,
+                  status: true,
+                  enrollments: {
+                    where: { status: "ACTIVE" },
+                    take: 1,
+                    include: {
+                      class: { select: { id: true, name: true } },
+                      classArm: { select: { id: true, name: true } },
+                      campus: { select: { id: true, name: true } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      // Synchronize User names when guardian names are corrected/updated
+      if (existingGuardian.userId && (updateData.firstName || updateData.lastName)) {
+        const userUpdateData: any = {};
+        if (updateData.firstName) userUpdateData.firstName = updateData.firstName;
+        if (updateData.lastName) userUpdateData.lastName = updateData.lastName;
+        await tx.user.update({
+          where: { id: existingGuardian.userId },
+          data: userUpdateData,
+        });
+      }
+
+      // Note on Portal Login Identity Security:
+      // In accordance with security standards, an active portal login account email (User.email)
+      // is NOT automatically or immediately modified when an administrator edits contact details.
+      // Modifying Guardian.email updates the contact and institutional records.
+      // Full login identifier changes require an independent ownership verification workflow.
+      const hasActiveUser = Boolean(existingGuardian.userId && existingGuardian.user?.isActive);
+
+      await tx.securityAuditLog.create({
+        data: {
+          tenantId: auth.tenantId,
+          userId,
+          action: AuditAction.PORTAL_IDENTITY_LINKED,
+          resource: "guardian.profile.update",
+          metadata: {
+            guardianId,
+            adminUserId: userId,
+            schoolId,
+            updatedFields: Object.keys(updateData),
+            contactEmailChanged: normalizedEmail !== undefined && normalizedEmail !== existingGuardian.email,
+            previousContactEmail: existingGuardian.email,
+            newContactEmail: normalizedEmail,
+            hasActivePortalUser: hasActiveUser,
+            confirmedLoginEmail: existingGuardian.user?.email || null,
+            loginIdentityPreserved: true,
+          },
+        },
+      });
+
+      return updated;
+    });
+
+    return result;
   }
 
   async linkGuardian(userId: string, schoolId: string, studentId: string, dto: LinkGuardianDto) {
@@ -335,6 +547,125 @@ export class StudentsService {
     return this.studentsRepo.unlinkGuardian(studentId, guardianId);
   }
 
+  async updateGuardianAuthority(
+    userId: string,
+    schoolId: string,
+    studentId: string,
+    guardianId: string,
+    dto: UpdateGuardianAuthorityDto
+  ) {
+    const auth = await this.authorizeSchoolAccess(userId, schoolId);
+
+    // Verify authorized administrator identity
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      include: {
+        tenantMemberships: {
+          include: {
+            roleAssignments: {
+              include: { role: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      throw new ForbiddenException("Authenticated administrator identity not found.");
+    }
+
+    const isSuperAdmin = (user as any).platformRole === PlatformRole.SUPER_ADMIN;
+    const membership = user.tenantMemberships.find((m) => m.tenantId === auth.tenantId);
+    const roleCodes = extractRolesForSchool(membership?.roleAssignments, auth.school.id, auth.tenantId);
+    const isTenantAdmin = roleCodes.includes("TENANT_ADMIN");
+    const isSchoolAdmin = roleCodes.includes("SCHOOL_ADMIN");
+
+    if (!isSuperAdmin && !isTenantAdmin && !isSchoolAdmin) {
+      throw new ForbiddenException(
+        "Only authorized school administrators may grant or revoke credential management authority."
+      );
+    }
+
+    const student = await this.studentsRepo.findStudentById(studentId, schoolId);
+    if (!student) {
+      throw new NotFoundException("Student record not found in this school");
+    }
+
+    if (auth.isCampusRestricted && student.currentCampusId !== auth.authorizedCampusId) {
+      throw new ForbiddenException("Cannot modify student from another campus");
+    }
+
+    // Require an existing valid StudentGuardian relationship strictly scoped to tenant, school, student, and guardian
+    const link = await db.studentGuardian.findFirst({
+      where: {
+        tenantId: auth.tenantId,
+        schoolId,
+        studentId,
+        guardianId,
+      },
+      include: {
+        guardian: true,
+      },
+    });
+
+    if (!link) {
+      throw new NotFoundException("Valid Student-Guardian relationship not found in this school.");
+    }
+
+    const now = new Date();
+
+    if (dto.grant) {
+      if (!dto.authorityBasis) {
+        throw new BadRequestException("An explicit authority basis is required to grant credential management authority.");
+      }
+
+      const updated = await db.studentGuardian.update({
+        where: { id: link.id },
+        data: {
+          canManageCredentials: true,
+          authorityBasis: dto.authorityBasis,
+          grantingAdminUserId: userId,
+          grantedAt: now,
+          revokingAdminUserId: null,
+          revokedAt: null,
+          revocationReason: null,
+        },
+        include: {
+          guardian: true,
+          grantingAdmin: {
+            select: { id: true, firstName: true, lastName: true, email: true },
+          },
+          revokingAdmin: {
+            select: { id: true, firstName: true, lastName: true, email: true },
+          },
+        },
+      });
+
+      return updated;
+    } else {
+      const updated = await db.studentGuardian.update({
+        where: { id: link.id },
+        data: {
+          canManageCredentials: false,
+          revokingAdminUserId: userId,
+          revokedAt: now,
+          revocationReason: dto.revocationReason?.trim() || "Revoked by school administrator",
+        },
+        include: {
+          guardian: true,
+          grantingAdmin: {
+            select: { id: true, firstName: true, lastName: true, email: true },
+          },
+          revokingAdmin: {
+            select: { id: true, firstName: true, lastName: true, email: true },
+          },
+        },
+      });
+
+      return updated;
+    }
+  }
+
   // -------------------------------------------------------------
   // ENROLLMENTS & PLACEMENTS (Step 5B)
   // -------------------------------------------------------------
@@ -384,6 +715,9 @@ export class StudentsService {
     if (!cls) {
       throw new BadRequestException("Specified class grade does not belong to this school");
     }
+    if (cls.status !== AcademicStatus.ACTIVE) {
+      throw new BadRequestException(`Class '${cls.name}' is ${cls.status} and cannot accept new enrollments.`);
+    }
 
     // 3. Validate Campus
     const campus = await db.campus.findFirst({
@@ -400,6 +734,9 @@ export class StudentsService {
       });
       if (!arm) {
         throw new BadRequestException("Specified class arm does not belong to this class or school");
+      }
+      if (arm.status !== AcademicStatus.ACTIVE) {
+        throw new BadRequestException(`Class arm '${arm.name}' is ${arm.status} and cannot accept new enrollments.`);
       }
       if (arm.campusId && arm.campusId !== dto.campusId) {
         throw new BadRequestException("Specified class arm is assigned to a different campus");
@@ -462,6 +799,9 @@ export class StudentsService {
     if (!destClass) {
       throw new BadRequestException("Destination class does not belong to this school");
     }
+    if (destClass.status !== AcademicStatus.ACTIVE) {
+      throw new BadRequestException(`Destination class '${destClass.name}' is ${destClass.status} and cannot accept transfers.`);
+    }
 
     // Validate destination campus
     const destCampus = await db.campus.findFirst({
@@ -478,6 +818,9 @@ export class StudentsService {
       });
       if (!destArm) {
         throw new BadRequestException("Destination class arm does not belong to the selected class");
+      }
+      if (destArm.status !== AcademicStatus.ACTIVE) {
+        throw new BadRequestException(`Destination class arm '${destArm.name}' is ${destArm.status} and cannot accept transfers.`);
       }
       if (destArm.campusId && destArm.campusId !== dto.destinationCampusId) {
         throw new BadRequestException("Destination class arm is assigned to a different campus");

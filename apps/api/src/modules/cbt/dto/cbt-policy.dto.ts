@@ -1,4 +1,4 @@
-import { IsEnum, IsOptional } from "class-validator";
+import { IsBoolean, IsEnum, IsOptional } from "class-validator";
 import { CBTPublishingPolicy } from "@schoolos/database";
 
 export class UpdateCBTPolicyDto {
@@ -13,6 +13,10 @@ export class UpdateCBTPolicyDto {
     message: "Invalid publishing policy. Must be DIRECT_PUBLISH or REQUIRE_APPROVAL.",
   })
   publishingPolicy?: CBTPublishingPolicy;
+
+  @IsOptional()
+  @IsBoolean()
+  requireInvigilatorVerification?: boolean;
 }
 
 export interface CBTPolicyResponseDto {
@@ -20,6 +24,7 @@ export interface CBTPolicyResponseDto {
   tenantId: string;
   publishingPolicy: CBTPublishingPolicy;
   policy: CBTPublishingPolicy;
+  requireInvigilatorVerification: boolean;
   isDefault: boolean;
   updatedAt: Date | string | null;
   updatedByUserId: string | null;

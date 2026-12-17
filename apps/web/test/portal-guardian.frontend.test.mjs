@@ -123,12 +123,13 @@ test('4. Guardian attendance guarantees finalized registers only', () => {
 // 5. PUBLISHED RESULTS INTEGRITY INVARIANT
 // =========================================================================
 
-test('5. Guardian results guarantees published academic evaluations only', () => {
+test('5. Guardian results guarantees published academic evaluations only and full-name subtitle', () => {
   const resultsPath = path.join(root, 'src/app/portal/guardian/results/page.tsx');
   const content = fs.readFileSync(resultsPath, 'utf8');
 
   assert.ok(content.includes('Official Published Academic Results'), 'Must specify published results header');
   assert.ok(content.includes('Published Results Policy'), 'Must include published governance policy notice');
+  assert.ok(content.includes('${selectedWard.firstName} ${selectedWard.lastName}'), 'Must render full name of selected ward in subtitle');
   assert.ok(content.includes('letterGrade'), 'Must render letter grade');
   assert.ok(content.includes('totalScore'), 'Must render total score');
   assert.ok(content.includes('classRank'), 'Must render class rank');
@@ -164,3 +165,53 @@ test('6. Guardian finance accurately calculates Paystack fee disclosure (1.5% ca
   assert.ok(content.includes('SchoolOS Platform Assessment Fee'), 'Must differentiate platform fee');
   assert.ok(content.includes('Total Amount Payable'), 'Must render total amount payable');
 });
+
+// =========================================================================
+// 7. STRICT NAIRA (₦) CURRENCY & ICON ENFORCEMENT
+// =========================================================================
+
+test('7. Guardian finance enforces Nigerian Naira (₦) currency and ReceiptNaira glyphs', () => {
+  const financePath = path.join(root, 'src/app/portal/guardian/finance/page.tsx');
+  const content = fs.readFileSync(financePath, 'utf8');
+
+  assert.ok(content.includes('ReceiptNaira'), 'Must use custom ReceiptNaira icon instead of dollar Receipt');
+  assert.ok(!content.includes('<Receipt '), 'Must not contain dollar-denominated <Receipt /> components');
+  assert.ok(content.includes('₦{(walletInfo?.balance ?? 0)'), 'Must format wallet balance in Naira');
+  assert.ok(content.includes('Amount (₦)'), 'Must label ledger amount column in Naira');
+});
+
+// =========================================================================
+// 8. GUARDIAN WARD PROFILE 3-CARD OVERVIEW, STATUS & LOADING INTEGRITY
+// =========================================================================
+
+test('8. Guardian ward profile renders 3-card overview, loading skeleton, error retry, and authoritative status', () => {
+  const profilePath = path.join(root, 'src/app/portal/guardian/profile/page.tsx');
+  const content = fs.readFileSync(profilePath, 'utf8');
+
+  // Three comprehensive profile cards
+  assert.ok(content.includes('Student ID:'), 'Must render student ID in demographics card');
+  assert.ok(content.includes('Current Academic Placement'), 'Must render dedicated academic placement card');
+  assert.ok(content.includes('Guardian Custody Relationship'), 'Must render custody relationship card');
+
+  // Academic placement details
+  assert.ok(content.includes('Enrolled Class:'), 'Must display enrolled class');
+  assert.ok(content.includes('Assigned Arm:'), 'Must display assigned class arm');
+  assert.ok(content.includes('Academic Session:'), 'Must display academic session');
+  assert.ok(content.includes('Enrolled Campus:'), 'Must display enrolled campus');
+  assert.ok(content.includes('Placement Status:'), 'Must display placement status');
+
+  // Authoritative status and non-synthetic demographics
+  assert.ok(content.includes('studentStatus'), 'Must use authoritative student status');
+  assert.ok(!content.includes("'Nigerian'"), 'Must not invent fake nationality fallback');
+  assert.ok(content.includes('Not specified in file'), 'Must indicate unspecified nationality truthfully');
+
+  // Loading, context fallback, and error presentation with retry
+  assert.ok(content.includes('Synchronizing complete academic and custody file'), 'Must display context fallback synchronizing notice');
+  assert.ok(content.includes('role="alert"'), 'Must render accessible error alert');
+  assert.ok(content.includes('>Retry<') || content.includes('Retry</span>'), 'Must provide Retry button on error');
+
+  // Academic progression table
+  assert.ok(content.includes('Academic Enrollment Progression'), 'Must render progression heading');
+  assert.ok(content.includes('No prior enrollment history recorded for this child.'), 'Must include empty history message');
+});
+

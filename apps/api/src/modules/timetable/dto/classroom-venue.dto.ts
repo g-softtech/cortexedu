@@ -28,6 +28,10 @@ export class CreateClassroomVenueDto {
   @Min(1)
   capacity?: number;
 
+  @IsOptional()
+  @IsEnum(VenueStatus)
+  status?: VenueStatus;
+
   @IsUUID()
   campusId!: string;
 }

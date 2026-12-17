@@ -7,6 +7,8 @@ import {
   Logger,
 } from "@nestjs/common";
 import { HomeworkRepository } from "../repositories/homework.repository.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
+import { SupportAccessService } from "../../common/auth/support-access.service.js";
 import {
   CreateHomeworkDto,
   UpdateHomeworkDto,
@@ -37,8 +39,9 @@ export class HomeworkService {
 
   constructor(
     private readonly repo: HomeworkRepository,
-    private readonly storage: StorageService
-  ) {}
+    private readonly storage: StorageService,
+    private readonly supportAccessService: SupportAccessService
+  ) { }
 
   /**
    * Resolve user roles and tenancy bounds.
@@ -52,19 +55,48 @@ export class HomeworkService {
 
     const tenantId = access.tenantId;
     const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
+    if (isSuperAdmin) {
+      await this.supportAccessService.assertSupportReadAccess(userId, schoolId, {
+        resource: "homework",
+        sensitive: true,
+      });
+    }
 
     const membership = user.tenantMemberships.find((m) => m.tenantId === tenantId);
-    const roles = membership?.roleAssignments.flatMap((ra) => [
-      ra.role.code?.toUpperCase(),
-      ra.role.name?.toUpperCase(),
-    ]).filter(Boolean) as string[] || [];
+    const scopedRoleCodes = extractRolesForSchool(membership?.roleAssignments, schoolId, tenantId);
+    const scopedRoleSet = new Set(scopedRoleCodes);
+    const scopedRoleNames = (membership?.roleAssignments || [])
+      .filter((ra) => {
+        const code = ra.role?.code;
+        if (!code || !scopedRoleSet.has(code)) return false;
+        return code === "TENANT_ADMIN" ? ra.schoolId == null : ra.schoolId === schoolId;
+      })
+      .map((ra) => ra.role?.name?.toUpperCase())
+      .filter((n): n is string => Boolean(n));
+    const roles = Array.from(new Set([...scopedRoleCodes.map((c) => c.toUpperCase()), ...scopedRoleNames]));
 
     const isTenantAdmin = roles.includes("TENANT_ADMIN") || roles.includes("TENANT ADMIN");
     const isSchoolAdmin = roles.includes("SCHOOL_ADMIN") || roles.includes("SCHOOL ADMIN") || roles.includes("ADMIN");
     const isTeacher = roles.includes("TEACHER");
-    const isStudent = roles.includes("STUDENT");
-    const isGuardian = roles.includes("GUARDIAN") || roles.includes("PARENT");
+    let isStudent = roles.includes("STUDENT");
+    let isGuardian = roles.includes("GUARDIAN") || roles.includes("PARENT");
     const isAdmin = isSuperAdmin || isTenantAdmin || isSchoolAdmin;
+
+    if (!isStudent && !isAdmin && !isTeacher) {
+      const activeStudent = await this.repo.client.student.findFirst({
+        where: { userId, tenantId, schoolId, status: "ACTIVE" },
+        select: { id: true },
+      });
+      if (activeStudent) isStudent = true;
+    }
+
+    if (!isGuardian && !isAdmin && !isTeacher && !isStudent) {
+      const guardian = await this.repo.client.guardian.findFirst({
+        where: { userId, tenantId },
+        select: { id: true },
+      });
+      if (guardian) isGuardian = true;
+    }
 
     return {
       userId,
@@ -507,15 +539,15 @@ export class HomeworkService {
         attachments: a.attachments,
         submission: submission
           ? {
-              id: submission.id,
-              status: submission.status,
-              submittedAt: submission.submittedAt,
-              isLate: submission.isLate,
-              score: submission.score !== null ? Number(submission.score) : null,
-              feedback: submission.feedback,
-              textSubmission: submission.textSubmission,
-              attachments: submission.attachments,
-            }
+            id: submission.id,
+            status: submission.status,
+            submittedAt: submission.submittedAt,
+            isLate: submission.isLate,
+            score: submission.score !== null ? Number(submission.score) : null,
+            feedback: submission.feedback,
+            textSubmission: submission.textSubmission,
+            attachments: submission.attachments,
+          }
           : null,
         isPastDue,
       };
@@ -706,13 +738,13 @@ export class HomeworkService {
         teacherName: `${a.teacher.firstName} ${a.teacher.lastName}`,
         submission: submission
           ? {
-              id: submission.id,
-              status: submission.status,
-              submittedAt: submission.submittedAt,
-              isLate: submission.isLate,
-              score: submission.score !== null ? Number(submission.score) : null,
-              feedback: submission.feedback,
-            }
+            id: submission.id,
+            status: submission.status,
+            submittedAt: submission.submittedAt,
+            isLate: submission.isLate,
+            score: submission.score !== null ? Number(submission.score) : null,
+            feedback: submission.feedback,
+          }
           : null,
       };
     });

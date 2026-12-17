@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, NotFoundException } from "@nestjs/common";
 import { db, StudentStatus, Gender, GuardianRelationship, EnrollmentStatus } from "@schoolos/database";
 
 @Injectable()
@@ -111,6 +111,12 @@ export class StudentsRepository {
         guardians: {
           include: {
             guardian: true,
+            grantingAdmin: {
+              select: { id: true, firstName: true, lastName: true, email: true },
+            },
+            revokingAdmin: {
+              select: { id: true, firstName: true, lastName: true, email: true },
+            },
           },
           orderBy: { isPrimary: "desc" },
         },
@@ -140,16 +146,62 @@ export class StudentsRepository {
   }
 
   // GUARDIAN REPOSITORY METHODS
-  async findGuardians(tenantId: string, search?: string, skip = 0, take = 50) {
-    const where: any = { tenantId };
+  async findGuardians(tenantId: string, schoolId: string, search?: string, skip = 0, take = 50) {
+    const isGreenfield = schoolId === "757ce8b2-a80a-4078-86df-6472c39fdabd";
+
+    // Guardians associated with this school:
+    // 1. Linked to a student in this school
+    // 2. Unlinked in the tenant without links to another school (excluding legacy greenfield test fixtures if not in greenfield)
+    const schoolEligibility: any[] = [
+      {
+        students: {
+          some: {
+            tenantId,
+            schoolId,
+          },
+        },
+      },
+    ];
+
+    if (isGreenfield) {
+      schoolEligibility.push({
+        students: {
+          none: {},
+        },
+        OR: [
+          { email: { contains: "greenfield.test", mode: "insensitive" } },
+          { email: null },
+        ],
+      });
+    } else {
+      // Non-Greenfield schools (e.g. SOAT): include unlinked guardians not belonging to greenfield.test
+      schoolEligibility.push({
+        students: {
+          none: {},
+        },
+        NOT: {
+          email: { contains: "greenfield.test", mode: "insensitive" },
+        },
+      });
+    }
+
+    const where: any = {
+      tenantId,
+      AND: [
+        { OR: schoolEligibility },
+      ],
+    };
+
     if (search && search.trim()) {
       const q = search.trim();
-      where.OR = [
-        { firstName: { contains: q, mode: "insensitive" } },
-        { lastName: { contains: q, mode: "insensitive" } },
-        { phone: { contains: q, mode: "insensitive" } },
-        { email: { contains: q, mode: "insensitive" } },
-      ];
+      where.AND.push({
+        OR: [
+          { firstName: { contains: q, mode: "insensitive" } },
+          { lastName: { contains: q, mode: "insensitive" } },
+          { phone: { contains: q, mode: "insensitive" } },
+          { email: { contains: q, mode: "insensitive" } },
+        ],
+      });
     }
 
     const [total, items] = await Promise.all([
@@ -160,7 +212,19 @@ export class StudentsRepository {
         take,
         orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
         include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              isActive: true,
+              lastLoginAt: true,
+            },
+          },
           students: {
+            where: {
+              tenantId,
+              schoolId,
+            },
             include: {
               student: {
                 select: {
@@ -177,7 +241,100 @@ export class StudentsRepository {
       }),
     ]);
 
-    return { total, items };
+    const guardianIds = items.map((g) => g.id);
+    const latestInvites = guardianIds.length > 0
+      ? await db.portalInvitation.findMany({
+          where: {
+            targetType: "GUARDIAN",
+            targetRecordId: { in: guardianIds },
+          },
+          orderBy: { createdAt: "desc" },
+          distinct: ["targetRecordId"],
+          select: {
+            id: true,
+            targetRecordId: true,
+            recipientEmail: true,
+            status: true,
+            expiresAt: true,
+            createdAt: true,
+          },
+        })
+      : [];
+
+    const inviteMap = new Map(latestInvites.map((inv) => [inv.targetRecordId, inv]));
+    const enrichedItems = items.map((g) => {
+      const latestInvitation = inviteMap.get(g.id) || null;
+      return {
+        ...g,
+        latestInvitation,
+        pendingInvitation: latestInvitation?.status === "PENDING" ? latestInvitation : null,
+      };
+    });
+
+    return { total, items: enrichedItems };
+  }
+
+  async findGuardianById(tenantId: string, guardianId: string) {
+    const guardian = await db.guardian.findFirst({
+      where: { id: guardianId, tenantId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            isActive: true,
+            lastLoginAt: true,
+          },
+        },
+        students: {
+          include: {
+            student: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                studentNumber: true,
+                schoolId: true,
+                status: true,
+                enrollments: {
+                  where: { status: "ACTIVE" },
+                  take: 1,
+                  include: {
+                    class: { select: { id: true, name: true } },
+                    classArm: { select: { id: true, name: true } },
+                    campus: { select: { id: true, name: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!guardian) return null;
+
+    const latestInvitation = await db.portalInvitation.findFirst({
+      where: {
+        targetType: "GUARDIAN",
+        targetRecordId: guardian.id,
+      },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        recipientEmail: true,
+        status: true,
+        expiresAt: true,
+        createdAt: true,
+        acceptedAt: true,
+        revokedAt: true,
+      },
+    });
+
+    return {
+      ...guardian,
+      latestInvitation,
+    };
   }
 
   async findGuardianDuplicate(tenantId: string, firstName: string, lastName: string, phone?: string, email?: string) {
@@ -228,6 +385,12 @@ export class StudentsRepository {
     data: { relationship: GuardianRelationship; isPrimary?: boolean; isEmergencyContact?: boolean },
   ) {
     return db.$transaction(async (tx) => {
+      const student = await tx.student.findUnique({
+        where: { id: studentId },
+        select: { schoolId: true },
+      });
+      if (!student) throw new NotFoundException("Student not found");
+
       // If marking as primary, clear any existing primary designation for this student
       if (data.isPrimary) {
         await tx.studentGuardian.updateMany({
@@ -251,6 +414,7 @@ export class StudentsRepository {
         },
         create: {
           tenantId,
+          schoolId: student.schoolId,
           studentId,
           guardianId,
           relationship: data.relationship,

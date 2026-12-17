@@ -76,4 +76,9 @@ export class UpdateExamDto {
   @IsOptional()
   @IsBoolean()
   showScoreImmediate?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_obj, val) => val !== null && val !== undefined)
+  @IsBoolean()
+  requireInvigilatorVerification?: boolean | null;
 }

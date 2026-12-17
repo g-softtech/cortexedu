@@ -18,6 +18,7 @@ import {
   QueryReportCardCommentsDto,
   CreateReportCardCommentDto,
 } from "../dto/report-card-comment.dto.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 
 export interface EvaluatedStudentProfile {
   studentId: string;
@@ -86,7 +87,7 @@ export class IndividualizedCommentsService {
       throw new ForbiddenException("User does not belong to the organization owning this school");
     }
 
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const roles = extractRolesForSchool(membership.roleAssignments, school.id, school.tenantId);
 
     if (roles.includes("TENANT_ADMIN")) {
       return { tenantId: school.tenantId, schoolId: school.id, role: "ADMIN", user };

@@ -152,7 +152,22 @@ export class TimetableGeneratorService {
 
     // 5. Existing Entries Handling
     if (!dto.preserveExistingEntries) {
-      await this.repo.deleteEntriesBySchedule(tenantId, schoolId, scheduleId);
+      const existingEntries = await this.repo.findEntries(tenantId, schoolId, scheduleId, {});
+      if (existingEntries.length > 0) {
+        const deleteResult = await this.repo.deleteEntriesBySchedule(
+          tenantId,
+          schoolId,
+          scheduleId
+        );
+        if (
+          (deleteResult as any)?.blockedByPermission ||
+          (deleteResult?.count ?? 0) === 0
+        ) {
+          throw new BadRequestException(
+            "Cannot clear existing draft entries before regeneration because direct deletion on timetable_entries is restricted. Enable 'Preserve existing entries' or create a new draft schedule."
+          );
+        }
+      }
     }
 
     // State trackers to enforce zero hard collisions during generation

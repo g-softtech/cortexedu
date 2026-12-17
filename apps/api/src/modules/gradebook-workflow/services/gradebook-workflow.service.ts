@@ -21,6 +21,7 @@ import {
   QuerySubmissionsDto,
 } from "../dto/workflow-action.dto";
 import { AttendanceAnalyticsService } from "../../attendance/services/attendance-analytics.service.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 
 @Injectable()
 export class GradebookWorkflowService {
@@ -37,11 +38,15 @@ export class GradebookWorkflowService {
       where: { id: userId },
       include: {
         tenantMemberships: {
+          where: { status: "ACTIVE" },
           include: {
             roleAssignments: {
               include: { role: true },
             },
           },
+        },
+        schoolAccess: {
+          where: { status: "ACTIVE" },
         },
       },
     });
@@ -64,8 +69,16 @@ export class GradebookWorkflowService {
       throw new ForbiddenException("User does not belong to this organization.");
     }
 
-    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
-    if (roleCodes.includes("TENANT_ADMIN") || roleCodes.includes("SCHOOL_ADMIN")) {
+    const roleCodes = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
+    if (roleCodes.includes("TENANT_ADMIN")) {
+      return { tenantId: school.tenantId, schoolId, userId, role: "ADMIN" };
+    }
+
+    if (roleCodes.includes("SCHOOL_ADMIN")) {
+      const hasAccess = user.schoolAccess.some((a) => a.schoolId === schoolId);
+      if (!hasAccess) {
+        throw new ForbiddenException("User lacks active school access for this school.");
+      }
       return { tenantId: school.tenantId, schoolId, userId, role: "ADMIN" };
     }
 

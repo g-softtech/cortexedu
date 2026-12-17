@@ -1,5 +1,20 @@
 import * as dotenv from "dotenv";
 import * as path from "path";
+import * as fs from "fs";
+
+// Auto-load staging environment if present
+const stagingEnvCandidates = [
+  path.resolve(process.cwd(), ".env.staging"),
+  path.resolve(process.cwd(), "apps/api/.env.staging"),
+  path.resolve(__dirname, "../.env.staging"),
+  path.resolve(__dirname, "../../apps/api/.env.staging"),
+];
+for (const cand of stagingEnvCandidates) {
+  if (fs.existsSync(cand)) {
+    dotenv.config({ path: cand });
+    break;
+  }
+}
 
 // Auto-load .env or .env.development prior to server creation
 dotenv.config({ path: path.resolve(process.cwd(), ".env.development") });
@@ -10,6 +25,7 @@ dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 import { NestFactory } from "@nestjs/core";
 import { ValidationPipe } from "@nestjs/common";
 import { AppModule } from "./app.module.js";
+import { isCorsOriginAllowed, resolveCorsOrigins } from "./modules/common/cors.helper.js";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
@@ -23,9 +39,16 @@ async function bootstrap() {
     }),
   );
 
-  // Configure CORS for web frontend (Port 3002)
+  // Configure environment-driven CORS for web frontend
+  const allowedCorsOrigins = resolveCorsOrigins();
   app.enableCors({
-    origin: ["http://localhost:3002", "http://127.0.0.1:3002"],
+    origin: (origin, callback) => {
+      if (isCorsOriginAllowed(origin, allowedCorsOrigins)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`Origin ${origin} not allowed by CORS`), false);
+    },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "x-tenant-id", "x-school-id"],
@@ -33,7 +56,8 @@ async function bootstrap() {
 
   const port = process.env.PORT || 3005;
   await app.listen(port);
-  console.log(`[SchoolOS v2 API] Listening on http://localhost:${port}`);
+  const dbTarget = (process.env.DATABASE_URL || '').split('/').pop()?.split('?')[0] || 'unknown';
+  console.log(`[SchoolOS v2 API] Listening on http://localhost:${port} (Database: ${dbTarget})`);
 }
 
 bootstrap();

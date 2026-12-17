@@ -76,4 +76,8 @@ export class CreateExamDto {
   @IsOptional()
   @IsBoolean()
   showScoreImmediate?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  requireInvigilatorVerification?: boolean | null;
 }

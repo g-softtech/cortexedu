@@ -115,7 +115,10 @@ export function PublishedTimetableView({
   // Generate grid mapping: slot key -> entry
   // Collect all unique period slots present in entries
   const slotsMap = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; order: number; start: string; end: string }>();
+    const map = new Map<
+      string,
+      { id: string; name: string; order: number; start: string; end: string; activityName: string | null }
+    >();
     if (!viewData) return [];
     for (const e of viewData.entries) {
       if (e.periodSlot) {
@@ -125,6 +128,7 @@ export function PublishedTimetableView({
           order: e.periodSlot.periodOrder,
           start: e.startTime,
           end: e.endTime,
+          activityName: e.periodSlot.activityType?.name || null,
         });
       }
     }
@@ -451,6 +455,11 @@ export function PublishedTimetableView({
                   <tr key={slot.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                     <td style={{ padding: '0.75rem 0.5rem', borderRight: '1px solid var(--border-subtle)' }}>
                       <div style={{ fontWeight: 800, fontSize: '0.85rem' }}>{slot.name}</div>
+                      {slot.activityName && (
+                        <div style={{ fontSize: '0.68rem', color: '#5EEAD4', fontWeight: 700, marginTop: '2px' }}>
+                          {slot.activityName}
+                        </div>
+                      )}
                       <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                         {slot.start} - {slot.end}
                       </div>

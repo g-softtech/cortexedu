@@ -1,8 +1,17 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/context/auth-context';
+import {
+  AuthorizedSchoolSummary,
+  clearPreferredSchoolId,
+  createLatestRequestGuard,
+  deriveAuthorizedSchools,
+  readPreferredSchoolId,
+  resolveSchoolSwitchTarget,
+  writePreferredSchoolId,
+} from '@/lib/portal-school-switcher';
 
 export interface WardSummary {
   wardId: string;
@@ -82,6 +91,11 @@ export interface ActiveContext {
   } | null;
   activeRole: 'GUARDIAN' | 'STUDENT' | 'TEACHER' | 'STAFF';
   guardianData: {
+    id?: string;
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+    phone?: string;
     wards: WardSummary[];
     isAvailable: boolean;
   } | null;
@@ -121,13 +135,14 @@ interface PortalContextType {
     isSuspended: boolean;
   } | null;
   availableExperiences: AvailableExperience[];
+  authorizedSchools: AuthorizedSchoolSummary[];
   activeContext: ActiveContext | null;
   activeRole: 'GUARDIAN' | 'STUDENT' | 'TEACHER';
   selectedWardId: string | null;
   selectedWard: WardSummary | null;
   setSelectedWardId: (wardId: string) => void;
   switchRole: (role: 'GUARDIAN' | 'STUDENT' | 'TEACHER') => Promise<void>;
-  switchSchool: (schoolId: string) => Promise<void>;
+  switchSchool: (schoolId: string) => Promise<'GUARDIAN' | 'STUDENT' | 'TEACHER' | null>;
   isLoading: boolean;
   error: string | null;
   refreshContext: () => Promise<void>;
@@ -136,7 +151,7 @@ interface PortalContextType {
 const PortalContext = createContext<PortalContextType | undefined>(undefined);
 
 export function PortalProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user: authUser, isAuthenticated, isLoading: authLoading } = useAuth();
   const [user, setUser] = useState<PortalContextType['user']>(null);
   const [availableExperiences, setAvailableExperiences] = useState<AvailableExperience[]>([]);
   const [activeContext, setActiveContext] = useState<ActiveContext | null>(null);
@@ -144,14 +159,26 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [selectedWardId, setSelectedWardIdState] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const requestGuardRef = useRef(createLatestRequestGuard());
+
+  const authorizedSchools = useMemo(
+    () => deriveAuthorizedSchools(availableExperiences),
+    [availableExperiences]
+  );
 
   const fetchContext = useCallback(
-    async (roleOverride?: 'GUARDIAN' | 'STUDENT' | 'TEACHER', schoolIdOverride?: string) => {
+    async (
+      roleOverride?: 'GUARDIAN' | 'STUDENT' | 'TEACHER',
+      schoolIdOverride?: string,
+      allowFallbackOnStalePreference = false,
+    ): Promise<'GUARDIAN' | 'STUDENT' | 'TEACHER' | null> => {
       if (!isAuthenticated) {
+        requestGuardRef.current.next();
         setIsLoading(false);
-        return;
+        return null;
       }
 
+      const requestId = requestGuardRef.current.next();
       setIsLoading(true);
       setError(null);
 
@@ -162,6 +189,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
         const qs = queryParams.toString();
         const res = await apiFetch<any>(`api/v1/portal/context${qs ? `?${qs}` : ''}`);
+
+        if (!requestGuardRef.current.isCurrent(requestId)) {
+          return null;
+        }
 
         if (res.success && res.data) {
           const { user: userData, availableExperiences: expData, activeContext: actCtx } = res.data;
@@ -180,7 +211,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           }
           setActiveRole(resolvedRole);
 
-          // Resolve active ward for Guardian
+          // Resolve active ward for Guardian (reset if ward does not belong to active school)
           if (actCtx?.guardianData?.wards && actCtx.guardianData.wards.length > 0) {
             setSelectedWardIdState((prev) => {
               if (prev && actCtx.guardianData.wards.some((w: WardSummary) => w.wardId === prev)) {
@@ -191,23 +222,39 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           } else {
             setSelectedWardIdState(null);
           }
+          return resolvedRole;
         } else {
           setError(res.message || 'Failed to load portal context');
+          return null;
         }
       } catch (err: any) {
+        if (!requestGuardRef.current.isCurrent(requestId)) {
+          return null;
+        }
+        if (allowFallbackOnStalePreference && schoolIdOverride && typeof window !== 'undefined') {
+          clearPreferredSchoolId(window.sessionStorage, authUser?.userId);
+          return fetchContext(undefined, undefined, false);
+        }
         setError(err.message || 'Error connecting to portal services');
+        return null;
       } finally {
-        setIsLoading(false);
+        if (requestGuardRef.current.isCurrent(requestId)) {
+          setIsLoading(false);
+        }
       }
     },
-    [isAuthenticated]
+    [isAuthenticated, authUser?.userId]
   );
 
   useEffect(() => {
     if (!authLoading) {
-      fetchContext();
+      const preferredSchoolId =
+        typeof window !== 'undefined'
+          ? readPreferredSchoolId(window.sessionStorage, authUser?.userId)
+          : undefined;
+      fetchContext(undefined, preferredSchoolId, Boolean(preferredSchoolId));
     }
-  }, [authLoading, fetchContext]);
+  }, [authLoading, authUser?.userId, fetchContext]);
 
   const switchRole = useCallback(
     async (newRole: 'GUARDIAN' | 'STUDENT' | 'TEACHER') => {
@@ -217,10 +264,20 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   );
 
   const switchSchool = useCallback(
-    async (newSchoolId: string) => {
-      await fetchContext(activeRole, newSchoolId);
+    async (newSchoolId: string): Promise<'GUARDIAN' | 'STUDENT' | 'TEACHER' | null> => {
+      const target = resolveSchoolSwitchTarget(availableExperiences, newSchoolId, activeRole);
+      if (!target.isAuthorized) {
+        setError('Access denied: You are not authorized to switch to the requested school.');
+        return null;
+      }
+      setSelectedWardIdState(null);
+      const resolvedRole = await fetchContext(target.roleOverride, newSchoolId, false);
+      if (resolvedRole && typeof window !== 'undefined') {
+        writePreferredSchoolId(window.sessionStorage, authUser?.userId, newSchoolId);
+      }
+      return resolvedRole;
     },
-    [fetchContext, activeRole]
+    [availableExperiences, activeRole, fetchContext, authUser?.userId]
   );
 
   const setSelectedWardId = useCallback((wardId: string) => {
@@ -236,6 +293,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     () => ({
       user,
       availableExperiences,
+      authorizedSchools,
       activeContext,
       activeRole,
       selectedWardId,
@@ -245,11 +303,14 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       switchSchool,
       isLoading: authLoading || isLoading,
       error,
-      refreshContext: () => fetchContext(activeRole, activeContext?.activeSchool?.id),
+      refreshContext: async () => {
+        await fetchContext(activeRole, activeContext?.activeSchool?.id);
+      },
     }),
     [
       user,
       availableExperiences,
+      authorizedSchools,
       activeContext,
       activeRole,
       selectedWardId,

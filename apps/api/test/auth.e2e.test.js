@@ -147,7 +147,7 @@ async function runTests() {
       assert.strictEqual(res.data.success, true);
       assert.strictEqual(res.data.data.platformRole, 'SUPER_ADMIN');
       assert.strictEqual(res.data.data.portalType, 'SUPER_ADMIN');
-      assert.strictEqual(res.data.data.redirectUrl, '/dashboard');
+      assert.strictEqual(res.data.data.redirectUrl, '/dashboard/platform');
     });
 
     // -------------------------------------------------------------------------

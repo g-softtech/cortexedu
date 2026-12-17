@@ -85,6 +85,9 @@ export class FeeStructureService {
       where: { tenantId: auth.tenantId, schoolId: auth.schoolId, id: dto.classId },
     });
     if (!cls) throw new NotFoundException("Class not found.");
+    if (cls.status !== "ACTIVE") {
+      throw new BadRequestException(`Class '${cls.name}' is ${cls.status} and cannot be used for new fee structures.`);
+    }
 
     if (dto.campusId) {
       const campus = await db.campus.findFirst({
@@ -100,6 +103,9 @@ export class FeeStructureService {
       if (!arm) throw new NotFoundException("Class arm not found.");
       if (arm.classId !== dto.classId) {
         throw new BadRequestException("Class arm does not belong to the specified class.");
+      }
+      if (arm.status !== "ACTIVE") {
+        throw new BadRequestException(`Class arm '${arm.name}' is ${arm.status} and cannot be used for new fee structures.`);
       }
       if (dto.campusId && arm.campusId && arm.campusId !== dto.campusId) {
         throw new BadRequestException("Class arm does not belong to the specified campus.");
@@ -199,6 +205,39 @@ export class FeeStructureService {
       );
     }
 
+    const hasContentEdits =
+      dto.name !== undefined || dto.description !== undefined || dto.items !== undefined;
+
+    if (hasContentEdits && existing.status !== "DRAFT") {
+      throw new ConflictException({
+        code: "FEE_STRUCTURE_IMMUTABLE",
+        message: `Cannot edit fee structure content while in '${existing.status}' status. Only DRAFT fee structures may be edited.`,
+      });
+    }
+
+    if (hasContentEdits && dto.status !== undefined && dto.status !== existing.status) {
+      throw new BadRequestException({
+        code: "STATUS_AND_CONTENT_EDIT_CONFLICT",
+        message:
+          "Cannot combine content edits with a status transition in the same request. Save draft edits first, then publish separately.",
+      });
+    }
+
+    if (dto.status !== undefined && dto.status !== existing.status) {
+      const allowedTransitions: Record<string, string[]> = {
+        DRAFT: ["PUBLISHED", "ARCHIVED"],
+        PUBLISHED: ["ARCHIVED"],
+        ARCHIVED: [],
+      };
+      const allowed = allowedTransitions[existing.status] || [];
+      if (!allowed.includes(dto.status)) {
+        throw new BadRequestException({
+          code: "INVALID_STATUS_TRANSITION",
+          message: `Invalid fee structure status transition from '${existing.status}' to '${dto.status}'.`,
+        });
+      }
+    }
+
     let updatedTotals: { totalAmount?: number; mandatoryAmount?: number; optionalAmount?: number } = {};
 
     if (dto.items) {
@@ -295,6 +334,26 @@ export class FeeStructureService {
     let skippedCount = 0;
 
     for (const src of sourceStructures) {
+      // Skip structures targeting INACTIVE or ARCHIVED classes or arms
+      const srcClass = await db.class.findFirst({
+        where: { id: src.classId, tenantId: auth.tenantId, schoolId: auth.schoolId },
+        select: { status: true },
+      });
+      if (!srcClass || srcClass.status !== "ACTIVE") {
+        skippedCount++;
+        continue;
+      }
+      if (src.classArmId) {
+        const srcArm = await db.classArm.findFirst({
+          where: { id: src.classArmId, classId: src.classId, tenantId: auth.tenantId, schoolId: auth.schoolId },
+          select: { status: true },
+        });
+        if (!srcArm || srcArm.status !== "ACTIVE") {
+          skippedCount++;
+          continue;
+        }
+      }
+
       // Check if target structure already exists
       const existing = await this.repo.findFeeStructureByScope(
         auth.tenantId,

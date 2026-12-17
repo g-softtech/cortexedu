@@ -33,7 +33,22 @@ import {
   Check,
   Eye,
   Sliders,
+  Link2,
+  X,
+  KeyRound,
+  BarChart3,
 } from 'lucide-react';
+import { ExamCredentialsModal } from '@/components/cbt/exam-credentials-modal';
+import { CBTResultsModal } from '@/components/cbt/cbt-results-modal';
+
+interface GradebookComponentOption {
+  id: string;
+  title: string;
+  maxScore: number;
+  weight: number;
+  assessmentTypeCode?: string;
+  assessmentTypeName?: string;
+}
 
 interface AssignedSubject {
   assignmentId: string;
@@ -152,7 +167,19 @@ export default function TeacherCbtPage() {
   const [newRandomizeOpt, setNewRandomizeOpt] = useState<boolean>(true);
   const [newAllowReview, setNewAllowReview] = useState<boolean>(true);
   const [newShowScoreImmediate, setNewShowScoreImmediate] = useState<boolean>(false);
+  const [newAssessmentComponentId, setNewAssessmentComponentId] = useState<string>('');
+  const [createModalComponents, setCreateModalComponents] = useState<GradebookComponentOption[]>([]);
   const [createError, setCreateError] = useState<string | null>(null);
+
+  // Link Component Modal State (for existing draft exams)
+  const [linkExam, setLinkExam] = useState<CBTExam | null>(null);
+  const [linkComponents, setLinkComponents] = useState<GradebookComponentOption[]>([]);
+  const [selectedLinkComponentId, setSelectedLinkComponentId] = useState<string>('');
+  const [isLoadingLinkComponents, setIsLoadingLinkComponents] = useState<boolean>(false);
+  const [isSavingLinkComponent, setIsSavingLinkComponent] = useState<boolean>(false);
+  const [linkComponentError, setLinkComponentError] = useState<string | null>(null);
+  const [credentialsExam, setCredentialsExam] = useState<CBTExam | null>(null);
+  const [resultsExam, setResultsExam] = useState<CBTExam | null>(null);
 
   const activeSchoolId = activeContext?.activeSchool?.id;
   const activeTerm = activeContext?.activeTerm;
@@ -172,7 +199,7 @@ export default function TeacherCbtPage() {
     try {
       const res = await apiFetch<any>(`api/v1/portal/teacher/cohorts?schoolId=${activeSchoolId}`);
       if (res.success && res.data) {
-        const assignedCohorts: AssignedCohort[] = res.data.assignedCohorts || [];
+        const assignedCohorts: AssignedCohort[] = res.data.cohorts || res.data.assignedCohorts || [];
         setCohorts(assignedCohorts);
         if (assignedCohorts.length > 0) {
           setNewCohortKey(assignedCohorts[0].cohortKey);
@@ -226,6 +253,53 @@ export default function TeacherCbtPage() {
       setNewSubjectId(createModalSubjects[0].subjectId);
     }
   }, [createModalSubjects, newSubjectId]);
+
+  // Helper: fetch authoritative gradebook components for a cohort + subject
+  const fetchGradebookComponentsForCohort = useCallback(
+    async (classId: string, classArmId: string | null | undefined, subjectId: string): Promise<GradebookComponentOption[]> => {
+      if (!activeSchoolId || !activeYear?.id || !activeTerm?.id || !classId || !subjectId) return [];
+      let url = `api/v1/academics/teacher-gradebook/matrix?schoolId=${activeSchoolId}&academicYearId=${activeYear.id}&termId=${activeTerm.id}&classId=${classId}&subjectId=${subjectId}`;
+      if (classArmId) url += `&classArmId=${classArmId}`;
+      const res = await apiFetch<any>(url);
+      if (res.success && res.data?.components) {
+        return res.data.components;
+      }
+      return [];
+    },
+    [activeSchoolId, activeYear?.id, activeTerm?.id]
+  );
+
+  useEffect(() => {
+    if (!isCreateModalOpen) return;
+    const cohort = cohorts.find((c) => c.cohortKey === newCohortKey);
+    if (!cohort || !newSubjectId) {
+      setCreateModalComponents([]);
+      setNewAssessmentComponentId('');
+      return;
+    }
+    let cancelled = false;
+    fetchGradebookComponentsForCohort(cohort.classId, cohort.classArmId, newSubjectId)
+      .then((comps) => {
+        if (cancelled) return;
+        setCreateModalComponents(comps);
+        const cbtComp =
+          comps.find((c) => c.assessmentTypeCode?.includes('CBT') || c.title.toLowerCase().includes('cbt')) || comps[0];
+        if (cbtComp) {
+          setNewAssessmentComponentId(cbtComp.id);
+        } else {
+          setNewAssessmentComponentId('');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCreateModalComponents([]);
+          setNewAssessmentComponentId('');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCreateModalOpen, cohorts, newCohortKey, newSubjectId, fetchGradebookComponentsForCohort]);
 
   // Summary Metrics
   const metrics = useMemo(() => {
@@ -305,6 +379,7 @@ export default function TeacherCbtPage() {
         subjectId: newSubjectId,
         classId: cohort.classId,
         classArmId: cohort.classArmId || undefined,
+        assessmentComponentId: newAssessmentComponentId || undefined,
         title: newTitle.trim(),
         instructions: newInstructions.trim() || undefined,
         durationMinutes: Number(newDuration),
@@ -354,6 +429,65 @@ export default function TeacherCbtPage() {
       }
     } catch {
       setActiveQuestions(exam.questions || []);
+    }
+  };
+
+  // Open Link Gradebook Component Modal for existing draft exam
+  const handleOpenLinkComponentModal = async (exam: CBTExam) => {
+    setLinkExam(exam);
+    setLinkComponentError(null);
+    setSelectedLinkComponentId(exam.assessmentComponentId || '');
+    setIsLoadingLinkComponents(true);
+    try {
+      const comps = await fetchGradebookComponentsForCohort(
+        exam.classId || '',
+        exam.classArmId,
+        exam.subjectId
+      );
+      setLinkComponents(comps);
+      if (!exam.assessmentComponentId && comps.length > 0) {
+        const preferred =
+          comps.find((c) => c.assessmentTypeCode?.includes('CBT') || c.title.toLowerCase().includes('cbt')) || comps[0];
+        setSelectedLinkComponentId(preferred.id);
+      }
+    } catch (err: any) {
+      setLinkComponentError(err?.message || 'Failed to load gradebook components.');
+    } finally {
+      setIsLoadingLinkComponents(false);
+    }
+  };
+
+  const handleSaveLinkComponent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkExam || !activeSchoolId || !selectedLinkComponentId) {
+      setLinkComponentError('Please select a gradebook assessment component.');
+      return;
+    }
+    const chosen = linkComponents.find((c) => c.id === selectedLinkComponentId);
+    setIsSavingLinkComponent(true);
+    setLinkComponentError(null);
+    try {
+      const res = await apiFetch<any>(`api/v1/cbt/exams/${linkExam.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          schoolId: activeSchoolId,
+          assessmentComponentId: selectedLinkComponentId,
+          ...(chosen ? { totalMarks: Number(chosen.maxScore) } : {}),
+        }),
+      });
+      if (res.success) {
+        setSuccessMessage(
+          `Linked "${linkExam.title}" to gradebook component "${chosen?.title || 'Selected Component'}".`
+        );
+        setLinkExam(null);
+        await fetchExams();
+      } else {
+        setLinkComponentError(res.message || 'Failed to link gradebook component.');
+      }
+    } catch (err: any) {
+      setLinkComponentError(err?.message || 'Error linking gradebook component.');
+    } finally {
+      setIsSavingLinkComponent(false);
     }
   };
 
@@ -893,6 +1027,39 @@ export default function TeacherCbtPage() {
                       <span>Questions ({questionCount})</span>
                     </button>
 
+                    {/* Link Gradebook Component (for Draft / Returned exams) */}
+                    {(isDraft || exam.status === 'RETURNED_FOR_CORRECTION') && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenLinkComponentModal(exam)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          padding: '0.4rem 0.75rem',
+                          borderRadius: '6px',
+                          background: exam.assessmentComponentId
+                            ? 'rgba(16, 185, 129, 0.14)'
+                            : 'rgba(245, 158, 11, 0.15)',
+                          color: exam.assessmentComponentId ? '#34D399' : '#FBBF24',
+                          border: exam.assessmentComponentId
+                            ? '1px solid rgba(52, 211, 153, 0.35)'
+                            : '1px solid rgba(251, 191, 36, 0.35)',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                        title={
+                          exam.assessmentComponentId
+                            ? 'Gradebook component linked (click to change)'
+                            : 'Link an authoritative gradebook component before submitting'
+                        }
+                      >
+                        <Link2 size={13} />
+                        <span>{exam.assessmentComponentId ? 'Component Linked' : 'Link Component'}</span>
+                      </button>
+                    )}
+
                     {/* Workflow State Action */}
                     {isDraft ? (
                       <button
@@ -938,47 +1105,110 @@ export default function TeacherCbtPage() {
                         <span>Publish Exam</span>
                       </button>
                     ) : isPublished ? (
-                      <button
-                        onClick={() => handleCloseExam(exam)}
-                        disabled={isPerformingAction}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.35rem',
-                          padding: '0.4rem 0.75rem',
-                          borderRadius: '6px',
-                          background: 'rgba(239, 68, 68, 0.2)',
-                          color: '#EF4444',
-                          border: '1px solid rgba(239, 68, 68, 0.4)',
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <StopCircle size={13} />
-                        <span>Close Exam</span>
-                      </button>
-                    ) : isClosed && !exam.isGradebookSynced ? (
-                      <button
-                        onClick={() => handleSyncGradebook(exam)}
-                        disabled={isPerformingAction}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.35rem',
-                          padding: '0.4rem 0.75rem',
-                          borderRadius: '6px',
-                          background: 'var(--gold-glow)',
-                          color: '#0A192E',
-                          border: 'none',
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <FileSpreadsheet size={13} />
-                        <span>Sync to Gradebook</span>
-                      </button>
+                      <>
+                        <button
+                          onClick={() => setResultsExam(exam)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            padding: '0.4rem 0.75rem',
+                            borderRadius: '6px',
+                            background: 'rgba(217, 119, 6, 0.16)',
+                            color: 'var(--gold-glow)',
+                            border: '1px solid rgba(217, 119, 6, 0.35)',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <BarChart3 size={13} />
+                          <span>View Results</span>
+                        </button>
+                        <button
+                          onClick={() => setCredentialsExam(exam)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            padding: '0.4rem 0.75rem',
+                            borderRadius: '6px',
+                            background: 'rgba(16, 185, 129, 0.16)',
+                            color: '#10B981',
+                            border: '1px solid rgba(16, 185, 129, 0.35)',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <KeyRound size={13} />
+                          <span>Credentials &amp; Access</span>
+                        </button>
+                        <button
+                          onClick={() => handleCloseExam(exam)}
+                          disabled={isPerformingAction}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            padding: '0.4rem 0.75rem',
+                            borderRadius: '6px',
+                            background: 'rgba(239, 68, 68, 0.2)',
+                            color: '#EF4444',
+                            border: '1px solid rgba(239, 68, 68, 0.4)',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <StopCircle size={13} />
+                          <span>Close Exam</span>
+                        </button>
+                      </>
+                    ) : isClosed ? (
+                      <div style={{ display: 'inline-flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <button
+                          onClick={() => setResultsExam(exam)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            padding: '0.4rem 0.75rem',
+                            borderRadius: '6px',
+                            background: 'rgba(217, 119, 6, 0.16)',
+                            color: 'var(--gold-glow)',
+                            border: '1px solid rgba(217, 119, 6, 0.35)',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <BarChart3 size={13} />
+                          <span>View Results</span>
+                        </button>
+                        {!exam.isGradebookSynced && (
+                          <button
+                            onClick={() => handleSyncGradebook(exam)}
+                            disabled={isPerformingAction}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              padding: '0.4rem 0.75rem',
+                              borderRadius: '6px',
+                              background: 'var(--gold-glow)',
+                              color: '#0A192E',
+                              border: 'none',
+                              fontSize: '0.8rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <FileSpreadsheet size={13} />
+                            <span>Sync to Gradebook</span>
+                          </button>
+                        )}
+                      </div>
                     ) : null}
                   </div>
                 </div>
@@ -1115,6 +1345,45 @@ export default function TeacherCbtPage() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              {/* Linked Gradebook Component */}
+              <div>
+                <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)', display: 'block', marginBottom: '0.35rem' }}>
+                  Linked Gradebook Component *
+                </label>
+                <select
+                  value={newAssessmentComponentId}
+                  onChange={(e) => {
+                    const compId = e.target.value;
+                    setNewAssessmentComponentId(compId);
+                    const comp = createModalComponents.find((c) => c.id === compId);
+                    if (comp) {
+                      setNewTotalMarks(Number(comp.maxScore));
+                      setNewPassMarks(Math.ceil(Number(comp.maxScore) / 2));
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '0.55rem 0.75rem',
+                    borderRadius: '6px',
+                    background: 'rgba(10, 25, 47, 0.7)',
+                    border: '1px solid var(--border-color)',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.875rem',
+                    outline: 'none',
+                  }}
+                >
+                  <option value="">-- Select Gradebook Component --</option>
+                  {createModalComponents.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title} (Max: {c.maxScore} | Weight: {c.weight}%)
+                    </option>
+                  ))}
+                </select>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
+                  Required for submission. Exam Total Marks must match the linked component Max Score.
+                </span>
               </div>
 
               {/* Marks & Duration */}
@@ -1614,6 +1883,138 @@ export default function TeacherCbtPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* 7. Link Gradebook Component Modal */}
+      {linkExam && (
+        <div
+          className="portal-modal-backdrop"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.75)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1100,
+            padding: '1rem',
+          }}
+        >
+          <div
+            className="glass-panel"
+            style={{
+              width: '100%',
+              maxWidth: '480px',
+              padding: '1.5rem',
+              borderRadius: '12px',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+              background: '#0A192F',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <div>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0 }}>Link Gradebook Component</h3>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.2rem 0 0' }}>
+                  {linkExam.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLinkExam(null)}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {linkComponentError && (
+              <div
+                style={{
+                  padding: '0.65rem 0.85rem',
+                  borderRadius: '6px',
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  color: '#FCA5A5',
+                  fontSize: '0.82rem',
+                  marginBottom: '1rem',
+                }}
+              >
+                {linkComponentError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveLinkComponent} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)', display: 'block', marginBottom: '0.4rem' }}>
+                  Authoritative Assessment Component *
+                </label>
+                {isLoadingLinkComponents ? (
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Loading cohort components...</p>
+                ) : (
+                  <select
+                    required
+                    value={selectedLinkComponentId}
+                    onChange={(e) => setSelectedLinkComponentId(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '0.55rem 0.75rem',
+                      borderRadius: '6px',
+                      background: 'rgba(15, 23, 42, 0.9)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.875rem',
+                      outline: 'none',
+                    }}
+                  >
+                    <option value="">-- Select Component --</option>
+                    {linkComponents.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title} (Max: {c.maxScore} | Weight: {c.weight}%)
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.35rem' }}>
+                  Linking automatically aligns Total Marks to the selected component&apos;s Max Score.
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', paddingTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setLinkExam(null)}
+                  className="btn-secondary"
+                  style={{ width: 'auto', padding: '0.5rem 1rem' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingLinkComponent || isLoadingLinkComponents || !selectedLinkComponentId}
+                  className="btn-primary"
+                  style={{ width: 'auto', padding: '0.5rem 1.25rem' }}
+                >
+                  {isSavingLinkComponent ? 'Linking...' : 'Save Component Link'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {credentialsExam && activeSchoolId && (
+        <ExamCredentialsModal
+          examId={credentialsExam.id}
+          examTitle={credentialsExam.title}
+          schoolId={activeSchoolId}
+          onClose={() => setCredentialsExam(null)}
+        />
+      )}
+      {resultsExam && activeSchoolId && (
+        <CBTResultsModal
+          examId={resultsExam.id}
+          schoolId={activeSchoolId}
+          onClose={() => setResultsExam(null)}
+        />
       )}
     </div>
   );

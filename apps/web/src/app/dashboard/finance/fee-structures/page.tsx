@@ -25,6 +25,8 @@ import {
   X,
   FileSpreadsheet,
   FileText,
+  Edit3,
+  Save,
 } from 'lucide-react';
 
 interface FeeItem {
@@ -113,6 +115,22 @@ export default function FeeStructuresPage() {
   const [cloneTargetTermId, setCloneTargetTermId] = useState('');
   const [cloning, setCloning] = useState(false);
 
+  // View / Edit Modal State
+  const [viewingStructure, setViewingStructure] = useState<FeeStructure | null>(null);
+  const [editingStructure, setEditingStructure] = useState<FeeStructure | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editItems, setEditItems] = useState<
+    Array<{
+      name: string;
+      category: string;
+      amount: number;
+      isMandatory: boolean;
+      targetAccountId: string;
+    }>
+  >([]);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
   // Active School ID (falls back cleanly across workspaces)
   const schoolId =
     activeWorkspace?.schoolId ||
@@ -160,7 +178,7 @@ export default function FeeStructuresPage() {
         }
 
         // Fetch classes
-        const classesRes = await apiFetch<any[]>(`api/v1/academics/classes?schoolId=${schoolId}`);
+        const classesRes = await apiFetch<any[]>(`api/v1/academics/classes?schoolId=${schoolId}&status=ACTIVE`);
         setClasses(classesRes.data || []);
 
         // Fetch campuses
@@ -214,6 +232,89 @@ export default function FeeStructuresPage() {
   }, [createItems]);
 
   const createGrandTotal = createMandatorySum + createOptionalSum;
+
+  const editMandatorySum = useMemo(() => {
+    return editItems.filter((i) => i.isMandatory).reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+  }, [editItems]);
+
+  const editOptionalSum = useMemo(() => {
+    return editItems.filter((i) => !i.isMandatory).reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+  }, [editItems]);
+
+  const editGrandTotal = editMandatorySum + editOptionalSum;
+
+  const handleOpenEditModal = (fs: FeeStructure) => {
+    setError(null);
+    setViewingStructure(null);
+    setEditingStructure(fs);
+    setEditName(fs.name);
+    setEditDescription(fs.description || '');
+    setEditItems(
+      fs.items.map((it) => ({
+        name: it.name,
+        category: it.category || 'OTHER',
+        amount: Number(it.amount),
+        isMandatory: it.isMandatory,
+        targetAccountId: it.targetAccount?.id || '',
+      }))
+    );
+  };
+
+  const handleAddEditItem = () => {
+    setEditItems([
+      ...editItems,
+      { name: '', category: 'LEVY', amount: 0, isMandatory: false, targetAccountId: '' },
+    ]);
+  };
+
+  const handleRemoveEditItem = (idx: number) => {
+    if (editItems.length <= 1) return;
+    setEditItems(editItems.filter((_, i) => i !== idx));
+  };
+
+  const handleUpdateEditItem = (idx: number, field: string, value: any) => {
+    const updated = [...editItems];
+    (updated[idx] as any)[field] = value;
+    setEditItems(updated);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!schoolId || !editingStructure) return;
+    setIsSavingEdit(true);
+    setError(null);
+    try {
+      const res = await apiFetch<FeeStructure>(
+        `api/v1/finance/fee-structures/${editingStructure.id}?schoolId=${schoolId}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: editName.trim(),
+            description: editDescription.trim() || undefined,
+            items: editItems.map((it, idx) => ({
+              name: it.name.trim(),
+              category: it.category,
+              amount: Number(it.amount),
+              isMandatory: it.isMandatory,
+              targetAccountId: it.targetAccountId || undefined,
+              orderIndex: idx,
+            })),
+          }),
+        }
+      );
+      if (res.success) {
+        setSuccessMessage('Draft fee structure updated successfully.');
+        setEditingStructure(null);
+        await fetchFeeStructures();
+      } else {
+        setError(res.message || 'Failed to update draft fee structure.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Error updating draft fee structure.');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
 
   // Add Item to Create Form
   const handleAddItem = () => {
@@ -679,16 +780,34 @@ export default function FeeStructuresPage() {
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <button
+                        onClick={() => setViewingStructure(fs)}
+                        className="btn-secondary"
+                        style={{ fontSize: '0.75rem', padding: '0.4rem 0.7rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                      >
+                        <Eye size={13} />
+                        <span>Open</span>
+                      </button>
                       {isDraft && (
-                        <button
-                          onClick={() => handleUpdateStatus(fs.id, 'PUBLISHED')}
-                          className="btn-primary"
-                          style={{ fontSize: '0.75rem', padding: '0.4rem 0.75rem', background: '#059669', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
-                        >
-                          <Send size={13} />
-                          <span>Publish</span>
-                        </button>
+                        <>
+                          <button
+                            onClick={() => handleOpenEditModal(fs)}
+                            className="btn-secondary"
+                            style={{ fontSize: '0.75rem', padding: '0.4rem 0.7rem', color: '#FDE68A', borderColor: 'rgba(245, 158, 11, 0.4)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                          >
+                            <Edit3 size={13} />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            onClick={() => handleUpdateStatus(fs.id, 'PUBLISHED')}
+                            className="btn-primary"
+                            style={{ fontSize: '0.75rem', padding: '0.4rem 0.75rem', background: '#059669', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                          >
+                            <Send size={13} />
+                            <span>Publish</span>
+                          </button>
+                        </>
                       )}
                       {isPublished && (
                         <button
@@ -979,6 +1098,314 @@ export default function FeeStructuresPage() {
                   style={{ padding: '0.5rem 1.25rem', fontSize: '0.85rem', background: '#D97706' }}
                 >
                   {cloning ? 'Cloning...' : 'Start Term Cloning'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW / INSPECT FEE STRUCTURE MODAL */}
+      {viewingStructure && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            background: 'rgba(0,0,0,0.72)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div
+            className="glass-panel"
+            style={{
+              maxWidth: '680px',
+              width: '100%',
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              padding: '1.5rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
+              <div>
+                <h2 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0 }}>{viewingStructure.name}</h2>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+                  {viewingStructure.class.name}
+                  {viewingStructure.classArm ? ` (${viewingStructure.classArm.name})` : ''} &bull;{' '}
+                  {viewingStructure.term.name} &bull;{' '}
+                  {viewingStructure.campus ? viewingStructure.campus.name : 'School-Wide'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingStructure(null)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {viewingStructure.description && (
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0 }}>
+                {viewingStructure.description}
+              </p>
+            )}
+
+            <div className="portal-table-container">
+              <table className="portal-table">
+                <thead>
+                  <tr>
+                    <th>Fee Item</th>
+                    <th>Category</th>
+                    <th>Type</th>
+                    <th style={{ textAlign: 'right' }}>Amount (₦)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {viewingStructure.items.map((it) => (
+                    <tr key={it.id}>
+                      <td style={{ fontWeight: 600 }}>{it.name}</td>
+                      <td>{it.category}</td>
+                      <td>
+                        <span className={`status-pill ${it.isMandatory ? 'warning' : 'success'}`}>
+                          {it.isMandatory ? 'Mandatory' : 'Optional'}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'right', fontWeight: 700 }}>
+                        ₦{Number(it.amount).toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div
+              style={{
+                background: 'rgba(217, 119, 6, 0.1)',
+                border: '1px solid rgba(217, 119, 6, 0.3)',
+                borderRadius: '8px',
+                padding: '0.85rem 1rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '0.5rem',
+              }}
+            >
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                Mandatory: <strong>₦{Number(viewingStructure.mandatoryAmount).toLocaleString('en-NG', { minimumFractionDigits: 2 })}</strong>{' '}
+                &bull; Optional: <strong>₦{Number(viewingStructure.optionalAmount).toLocaleString('en-NG', { minimumFractionDigits: 2 })}</strong>
+              </div>
+              <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#D2AD36' }}>
+                Total: ₦{Number(viewingStructure.totalAmount).toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              {viewingStructure.status === 'DRAFT' && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenEditModal(viewingStructure)}
+                  className="btn-primary"
+                  style={{ padding: '0.5rem 1rem', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                >
+                  <Edit3 size={14} />
+                  <span>Edit Draft</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setViewingStructure(null)}
+                className="btn-secondary"
+                style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT DRAFT FEE STRUCTURE MODAL */}
+      {editingStructure && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            background: 'rgba(0,0,0,0.75)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div
+            className="glass-panel"
+            style={{
+              maxWidth: '720px',
+              width: '100%',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              padding: '1.5rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h2 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0 }}>
+                Edit Draft Fee Structure
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingStructure(null)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
+                  Structure Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '6px', background: '#0A192E', border: '1px solid var(--border-subtle)', color: 'white', fontSize: '0.85rem' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
+                  Description (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '6px', background: '#0A192E', border: '1px solid var(--border-subtle)', color: 'white', fontSize: '0.85rem' }}
+                />
+              </div>
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 700 }}>Fee Items</label>
+                  <button
+                    type="button"
+                    onClick={handleAddEditItem}
+                    className="btn-secondary"
+                    style={{ fontSize: '0.75rem', padding: '0.35rem 0.7rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                  >
+                    <Plus size={13} />
+                    <span>Add Fee Item</span>
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                  {editItems.map((item, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '1.5fr 1fr 1fr auto auto',
+                        gap: '0.5rem',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <input
+                        type="text"
+                        required
+                        placeholder="Item name (e.g. Excursion Levy)"
+                        value={item.name}
+                        onChange={(e) => handleUpdateEditItem(idx, 'name', e.target.value)}
+                        style={{ padding: '0.45rem 0.6rem', borderRadius: '6px', background: '#0A192E', border: '1px solid var(--border-subtle)', color: 'white', fontSize: '0.8rem' }}
+                      />
+                      <select
+                        value={item.category}
+                        onChange={(e) => handleUpdateEditItem(idx, 'category', e.target.value)}
+                        style={{ padding: '0.45rem 0.6rem', borderRadius: '6px', background: '#0A192E', border: '1px solid var(--border-subtle)', color: 'white', fontSize: '0.8rem' }}
+                      >
+                        {CATEGORIES.map((c) => (
+                          <option key={c.value} value={c.value}>{c.label}</option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min="1"
+                        required
+                        placeholder="Amount (₦)"
+                        value={item.amount}
+                        onChange={(e) => handleUpdateEditItem(idx, 'amount', Number(e.target.value))}
+                        style={{ padding: '0.45rem 0.6rem', borderRadius: '6px', background: '#0A192E', border: '1px solid var(--border-subtle)', color: '#FDE68A', fontSize: '0.8rem', fontWeight: 600 }}
+                      />
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.72rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={item.isMandatory}
+                          onChange={(e) => handleUpdateEditItem(idx, 'isMandatory', e.target.checked)}
+                        />
+                        <span>Req</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveEditItem(idx)}
+                        disabled={editItems.length <= 1}
+                        style={{ background: 'transparent', border: 'none', color: '#EF4444', cursor: editItems.length > 1 ? 'pointer' : 'not-allowed', opacity: editItems.length > 1 ? 1 : 0.4 }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: 'rgba(217, 119, 6, 0.1)',
+                  border: '1px solid rgba(217, 119, 6, 0.3)',
+                  borderRadius: '8px',
+                  padding: '0.85rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <div style={{ fontSize: '0.78rem', color: '#D2AD36' }}>
+                  Mandatory: ₦{editMandatorySum.toLocaleString('en-NG')} &middot; Optional: ₦{editOptionalSum.toLocaleString('en-NG')}
+                </div>
+                <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#FDE68A' }}>
+                  Total: ₦{editGrandTotal.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setEditingStructure(null)}
+                  className="btn-secondary"
+                  style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEdit}
+                  className="btn-primary"
+                  style={{ padding: '0.5rem 1.25rem', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                >
+                  <Save size={14} />
+                  <span>{isSavingEdit ? 'Saving...' : 'Save Draft Changes'}</span>
                 </button>
               </div>
             </form>

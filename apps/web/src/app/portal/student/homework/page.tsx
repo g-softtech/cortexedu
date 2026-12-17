@@ -4,6 +4,12 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { usePortal } from '@/context/portal-context';
 import { apiFetch } from '@/lib/api-client';
+import {
+  validateHomeworkFile,
+  fileToBase64,
+  HOMEWORK_FILE_ACCEPT,
+  downloadHomeworkAttachment,
+} from '@/components/homework/homework-upload-helpers';
 import { StudentPortalDisabledBanner } from '@/components/portal/portal-policy-banner';
 import {
   BookOpen,
@@ -18,6 +24,7 @@ import {
   RefreshCw,
   Award,
   AlertTriangle,
+  Trash2,
   RotateCcw,
   X,
   FileCheck,
@@ -84,6 +91,9 @@ export default function StudentHomeworkPage() {
   const [attachmentTitle, setAttachmentTitle] = useState<string>('');
   const [attachmentUrl, setAttachmentUrl] = useState<string>('');
   const [attachments, setAttachments] = useState<Array<{ title: string; fileUrl: string }>>([]);
+  const [pendingLocalFiles, setPendingLocalFiles] = useState<File[]>([]);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -143,13 +153,14 @@ export default function StudentHomeworkPage() {
   // Submit Homework Deliverable
   const handleSubmitDeliverable = async () => {
     if (!submittingItem) return;
-    if (!submissionText.trim() && attachments.length === 0) {
+    if (!submissionText.trim() && attachments.length === 0 && pendingLocalFiles.length === 0) {
       setSubmitError('Please provide your written answer or attach a deliverable file.');
       return;
     }
 
     setIsSubmitting(true);
     setSubmitError(null);
+    setUploadError(null);
     try {
       const res = await apiFetch<any>(`api/v1/homework/${submittingItem.id}/submit`, {
         method: 'POST',
@@ -159,8 +170,28 @@ export default function StudentHomeworkPage() {
         }),
       });
 
-      if (res?.success || (res as any)?.id) {
+      const submissionId = (res as any)?.id || res?.data?.id || (res as any)?.submission?.id;
+      if (res?.success || submissionId) {
+        if (pendingLocalFiles.length > 0) {
+          for (let i = 0; i < pendingLocalFiles.length; i++) {
+            const file = pendingLocalFiles[i];
+            setUploadStatus(`Uploading ${file.name} (${i + 1}/${pendingLocalFiles.length})...`);
+            const contentBase64 = await fileToBase64(file);
+            await apiFetch<any>(`api/v1/homework/${submittingItem.id}/upload-binary`, {
+              method: 'POST',
+              body: JSON.stringify({
+                fileName: file.name,
+                mimeType: file.type || 'application/octet-stream',
+                contentBase64,
+                contextType: 'STUDENT_SUBMISSION',
+                submissionId: submissionId || undefined,
+              }),
+            });
+          }
+          setUploadStatus(null);
+        }
         setSuccessMessage(`Assignment "${submittingItem.title}" submitted successfully!`);
+        setPendingLocalFiles([]);
         setSubmittingItem(null);
         fetchHomework();
       } else {
@@ -262,11 +293,10 @@ export default function StudentHomeworkPage() {
         <div className="flex items-center gap-2 border-b border-slate-200">
           <button
             onClick={() => setActiveTab('ACTIVE')}
-            className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
-              activeTab === 'ACTIVE'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
+            className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'ACTIVE'
+              ? 'border-blue-600 text-blue-600'
+              : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
             data-testid="tab-active-homework"
           >
             <Clock className="w-4 h-4" />
@@ -275,11 +305,10 @@ export default function StudentHomeworkPage() {
 
           <button
             onClick={() => setActiveTab('COMPLETED')}
-            className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
-              activeTab === 'COMPLETED'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
+            className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'COMPLETED'
+              ? 'border-blue-600 text-blue-600'
+              : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
             data-testid="tab-completed-homework"
           >
             <Award className="w-4 h-4" />
@@ -343,33 +372,74 @@ export default function StudentHomeworkPage() {
                         </p>
                       )}
 
-                      {/* Attached instructions */}
-                      {item.attachments && item.attachments.length > 0 && (
+                      {/* Attached instructions (Teacher Materials) */}
+                      {item.attachments &&
+                        item.attachments.filter((att: any) => !att.submissionId).length > 0 && (
+                          <div className="space-y-1">
+                            <span className="text-[11px] font-medium text-slate-500 block">
+                              Teacher Materials:
+                            </span>
+                            {item.attachments
+                              .filter((att: any) => !att.submissionId)
+                              .map((att: any) => {
+                                const label =
+                                  att.title || att.fileName || att.originalFileName || 'Attachment';
+                                return (
+                                  <button
+                                    key={att.id}
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        await downloadHomeworkAttachment(att.fileUrl, label);
+                                      } catch (err: any) {
+                                        setError(err?.message || 'Failed to download attachment.');
+                                      }
+                                    }}
+                                    className="flex items-center gap-1.5 text-xs text-blue-600 hover:underline text-left"
+                                  >
+                                    <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                                    <span className="truncate">{label}</span>
+                                  </button>
+                                );
+                              })}
+                          </div>
+                        )}
+
+                      {/* Student Submitted Files */}
+                      {item.submission?.attachments && item.submission.attachments.length > 0 && (
                         <div className="space-y-1">
-                          <span className="text-[11px] font-medium text-slate-500 block">
-                            Teacher Materials:
+                          <span className="text-[11px] font-medium text-emerald-700 block">
+                            Your Submitted Files:
                           </span>
-                          {item.attachments.map((att) => (
-                            <a
-                              key={att.id}
-                              href={att.fileUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex items-center gap-1.5 text-xs text-blue-600 hover:underline"
-                            >
-                              <Paperclip className="w-3.5 h-3.5" />
-                              <span className="truncate">{att.title}</span>
-                            </a>
-                          ))}
+                          {item.submission.attachments.map((att: any) => {
+                            const label =
+                              att.title || att.fileName || att.originalFileName || 'Submitted File';
+                            return (
+                              <button
+                                key={att.id}
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await downloadHomeworkAttachment(att.fileUrl, label);
+                                  } catch (err: any) {
+                                    setError(err?.message || 'Failed to download attachment.');
+                                  }
+                                }}
+                                className="flex items-center gap-1.5 text-xs text-emerald-700 hover:underline text-left"
+                              >
+                                <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{label}</span>
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
 
                       {/* Status & Deadline footer */}
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                         <div
-                          className={`flex items-center gap-1 font-medium ${
-                            isOverdue && !isSubmitted ? 'text-rose-600' : 'text-slate-500'
-                          }`}
+                          className={`flex items-center gap-1 font-medium ${isOverdue && !isSubmitted ? 'text-rose-600' : 'text-slate-500'
+                            }`}
                         >
                           <Clock className="w-3.5 h-3.5" />
                           <span>Due: {new Date(item.dueDate).toLocaleDateString()}</span>
@@ -397,13 +467,12 @@ export default function StudentHomeworkPage() {
                     <div className="mt-4 pt-3 border-t border-slate-100">
                       <button
                         onClick={() => handleOpenSubmission(item)}
-                        className={`w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                          isResubmitReq
-                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                            : isSubmitted
+                        className={`w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${isResubmitReq
+                          ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                          : isSubmitted
                             ? 'bg-slate-100 hover:bg-slate-200 text-slate-800'
                             : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
-                        }`}
+                          }`}
                         data-testid={`submit-btn-${item.id}`}
                       >
                         {isResubmitReq ? (
@@ -434,64 +503,64 @@ export default function StudentHomeworkPage() {
           /* TAB 2: COMPLETED & GRADED ASSIGNMENTS */
           /* ============================================================ */
           <div className="bg-white rounded-xl border border-slate-200 p-12 text-center space-y-3">
-              <Award className="w-12 h-12 text-slate-300 mx-auto" />
-              <h3 className="text-base font-semibold text-slate-800">No Graded Assignments Yet</h3>
-              <p className="text-sm text-slate-500 max-w-md mx-auto">
-                Once your teacher grades your submitted homework, your score and teacher feedback
-                will appear here.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5" data-testid="student-completed-list">
-              {completedItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3 hover:border-slate-300 transition-colors"
-                  data-testid={`completed-card-${item.id}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-blue-100 text-blue-800">
-                      {item.subject.name}
-                    </span>
-                    <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-800 font-mono">
-                      {item.submission?.score} / {item.totalMarks} pts
-                    </span>
-                  </div>
+            <Award className="w-12 h-12 text-slate-300 mx-auto" />
+            <h3 className="text-base font-semibold text-slate-800">No Graded Assignments Yet</h3>
+            <p className="text-sm text-slate-500 max-w-md mx-auto">
+              Once your teacher grades your submitted homework, your score and teacher feedback
+              will appear here.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5" data-testid="student-completed-list">
+            {completedItems.map((item) => (
+              <div
+                key={item.id}
+                className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3 hover:border-slate-300 transition-colors"
+                data-testid={`completed-card-${item.id}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-blue-100 text-blue-800">
+                    {item.subject.name}
+                  </span>
+                  <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-800 font-mono">
+                    {item.submission?.score} / {item.totalMarks} pts
+                  </span>
+                </div>
 
-                  <div>
-                    <h3 className="font-bold text-slate-900">{item.title}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Teacher: {item.teacher.firstName} {item.teacher.lastName}
+                <div>
+                  <h3 className="font-bold text-slate-900">{item.title}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Teacher: {item.teacher.firstName} {item.teacher.lastName}
+                  </p>
+                </div>
+
+                {item.submission?.feedback && (
+                  <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-lg text-xs space-y-1">
+                    <span className="font-bold text-emerald-900 block">Teacher Feedback:</span>
+                    <p className="text-emerald-800 italic">
+                      &quot;{item.submission.feedback}&quot;
                     </p>
                   </div>
+                )}
 
-                  {item.submission?.feedback && (
-                    <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-lg text-xs space-y-1">
-                      <span className="font-bold text-emerald-900 block">Teacher Feedback:</span>
-                      <p className="text-emerald-800 italic">
-                        &quot;{item.submission.feedback}&quot;
-                      </p>
-                    </div>
-                  )}
-
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                    <span>
-                      Submitted:{' '}
-                      {item.submission?.submittedAt
-                        ? new Date(item.submission.submittedAt).toLocaleDateString()
-                        : 'N/A'}
-                    </span>
-                    <button
-                      onClick={() => setInspectingItem(item)}
-                      className="text-blue-600 hover:underline font-medium"
-                    >
-                      View Details
-                    </button>
-                  </div>
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                  <span>
+                    Submitted:{' '}
+                    {item.submission?.submittedAt
+                      ? new Date(item.submission.submittedAt).toLocaleDateString()
+                      : 'N/A'}
+                  </span>
+                  <button
+                    onClick={() => setInspectingItem(item)}
+                    className="text-blue-600 hover:underline font-medium"
+                  >
+                    View Details
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* ============================================================ */}
         {/* SUBMISSION MODAL */}
@@ -555,6 +624,71 @@ export default function StudentHomeworkPage() {
                   <label className="block text-xs font-medium text-slate-700">
                     File Attachments & Cloud Links (Optional)
                   </label>
+                  <div className="space-y-2">
+                    <label className="flex items-center justify-between gap-2 px-3 py-2 border border-dashed border-slate-300 rounded-lg bg-slate-50/70 hover:bg-slate-100/70 cursor-pointer text-xs text-slate-700">
+                      <span className="flex items-center gap-2 font-medium">
+                        <Paperclip className="w-3.5 h-3.5 text-slate-500" />
+                        Upload from computer (PDF, Images, Office, TXT • max 15 MB)
+                      </span>
+                      <input
+                        type="file"
+                        accept={HOMEWORK_FILE_ACCEPT}
+                        multiple
+                        className="hidden"
+                        data-testid="input-student-local-file"
+                        onChange={(e) => {
+                          setUploadError(null);
+                          const files = Array.from(e.target.files || []);
+                          const validFiles: File[] = [];
+                          for (const file of files) {
+                            const check = validateHomeworkFile(file);
+                            if (!check.valid) {
+                              setUploadError(check.error || 'Invalid file.');
+                              continue;
+                            }
+                            validFiles.push(file);
+                          }
+                          if (validFiles.length > 0) {
+                            setPendingLocalFiles((prev) => [...prev, ...validFiles]);
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {uploadError && (
+                      <p className="text-xs text-rose-600 font-medium">{uploadError}</p>
+                    )}
+                    {uploadStatus && (
+                      <p className="text-xs text-indigo-600 font-medium">{uploadStatus}</p>
+                    )}
+                    {pendingLocalFiles.length > 0 && (
+                      <div className="space-y-1.5">
+                        {pendingLocalFiles.map((file, idx) => (
+                          <div
+                            key={`${file.name}-${idx}`}
+                            className="flex items-center justify-between p-2 bg-indigo-50/60 border border-indigo-200 rounded-lg text-xs text-slate-700"
+                          >
+                            <div className="flex items-center gap-2 truncate">
+                              <Paperclip className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <span className="font-medium truncate">{file.name}</span>
+                              <span className="text-slate-500 text-[11px] shrink-0">
+                                ({(file.size / 1024).toFixed(1)} KB)
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingLocalFiles((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-rose-500 hover:text-rose-700 ml-2"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <div className="flex gap-2">
                     <input
                       type="text"

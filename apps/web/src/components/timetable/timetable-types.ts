@@ -59,6 +59,17 @@ export interface ClassroomVenueItem {
   campus?: CampusItem | null;
 }
 
+export interface TimetableActivityTypeItem {
+  id: string;
+  tenantId: string;
+  schoolId: string;
+  name: string;
+  baseSlotType: PeriodSlotType;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface PeriodSlotItem {
   id: string;
   tenantId: string;
@@ -67,6 +78,13 @@ export interface PeriodSlotItem {
   name: string;
   periodOrder: number;
   slotType: PeriodSlotType;
+  activityTypeId?: string | null;
+  activityType?: {
+    id: string;
+    name: string;
+    baseSlotType: PeriodSlotType;
+    isActive?: boolean;
+  } | null;
   dayOfWeek?: DayOfWeek | null;
   startTime: string; // "HH:mm"
   endTime: string;   // "HH:mm"
@@ -138,7 +156,14 @@ export interface TimetableAllocationEntryItem {
   subject?: { id: string; name: string; code?: string } | null;
   teacher?: { id: string; firstName: string; lastName: string; staffNumber?: string } | null;
   venue?: { id: string; name: string; code?: string | null; capacity?: number | null } | null;
-  periodSlot?: { id: string; name: string; periodOrder: number; slotType: PeriodSlotType } | null;
+  periodSlot?: {
+    id: string;
+    name: string;
+    periodOrder: number;
+    slotType: PeriodSlotType;
+    activityTypeId?: string | null;
+    activityType?: { id: string; name: string; baseSlotType: PeriodSlotType } | null;
+  } | null;
 }
 
 export interface ConflictItem {

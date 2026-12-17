@@ -1,4 +1,5 @@
-import { IsBoolean, IsDateString, IsInt, IsNotEmpty, IsOptional, IsString, Min } from "class-validator";
+import { IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Min } from "class-validator";
+import { AcademicStatus, SchoolStatus } from "@schoolos/database";
 
 export class CreateAcademicYearDto {
   @IsString()
@@ -20,6 +21,28 @@ export class CreateAcademicYearDto {
   @IsBoolean()
   @IsOptional()
   isCurrent?: boolean;
+}
+
+export class UpdateAcademicYearDto {
+  @IsString()
+  @IsOptional()
+  name?: string;
+
+  @IsString()
+  @IsOptional()
+  code?: string;
+
+  @IsDateString()
+  @IsOptional()
+  startDate?: string;
+
+  @IsDateString()
+  @IsOptional()
+  endDate?: string;
+
+  @IsEnum(AcademicStatus, { message: "Status must be ACTIVE, INACTIVE, or ARCHIVED" })
+  @IsOptional()
+  status?: AcademicStatus;
 }
 
 export class CreateAcademicTermDto {
@@ -46,6 +69,28 @@ export class CreateAcademicTermDto {
   @IsBoolean()
   @IsOptional()
   isCurrent?: boolean;
+}
+
+export class UpdateAcademicTermDto {
+  @IsString()
+  @IsOptional()
+  name?: string;
+
+  @IsString()
+  @IsOptional()
+  code?: string;
+
+  @IsDateString()
+  @IsOptional()
+  startDate?: string;
+
+  @IsDateString()
+  @IsOptional()
+  endDate?: string;
+
+  @IsEnum(AcademicStatus, { message: "Status must be ACTIVE, INACTIVE, or ARCHIVED" })
+  @IsOptional()
+  status?: AcademicStatus;
 }
 
 export class CreateClassDto {
@@ -82,6 +127,48 @@ export class CreateClassArmDto {
   campusId?: string;
 }
 
+export class UpdateClassDto {
+  @IsString()
+  @IsOptional()
+  name?: string;
+
+  @IsString()
+  @IsOptional()
+  code?: string;
+
+  @IsInt()
+  @IsOptional()
+  @Min(0)
+  displayOrder?: number;
+
+  @IsEnum(AcademicStatus, { message: "Status must be ACTIVE, INACTIVE, or ARCHIVED" })
+  @IsOptional()
+  status?: AcademicStatus;
+}
+
+export class UpdateClassArmDto {
+  @IsString()
+  @IsOptional()
+  name?: string;
+
+  @IsString()
+  @IsOptional()
+  code?: string;
+
+  @IsInt()
+  @IsOptional()
+  @Min(1)
+  capacity?: number | null;
+
+  @IsString()
+  @IsOptional()
+  campusId?: string | null;
+
+  @IsEnum(AcademicStatus, { message: "Status must be ACTIVE, INACTIVE, or ARCHIVED" })
+  @IsOptional()
+  status?: AcademicStatus;
+}
+
 export class CreateCampusDto {
   @IsString()
   @IsNotEmpty({ message: "Campus name is required" })
@@ -90,4 +177,32 @@ export class CreateCampusDto {
   @IsString()
   @IsNotEmpty({ message: "Campus code is required" })
   code!: string;
+
+  @IsEnum(SchoolStatus, { message: "Status must be ACTIVE, INACTIVE, or ARCHIVED" })
+  @IsOptional()
+  status?: SchoolStatus;
+}
+
+export class UpdateCampusDto {
+  @IsString()
+  @IsOptional()
+  name?: string;
+
+  @IsString()
+  @IsOptional()
+  code?: string;
+
+  @IsEnum(SchoolStatus, { message: "Status must be ACTIVE, INACTIVE, or ARCHIVED" })
+  @IsOptional()
+  status?: SchoolStatus;
+}
+
+export class AssignCampusUserDto {
+  @IsString()
+  @IsNotEmpty({ message: "User ID is required" })
+  userId!: string;
+
+  @IsString()
+  @IsOptional()
+  roleCode?: string;
 }

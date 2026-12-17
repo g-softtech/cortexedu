@@ -28,6 +28,7 @@ export interface CBTPolicyResponse {
   tenantId: string;
   publishingPolicy: CBTPublishingPolicy;
   policy: CBTPublishingPolicy;
+  requireInvigilatorVerification?: boolean;
   isDefault: boolean;
   updatedAt: string | null;
   updatedByUserId: string | null;
@@ -41,6 +42,8 @@ export default function CBTPolicySettingsPage() {
   // State
   const [activePolicy, setActivePolicy] = useState<CBTPublishingPolicy>('DIRECT_PUBLISH');
   const [selectedPolicy, setSelectedPolicy] = useState<CBTPublishingPolicy>('DIRECT_PUBLISH');
+  const [activeVerification, setActiveVerification] = useState<boolean>(false);
+  const [selectedVerification, setSelectedVerification] = useState<boolean>(false);
   const [isDefault, setIsDefault] = useState<boolean>(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [lastUpdatedBy, setLastUpdatedBy] = useState<string | null>(null);
@@ -79,8 +82,11 @@ export default function CBTPolicySettingsPage() {
       const res = await apiFetch<CBTPolicyResponse>(`api/v1/cbt/schools/${currentSchoolId}/policy`);
       if (res.data) {
         const effective = res.data.publishingPolicy || res.data.policy || 'DIRECT_PUBLISH';
+        const effectiveVerification = Boolean(res.data.requireInvigilatorVerification);
         setActivePolicy(effective);
         setSelectedPolicy(effective);
+        setActiveVerification(effectiveVerification);
+        setSelectedVerification(effectiveVerification);
         setIsDefault(!!res.data.isDefault);
         setLastUpdatedAt(res.data.updatedAt ? new Date(res.data.updatedAt).toLocaleString() : null);
         setLastUpdatedBy(res.data.updatedByUserId);
@@ -101,7 +107,7 @@ export default function CBTPolicySettingsPage() {
   // Save Policy Mutation
   const handleSavePolicy = async () => {
     if (!currentSchoolId || !isAdmin) return;
-    if (selectedPolicy === activePolicy) return;
+    if (selectedPolicy === activePolicy && selectedVerification === activeVerification) return;
 
     setSaving(true);
     setError(null);
@@ -111,15 +117,21 @@ export default function CBTPolicySettingsPage() {
         method: 'PUT',
         body: JSON.stringify({
           policy: selectedPolicy,
+          requireInvigilatorVerification: selectedVerification,
         }),
       });
       if (res.data) {
         const updated = res.data.publishingPolicy || res.data.policy || selectedPolicy;
+        const updatedVerification = Boolean(res.data.requireInvigilatorVerification);
         setActivePolicy(updated);
         setSelectedPolicy(updated);
+        setActiveVerification(updatedVerification);
+        setSelectedVerification(updatedVerification);
         setIsDefault(false);
         setLastUpdatedAt(res.data.updatedAt ? new Date(res.data.updatedAt).toLocaleString() : 'Just now');
-        setSuccessMessage(`Publishing policy successfully updated to "${updated.replace('_', ' ')}".`);
+        setSuccessMessage(
+          `CBT policy updated ("${updated.replace('_', ' ')}", Invigilator Verification: ${updatedVerification ? 'Required' : 'Optional'}).`
+        );
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to update publishing policy.');
@@ -128,7 +140,7 @@ export default function CBTPolicySettingsPage() {
     }
   };
 
-  const hasDirtyChanges = selectedPolicy !== activePolicy;
+  const hasDirtyChanges = selectedPolicy !== activePolicy || selectedVerification !== activeVerification;
 
   // Loading state
   if (authLoading) {
@@ -411,6 +423,43 @@ export default function CBTPolicySettingsPage() {
                 </span>
               </div>
             </div>
+          </div>
+
+          {/* Invigilator Identity Verification Policy */}
+          <div
+            data-testid="invigilator-verification-toggle"
+            onClick={() => setSelectedVerification((prev) => !prev)}
+            style={{
+              marginTop: '1.25rem',
+              padding: '1.25rem',
+              borderRadius: '12px',
+              cursor: 'pointer',
+              background: selectedVerification ? 'rgba(16, 185, 129, 0.1)' : 'rgba(15, 23, 42, 0.5)',
+              border: selectedVerification ? '2px solid #10B981' : '1px solid var(--border-subtle)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '1rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+              <UserCheck size={20} color={selectedVerification ? '#10B981' : 'var(--text-muted)'} style={{ marginTop: '2px', flexShrink: 0 }} />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.98rem' }}>
+                  Require Invigilator Identity Verification for Formal Examinations
+                </div>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.2rem', lineHeight: 1.45 }}>
+                  When enabled, candidates must be checked in by an invigilator for each sitting before starting their attempt. Exams inherit this policy automatically unless explicitly overridden by an administrator.
+                </div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={selectedVerification}
+              onChange={(e) => setSelectedVerification(e.target.checked)}
+              onClick={(e) => e.stopPropagation()}
+              style={{ width: '20px', height: '20px', cursor: 'pointer', flexShrink: 0 }}
+            />
           </div>
 
           {/* Policy Invariant Safeguards Box */}

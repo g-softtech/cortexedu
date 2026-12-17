@@ -13,6 +13,7 @@ import {
   FinExceptionStatus,
   FinExceptionSeverity,
   FinRecoveryAttemptStatus,
+  EnrollmentStatus,
 } from "@schoolos/database";
 import { PlatformFeeAllocationSubledgerService } from "./platform-fee-allocation-subledger.service.js";
 import {
@@ -58,7 +59,8 @@ export interface SchoolDirectoryItem {
   schoolCode: string;
   tenantId: string;
   tenantName: string;
-  billableChildCount: number;
+  enrolledStudentCount: number;
+  assessedChildCount: number;
   totalAssessed: number;
   totalRecovered: number;
   totalSettled: number;
@@ -274,17 +276,33 @@ export class PlatformFeePortalService {
       db.school.count({ where: whereSchool }),
     ]);
 
-    // Query active payment methods for all returned schools
+    // Query active payment methods and active enrollment counts for all returned schools
     const schoolIds = allSchools.map((s) => s.id);
-    const activePaymentMethods = await db.finSchoolPaymentMethod.findMany({
-      where: {
-        schoolId: { in: schoolIds },
-        status: "ACTIVE",
-      },
-      include: {
-        mandates: true,
-      },
-    });
+    const [activePaymentMethods, enrollmentCounts] = await Promise.all([
+      db.finSchoolPaymentMethod.findMany({
+        where: {
+          schoolId: { in: schoolIds },
+          status: "ACTIVE",
+        },
+        include: {
+          mandates: true,
+        },
+      }),
+      schoolIds.length > 0
+        ? db.studentEnrollment.groupBy({
+            by: ["schoolId"],
+            where: {
+              schoolId: { in: schoolIds },
+              status: EnrollmentStatus.ACTIVE,
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const enrolledCountMap = new Map<string, number>(
+      enrollmentCounts.map((row) => [row.schoolId, row._count._all])
+    );
 
     const paymentMethodMap = new Map<string, any>();
     for (const pm of activePaymentMethods) {
@@ -332,7 +350,8 @@ export class PlatformFeePortalService {
         schoolCode: school.code,
         tenantId: school.tenantId,
         tenantName: school.tenant?.name || "",
-        billableChildCount: liability.assessmentsCount,
+        enrolledStudentCount: enrolledCountMap.get(school.id) ?? 0,
+        assessedChildCount: liability.assessmentsCount,
         totalAssessed: liability.totalAssessed,
         totalRecovered: liability.totalRecovered,
         totalSettled: liability.ledgerBreakdown.freelySettledRecoveries,
@@ -740,5 +759,242 @@ export class PlatformFeePortalService {
         createdAt: r.createdAt,
       })),
     };
+  }
+
+  // =========================================================================
+  // PLATFORM-WIDE RECONCILIATION QUEUES (PII-FREE, ADMIN-ONLY)
+  // =========================================================================
+
+  async getPlatformWideAllocations(query?: {
+    schoolId?: string;
+    channel?: FinAllocationChannel;
+    status?: FinAllocationStatus;
+    limit?: number;
+    offset?: number;
+  }) {
+    const limit = query?.limit ? Math.min(100, Math.max(1, Number(query.limit))) : 50;
+    const offset = query?.offset ? Math.max(0, Number(query.offset)) : 0;
+
+    const where: Prisma.FinPlatformFeeAllocationWhereInput = {};
+    if (query?.schoolId?.trim()) where.schoolId = query.schoolId.trim();
+    if (query?.channel) where.channel = query.channel;
+    if (query?.status) where.status = query.status;
+
+    const [items, total] = await Promise.all([
+      db.finPlatformFeeAllocation.findMany({
+        where,
+        take: limit,
+        skip: offset,
+        select: {
+          id: true,
+          schoolId: true,
+          assessmentId: true,
+          academicTermId: true,
+          channel: true,
+          allocationType: true,
+          clientReference: true,
+          providerReference: true,
+          allocatedAmount: true,
+          status: true,
+          settlementStatus: true,
+          dispatchedAt: true,
+          settledAt: true,
+          reversedAt: true,
+          createdAt: true,
+          school: { select: { id: true, name: true, code: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      db.finPlatformFeeAllocation.count({ where }),
+    ]);
+
+    return { items, total, limit, offset };
+  }
+
+  async getPlatformWideSuspenseEntries(query?: {
+    schoolId?: string;
+    status?: FinSuspenseStatus;
+    reason?: any;
+    academicTermId?: string;
+    limit?: number;
+    offset?: number;
+  }) {
+    const limit = query?.limit ? Math.min(100, Math.max(1, Number(query.limit))) : 50;
+    const offset = query?.offset ? Math.max(0, Number(query.offset)) : 0;
+
+    const where: Prisma.FinPlatformFeeSuspenseEntryWhereInput = {};
+    if (query?.schoolId?.trim()) where.schoolId = query.schoolId.trim();
+    if (query?.status) where.status = query.status;
+    if (query?.reason) where.reason = query.reason;
+    if (query?.academicTermId?.trim()) where.academicTermId = query.academicTermId.trim();
+
+    const [total, entries] = await Promise.all([
+      db.finPlatformFeeSuspenseEntry.count({ where }),
+      db.finPlatformFeeSuspenseEntry.findMany({
+        where,
+        take: limit,
+        skip: offset,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          schoolId: true,
+          assessmentId: true,
+          academicTermId: true,
+          suspenseReference: true,
+          providerReference: true,
+          channel: true,
+          amount: true,
+          currency: true,
+          reason: true,
+          status: true,
+          resolvedAmount: true,
+          resolutionType: true,
+          resolvedAt: true,
+          createdAt: true,
+          school: { select: { id: true, name: true, code: true } },
+          originatingAllocation: {
+            select: { id: true, clientReference: true, providerReference: true, allocatedAmount: true, status: true },
+          },
+        },
+      }),
+    ]);
+
+    return { total, limit, offset, entries };
+  }
+
+  async getPlatformWideSuspenseSummary(schoolId?: string) {
+    const where: Prisma.FinPlatformFeeSuspenseEntryWhereInput = {};
+    if (schoolId?.trim()) where.schoolId = schoolId.trim();
+
+    const entries = await db.finPlatformFeeSuspenseEntry.findMany({
+      where,
+      select: { amount: true, status: true, resolvedAmount: true },
+    });
+
+    let totalOpenSuspense = 0;
+    let totalResolvedRefunded = 0;
+    let totalResolvedReallocated = 0;
+    let totalResolvedCredit = 0;
+    let openCount = 0;
+    let resolvedCount = 0;
+
+    for (const e of entries) {
+      const amt = Number(e.amount);
+      if (e.status === FinSuspenseStatus.OPEN_PENDING_INVESTIGATION) {
+        totalOpenSuspense += amt;
+        openCount++;
+      } else if (e.status === FinSuspenseStatus.RESOLVED_REFUNDED) {
+        totalResolvedRefunded += Number(e.resolvedAmount || amt);
+        resolvedCount++;
+      } else if (e.status === FinSuspenseStatus.RESOLVED_REALLOCATED) {
+        totalResolvedReallocated += Number(e.resolvedAmount || amt);
+        resolvedCount++;
+      } else if (e.status === FinSuspenseStatus.RESOLVED_CREDIT_APPLIED) {
+        totalResolvedCredit += Number(e.resolvedAmount || amt);
+        resolvedCount++;
+      }
+    }
+
+    return {
+      schoolId: schoolId?.trim() || null,
+      totalEntries: entries.length,
+      openCount,
+      resolvedCount,
+      totalOpenSuspense: Math.round(totalOpenSuspense * 100) / 100,
+      totalResolvedRefunded: Math.round(totalResolvedRefunded * 100) / 100,
+      totalResolvedReallocated: Math.round(totalResolvedReallocated * 100) / 100,
+      totalResolvedCredit: Math.round(totalResolvedCredit * 100) / 100,
+      netActiveLiabilityAdjustment: Math.round(totalOpenSuspense * 100) / 100,
+    };
+  }
+
+  async getPlatformWideDisputes(query?: {
+    schoolId?: string;
+    status?: FinDisputeStatus;
+    disputeType?: any;
+    limit?: number;
+    offset?: number;
+  }) {
+    const limit = query?.limit ? Math.min(100, Math.max(1, Number(query.limit))) : 50;
+    const offset = query?.offset ? Math.max(0, Number(query.offset)) : 0;
+
+    const where: Prisma.FinPlatformFeeDisputeWhereInput = {};
+    if (query?.schoolId?.trim()) where.schoolId = query.schoolId.trim();
+    if (query?.status) where.status = query.status;
+    if (query?.disputeType) where.disputeType = query.disputeType;
+
+    const [total, disputes] = await Promise.all([
+      db.finPlatformFeeDispute.count({ where }),
+      db.finPlatformFeeDispute.findMany({
+        where,
+        take: limit,
+        skip: offset,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          schoolId: true,
+          assessmentId: true,
+          allocationId: true,
+          disputeReference: true,
+          disputeType: true,
+          disputedAmount: true,
+          status: true,
+          evidenceDeadline: true,
+          decision: true,
+          decisionAt: true,
+          resolutionNotes: true,
+          createdAt: true,
+          school: { select: { id: true, name: true, code: true } },
+          allocation: {
+            select: { id: true, clientReference: true, providerReference: true, channel: true, allocatedAmount: true, status: true },
+          },
+        },
+      }),
+    ]);
+
+    return { total, limit, offset, disputes };
+  }
+
+  async getPlatformWideManualRemittances(query?: {
+    schoolId?: string;
+    status?: FinManualRemittanceStatus;
+    limit?: number;
+    offset?: number;
+  }) {
+    const limit = query?.limit ? Math.min(100, Math.max(1, Number(query.limit))) : 50;
+    const offset = query?.offset ? Math.max(0, Number(query.offset)) : 0;
+
+    const where: Prisma.FinManualRemittanceClaimWhereInput = {};
+    if (query?.schoolId?.trim()) where.schoolId = query.schoolId.trim();
+    if (query?.status) where.status = query.status;
+
+    const [total, claims] = await Promise.all([
+      db.finManualRemittanceClaim.count({ where }),
+      db.finManualRemittanceClaim.findMany({
+        where,
+        take: limit,
+        skip: offset,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          schoolId: true,
+          assessmentId: true,
+          academicTermId: true,
+          claimReference: true,
+          claimedAmount: true,
+          currency: true,
+          bankName: true,
+          tellerOrTransactionRef: true,
+          paymentDate: true,
+          status: true,
+          rejectionReason: true,
+          verifiedAt: true,
+          createdAt: true,
+          school: { select: { id: true, name: true, code: true } },
+        },
+      }),
+    ]);
+
+    return { total, limit, offset, claims };
   }
 }

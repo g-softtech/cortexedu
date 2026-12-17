@@ -41,6 +41,13 @@ import { PaymentAllocationHelperService } from "./payment-allocation-helper.serv
 @Injectable()
 export class PaymentGatewayService {
   private readonly allocationHelper: PaymentAllocationHelperService;
+  private marketplaceHandler?: (tx: Prisma.TransactionClient, gatewayTx: any) => Promise<any>;
+
+  public registerMarketplaceHandler(
+    handler: (tx: Prisma.TransactionClient, gatewayTx: any) => Promise<any>
+  ) {
+    this.marketplaceHandler = handler;
+  }
 
   constructor(
     private readonly glService: GeneralLedgerService,
@@ -1443,6 +1450,15 @@ export class PaymentGatewayService {
 
       const invoiceAmount = Number(gatewayTx.invoiceAmount);
       let targetInvoice: any = null;
+
+      // 2. Dispatch to Marketplace payment handler if applicable (Remediation B)
+      const isMarketplaceOrder = (gatewayTx.metadata as any)?.isMarketplaceOrder === true;
+      if (isMarketplaceOrder) {
+        if (this.marketplaceHandler) {
+          return await this.marketplaceHandler(tx, gatewayTx);
+        }
+        throw new BadRequestException("Marketplace payment handler is not registered.");
+      }
 
       const isWalletTopUp = (gatewayTx.metadata as any)?.isWalletTopUp === true;
       if (isWalletTopUp) {

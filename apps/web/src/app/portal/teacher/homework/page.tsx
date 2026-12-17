@@ -5,6 +5,12 @@ import Link from 'next/link';
 import { usePortal } from '@/context/portal-context';
 import { apiFetch } from '@/lib/api-client';
 import {
+  validateHomeworkFile,
+  fileToBase64,
+  HOMEWORK_FILE_ACCEPT,
+  downloadHomeworkAttachment,
+} from '@/components/homework/homework-upload-helpers';
+import {
   BookOpen,
   ArrowLeft,
   Users,
@@ -167,6 +173,9 @@ export default function TeacherHomeworkStudioPage() {
   const [formAttachmentTitle, setFormAttachmentTitle] = useState<string>('');
   const [formAttachmentUrl, setFormAttachmentUrl] = useState<string>('');
   const [formAttachments, setFormAttachments] = useState<Array<{ title: string; fileUrl: string }>>([]);
+  const [pendingLocalFiles, setPendingLocalFiles] = useState<File[]>([]);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -337,12 +346,30 @@ export default function TeacherHomeworkStudioPage() {
         throw new Error(res?.message || 'Failed to save homework.');
       }
 
+      if (createdId && pendingLocalFiles.length > 0) {
+        for (let i = 0; i < pendingLocalFiles.length; i++) {
+          const file = pendingLocalFiles[i];
+          setUploadStatus(`Uploading ${file.name} (${i + 1}/${pendingLocalFiles.length})...`);
+          const contentBase64 = await fileToBase64(file);
+          await apiFetch<any>(`api/v1/homework/${createdId}/upload-binary?schoolId=${activeSchoolId}`, {
+            method: 'POST',
+            body: JSON.stringify({
+              fileName: file.name,
+              mimeType: file.type || 'application/octet-stream',
+              contentBase64,
+              contextType: 'TEACHER_INSTRUCTION',
+            }),
+          });
+        }
+        setUploadStatus(null);
+      }
+
       if (action === 'PUBLISH' && createdId) {
         const pubRes = await apiFetch<any>(
           `api/v1/homework/${createdId}/publish?schoolId=${activeSchoolId}`,
           { method: 'POST' }
         );
-        if (!(pubRes as any)?.id && !pubRes?.success) {
+        if (!(pubRes as any)?.id && !pubRes?.success && !/published successfully/i.test(pubRes?.message || '')) {
           throw new Error(pubRes?.message || 'Draft saved, but failed to publish.');
         }
         setSuccessMessage(
@@ -372,7 +399,7 @@ export default function TeacherHomeworkStudioPage() {
         `api/v1/homework/${hwId}/publish?schoolId=${activeSchoolId}`,
         { method: 'POST' }
       );
-      if (res?.success || (res as any)?.id) {
+      if (res?.success || (res as any)?.id || /published successfully/i.test(res?.message || '')) {
         setSuccessMessage(
           schoolPolicy === 'REQUIRE_APPROVAL'
             ? 'Assignment submitted for administrator review.'
@@ -395,7 +422,7 @@ export default function TeacherHomeworkStudioPage() {
         `api/v1/homework/${hwId}/close?schoolId=${activeSchoolId}`,
         { method: 'POST' }
       );
-      if (res?.success || (res as any)?.id) {
+      if (res?.success || (res as any)?.id || /published successfully/i.test(res?.message || '')) {
         setSuccessMessage('Assignment marked as closed.');
         fetchHomework();
       } else {
@@ -415,11 +442,12 @@ export default function TeacherHomeworkStudioPage() {
       const res = await apiFetch<any>(
         `api/v1/homework/${item.id}/submissions?schoolId=${activeSchoolId}`
       );
-      if (res.success && res.data) {
-        setSubmissions(res.data);
-      } else {
-        setSubmissions([]);
-      }
+      const items = Array.isArray(res)
+        ? res
+        : Array.isArray(res?.data)
+        ? res.data
+        : [];
+      setSubmissions(items);
     } catch {
       setSubmissions([]);
     } finally {
@@ -457,7 +485,7 @@ export default function TeacherHomeworkStudioPage() {
         }
       );
 
-      if (res.success) {
+      if (res?.success || (res as any)?.id || (res as any)?.submission || (res as any)?.data) {
         setSuccessMessage('Grade recorded and synced to gradebook.');
         // Refresh submissions
         handleOpenSubmissions(selectedHomework);
@@ -491,7 +519,7 @@ export default function TeacherHomeworkStudioPage() {
         }
       );
 
-      if (res.success) {
+      if (res?.success || (res as any)?.id || (res as any)?.submission || (res as any)?.data) {
         setSuccessMessage('Revision requested. Student has been notified.');
         handleOpenSubmissions(selectedHomework);
       } else {
@@ -510,6 +538,9 @@ export default function TeacherHomeworkStudioPage() {
     setFormAttachments([]);
     setFormAttachmentTitle('');
     setFormAttachmentUrl('');
+    setPendingLocalFiles([]);
+    setUploadStatus(null);
+    setUploadError(null);
     setFormMaxScore(20);
     setFormPassScore(10);
     setFormAllowLate(true);
@@ -794,7 +825,7 @@ export default function TeacherHomeworkStudioPage() {
                         {badge.label}
                       </span>
                       <span className="text-xs text-slate-500 font-mono">
-                        Max: {hw.maxScore} pts
+                        Max: {(hw as any).totalMarks ?? hw.maxScore} pts
                       </span>
                     </div>
 
@@ -1026,6 +1057,71 @@ export default function TeacherHomeworkStudioPage() {
                   <label className="block text-xs font-medium text-slate-700">
                     Instructional Attachments & Resource Links (Optional)
                   </label>
+                  <div className="space-y-2">
+                    <label className="flex items-center justify-between gap-2 px-3 py-2 border border-dashed border-slate-300 rounded-lg bg-slate-50/70 hover:bg-slate-100/70 cursor-pointer text-xs text-slate-700">
+                      <span className="flex items-center gap-2 font-medium">
+                        <Upload className="w-3.5 h-3.5 text-slate-500" />
+                        Upload from computer (PDF, Images, Office, TXT • max 15 MB)
+                      </span>
+                      <input
+                        type="file"
+                        accept={HOMEWORK_FILE_ACCEPT}
+                        multiple
+                        className="hidden"
+                        data-testid="input-teacher-local-file"
+                        onChange={(e) => {
+                          setUploadError(null);
+                          const files = Array.from(e.target.files || []);
+                          const validFiles: File[] = [];
+                          for (const file of files) {
+                            const check = validateHomeworkFile(file);
+                            if (!check.valid) {
+                              setUploadError(check.error || 'Invalid file.');
+                              continue;
+                            }
+                            validFiles.push(file);
+                          }
+                          if (validFiles.length > 0) {
+                            setPendingLocalFiles((prev) => [...prev, ...validFiles]);
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {uploadError && (
+                      <p className="text-xs text-rose-600 font-medium">{uploadError}</p>
+                    )}
+                    {uploadStatus && (
+                      <p className="text-xs text-indigo-600 font-medium">{uploadStatus}</p>
+                    )}
+                    {pendingLocalFiles.length > 0 && (
+                      <div className="space-y-1.5">
+                        {pendingLocalFiles.map((file, idx) => (
+                          <div
+                            key={`${file.name}-${idx}`}
+                            className="flex items-center justify-between p-2 bg-indigo-50/60 border border-indigo-200 rounded-lg text-xs text-slate-700"
+                          >
+                            <div className="flex items-center gap-2 truncate">
+                              <FileText className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <span className="font-medium truncate">{file.name}</span>
+                              <span className="text-slate-500 text-[11px] shrink-0">
+                                ({(file.size / 1024).toFixed(1)} KB)
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingLocalFiles((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-rose-500 hover:text-rose-700 ml-2"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <div className="flex gap-2">
                     <input
                       type="text"
@@ -1137,7 +1233,7 @@ export default function TeacherHomeworkStudioPage() {
                       Submissions Roster
                     </span>
                     <span className="text-xs text-slate-500 font-mono">
-                      Max: {selectedHomework.maxScore} pts
+                      Max: {(selectedHomework as any).totalMarks ?? selectedHomework.maxScore} pts
                     </span>
                   </div>
                   <h2 className="text-xl font-bold text-slate-900 mt-1">{selectedHomework.title}</h2>
@@ -1192,10 +1288,12 @@ export default function TeacherHomeworkStudioPage() {
                                 <p className="text-sm font-semibold text-slate-900">
                                   {sub.student?.user
                                     ? `${sub.student.user.firstName} ${sub.student.user.lastName}`
+                                    : (sub.student as any)?.firstName
+                                    ? `${(sub.student as any).firstName} ${(sub.student as any).lastName}`
                                     : 'Student'}
                                 </p>
                                 <p className="text-xs text-slate-500">
-                                  Adm: {sub.student?.admissionNumber || 'N/A'} • Submitted:{' '}
+                                  Adm: {sub.student?.admissionNumber || (sub.student as any)?.studentNumber || 'N/A'} • Submitted:{' '}
                                   {sub.submittedAt ? new Date(sub.submittedAt).toLocaleString() : 'Pending'}
                                 </p>
                               </div>
@@ -1216,7 +1314,7 @@ export default function TeacherHomeworkStudioPage() {
                                   }`}
                                 >
                                   {sub.status === 'GRADED'
-                                    ? `${sub.score} / ${selectedHomework.maxScore}`
+                                    ? `${sub.score} / ${(selectedHomework as any).totalMarks ?? selectedHomework.maxScore}`
                                     : sub.status}
                                 </span>
                               </div>
@@ -1232,8 +1330,8 @@ export default function TeacherHomeworkStudioPage() {
                         <div className="border-b border-slate-200 pb-3 flex items-center justify-between">
                           <h4 className="text-sm font-bold text-slate-900">
                             Reviewing:{' '}
-                            {activeSubmission.student?.user?.firstName}{' '}
-                            {activeSubmission.student?.user?.lastName}
+                            {activeSubmission.student?.user?.firstName || (activeSubmission.student as any)?.firstName}{' '}
+                            {activeSubmission.student?.user?.lastName || (activeSubmission.student as any)?.lastName}
                           </h4>
                           <span className="text-xs text-slate-500">
                             Resubmissions: {activeSubmission.resubmissionCount}
@@ -1246,7 +1344,7 @@ export default function TeacherHomeworkStudioPage() {
                             Student Response / Text Deliverable:
                           </label>
                           <div className="p-3 bg-white border border-slate-200 rounded-lg text-sm text-slate-800 whitespace-pre-wrap">
-                            {activeSubmission.content || (
+                            {(activeSubmission as any).textSubmission || activeSubmission.content || (
                               <span className="text-slate-400 italic">No text notes provided.</span>
                             )}
                           </div>
@@ -1259,18 +1357,29 @@ export default function TeacherHomeworkStudioPage() {
                               Student Attachments:
                             </label>
                             <div className="space-y-1">
-                              {activeSubmission.attachments.map((att) => (
-                                <a
-                                  key={att.id}
-                                  href={att.fileUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="flex items-center gap-2 p-2 bg-white border border-slate-200 rounded-lg text-xs text-blue-600 hover:underline"
-                                >
-                                  <Paperclip className="w-3.5 h-3.5" />
-                                  <span>{att.title}</span>
-                                </a>
-                              ))}
+                              {activeSubmission.attachments.map((att: any) => {
+                                const label =
+                                  att.title || att.fileName || att.originalFileName || 'Attachment';
+                                return (
+                                  <button
+                                    key={att.id}
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        await downloadHomeworkAttachment(att.fileUrl, label, {
+                                          schoolId: activeSchoolId || undefined,
+                                        });
+                                      } catch (err: any) {
+                                        setError(err?.message || 'Failed to download attachment.');
+                                      }
+                                    }}
+                                    className="w-full flex items-center gap-2 p-2 bg-white border border-slate-200 rounded-lg text-xs text-blue-600 hover:underline text-left"
+                                  >
+                                    <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                                    <span className="truncate">{label}</span>
+                                  </button>
+                                );
+                              })}
                             </div>
                           </div>
                         )}
@@ -1280,7 +1389,7 @@ export default function TeacherHomeworkStudioPage() {
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             <div>
                               <label className="block text-xs font-medium text-slate-700 mb-1">
-                                Awarded Score (Max {selectedHomework.maxScore})
+                                Awarded Score (Max {(selectedHomework as any).totalMarks ?? selectedHomework.maxScore})
                               </label>
                               <input
                                 type="number"

@@ -5,6 +5,7 @@ import {
   BadRequestException,
   ConflictException,
 } from "@nestjs/common";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import { db, PlatformRole, DepartmentStatus } from "@schoolos/database";
 import { DepartmentRepository } from "../repositories/department.repository.js";
 import {
@@ -81,7 +82,7 @@ export class DepartmentService {
       throw new ForbiddenException("User does not belong to this organization");
     }
 
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const roles = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
 
     // Tenant Admin has organization-wide access
     if (roles.includes("TENANT_ADMIN")) {

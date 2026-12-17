@@ -20,6 +20,7 @@ import {
   CreateBellScheduleDto,
   UpdateBellScheduleDto,
   BellScheduleQueryDto,
+  CreateTimetableActivityTypeDto,
 } from "../dto/bell-schedule.dto.js";
 import {
   CreateTimetableScheduleDto,
@@ -126,6 +127,39 @@ export class TimetableController {
   ) {
     const { userId, schoolId } = this.extractAuth(headers, querySchoolId);
     return this.service.deleteVenue(userId, schoolId, id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // SCHOOL TIMETABLE ACTIVITY TYPES
+  // ---------------------------------------------------------------------------
+  @Get("activity-types")
+  async getActivityTypes(
+    @Headers() headers: Record<string, string | undefined>,
+    @Query("schoolId") querySchoolId: string | undefined,
+    @Query("includeInactive") includeInactive?: string
+  ) {
+    const { userId, schoolId } = this.extractAuth(headers, querySchoolId);
+    return this.service.getActivityTypes(userId, schoolId, includeInactive === "true");
+  }
+
+  @Post("activity-types")
+  async createActivityType(
+    @Headers() headers: Record<string, string | undefined>,
+    @Query("schoolId") querySchoolId: string | undefined,
+    @Body() dto: CreateTimetableActivityTypeDto
+  ) {
+    const { userId, schoolId } = this.extractAuth(headers, querySchoolId);
+    return this.service.createActivityType(userId, schoolId, dto);
+  }
+
+  @Delete("activity-types/:id")
+  async deactivateActivityType(
+    @Headers() headers: Record<string, string | undefined>,
+    @Query("schoolId") querySchoolId: string | undefined,
+    @Param("id") id: string
+  ) {
+    const { userId, schoolId } = this.extractAuth(headers, querySchoolId);
+    return this.service.deactivateActivityType(userId, schoolId, id);
   }
 
   // ---------------------------------------------------------------------------

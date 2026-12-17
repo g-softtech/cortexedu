@@ -85,9 +85,41 @@ export default function CBTStudentRunnerPage() {
   const attemptId = params?.attemptId as string;
   const { user, activeWorkspace, isAuthenticated, isLoading: authLoading } = useAuth();
 
+  const [candidateSession, setCandidateSession] = useState<{
+    token: string | null;
+    schoolId: string | null;
+    examId: string | null;
+  }>({ token: null, schoolId: null, examId: null });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setCandidateSession({
+        token: sessionStorage.getItem('cbt_candidate_token'),
+        schoolId: sessionStorage.getItem('cbt_candidate_school_id'),
+        examId: sessionStorage.getItem('cbt_candidate_exam_id'),
+      });
+    }
+  }, []);
+
   const currentSchoolId = useMemo(() => {
-    return activeWorkspace?.schoolId || user?.schoolId || null;
-  }, [activeWorkspace, user]);
+    return candidateSession.schoolId || activeWorkspace?.schoolId || user?.schoolId || null;
+  }, [candidateSession.schoolId, activeWorkspace, user]);
+
+  const runnerApiFetch = useCallback(
+    <T,>(endpoint: string, options: RequestInit = {}) => {
+      const headers: Record<string, string> = {
+        ...((options.headers as Record<string, string> | undefined) || {}),
+      };
+      if (candidateSession.token) {
+        headers.Authorization = `Bearer ${candidateSession.token}`;
+      }
+      return apiFetch<T>(endpoint, {
+        ...options,
+        headers,
+      });
+    },
+    [candidateSession.token]
+  );
 
   // Session & UI States
   const [session, setSession] = useState<AttemptSessionData | null>(null);
@@ -135,7 +167,7 @@ export default function CBTStudentRunnerPage() {
       setLoadingSession(true);
       setLoadError(null);
 
-      const res = await apiFetch<AttemptSessionData>(
+      const res = await runnerApiFetch<AttemptSessionData>(
         `api/v1/cbt/student/attempts/${attemptId}?schoolId=${currentSchoolId}`
       );
 
@@ -193,7 +225,7 @@ export default function CBTStudentRunnerPage() {
   const fetchResult = useCallback(async () => {
     if (!attemptId || !currentSchoolId) return;
     try {
-      const res = await apiFetch<AttemptResultData>(
+      const res = await runnerApiFetch<AttemptResultData>(
         `api/v1/cbt/student/attempts/${attemptId}/result?schoolId=${currentSchoolId}`
       );
       if (res.success && res.data) {
@@ -208,13 +240,13 @@ export default function CBTStudentRunnerPage() {
         message: 'Your examination was submitted successfully.',
       });
     }
-  }, [attemptId, currentSchoolId, session?.examTitle]);
+  }, [attemptId, currentSchoolId, session?.examTitle, runnerApiFetch]);
 
   useEffect(() => {
-    if (!authLoading && isAuthenticated && currentSchoolId) {
+    if ((candidateSession.token || (!authLoading && isAuthenticated)) && currentSchoolId) {
       fetchSession();
     }
-  }, [authLoading, isAuthenticated, currentSchoolId, fetchSession]);
+  }, [candidateSession.token, authLoading, isAuthenticated, currentSchoolId, fetchSession]);
 
   // =========================================================================
   // 2. SERVER-AUTHORITATIVE COUNTDOWN TIMER
@@ -242,7 +274,7 @@ export default function CBTStudentRunnerPage() {
     if (isSubmitting || result) return;
     try {
       setIsSubmitting(true);
-      await apiFetch(`api/v1/cbt/student/attempts/${attemptId}/submit`, {
+      await runnerApiFetch(`api/v1/cbt/student/attempts/${attemptId}/submit`, {
         method: 'POST',
         body: JSON.stringify({ schoolId: currentSchoolId }),
       });
@@ -266,7 +298,7 @@ export default function CBTStudentRunnerPage() {
     const expectedVersion = versionsRef.current[questionId] !== undefined ? versionsRef.current[questionId] : 1;
 
     try {
-      const res = await apiFetch<{ success: boolean; questionId: string; newVersion: number }>(
+      const res = await runnerApiFetch<{ success: boolean; questionId: string; newVersion: number }>(
         `api/v1/cbt/student/attempts/${attemptId}/save-answer`,
         {
           method: 'POST',
@@ -384,7 +416,7 @@ export default function CBTStudentRunnerPage() {
       setIsSubmitting(true);
       setSubmitError(null);
 
-      const res = await apiFetch<any>(
+      const res = await runnerApiFetch<any>(
         `api/v1/cbt/student/attempts/${attemptId}/submit`,
         {
           method: 'POST',
@@ -548,12 +580,22 @@ export default function CBTStudentRunnerPage() {
 
           <div style={{ display: 'flex', gap: '1rem', width: '100%', marginTop: '0.5rem' }}>
             <button
-              onClick={() => router.push('/dashboard')}
+              onClick={() => {
+                if (candidateSession.token) {
+                  const targetExam = candidateSession.examId || session?.examId || '';
+                  sessionStorage.removeItem('cbt_candidate_token');
+                  sessionStorage.removeItem('cbt_candidate_school_id');
+                  sessionStorage.removeItem('cbt_candidate_exam_id');
+                  router.push(targetExam ? `/cbt/access?examId=${targetExam}` : '/cbt/access');
+                } else {
+                  router.push('/dashboard');
+                }
+              }}
               className="btn-primary"
               style={{ flex: 1, padding: '0.75rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
             >
               <ArrowLeft size={16} />
-              <span>Back to Dashboard</span>
+              <span>{candidateSession.token ? 'Exit Examination' : 'Back to Dashboard'}</span>
             </button>
           </div>
 

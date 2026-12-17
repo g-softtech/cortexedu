@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { Printer, Download, Users, FileText, RefreshCw, AlertCircle, Sparkles } from 'lucide-react';
 import { SchoolReportCard, StudentReportCardData } from '@/components/report-card/SchoolReportCard';
 import { useAuth, WorkspaceItem, TenantWorkspace } from '@/context/auth-context';
+import { ReadOnlyGuard } from '@/components/read-only-guard';
 import { apiFetch } from '@/lib/api-client';
 
 interface YearOption {
@@ -31,7 +32,7 @@ function ReportCardsContent() {
   const searchParams = useSearchParams();
   const querySchoolId = searchParams.get('schoolId') || '';
   const router = useRouter();
-  const { user, activeWorkspace, workspaces, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { user, activeWorkspace, workspaces, isLoading: authLoading, isAuthenticated, isReadOnlySupportMode } = useAuth();
 
   const roles = useMemo(() => {
     const list = [...(user?.roles || [])];
@@ -444,7 +445,8 @@ function ReportCardsContent() {
                 <span>Refresh</span>
               </button>
 
-              {!isWardOrStudent && (
+              {!isWardOrStudent && !isReadOnlySupportMode && (
+                <ReadOnlyGuard>
                 <button
                   id="btn-generate-comments"
                   onClick={handleGenerateComments}
@@ -466,6 +468,7 @@ function ReportCardsContent() {
                   <Sparkles size={16} className={generatingComments ? 'animate-spin' : ''} />
                   <span>{generatingComments ? 'Evaluating...' : 'Evaluate & Generate Comments'}</span>
                 </button>
+                </ReadOnlyGuard>
               )}
             </div>
           </div>
@@ -516,8 +519,11 @@ function ReportCardsContent() {
               </label>
               <select
                 id="select-report-school"
-                value={selectedSchoolId}
-                onChange={(e) => setSelectedSchoolId(e.target.value)}
+                disabled={isReadOnlySupportMode}
+                value={isReadOnlySupportMode ? (activeWorkspace?.schoolId || '') : selectedSchoolId}
+                onChange={(e) => {
+                  if (!isReadOnlySupportMode) setSelectedSchoolId(e.target.value);
+                }}
                 style={{
                   width: '100%',
                   padding: '0.5rem',
@@ -528,7 +534,10 @@ function ReportCardsContent() {
                   fontSize: '0.85rem',
                 }}
               >
-                {availableSchools.map((s) => (
+                {(isReadOnlySupportMode
+                  ? availableSchools.filter((s) => s.id === activeWorkspace?.schoolId)
+                  : availableSchools
+                ).map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>

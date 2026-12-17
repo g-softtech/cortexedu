@@ -120,7 +120,7 @@ export default function GuardianResultsPage() {
           <h1>Official Published Academic Results</h1>
           <p>
             Official report card grades, teacher remarks, and performance rankings for{' '}
-            {selectedWard?.firstName || 'Ward'}
+            {selectedWard ? `${selectedWard.firstName} ${selectedWard.lastName}` : 'Ward'}
           </p>
         </div>
 

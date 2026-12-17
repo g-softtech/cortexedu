@@ -17,6 +17,7 @@ import {
 import { SchoolBrandingService, ResolvedSchoolBranding } from "../../gradebook-config/services/school-branding.service.js";
 import { AttendanceAnalyticsService } from "../../attendance/services/attendance-analytics.service.js";
 import { GetStudentReportCardDto, GetCohortReportCardsDto, RepublishReportCardDto } from "../dto/report-card.dto.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 
 export interface ReportCardAssessmentItem {
   componentId: string;
@@ -199,7 +200,7 @@ export class ReportCardService {
       throw new ForbiddenException("User does not belong to the organization owning this school");
     }
 
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const roles = extractRolesForSchool(membership.roleAssignments, school.id, school.tenantId);
 
     if (roles.includes("TENANT_ADMIN")) {
       return { tenantId: school.tenantId, schoolId: school.id, role: "ADMIN", user };
@@ -812,7 +813,17 @@ export class ReportCardService {
    * If caller is STUDENT, returns the student's own record.
    * If caller is STAFF (Admin / Teacher), returns empty array indicating general class roster lookup.
    */
-  async getAuthorizedStudents(authUser: any, schoolId?: string) {
+  async getAuthorizedStudents(authUser: any, schoolId: string) {
+    const normalizedSchoolId = (schoolId || "").trim();
+    if (!normalizedSchoolId) {
+      throw new BadRequestException("schoolId query parameter is required");
+    }
+
+    const targetSchool = await db.school.findUnique({ where: { id: normalizedSchoolId } });
+    if (!targetSchool) {
+      throw new NotFoundException("School not found");
+    }
+
     const userId = typeof authUser === "string" ? authUser : authUser?.sub || authUser?.id;
     const user = await db.user.findUnique({
       where: { id: userId },
@@ -827,6 +838,9 @@ export class ReportCardService {
             },
           },
         },
+        schoolAccess: {
+          where: { status: "ACTIVE" },
+        },
       },
     });
 
@@ -834,28 +848,30 @@ export class ReportCardService {
       throw new ForbiddenException("Authenticated identity not found or suspended");
     }
 
-    let targetSchool: any = null;
-    if (schoolId) {
-      targetSchool = await db.school.findUnique({ where: { id: schoolId } });
-      if (!targetSchool) {
-        throw new NotFoundException("School not found");
-      }
-      const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
-      const tenantMatch = user.tenantMemberships.some((m) => m.tenantId === targetSchool.tenantId);
-      if (!isSuperAdmin && !tenantMatch) {
-        throw new ForbiddenException("Unauthorized school access");
-      }
+    const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
+    const membership = user.tenantMemberships.find((m) => m.tenantId === targetSchool.tenantId);
+    if (!isSuperAdmin && !membership) {
+      throw new ForbiddenException("Unauthorized school access");
     }
 
-    const roles = user.tenantMemberships.flatMap((m) =>
-      m.roleAssignments.map((ra) => ra.role.code)
-    );
+    const roles = membership
+      ? extractRolesForSchool(membership.roleAssignments, targetSchool.id, targetSchool.tenantId)
+      : [];
+    const hasAccess =
+      isSuperAdmin ||
+      roles.includes("TENANT_ADMIN") ||
+      user.schoolAccess.some(
+        (sa) => sa.schoolId === targetSchool.id && sa.tenantId === targetSchool.tenantId
+      );
+    if (!hasAccess) {
+      throw new ForbiddenException("User lacks authorization for this school");
+    }
 
     if (roles.includes("GUARDIAN")) {
       const guardian = await db.guardian.findFirst({
         where: {
+          tenantId: targetSchool.tenantId,
           email: user.email,
-          ...(targetSchool ? { tenantId: targetSchool.tenantId } : {}),
         },
         include: {
           students: {
@@ -864,7 +880,7 @@ export class ReportCardService {
                 include: {
                   enrollments: {
                     where: {
-                      ...(schoolId ? { schoolId } : {}),
+                      schoolId: targetSchool.id,
                     },
                     orderBy: [
                       { academicYear: { startDate: "desc" } },
@@ -887,8 +903,10 @@ export class ReportCardService {
 
       return guardian.students
         .filter((sg) => {
-          if (!schoolId) return true;
-          return sg.student.schoolId === schoolId || sg.student.enrollments.some((e) => e.schoolId === schoolId);
+          return (
+            sg.student.schoolId === targetSchool.id ||
+            sg.student.enrollments.some((e) => e.schoolId === targetSchool.id)
+          );
         })
         .map((sg) => {
           // Prefer active enrollment if one exists, otherwise most recent historical enrollment
@@ -914,7 +932,8 @@ export class ReportCardService {
     if (roles.includes("STUDENT")) {
       const student = await db.student.findFirst({
         where: {
-          ...(schoolId ? { schoolId } : {}),
+          tenantId: targetSchool.tenantId,
+          schoolId: targetSchool.id,
           OR: [
             { studentNumber: user.email.split("@")[0].toUpperCase() },
             {
@@ -926,7 +945,7 @@ export class ReportCardService {
         include: {
           enrollments: {
             where: {
-              ...(schoolId ? { schoolId } : {}),
+              schoolId: targetSchool.id,
             },
             orderBy: [
               { academicYear: { startDate: "desc" } },

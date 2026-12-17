@@ -5,6 +5,8 @@ import {
   BadRequestException,
   ConflictException,
 } from "@nestjs/common";
+import { extractRolesForSchool, isTenantAdminAssignment, assignMemberRole } from "../../common/auth/role-resolution.helper.js";
+import { TransactionalEmailService } from "../../common/email/transactional-email.service.js";
 import * as crypto from "crypto";
 import * as argon2 from "argon2";
 import {
@@ -39,7 +41,7 @@ export class PortalIdentityService {
   }
 
   /**
-   * Helper: Verify caller has TENANT_ADMIN or SUPER_ADMIN authorization for the tenant
+   * Helper: Verify caller has administrative authorization (SUPER_ADMIN, TENANT_ADMIN, or SCHOOL_ADMIN with school access) for the tenant
    */
   async authorizeTenantAdmin(userId: string, tenantId: string) {
     const user = await db.user.findUnique({
@@ -53,6 +55,9 @@ export class PortalIdentityService {
             },
           },
         },
+        schoolAccess: {
+          where: { tenantId, status: MembershipStatus.ACTIVE },
+        },
       },
     });
 
@@ -61,7 +66,13 @@ export class PortalIdentityService {
     }
 
     if (user.platformRole === PlatformRole.SUPER_ADMIN) {
-      return { user, isSuperAdmin: true };
+      return {
+        user,
+        isSuperAdmin: true,
+        isTenantAdmin: true,
+        isSchoolAdmin: false,
+        adminSchoolIds: [] as string[],
+      };
     }
 
     const membership = user.tenantMemberships[0];
@@ -69,12 +80,27 @@ export class PortalIdentityService {
       throw new ForbiddenException("User has no active membership in this tenant organization");
     }
 
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
-    if (!roles.includes("TENANT_ADMIN")) {
-      throw new ForbiddenException("Administrative privilege required: TENANT_ADMIN role missing");
+    const isTenantAdmin = isTenantAdminAssignment(membership.roleAssignments);
+    const adminSchoolIds: string[] = user.schoolAccess
+      ? user.schoolAccess
+        .filter((sa) => extractRolesForSchool(membership.roleAssignments, sa.schoolId).includes("SCHOOL_ADMIN"))
+        .map((sa) => sa.schoolId)
+      : [];
+    const isSchoolAdmin = adminSchoolIds.length > 0;
+    const hasSchoolAccess = adminSchoolIds.length > 0;
+
+    if (!isTenantAdmin && !(isSchoolAdmin && hasSchoolAccess)) {
+      throw new ForbiddenException("Administrative privilege required: TENANT_ADMIN or SCHOOL_ADMIN role missing");
     }
 
-    return { user, isSuperAdmin: false, membership };
+    return {
+      user,
+      isSuperAdmin: false,
+      isTenantAdmin,
+      isSchoolAdmin,
+      adminSchoolIds,
+      membership,
+    };
   }
 
   /**
@@ -116,7 +142,7 @@ export class PortalIdentityService {
       throw new ForbiddenException("User has no active membership in school's tenant organization");
     }
 
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const roles = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
     const isTenantAdmin = roles.includes("TENANT_ADMIN");
     const isSchoolAdmin = roles.includes("SCHOOL_ADMIN");
     const hasSchoolAccess = user.schoolAccess.length > 0;
@@ -172,15 +198,28 @@ export class PortalIdentityService {
     dto: CreateGuardianInvitationDto,
     meta?: { ip?: string; userAgent?: string }
   ) {
-    await this.authorizeTenantAdmin(adminUserId, tenantId);
+    const auth = await this.authorizeTenantAdmin(adminUserId, tenantId);
 
     const guardian = await db.guardian.findFirst({
       where: { id: dto.guardianId, tenantId },
-      include: { user: true },
+      include: { user: true, students: { include: { student: true } } },
     });
 
     if (!guardian) {
       throw new NotFoundException("Guardian profile not found in this tenant");
+    }
+
+    // Exact school scoping: If School Admin, must have active access to at least one school of the guardian's wards
+    if (!auth.isSuperAdmin && !auth.isTenantAdmin && auth.isSchoolAdmin) {
+      const associatedSchoolIds = [...new Set(guardian.students.map((s) => s.student.schoolId))];
+      const canManage =
+        associatedSchoolIds.length === 0 ||
+        associatedSchoolIds.some((sId) => auth.adminSchoolIds.includes(sId));
+      if (!canManage) {
+        throw new ForbiddenException(
+          "Administrative privilege required: School Admin does not have authorization for this guardian's school(s)"
+        );
+      }
     }
 
     if (guardian.userId) {
@@ -246,6 +285,40 @@ export class PortalIdentityService {
       },
     });
 
+    const webBaseUrl = (
+      process.env.WEB_APP_URL ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      "http://localhost:3002"
+    ).replace(/\/+$/, "");
+    const activationUrl = `${webBaseUrl}/activate/guardian?token=${rawToken}`;
+
+    let deliveryStatus: "SENT" | "FAILED" | "MANUAL_ONLY" = "MANUAL_ONLY";
+    let deliveryProvider = "MANUAL_LINK_ONLY";
+    let deliveryFailureReason: string | null = null;
+
+    try {
+      const emailResult = await new TransactionalEmailService().send({
+        recipient: normalizedEmail,
+        subject: "You have been invited to CortexEdu Parent/Guardian Portal",
+        text: [
+          `Hello,`,
+          ``,
+          `You have been invited to activate your CortexEdu Parent/Guardian Portal account.`,
+          `Activate your account using the link below:`,
+          activationUrl,
+          ``,
+          `If you did not expect this invitation, please ignore this email.`,
+        ].join("\n"),
+      });
+      deliveryStatus = emailResult.deliveryStatus;
+      deliveryProvider = emailResult.provider;
+      deliveryFailureReason = emailResult.failureReason;
+    } catch (err: any) {
+      deliveryStatus = "FAILED";
+      deliveryProvider = "SENDER";
+      deliveryFailureReason = err?.message ? String(err.message).slice(0, 300) : "Email dispatch failed";
+    }
+
     // Return the raw token strictly once at creation time (never stored in DB plaintext)
     return {
       invitationId: invitation.id,
@@ -253,6 +326,10 @@ export class PortalIdentityService {
       recipientEmail: normalizedEmail,
       expiresAt: invitation.expiresAt,
       invitationToken: rawToken,
+      activationUrl,
+      deliveryStatus,
+      deliveryProvider,
+      deliveryFailureReason,
     };
   }
 
@@ -304,9 +381,9 @@ export class PortalIdentityService {
     const result = await db.$transaction(async (tx) => {
       // 1. Find or create global User
       let user = await tx.user.findUnique({ where: { email } });
+      const passwordHash = await argon2.hash(dto.password);
 
       if (!user) {
-        const passwordHash = await argon2.hash(dto.password);
         user = await tx.user.create({
           data: {
             email,
@@ -318,9 +395,19 @@ export class PortalIdentityService {
           },
         });
       } else {
-        if (!user.isActive || user.isSuspended) {
-          throw new ForbiddenException("Associated user account is deactivated or suspended. Contact school administration.");
+        if (user.isSuspended) {
+          throw new ForbiddenException("Associated user account is suspended. Contact school administration.");
         }
+        // Activate user and establish their new password
+        user = await tx.user.update({
+          where: { id: user.id },
+          data: {
+            passwordHash,
+            isActive: true,
+            ...(dto.firstName ? { firstName: dto.firstName } : {}),
+            ...(dto.lastName ? { lastName: dto.lastName } : {}),
+          },
+        });
       }
 
       // 2. Enforce/upsert TenantMembership
@@ -343,22 +430,24 @@ export class PortalIdentityService {
         });
       }
 
-      // 3. Assign GUARDIAN role
-      const existingAssignment = await tx.memberRoleAssignment.findUnique({
-        where: {
-          membershipId_roleId: {
-            membershipId: membership.id,
-            roleId: guardianRole.id,
-          },
-        },
-      });
-
-      if (!existingAssignment) {
-        await tx.memberRoleAssignment.create({
-          data: {
-            membershipId: membership.id,
-            roleId: guardianRole.id,
-          },
+      // 3. Assign GUARDIAN role (school-scoped via invitation.schoolId or ward schools)
+      const guardianSchoolIds = new Set<string>();
+      if (invitation.schoolId) {
+        guardianSchoolIds.add(invitation.schoolId);
+      } else {
+        const gWards = await tx.studentGuardian.findMany({
+          where: { guardianId },
+          select: { student: { select: { schoolId: true } } },
+        });
+        for (const w of gWards) guardianSchoolIds.add(w.student.schoolId);
+      }
+      for (const gSchoolId of guardianSchoolIds) {
+        await assignMemberRole({
+          membershipId: membership.id,
+          roleId: guardianRole.id,
+          roleCode: "GUARDIAN",
+          schoolId: gSchoolId,
+          tx,
         });
       }
 
@@ -459,6 +548,71 @@ export class PortalIdentityService {
     return result;
   }
 
+  /**
+   * Guardian verifies invitation token before setting password
+   */
+  async verifyGuardianInvitation(rawToken: string) {
+    if (!rawToken || !rawToken.trim()) {
+      throw new BadRequestException("Invitation token is required");
+    }
+    const tokenHash = this.hashToken(rawToken);
+    const invitation = await db.portalInvitation.findUnique({
+      where: { tokenHash },
+      include: { tenant: true },
+    });
+
+    if (!invitation || invitation.targetType !== PortalTargetType.GUARDIAN) {
+      throw new NotFoundException("Invalid or unrecognized invitation token");
+    }
+
+    if (invitation.status === InvitationStatus.ACCEPTED) {
+      throw new BadRequestException("This invitation has already been accepted and cannot be reused");
+    }
+
+    if (invitation.status === InvitationStatus.REVOKED) {
+      throw new BadRequestException("This invitation has been revoked by school administration");
+    }
+
+    if (invitation.expiresAt < new Date()) {
+      await db.portalInvitation.update({
+        where: { id: invitation.id },
+        data: { status: InvitationStatus.EXPIRED },
+      });
+      throw new BadRequestException("This invitation has expired. Please request a new invitation from your school.");
+    }
+
+    const guardian = await db.guardian.findUnique({
+      where: { id: invitation.targetRecordId },
+      include: {
+        students: {
+          include: {
+            student: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                studentNumber: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return {
+      valid: true,
+      email: invitation.recipientEmail,
+      guardianName: guardian ? `${guardian.firstName} ${guardian.lastName}` : "Guardian",
+      organizationName: invitation.tenant?.name || "Greenfield Academy",
+      expiresAt: invitation.expiresAt,
+      linkedWards: guardian?.students?.map((s) => ({
+        id: s.student.id,
+        name: `${s.student.firstName} ${s.student.lastName}`,
+        studentNumber: s.student.studentNumber,
+      })) || [],
+    };
+  }
+
   // =========================================================================
   // 2. STUDENT PROVISIONING & ACTIVATION LIFECYCLE
   // =========================================================================
@@ -530,11 +684,12 @@ export class PortalIdentityService {
       });
 
       // 3. Assign STUDENT role
-      await tx.memberRoleAssignment.create({
-        data: {
-          membershipId: membership.id,
-          roleId: studentRole.id,
-        },
+      await assignMemberRole({
+        membershipId: membership.id,
+        roleId: studentRole.id,
+        roleCode: "STUDENT",
+        schoolId: student.schoolId,
+        tx,
       });
 
       // 4. Provision UserSchoolAccess (scoped to student's school and campus)
@@ -725,6 +880,16 @@ export class PortalIdentityService {
     const tenantId = slip.tenantId;
     const schoolId = slip.schoolId!;
 
+    const config = await db.portalSchoolConfig.findUnique({
+      where: { tenantId_schoolId: { tenantId, schoolId } },
+    });
+    if (!config?.isStudentPortalEnabled) {
+      throw new ForbiddenException("Student portal access is disabled by school policy.");
+    }
+    if (!(config as any)?.allowStudentSelfServiceAccess) {
+      throw new ForbiddenException("Independent student self-service access is disabled by school policy.");
+    }
+
     const loginEmail = dto.email ? dto.email.trim().toLowerCase() : "";
     if (!loginEmail || !loginEmail.includes("@")) {
       throw new BadRequestException("A valid deliverable email address is required for student account activation. Synthetic emails are strictly prohibited.");
@@ -761,11 +926,12 @@ export class PortalIdentityService {
       });
 
       // 3. Assign role
-      await tx.memberRoleAssignment.create({
-        data: {
-          membershipId: membership.id,
-          roleId: studentRole.id,
-        },
+      await assignMemberRole({
+        membershipId: membership.id,
+        roleId: studentRole.id,
+        roleCode: "STUDENT",
+        schoolId,
+        tx,
       });
 
       // 4. Provision school access
@@ -893,21 +1059,20 @@ export class PortalIdentityService {
           data: { userId: targetUser.id },
         });
 
-        // 2. Assign role if missing
-        const hasRole = await tx.memberRoleAssignment.findUnique({
-          where: { membershipId_roleId: { membershipId: membership.id, roleId: guardianRole.id } },
-        });
-        if (!hasRole) {
-          await tx.memberRoleAssignment.create({
-            data: { membershipId: membership.id, roleId: guardianRole.id },
-          });
-        }
-
-        // 3. Provision UserSchoolAccess for all ward schools
+        // 2. Provision UserSchoolAccess and school-scoped GUARDIAN role for all ward schools
         const wardLinks = await tx.studentGuardian.findMany({
           where: { guardianId: guardian.id },
           include: { student: true },
         });
+        for (const wl of wardLinks) {
+          await assignMemberRole({
+            membershipId: membership.id,
+            roleId: guardianRole.id,
+            roleCode: "GUARDIAN",
+            schoolId: wl.student.schoolId,
+            tx,
+          });
+        }
 
         const uniqueSchoolIds = [...new Set(wardLinks.map((wl) => wl.student.schoolId))];
         for (const schoolId of uniqueSchoolIds) {
@@ -989,14 +1154,13 @@ export class PortalIdentityService {
         });
 
         // 2. Assign role if missing
-        const hasRole = await tx.memberRoleAssignment.findUnique({
-          where: { membershipId_roleId: { membershipId: membership.id, roleId: studentRole.id } },
+        await assignMemberRole({
+          membershipId: membership.id,
+          roleId: studentRole.id,
+          roleCode: "STUDENT",
+          schoolId: student.schoolId,
+          tx,
         });
-        if (!hasRole) {
-          await tx.memberRoleAssignment.create({
-            data: { membershipId: membership.id, roleId: studentRole.id },
-          });
-        }
 
         // 3. Provision school access
         const hasAccess = await tx.userSchoolAccess.findFirst({
@@ -1046,12 +1210,12 @@ export class PortalIdentityService {
     dto: AdminUnlinkIdentityDto,
     meta?: { ip?: string; userAgent?: string }
   ) {
-    await this.authorizeTenantAdmin(adminUserId, dto.tenantId);
+    const auth = await this.authorizeTenantAdmin(adminUserId, dto.tenantId);
 
     if (dto.domainType === PortalTargetType.GUARDIAN) {
       const guardian = await db.guardian.findFirst({
         where: { id: dto.domainRecordId, tenantId: dto.tenantId },
-        include: { students: { include: { student: true } } },
+        include: { user: true, students: { include: { student: true } } },
       });
 
       if (!guardian) {
@@ -1062,8 +1226,26 @@ export class PortalIdentityService {
         throw new BadRequestException("Guardian profile is not linked to any user account");
       }
 
+      if (guardian.user && guardian.user.isActive) {
+        throw new BadRequestException(
+          "Active portal user accounts cannot be unlinked via placeholder removal. Suspend or deactivate the user account first."
+        );
+      }
+
       const unlinkedUserId = guardian.userId;
       const associatedSchoolIds = [...new Set(guardian.students.map((s) => s.student.schoolId))];
+
+      // Exact school scoping: If School Admin, must have active access to at least one school of the guardian's wards
+      if (!auth.isSuperAdmin && !auth.isTenantAdmin && auth.isSchoolAdmin) {
+        const canManage =
+          associatedSchoolIds.length === 0 ||
+          associatedSchoolIds.some((sId) => auth.adminSchoolIds.includes(sId));
+        if (!canManage) {
+          throw new ForbiddenException(
+            "Administrative privilege required: School Admin does not have authorization for this guardian's school(s)"
+          );
+        }
+      }
 
       return db.$transaction(async (tx) => {
         // 1. Unlink guardian
@@ -1122,6 +1304,7 @@ export class PortalIdentityService {
     if (dto.domainType === PortalTargetType.STUDENT) {
       const student = await db.student.findFirst({
         where: { id: dto.domainRecordId, tenantId: dto.tenantId },
+        include: { user: true },
       });
 
       if (!student) {
@@ -1130,6 +1313,21 @@ export class PortalIdentityService {
 
       if (!student.userId) {
         throw new BadRequestException("Student record is not linked to any user account");
+      }
+
+      if (student.user && student.user.isActive) {
+        throw new BadRequestException(
+          "Active student portal accounts cannot be unlinked via placeholder removal. Suspend or deactivate the user account first."
+        );
+      }
+
+      // Exact school scoping: If School Admin, must have active access to the student's school
+      if (!auth.isSuperAdmin && !auth.isTenantAdmin && auth.isSchoolAdmin) {
+        if (!auth.adminSchoolIds.includes(student.schoolId)) {
+          throw new ForbiddenException(
+            "Administrative privilege required: School Admin does not have authorization for this student's school"
+          );
+        }
       }
 
       const unlinkedUserId = student.userId;
@@ -1209,6 +1407,7 @@ export class PortalIdentityService {
       const created = await tx.studentGuardian.create({
         data: {
           tenantId,
+          schoolId: student.schoolId,
           guardianId: guardian.id,
           studentId: student.id,
           relationship: dto.relationship || GuardianRelationship.GUARDIAN,

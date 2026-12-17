@@ -25,7 +25,10 @@ import {
   LogOut,
   Clock,
   Sparkles,
-  BookOpen
+  BookOpen,
+  KeyRound,
+  ShieldCheck,
+  ShieldAlert,
 } from 'lucide-react';
 
 function StudentDetailContent() {
@@ -50,9 +53,17 @@ function StudentDetailContent() {
 
   // Link Guardian Modal
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
+  const [linkModalMode, setLinkModalMode] = useState<'existing' | 'create'>('existing');
   const [guardianSearch, setGuardianSearch] = useState('');
   const [guardianResults, setGuardianResults] = useState<any[]>([]);
   const [selectedGuardianId, setSelectedGuardianId] = useState('');
+  const [selectedGuardianObj, setSelectedGuardianObj] = useState<any>(null);
+  const [newGuardianFirstName, setNewGuardianFirstName] = useState('');
+  const [newGuardianLastName, setNewGuardianLastName] = useState('');
+  const [newGuardianEmail, setNewGuardianEmail] = useState('');
+  const [newGuardianPhone, setNewGuardianPhone] = useState('');
+  const [newGuardianAddress, setNewGuardianAddress] = useState('');
+  const [newGuardianOccupation, setNewGuardianOccupation] = useState('');
   const [relationship, setRelationship] = useState('GUARDIAN');
   const [isPrimary, setIsPrimary] = useState(false);
   const [isEmergencyContact, setIsEmergencyContact] = useState(false);
@@ -79,6 +90,15 @@ function StudentDetailContent() {
   const [withdrawDate, setWithdrawDate] = useState(new Date().toISOString().split('T')[0]);
   const [withdrawReason, setWithdrawReason] = useState('Relocation');
   const [withdrawNotes, setWithdrawNotes] = useState('');
+
+  // Guardian Credential Authority Modal State
+  const [isAuthorityModalOpen, setIsAuthorityModalOpen] = useState(false);
+  const [selectedGuardianForAuthority, setSelectedGuardianForAuthority] = useState<any>(null);
+  const [authorityAction, setAuthorityAction] = useState<'GRANT' | 'REVOKE'>('GRANT');
+  const [selectedAuthorityBasis, setSelectedAuthorityBasis] = useState<string>('ENROLLMENT_AUTHORIZED_PARENT');
+  const [revocationReason, setRevocationReason] = useState<string>('');
+  const [isSubmittingAuthority, setIsSubmittingAuthority] = useState<boolean>(false);
+  const [authorityModalError, setAuthorityModalError] = useState<string | null>(null);
 
   const schoolId = querySchoolId || activeWorkspace?.schoolId || (workspaces.find(w => w.type === 'TENANT') as TenantWorkspace | undefined)?.schools?.[0]?.schoolId;
 
@@ -111,7 +131,7 @@ function StudentDetailContent() {
     try {
       const [yearsRes, classesRes, campusesRes] = await Promise.all([
         apiFetch<any[]>(`/api/v1/academics/years?schoolId=${schoolId}`),
-        apiFetch<any[]>(`/api/v1/academics/classes?schoolId=${schoolId}`),
+        apiFetch<any[]>(`/api/v1/academics/classes?schoolId=${schoolId}&status=ACTIVE`),
         apiFetch<any[]>(`/api/v1/academics/campuses?schoolId=${schoolId}`),
       ]);
       setAcademicYears(yearsRes.data || []);
@@ -154,6 +174,66 @@ function StudentDetailContent() {
   const handleLinkGuardian = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
+
+    if (linkModalMode === 'create') {
+      if (!newGuardianFirstName.trim() || !newGuardianLastName.trim()) {
+        setModalError('First and last name are required for new guardian');
+        return;
+      }
+      try {
+        setIsSubmitting(true);
+        // 1. Create guardian in school context
+        const createRes = await apiFetch<any>(`/api/v1/students/guardians?schoolId=${schoolId}`, {
+          method: 'POST',
+          body: JSON.stringify({
+            firstName: newGuardianFirstName.trim(),
+            lastName: newGuardianLastName.trim(),
+            email: newGuardianEmail.trim() || undefined,
+            phone: newGuardianPhone.trim() || undefined,
+            address: newGuardianAddress.trim() || undefined,
+            occupation: newGuardianOccupation.trim() || undefined,
+          }),
+        });
+
+        if (!createRes.success || !createRes.data) {
+          throw new Error((createRes as any).error?.message || 'Failed to create new guardian');
+        }
+
+        const newGuardianId = createRes.data.id || (createRes.data as any).guardian?.id;
+
+        // 2. Link newly created guardian
+        const linkRes = await apiFetch<any>(`/api/v1/students/${studentId}/guardians/link?schoolId=${schoolId}`, {
+          method: 'POST',
+          body: JSON.stringify({
+            guardianId: newGuardianId,
+            relationship,
+            isPrimary,
+            isEmergencyContact,
+          }),
+        });
+
+        if (linkRes.success) {
+          setMessage('Guardian created and linked successfully');
+          setIsLinkModalOpen(false);
+          setModalError(null);
+          setSelectedGuardianId('');
+          setNewGuardianFirstName('');
+          setNewGuardianLastName('');
+          setNewGuardianEmail('');
+          setNewGuardianPhone('');
+          setNewGuardianAddress('');
+          setNewGuardianOccupation('');
+          loadStudentProfile();
+          setTimeout(() => setMessage(null), 4000);
+        }
+      } catch (err: any) {
+        setModalError(err.message || 'Failed to create and link guardian');
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     if (!selectedGuardianId) {
       setModalError('Please select a guardian to link');
       return;
@@ -176,6 +256,7 @@ function StudentDetailContent() {
         setIsLinkModalOpen(false);
         setModalError(null);
         setSelectedGuardianId('');
+        setSelectedGuardianObj(null);
         loadStudentProfile();
         setTimeout(() => setMessage(null), 4000);
       }
@@ -200,6 +281,44 @@ function StudentDetailContent() {
       }
     } catch (err: any) {
       setError(err.message || 'Failed to unlink guardian');
+    }
+  };
+
+  const handleExecuteAuthorityChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedGuardianForAuthority || !studentId) return;
+    setIsSubmittingAuthority(true);
+    setAuthorityModalError(null);
+    try {
+      const res = await apiFetch<any>(
+        `/api/v1/students/${studentId}/guardians/${selectedGuardianForAuthority.guardian.id}/authority?schoolId=${schoolId}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            grant: authorityAction === 'GRANT',
+            authorityBasis: authorityAction === 'GRANT' ? selectedAuthorityBasis : undefined,
+            revocationReason: authorityAction === 'REVOKE' ? revocationReason : undefined,
+          }),
+        }
+      );
+      if (res.success) {
+        setMessage(
+          authorityAction === 'GRANT'
+            ? 'Guardian credential management authority successfully granted'
+            : 'Guardian credential management authority successfully revoked'
+        );
+        setIsAuthorityModalOpen(false);
+        setSelectedGuardianForAuthority(null);
+        setRevocationReason('');
+        loadStudentProfile();
+        setTimeout(() => setMessage(null), 4000);
+      } else {
+        setAuthorityModalError(res.message || 'Failed to update credential authority');
+      }
+    } catch (err: any) {
+      setAuthorityModalError(err.message || 'Error updating credential authority');
+    } finally {
+      setIsSubmittingAuthority(false);
     }
   };
 
@@ -575,7 +694,14 @@ function StudentDetailContent() {
             </div>
             <button
               id="link-guardian-btn"
-              onClick={() => { setModalError(null); setIsLinkModalOpen(true); searchGuardians(''); }}
+              onClick={() => {
+                setModalError(null);
+                setLinkModalMode('existing');
+                setSelectedGuardianId('');
+                setSelectedGuardianObj(null);
+                setIsLinkModalOpen(true);
+                searchGuardians('');
+              }}
               style={{
                 fontSize: '0.8rem',
                 fontWeight: 700,
@@ -624,6 +750,115 @@ function StudentDetailContent() {
                     <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginTop: '0.25rem' }}>
                       {sg.guardian.phone && <span>Phone: {sg.guardian.phone} </span>}
                       {sg.guardian.email && <span>&bull; Email: {sg.guardian.email}</span>}
+                    </div>
+
+                    {/* Step 4.4: Credential Management Authority Governance */}
+                    <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      {sg.canManageCredentials ? (
+                        <>
+                          <span
+                            id={`authority-badge-${sg.guardian.id}`}
+                            style={{
+                              fontSize: '0.72rem',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              background: 'rgba(16, 185, 129, 0.2)',
+                              color: '#6EE7B7',
+                              border: '1px solid rgba(16, 185, 129, 0.4)',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}
+                          >
+                            <ShieldCheck size={12} />
+                            <span>
+                              Credential Authority: Granted ({sg.authorityBasis === 'ENROLLMENT_AUTHORIZED_PARENT'
+                                ? 'Parent/Custodian'
+                                : sg.authorityBasis === 'COURT_ORDER_LEGAL_GUARDIAN'
+                                ? 'Court Order'
+                                : sg.authorityBasis || 'VERIFIED'})
+                            </span>
+                          </span>
+                          {sg.grantedAt && (
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                              &bull; Granted {new Date(sg.grantedAt).toLocaleDateString()}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            id={`revoke-authority-btn-${sg.guardian.id}`}
+                            onClick={() => {
+                              setSelectedGuardianForAuthority(sg);
+                              setAuthorityAction('REVOKE');
+                              setRevocationReason('');
+                              setAuthorityModalError(null);
+                              setIsAuthorityModalOpen(true);
+                            }}
+                            style={{
+                              fontSize: '0.7rem',
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              background: 'rgba(239, 68, 68, 0.15)',
+                              color: '#FCA5A5',
+                              border: '1px solid rgba(239, 68, 68, 0.3)',
+                              cursor: 'pointer',
+                              fontWeight: 600,
+                            }}
+                          >
+                            Revoke Authority
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span
+                            id={`authority-badge-${sg.guardian.id}`}
+                            style={{
+                              fontSize: '0.72rem',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              background: 'rgba(245, 158, 11, 0.15)',
+                              color: '#FCD34D',
+                              border: '1px solid rgba(245, 158, 11, 0.3)',
+                              fontWeight: 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}
+                          >
+                            <ShieldAlert size={12} />
+                            <span>Credential Authority: Not Granted</span>
+                          </span>
+                          {sg.revokedAt && (
+                            <span style={{ fontSize: '0.7rem', color: '#FCA5A5' }}>
+                              (Revoked: {sg.revocationReason || 'Administrative Action'})
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            id={`grant-authority-btn-${sg.guardian.id}`}
+                            onClick={() => {
+                              setSelectedGuardianForAuthority(sg);
+                              setAuthorityAction('GRANT');
+                              setSelectedAuthorityBasis('ENROLLMENT_AUTHORIZED_PARENT');
+                              setAuthorityModalError(null);
+                              setIsAuthorityModalOpen(true);
+                            }}
+                            style={{
+                              fontSize: '0.7rem',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              background: 'rgba(20, 184, 166, 0.2)',
+                              color: '#5EEAD4',
+                              border: '1px solid rgba(20, 184, 166, 0.4)',
+                              cursor: 'pointer',
+                              fontWeight: 600,
+                            }}
+                          >
+                            Grant Authority
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -1053,8 +1288,50 @@ function StudentDetailContent() {
       {/* MODAL: Link Guardian */}
       {isLinkModalOpen && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
-          <div className="glass-panel" style={{ width: '100%', maxWidth: '480px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Link Guardian to Student</h2>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '520px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Link Guardian to Student</h2>
+            </div>
+
+            {/* Mode Toggle Tabs */}
+            <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem' }}>
+              <button
+                type="button"
+                id="tab-link-existing-guardian"
+                onClick={() => { setLinkModalMode('existing'); setModalError(null); searchGuardians(guardianSearch); }}
+                style={{
+                  padding: '0.45rem 0.9rem',
+                  borderRadius: '6px',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  background: linkModalMode === 'existing' ? 'var(--teal-primary)' : 'transparent',
+                  color: linkModalMode === 'existing' ? '#000' : 'var(--text-secondary)',
+                  border: 'none',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                Select Existing Guardian
+              </button>
+              <button
+                type="button"
+                id="tab-create-new-guardian"
+                onClick={() => { setLinkModalMode('create'); setModalError(null); }}
+                style={{
+                  padding: '0.45rem 0.9rem',
+                  borderRadius: '6px',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  background: linkModalMode === 'create' ? 'var(--teal-primary)' : 'transparent',
+                  color: linkModalMode === 'create' ? '#000' : 'var(--text-secondary)',
+                  border: 'none',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                + Create New Guardian
+              </button>
+            </div>
 
             {/* Modal Error Alert */}
             {modalError && (
@@ -1065,35 +1342,191 @@ function StudentDetailContent() {
             )}
 
             <form onSubmit={handleLinkGuardian} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Search Existing Guardians</label>
-                <input
-                  type="text"
-                  placeholder="Type name, phone, or email..."
-                  value={guardianSearch}
-                  onChange={e => searchGuardians(e.target.value)}
-                  style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
-                />
-              </div>
+              {linkModalMode === 'existing' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {selectedGuardianObj ? (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Selected Guardian *</label>
+                      <div
+                        id="selected-guardian-card"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '0.75rem 1rem',
+                          background: 'rgba(20, 184, 166, 0.12)',
+                          border: '1px solid rgba(20, 184, 166, 0.4)',
+                          borderRadius: '8px',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, color: '#5EEAD4', fontSize: '0.9rem' }}>
+                            {selectedGuardianObj.firstName} {selectedGuardianObj.lastName}
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                            {selectedGuardianObj.phone || selectedGuardianObj.email || 'No contact details'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          id="change-selected-guardian-btn"
+                          onClick={() => {
+                            setSelectedGuardianId('');
+                            setSelectedGuardianObj(null);
+                            searchGuardians('');
+                          }}
+                          style={{
+                            background: 'rgba(255, 255, 255, 0.08)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-primary)',
+                            padding: '0.3rem 0.65rem',
+                            borderRadius: '4px',
+                            cursor: 'pointer',
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          Change
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                        Search & Select Guardian *
+                      </label>
+                      <input
+                        id="input-guardian-search"
+                        type="text"
+                        autoFocus
+                        placeholder="Type name, phone, or email to filter..."
+                        value={guardianSearch}
+                        onChange={e => searchGuardians(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '0.65rem 0.75rem',
+                          borderRadius: '8px',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-secondary)',
+                          color: 'var(--text-primary)',
+                          fontSize: '0.875rem',
+                        }}
+                      />
+                      {/* Live matching results list */}
+                      <div
+                        id="guardian-search-results-list"
+                        style={{
+                          marginTop: '0.5rem',
+                          maxHeight: '180px',
+                          overflowY: 'auto',
+                          borderRadius: '8px',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-secondary)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                        }}
+                      >
+                        {guardianResults.length === 0 ? (
+                          <div style={{ padding: '0.85rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                            {guardianSearch.trim()
+                              ? `No guardians matching "${guardianSearch}".`
+                              : 'No guardians found.'}
+                          </div>
+                        ) : (
+                          guardianResults.map(g => (
+                            <div
+                              key={g.id}
+                              className="guardian-option-row"
+                              onClick={() => {
+                                setSelectedGuardianId(g.id);
+                                setSelectedGuardianObj(g);
+                                setModalError(null);
+                              }}
+                              style={{
+                                padding: '0.65rem 0.85rem',
+                                borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                transition: 'background 0.1s ease',
+                              }}
+                              onMouseEnter={e => (e.currentTarget.style.background = 'rgba(20, 184, 166, 0.12)')}
+                              onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                            >
+                              <div>
+                                <span style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                                  {g.firstName} {g.lastName}
+                                </span>
+                                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginLeft: '0.5rem' }}>
+                                  ({g.phone || g.email || 'No contact details'})
+                                </span>
+                              </div>
+                              <span style={{ fontSize: '0.75rem', color: 'var(--teal-primary)', fontWeight: 600 }}>
+                                Select &rarr;
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>First Name *</label>
+                      <input
+                        id="input-new-guardian-first-name"
+                        type="text"
+                        required={linkModalMode === 'create'}
+                        value={newGuardianFirstName}
+                        onChange={e => setNewGuardianFirstName(e.target.value)}
+                        placeholder="e.g. Ibrahim"
+                        style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Last Name *</label>
+                      <input
+                        id="input-new-guardian-last-name"
+                        type="text"
+                        required={linkModalMode === 'create'}
+                        value={newGuardianLastName}
+                        onChange={e => setNewGuardianLastName(e.target.value)}
+                        placeholder="e.g. Bello"
+                        style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Select Guardian *</label>
-                <select
-                  id="select-guardian-id"
-                  className="select-field"
-                  required
-                  value={selectedGuardianId}
-                  onChange={e => setSelectedGuardianId(e.target.value)}
-                  style={{ width: '100%' }}
-                >
-                  <option value="">-- Choose Guardian --</option>
-                  {guardianResults.map(g => (
-                    <option key={g.id} value={g.id}>
-                      {g.firstName} {g.lastName} ({g.phone || g.email || 'No contact info'})
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Phone Number</label>
+                      <input
+                        id="input-new-guardian-phone"
+                        type="tel"
+                        value={newGuardianPhone}
+                        onChange={e => setNewGuardianPhone(e.target.value)}
+                        placeholder="+234..."
+                        style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Email Address</label>
+                      <input
+                        id="input-new-guardian-email"
+                        type="email"
+                        value={newGuardianEmail}
+                        onChange={e => setNewGuardianEmail(e.target.value)}
+                        placeholder="guardian@domain.com"
+                        style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>Relationship</label>
@@ -1125,7 +1558,105 @@ function StudentDetailContent() {
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
                 <button type="button" onClick={() => { setIsLinkModalOpen(false); setModalError(null); }} className="btn-secondary" style={{ padding: '0.6rem 1.25rem' }}>Cancel</button>
                 <button id="submit-link-guardian-btn" type="submit" disabled={isSubmitting} className="btn-primary" style={{ padding: '0.6rem 1.25rem' }}>
-                  {isSubmitting ? 'Linking Guardian...' : 'Link Guardian'}
+                  {isSubmitting ? 'Processing...' : linkModalMode === 'create' ? 'Create & Link Guardian' : 'Link Guardian'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Grant / Revoke Credential Authority */}
+      {isAuthorityModalOpen && selectedGuardianForAuthority && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 110, padding: '1rem' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '520px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <KeyRound size={20} color="var(--teal-primary)" />
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>
+                {authorityAction === 'GRANT' ? 'Grant Credential Management Authority' : 'Revoke Credential Management Authority'}
+              </h2>
+            </div>
+
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: 1.5 }}>
+              {authorityAction === 'GRANT'
+                ? `Authorizes ${selectedGuardianForAuthority.guardian.firstName} ${selectedGuardianForAuthority.guardian.lastName} to manage credentials, generate activation slips, and perform password resets for ${student.firstName} ${student.lastName} under verified legal custody.`
+                : `Revokes credential management authority from ${selectedGuardianForAuthority.guardian.firstName} ${selectedGuardianForAuthority.guardian.lastName}. Under institutional security policy, this guardian will no longer be permitted to provision credentials or request student activation.`}
+            </p>
+
+            {authorityModalError && (
+              <div className="modal-error-banner" role="alert" style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger)', color: '#FCA5A5', padding: '0.75rem 1rem', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}>
+                <AlertCircle size={16} />
+                <span>{authorityModalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleExecuteAuthorityChange} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {authorityAction === 'GRANT' ? (
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.4rem' }}>
+                    Authority Basis (Legal Custody Provenance) *
+                  </label>
+                  <select
+                    id="select-authority-basis"
+                    className="select-field"
+                    value={selectedAuthorityBasis}
+                    onChange={(e) => setSelectedAuthorityBasis(e.target.value)}
+                    style={{ width: '100%' }}
+                  >
+                    <option value="ENROLLMENT_AUTHORIZED_PARENT">Enrollment Authorized Parent / Custodian</option>
+                    <option value="COURT_ORDER_LEGAL_GUARDIAN">Court Order / Verified Legal Guardian</option>
+                    <option value="ADMINISTRATIVE_EXPLICIT_DELEGATION">Administrative Explicit Institutional Delegation</option>
+                    <option value="POWER_OF_ATTORNEY_ON_FILE">Power of Attorney On File</option>
+                  </select>
+                  <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.35rem' }}>
+                    Institutional security policy requires selecting an explicit legal authority basis before granting credential management authority.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.4rem' }}>
+                    Revocation Reason (Audit Trail) *
+                  </label>
+                  <input
+                    id="input-revocation-reason"
+                    type="text"
+                    required
+                    placeholder="e.g. Parental custody modification, institutional policy review, legal dispute"
+                    value={revocationReason}
+                    onChange={(e) => setRevocationReason(e.target.value)}
+                    style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
+                <button
+                  type="button"
+                  onClick={() => { setIsAuthorityModalOpen(false); setAuthorityModalError(null); }}
+                  className="btn-secondary"
+                  style={{ padding: '0.6rem 1.25rem' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  id="submit-authority-btn"
+                  type="submit"
+                  disabled={isSubmittingAuthority}
+                  style={{
+                    padding: '0.6rem 1.25rem',
+                    background: authorityAction === 'GRANT' ? 'var(--teal-primary)' : 'var(--danger)',
+                    color: authorityAction === 'GRANT' ? '#000' : '#fff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {isSubmittingAuthority
+                    ? 'Processing...'
+                    : authorityAction === 'GRANT'
+                    ? 'Confirm Authority Grant'
+                    : 'Confirm Revocation'}
                 </button>
               </div>
             </form>

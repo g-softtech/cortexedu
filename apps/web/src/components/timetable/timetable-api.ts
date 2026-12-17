@@ -7,6 +7,7 @@ import { apiFetch } from '@/lib/api-client';
 import {
   ClassroomVenueItem,
   BellScheduleItem,
+  TimetableActivityTypeItem,
   TimetableScheduleItem,
   TimetableAllocationEntryItem,
   ConflictAnalysisResult,
@@ -86,6 +87,48 @@ export const timetableApi = {
   },
 
   // ---------------------------------------------------------------------------
+  // SCHOOL TIMETABLE ACTIVITY TYPES
+  // ---------------------------------------------------------------------------
+  async getActivityTypes(
+    schoolId: string,
+    includeInactive = false
+  ): Promise<TimetableActivityTypeItem[]> {
+    const query = new URLSearchParams({ schoolId });
+    if (includeInactive) query.set('includeInactive', 'true');
+    const res: any = await apiFetch<any>(
+      `/api/v1/timetable/activity-types?${query.toString()}`
+    );
+    return Array.isArray(res) ? res : res?.data || [];
+  },
+
+  async createActivityType(
+    schoolId: string,
+    data: { name: string; baseSlotType: PeriodSlotType }
+  ): Promise<TimetableActivityTypeItem> {
+    const res: any = await apiFetch<any>(
+      `/api/v1/timetable/activity-types?schoolId=${schoolId}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }
+    );
+    return (res?.id ? res : res?.data) as TimetableActivityTypeItem;
+  },
+
+  async deactivateActivityType(
+    schoolId: string,
+    activityTypeId: string
+  ): Promise<{ success: boolean }> {
+    const res: any = await apiFetch<any>(
+      `/api/v1/timetable/activity-types/${activityTypeId}?schoolId=${schoolId}`,
+      {
+        method: 'DELETE',
+      }
+    );
+    return res?.data ?? res;
+  },
+
+  // ---------------------------------------------------------------------------
   // BELL SCHEDULES & SLOTS
   // ---------------------------------------------------------------------------
   async getBellSchedules(
@@ -121,6 +164,7 @@ export const timetableApi = {
         name: string;
         periodOrder: number;
         slotType?: PeriodSlotType;
+        activityTypeId?: string | null;
         dayOfWeek?: DayOfWeek;
         startTime: string;
         endTime: string;

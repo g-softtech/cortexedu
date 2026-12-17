@@ -140,18 +140,19 @@ test('Subject Frontend: Excludes archived departments from new creation, but pre
 // 3. CSS LAYOUT, FIXED CONTROLS & STICKY HEADER VERIFICATION
 // =========================================================================
 
-test('Subject Frontend CSS: Verifies stationary controls, independent scrolling, and sticky header rules', () => {
+test('Subject Frontend CSS: Verifies dashboard-shell flow, 65vh capped table viewport, and sticky header rules', () => {
   const cssPath = path.resolve(__dirname, '../src/styles/globals.css');
   const css = fs.readFileSync(cssPath, 'utf8');
 
-  // 1. Page container must lock vertical overflow for stationary controls
+  // 1. Page container must flow naturally inside .dash-content without 100dvh clipping
   assert.ok(
     css.includes('.subject-catalog-page'),
     'globals.css must include .subject-catalog-page selector'
   );
-  assert.ok(
-    css.includes('overflow: hidden; /* Page controls remain stationary; whole page does not scroll */'),
-    'Page container must have overflow: hidden to pin controls'
+  assert.match(
+    css,
+    /\.staff-directory-page,\s*\r?\n\.subject-catalog-page\s*\{[^}]*height:\s*auto;[^}]*max-height:\s*none;[^}]*overflow:\s*visible;/,
+    'Page container must flow naturally inside .dash-content without fixed 100dvh height or overflow: hidden'
   );
 
   // 2. Controls header must be flex-shrink: 0
@@ -160,14 +161,20 @@ test('Subject Frontend CSS: Verifies stationary controls, independent scrolling,
     'globals.css must include .subject-catalog-controls selector'
   );
 
-  // 3. Data section must have flex: 1 1 0 and min-height: 0
+  // 3. Data section & table container must expand for short lists and cap at 65vh for long lists
   assert.ok(
     css.includes('.subject-catalog-data-section'),
     'globals.css must include .subject-catalog-data-section selector'
   );
-  assert.ok(
-    css.includes('min-height: 0; /* Essential for flex children to permit independent vertical scrolling */'),
-    'Data section must set min-height: 0 for independent scrolling'
+  assert.match(
+    css,
+    /\.staff-directory-data-section,\s*\r?\n\.subject-catalog-data-section\s*\{[^}]*flex:\s*0 1 auto;[^}]*overflow:\s*hidden;/,
+    'Data section must use flex: 0 1 auto and overflow: hidden for rounded corners'
+  );
+  assert.match(
+    css,
+    /\.desktop-table-container\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-height:\s*0;[^}]*max-height:\s*65vh;[^}]*overflow-y:\s*auto;/,
+    'Desktop table container must expand naturally up to 65vh with internal vertical scroll'
   );
 
   // 4. Sticky Table Header

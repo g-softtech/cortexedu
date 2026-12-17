@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
+import { ReadOnlyGuard } from '@/components/read-only-guard';
 import { apiFetch } from '@/lib/api-client';
 import {
   Inbox,
@@ -822,6 +823,7 @@ export default function CBTApprovalQueuePage() {
                         <MessageSquare size={14} /> <span>Return for Correction</span>
                       </button>
 
+                      <ReadOnlyGuard>
                       <button
                         data-testid={`approve-btn-${item.id}`}
                         onClick={() => {
@@ -843,6 +845,7 @@ export default function CBTApprovalQueuePage() {
                       >
                         <Check size={14} /> <span>Approve</span>
                       </button>
+                      </ReadOnlyGuard>
                     </div>
                   </div>
                 </div>

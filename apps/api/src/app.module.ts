@@ -16,7 +16,13 @@ import { FinanceModule } from "./modules/finance/finance.module.js";
 import { PortalModule } from "./modules/portal/portal.module.js";
 import { HomeworkModule } from "./modules/homework/homework.module.js";
 import { TimetableModule } from "./modules/timetable/timetable.module.js";
+import { MarketplaceModule } from "./modules/marketplace/marketplace.module.js";
+import { WebsiteModule } from "./modules/website/website.module.js";
+import { PlatformSchoolsModule } from "./modules/platform-schools/platform-schools.module.js";
+import { SupportAccessModule } from "./modules/common/auth/support-access.module.js";
+import { SchoolSetupModule } from "./modules/school-setup/school-setup.module.js";
 import { HealthController } from "./health.controller.js";
+import { InternalCronController } from "./modules/common/cron/internal-cron.controller.js";
 
 @Module({
   imports: [
@@ -37,7 +43,12 @@ import { HealthController } from "./health.controller.js";
     PortalModule,
     HomeworkModule,
     TimetableModule,
+    MarketplaceModule,
+    WebsiteModule,
+    PlatformSchoolsModule,
+    SupportAccessModule,
+    SchoolSetupModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, InternalCronController],
 })
 export class AppModule {}

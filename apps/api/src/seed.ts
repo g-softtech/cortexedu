@@ -7,6 +7,7 @@ dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
 import { db, PlatformRole, TenantStatus, SchoolStatus, MembershipStatus, AcademicStatus, StudentStatus, Gender, GuardianRelationship } from "@schoolos/database";
 import * as argon2 from "argon2";
+import { assignMemberRole } from "./modules/common/auth/role-resolution.helper.js";
 
 async function seed() {
   console.log("=== SEEDING DETERMINISTIC HIERARCHY IDENTITIES IN schoolos_v2_dev ===");
@@ -181,10 +182,11 @@ async function seed() {
     create: { tenantId: tenant.id, userId: tenantAdminUser.id, status: MembershipStatus.ACTIVE },
   });
 
-  await db.memberRoleAssignment.upsert({
-    where: { membershipId_roleId: { membershipId: membershipTA.id, roleId: tenantAdminRole.id } },
-    update: {},
-    create: { membershipId: membershipTA.id, roleId: tenantAdminRole.id },
+  await assignMemberRole({
+    membershipId: membershipTA.id,
+    roleId: tenantAdminRole.id,
+    roleCode: "TENANT_ADMIN",
+    schoolId: null,
   });
   console.log("  ✓ Tenant Admin:", tenantAdminUser.email, "(Organization-Wide Access to all schools and campuses)");
 
@@ -209,10 +211,11 @@ async function seed() {
     create: { tenantId: tenant.id, userId: schoolAdminUser.id, status: MembershipStatus.ACTIVE },
   });
 
-  await db.memberRoleAssignment.upsert({
-    where: { membershipId_roleId: { membershipId: membershipSA.id, roleId: schoolAdminRole.id } },
-    update: {},
-    create: { membershipId: membershipSA.id, roleId: schoolAdminRole.id },
+  await assignMemberRole({
+    membershipId: membershipSA.id,
+    roleId: schoolAdminRole.id,
+    roleCode: "SCHOOL_ADMIN",
+    schoolId: highSchool.id,
   });
 
   // School-wide access to Demo High School (campusId is null)
@@ -240,10 +243,11 @@ async function seed() {
     create: { tenantId: tenant.id, userId: campusTeacherUser.id, status: MembershipStatus.ACTIVE },
   });
 
-  await db.memberRoleAssignment.upsert({
-    where: { membershipId_roleId: { membershipId: membershipCT.id, roleId: teacherRole.id } },
-    update: {},
-    create: { membershipId: membershipCT.id, roleId: teacherRole.id },
+  await assignMemberRole({
+    membershipId: membershipCT.id,
+    roleId: teacherRole.id,
+    roleCode: "TEACHER",
+    schoolId: highSchool.id,
   });
 
   // Campus-specific access to High School North Wing
@@ -462,6 +466,7 @@ async function seed() {
     update: { isPrimary: true, isEmergencyContact: true },
     create: {
       tenantId: tenant.id,
+      schoolId: student1.schoolId,
       studentId: student1.id,
       guardianId: guardian1.id,
       relationship: GuardianRelationship.FATHER,
@@ -475,6 +480,7 @@ async function seed() {
     update: { isPrimary: true, isEmergencyContact: true },
     create: {
       tenantId: tenant.id,
+      schoolId: student2.schoolId,
       studentId: student2.id,
       guardianId: guardian2.id,
       relationship: GuardianRelationship.FATHER,

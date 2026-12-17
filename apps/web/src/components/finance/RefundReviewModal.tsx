@@ -2,6 +2,12 @@
 
 import React, { useState } from 'react';
 import { apiFetch } from '@/lib/api-client';
+import { useAuth } from '@/context/auth-context';
+import {
+  resolveRefundStudent,
+  resolveRefundInvoiceLabel,
+  canUserActAsRefundChecker,
+} from './finance-types';
 import {
   X,
   CheckCircle2,
@@ -31,11 +37,16 @@ export interface RefundData {
   approvedAt?: string | null;
   paymentId: string;
   invoiceId?: string | null;
+  requestedById?: string | null;
   student?: {
     id: string;
     firstName: string;
     lastName: string;
     studentNumber: string;
+  } | null;
+  invoice?: {
+    id: string;
+    invoiceNumber: string;
   } | null;
   campus?: {
     id: string;
@@ -45,6 +56,12 @@ export interface RefundData {
     paymentNumber: string;
     payerName?: string;
     amount: number | string;
+    student?: {
+      id: string;
+      firstName: string;
+      lastName: string;
+      studentNumber: string;
+    } | null;
   } | null;
 }
 
@@ -61,6 +78,7 @@ export function RefundReviewModal({
   onSuccess,
   refund,
 }: RefundReviewModalProps) {
+  const { user } = useAuth();
   const [actionType, setActionType] = useState<'NONE' | 'APPROVE' | 'REJECT' | 'DISBURSE'>('NONE');
   const [notes, setNotes] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
@@ -214,15 +232,18 @@ export function RefundReviewModal({
           <div>
             <span className="text-muted-foreground block mb-0.5">Beneficiary / Student:</span>
             <span className="font-medium text-foreground">
-              {refund.student
-                ? `${refund.student.firstName} ${refund.student.lastName} (${refund.student.studentNumber})`
-                : 'Account Holder'}
+              {(() => {
+                const student = resolveRefundStudent(refund);
+                return student
+                  ? `${student.firstName} ${student.lastName}${student.studentNumber ? ` (${student.studentNumber})` : ''}`
+                  : 'Account Holder';
+              })()}
             </span>
           </div>
           <div>
             <span className="text-muted-foreground block mb-0.5">Originating Payment:</span>
             <span className="font-mono text-foreground font-semibold">
-              {refund.payment?.paymentNumber || refund.paymentId}
+              {refund.payment?.paymentNumber || 'Confirmed Payment'}
             </span>
           </div>
           <div>
@@ -232,7 +253,7 @@ export function RefundReviewModal({
           <div>
             <span className="text-muted-foreground block mb-0.5">Invoice Target:</span>
             <span className="font-mono text-foreground">
-              {refund.invoiceId ? refund.invoiceId : 'Unallocated Account Balance'}
+              {resolveRefundInvoiceLabel(refund)}
             </span>
           </div>
           <div className="col-span-2 border-t border-border/50 pt-2 mt-1">
@@ -261,26 +282,36 @@ export function RefundReviewModal({
               Maker-Checker Authorization Required
             </h4>
 
-            {actionType === 'NONE' && (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActionType('APPROVE')}
-                  className="flex-1 py-2 px-3 text-xs font-medium rounded-md bg-blue-600 hover:bg-blue-700 text-white transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  Approve Refund
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActionType('REJECT')}
-                  className="flex-1 py-2 px-3 text-xs font-medium rounded-md border border-destructive text-destructive hover:bg-destructive/10 transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <XCircle className="h-4 w-4" />
-                  Reject Refund
-                </button>
-              </div>
-            )}
+            {actionType === 'NONE' && (() => {
+              const checkerStatus = canUserActAsRefundChecker(refund, user);
+              if (!checkerStatus.allowed) {
+                return (
+                  <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-300 font-medium">
+                    {checkerStatus.notice || 'Awaiting review by another authorized administrator.'}
+                  </div>
+                );
+              }
+              return (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActionType('APPROVE')}
+                    className="flex-1 py-2 px-3 text-xs font-medium rounded-md bg-blue-600 hover:bg-blue-700 text-white transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    Approve Refund
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActionType('REJECT')}
+                    className="flex-1 py-2 px-3 text-xs font-medium rounded-md border border-destructive text-destructive hover:bg-destructive/10 transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    <XCircle className="h-4 w-4" />
+                    Reject Refund
+                  </button>
+                </div>
+              );
+            })()}
 
             {actionType === 'APPROVE' && (
               <div className="space-y-3">

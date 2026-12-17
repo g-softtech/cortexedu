@@ -407,13 +407,21 @@ export class FinanceNotificationsService {
   /**
    * Bounded retry logic for failed notifications.
    */
-  async retryNotification(notificationId: string) {
+  async retryNotification(
+    notificationId: string,
+    options?: { fromClaimedScheduler?: boolean },
+  ) {
     const notification = await this.prisma.finNotification.findUnique({
       where: { id: notificationId },
     });
     if (!notification) throw new NotFoundException(`Notification ${notificationId} not found`);
 
-    if (notification.status !== FinNotificationStatus.FAILED && notification.status !== FinNotificationStatus.RETRYING) {
+    const isAllowedStatus =
+      notification.status === FinNotificationStatus.FAILED ||
+      notification.status === FinNotificationStatus.RETRYING ||
+      (options?.fromClaimedScheduler === true && notification.status === FinNotificationStatus.PROCESSING);
+
+    if (!isAllowedStatus) {
       throw new BadRequestException(`Notification is in ${notification.status} status and cannot be retried`);
     }
 

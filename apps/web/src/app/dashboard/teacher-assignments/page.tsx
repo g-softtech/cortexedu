@@ -283,7 +283,7 @@ function TeacherAssignmentsContent() {
         }
 
         // Fetch Classes & Arms
-        const classesRes = await apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}`);
+        const classesRes = await apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}&status=ACTIVE`);
         if (mounted && classesRes.success && Array.isArray(classesRes.data)) {
           setClasses(classesRes.data);
         }

@@ -302,13 +302,14 @@
       "rationale": "Domain entity read-write non-deletable"
     },
     "bell_schedules": {
-      "tier": 2,
+      "tier": 3,
       "runtimePrivileges": [
         "SELECT",
         "INSERT",
-        "UPDATE"
+        "UPDATE",
+        "DELETE"
       ],
-      "rationale": "Domain entity read-write non-deletable"
+      "rationale": "Configuration entity deletable when unreferenced by timetable schedules"
     },
     "campuses": {
       "tier": 2,
@@ -347,13 +348,14 @@
       "rationale": "Domain entity read-write non-deletable"
     },
     "classroom_venues": {
-      "tier": 2,
+      "tier": 3,
       "runtimePrivileges": [
         "SELECT",
         "INSERT",
-        "UPDATE"
+        "UPDATE",
+        "DELETE"
       ],
-      "rationale": "Domain entity read-write non-deletable"
+      "rationale": "Configuration entity deletable when unreferenced by timetable entries"
     },
     "departments": {
       "tier": 2,
@@ -729,6 +731,67 @@
       ],
       "rationale": "Domain entity read-write non-deletable"
     },
+    "market_categories": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable (catalog category configuration)"
+    },
+    "market_inventories": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable (real-time inventory tracked under mutex lock)"
+    },
+    "market_order_items": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Append-only immutable checkout order snapshot ledger"
+    },
+    "market_order_status_logs": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Append-only immutable order lifecycle state transition audit trail"
+    },
+    "market_orders": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable (order record following monotonic state machine)"
+    },
+    "market_product_variants": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable (product SKU and variant specification)"
+    },
+    "market_products": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable (primary marketplace catalog item)"
+    },
     "member_role_assignments": {
       "tier": 3,
       "runtimePrivileges": [
@@ -747,6 +810,24 @@
         "UPDATE"
       ],
       "rationale": "Domain entity read-write non-deletable"
+    },
+    "platform_provisioning_requests": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Platform school onboarding idempotency and provisioning lifecycle ledger (read-write non-deletable)"
+    },
+    "school_applications": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Public school onboarding applications; non-deletable with PII retention/anonymisation"
     },
     "portal_invitations": {
       "tier": 3,
@@ -930,6 +1011,15 @@
       ],
       "rationale": "Domain entity read-write non-deletable"
     },
+    "timetable_activity_types": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Custom timetable activity types use soft deactivation (isActive = false) and must not be hard deleted"
+    },
     "timetable_entries": {
       "tier": 2,
       "runtimePrivileges": [
@@ -940,22 +1030,24 @@
       "rationale": "Domain entity read-write non-deletable"
     },
     "timetable_period_slots": {
-      "tier": 2,
+      "tier": 3,
       "runtimePrivileges": [
         "SELECT",
         "INSERT",
-        "UPDATE"
+        "UPDATE",
+        "DELETE"
       ],
-      "rationale": "Domain entity read-write non-deletable"
+      "rationale": "Bell schedule child configuration slots replaced on edit or cascaded on unreferenced bell schedule delete"
     },
     "timetable_schedules": {
-      "tier": 2,
+      "tier": 3,
       "runtimePrivileges": [
         "SELECT",
         "INSERT",
-        "UPDATE"
+        "UPDATE",
+        "DELETE"
       ],
-      "rationale": "Domain entity read-write non-deletable"
+      "rationale": "Draft timetable schedules are deletable; published/archived schedules are protected by service guards and DB immutability triggers"
     },
     "user_school_access": {
       "tier": 3,
@@ -975,6 +1067,71 @@
         "UPDATE"
       ],
       "rationale": "Domain entity read-write non-deletable"
+    },
+    "website_audit_logs": {
+      "tier": 1,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "rationale": "Append-only immutable audit trail for website publishing and configuration events"
+    },
+    "website_enquiries": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable (prospective parent inquiry submission and review)"
+    },
+    "website_media_assets": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support (media catalog metadata entries)"
+    },
+    "website_navigation_items": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support (hierarchical navigation menu links)"
+    },
+    "website_pages": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable (school website page catalog)"
+    },
+    "website_sections": {
+      "tier": 3,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "rationale": "Relational junction / configuration entity with delete support (composable page section blocks)"
+    },
+    "website_sites": {
+      "tier": 2,
+      "runtimePrivileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "rationale": "Domain entity read-write non-deletable (school website root configuration and domain mapping)"
     }
   }
 }

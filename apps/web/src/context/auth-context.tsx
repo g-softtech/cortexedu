@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { apiFetch, setAccessToken, getAccessToken } from '@/lib/api-client';
+import { PLATFORM_ROOT_WORKSPACE } from '@/lib/workspace-mode';
 
 export interface UserContext {
   userId: string;
@@ -17,6 +18,7 @@ export interface UserContext {
   schoolName?: string | null;
   campusId?: string | null;
   campusName?: string | null;
+  campusCode?: string | null;
   roles?: string[];
   redirectUrl?: string;
 }
@@ -86,11 +88,31 @@ interface AuthContextType {
   selectWorkspace: (tenantId: string, schoolId?: string, campusId?: string) => Promise<ActiveWorkspace>;
   refreshIdentity: () => Promise<UserContext | null>;
   loadWorkspaces: () => Promise<WorkspaceItem[]>;
+  setSupportWorkspaceOverride: (session: { schoolId: string; tenantId: string; schoolName: string; schoolCode: string; tenantName: string } | null) => void;
+  isReadOnlySupportMode: boolean;
+  canMutateSchoolData: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [supportWorkspaceOverride, setSupportWorkspaceOverrideState] = useState<ActiveWorkspace | null>(null);
+  const setSupportWorkspaceOverride = (
+    session: { schoolId: string; tenantId: string; schoolName: string; schoolCode: string; tenantName: string } | null,
+  ) => {
+    if (!session) {
+      setSupportWorkspaceOverrideState(null);
+      return;
+    }
+    setSupportWorkspaceOverrideState({
+      tenantId: session.tenantId,
+      tenantName: session.tenantName,
+      schoolId: session.schoolId,
+      schoolName: session.schoolName,
+      schoolCode: session.schoolCode,
+      role: 'SUPER_ADMIN',
+    } as ActiveWorkspace);
+  };
   const [user, setUser] = useState<UserContext | null>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -164,32 +186,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  useEffect(() => {
-    const token = getAccessToken();
-    if (token) {
-      fetchIdentity()
-        .then(async (userData) => {
-          if (userData) {
-            await loadWorkspaces();
-          }
-        })
-        .finally(() => setIsLoading(false));
-    } else {
-      setIsLoading(false);
+  const persistActiveWorkspace = useCallback((ws: ActiveWorkspace | null) => {
+    setActiveWorkspace(ws);
+    if (typeof window !== 'undefined') {
+      try {
+        if (ws) {
+          sessionStorage.setItem('schoolos_active_workspace', JSON.stringify(ws));
+          localStorage.setItem('schoolos_active_workspace', JSON.stringify(ws));
+        } else {
+          sessionStorage.removeItem('schoolos_active_workspace');
+          localStorage.removeItem('schoolos_active_workspace');
+        }
+      } catch {}
     }
-  }, [fetchIdentity, loadWorkspaces]);
+  }, []);
 
-  const login = async (token: string): Promise<UserContext> => {
-    setAccessToken(token);
-    const context = await fetchIdentity();
-    if (!context) {
-      throw new Error("Unable to load user identity context");
-    }
-    await loadWorkspaces();
-    return context;
-  };
-
-  const selectWorkspace = async (tenantId: string, schoolId?: string, campusId?: string): Promise<ActiveWorkspace> => {
+  const selectWorkspace = useCallback(async (tenantId: string, schoolId?: string, campusId?: string): Promise<ActiveWorkspace> => {
     const res = await apiFetch<{ activeWorkspace: ActiveWorkspace }>('api/v1/auth/select-workspace', {
       method: 'POST',
       body: JSON.stringify({ tenantId, schoolId, campusId }),
@@ -199,14 +211,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(res.message || "Failed to switch workspace");
     }
 
-    setActiveWorkspace(res.data.activeWorkspace);
-    if (typeof window !== 'undefined') {
-      try {
-        sessionStorage.setItem('schoolos_active_workspace', JSON.stringify(res.data.activeWorkspace));
-        localStorage.setItem('schoolos_active_workspace', JSON.stringify(res.data.activeWorkspace));
-      } catch {}
-    }
+    persistActiveWorkspace(res.data.activeWorkspace);
     return res.data.activeWorkspace;
+  }, [persistActiveWorkspace]);
+
+  useEffect(() => {
+    const token = getAccessToken();
+    if (token) {
+      fetchIdentity()
+        .then(async (userData) => {
+          if (userData) {
+            if (userData.platformRole === 'SUPER_ADMIN') {
+              // Ensure Super Admin session initializes on explicit platform-root rather than inheriting a stale/implicit school
+              const hasStoredPlatform = activeWorkspace?.type === 'PLATFORM';
+              if (!hasStoredPlatform) {
+                try {
+                  await selectWorkspace('platform-root');
+                } catch {
+                  persistActiveWorkspace(PLATFORM_ROOT_WORKSPACE);
+                }
+              }
+            }
+            await loadWorkspaces();
+          }
+        })
+        .finally(() => setIsLoading(false));
+    } else {
+      setIsLoading(false);
+    }
+  }, [fetchIdentity, loadWorkspaces, selectWorkspace, persistActiveWorkspace]);
+
+  const login = async (token: string): Promise<UserContext> => {
+    setAccessToken(token);
+    const context = await fetchIdentity();
+    if (!context) {
+      throw new Error("Unable to load user identity context");
+    }
+    if (context.platformRole === 'SUPER_ADMIN') {
+      try {
+        await selectWorkspace('platform-root');
+      } catch {
+        persistActiveWorkspace(PLATFORM_ROOT_WORKSPACE);
+      }
+    } else {
+      persistActiveWorkspace(null);
+    }
+    await loadWorkspaces();
+    return context;
   };
 
   const logout = async () => {
@@ -217,7 +268,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setAccessToken(null);
       setUser(null);
-      setActiveWorkspace(null);
+      persistActiveWorkspace(null);
       setWorkspaces([]);
       if (typeof window !== 'undefined') {
         try {
@@ -228,11 +279,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const isReadOnlySupportMode = Boolean(user?.platformRole === 'SUPER_ADMIN' && supportWorkspaceOverride);
+  const canMutateSchoolData = !isReadOnlySupportMode;
+  const effectiveActiveWorkspace = isReadOnlySupportMode
+    ? supportWorkspaceOverride
+    : activeWorkspace;
+
   return (
     <AuthContext.Provider
       value={{
         user,
-        activeWorkspace,
+        activeWorkspace: effectiveActiveWorkspace,
         workspaces,
         isAuthenticated: !!user,
         isLoading,
@@ -241,6 +298,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         selectWorkspace,
         refreshIdentity: fetchIdentity,
         loadWorkspaces,
+        setSupportWorkspaceOverride,
+        isReadOnlySupportMode,
+        canMutateSchoolData,
       }}
     >
       {children}

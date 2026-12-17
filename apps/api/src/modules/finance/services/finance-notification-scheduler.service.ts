@@ -1,6 +1,11 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { db, FinNotificationStatus } from '@schoolos/database';
 import { FinanceNotificationsService } from './finance-notifications.service.js';
+
+const FINANCE_CYCLE_JOB_NAME = 'finance_notification_cycle';
+const LEASE_TTL_MS = 10 * 60 * 1000;
+const STALE_PROCESSING_MS = 15 * 60 * 1000;
 
 @Injectable()
 export class FinanceNotificationSchedulerService implements OnModuleInit, OnModuleDestroy {
@@ -18,8 +23,9 @@ export class FinanceNotificationSchedulerService implements OnModuleInit, OnModu
   }
 
   onModuleInit() {
-    // Only start timer if scheduler is enabled (default enabled)
-    const isEnabled = process.env.ENABLE_FINANCE_NOTIFICATION_SCHEDULER !== 'false';
+    // Disable in-process interval in Vercel/serverless mode or when explicitly disabled
+    const isServerless = process.env.VERCEL === '1';
+    const isEnabled = !isServerless && process.env.ENABLE_FINANCE_NOTIFICATION_SCHEDULER !== 'false';
     if (isEnabled) {
       this.logger.log(`[FinanceNotificationScheduler] Initializing automated background worker (Interval: ${this.intervalMs}ms)`);
       this.timer = setInterval(() => {
@@ -45,9 +51,53 @@ export class FinanceNotificationSchedulerService implements OnModuleInit, OnModu
   }
 
   /**
-   * Complete scheduled cycle:
-   * 1. Automatic invoice reminders (upcoming & overdue)
-   * 2. Asynchronous bounded retries with exponential backoff
+   * Atomically acquires a distributed DB-backed lease for the given job.
+   * Safe under Neon PgBouncer transaction pooling.
+   */
+  async acquireLease(jobName: string, ownerId: string, ttlMs: number = LEASE_TTL_MS): Promise<boolean> {
+    const expiresAt = new Date(Date.now() + ttlMs);
+    const affected = await this.prisma.$executeRaw`
+      INSERT INTO "scheduler_leases" ("job_name", "owner_id", "expires_at", "updated_at")
+      VALUES (${jobName}, ${ownerId}, ${expiresAt}, NOW())
+      ON CONFLICT ("job_name") DO UPDATE
+      SET "owner_id" = EXCLUDED."owner_id",
+          "expires_at" = EXCLUDED."expires_at",
+          "updated_at" = NOW()
+      WHERE "scheduler_leases"."expires_at" < NOW()
+    `;
+    return Number(affected) === 1;
+  }
+
+  /**
+   * Renews an active lease only if still owned by ownerId.
+   */
+  async renewLease(jobName: string, ownerId: string, ttlMs: number = LEASE_TTL_MS): Promise<boolean> {
+    const expiresAt = new Date(Date.now() + ttlMs);
+    const affected = await this.prisma.$executeRaw`
+      UPDATE "scheduler_leases"
+      SET "expires_at" = ${expiresAt}, "updated_at" = NOW()
+      WHERE "job_name" = ${jobName}
+        AND "owner_id" = ${ownerId}
+        AND "expires_at" >= NOW()
+    `;
+    return Number(affected) === 1;
+  }
+
+  /**
+   * Releases the lease only if still owned by ownerId.
+   */
+  async releaseLease(jobName: string, ownerId: string): Promise<boolean> {
+    const affected = await this.prisma.$executeRaw`
+      DELETE FROM "scheduler_leases"
+      WHERE "job_name" = ${jobName} AND "owner_id" = ${ownerId}
+    `;
+    return Number(affected) === 1;
+  }
+
+  /**
+   * Complete scheduled cycle protected by a distributed DB lease.
+   * Delivery is at-least-once: if an external provider accepts a message and the
+   * serverless function crashes before persisting SENT, a stale claim may be retried.
    */
   async runScheduledCycle() {
     if (this.isProcessing) {
@@ -55,9 +105,26 @@ export class FinanceNotificationSchedulerService implements OnModuleInit, OnModu
       return { skipped: true, reason: 'CONCURRENCY_MUTEX_LOCKED' };
     }
 
+    const ownerId = crypto.randomUUID();
+    const acquired = await this.acquireLease(FINANCE_CYCLE_JOB_NAME, ownerId, LEASE_TTL_MS);
+    if (!acquired) {
+      this.logger.warn('[FinanceNotificationScheduler] Lease held by another instance, skipping.');
+      return { skipped: true, reason: 'LEASE_HELD_BY_OTHER_INSTANCE' };
+    }
+
     this.isProcessing = true;
     try {
       const remindersResult = await this.processAllSchoolsReminders();
+      const renewed = await this.renewLease(FINANCE_CYCLE_JOB_NAME, ownerId, LEASE_TTL_MS);
+      if (!renewed) {
+        this.logger.warn('[FinanceNotificationScheduler] Lost lease before retry phase; aborting safely.');
+        return {
+          success: false,
+          aborted: true,
+          reason: 'LEASE_LOST',
+          reminders: remindersResult,
+        };
+      }
       const retriesResult = await this.processFailedNotificationRetries();
       return {
         success: true,
@@ -66,6 +133,9 @@ export class FinanceNotificationSchedulerService implements OnModuleInit, OnModu
       };
     } finally {
       this.isProcessing = false;
+      await this.releaseLease(FINANCE_CYCLE_JOB_NAME, ownerId).catch((err: any) => {
+        this.logger.warn(`[FinanceNotificationScheduler] Lease release failed: ${err?.message || err}`);
+      });
     }
   }
 
@@ -109,6 +179,18 @@ export class FinanceNotificationSchedulerService implements OnModuleInit, OnModu
    */
   async processFailedNotificationRetries(forceImmediate = false) {
     const now = Date.now();
+    const staleCutoff = new Date(now - STALE_PROCESSING_MS);
+
+    // Recover stale PROCESSING claims from crashed/timed-out invocations
+    await this.prisma.finNotification.updateMany({
+      where: {
+        status: FinNotificationStatus.PROCESSING,
+        updatedAt: { lt: staleCutoff },
+      },
+      data: {
+        status: FinNotificationStatus.RETRYING,
+      },
+    });
 
     // Query failed or retrying notifications that haven't exhausted maxRetries
     const failedNotifications = await this.prisma.finNotification.findMany({
@@ -132,7 +214,23 @@ export class FinanceNotificationSchedulerService implements OnModuleInit, OnModu
 
       if (isDue) {
         try {
-          const retried = await this.notificationsService.retryNotification(notif.id);
+          // Atomic conditional claim so overlapping instances cannot retry the same notification twice
+          const claim = await this.prisma.finNotification.updateMany({
+            where: {
+              id: notif.id,
+              status: { in: [FinNotificationStatus.FAILED, FinNotificationStatus.RETRYING] },
+              retryCount: { lt: notif.maxRetries },
+            },
+            data: {
+              status: FinNotificationStatus.PROCESSING,
+            },
+          });
+          if (claim.count !== 1) {
+            continue;
+          }
+          const retried = await this.notificationsService.retryNotification(notif.id, {
+            fromClaimedScheduler: true,
+          });
           results.push(retried);
           retriedCount++;
         } catch (err: any) {

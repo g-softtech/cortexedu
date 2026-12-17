@@ -19,6 +19,8 @@ import {
   ExternalLink,
   Laptop,
   FileText,
+  Clock,
+  ShoppingBag,
 } from 'lucide-react';
 
 interface NavItem {
@@ -74,6 +76,18 @@ export function PortalSidebar({ isOpen, onClose }: PortalSidebarProps) {
       id: 'nav-guardian-finance',
     },
     {
+      label: 'Class Timetable',
+      href: '/portal/guardian/timetable',
+      icon: Clock,
+      id: 'nav-guardian-timetable',
+    },
+    {
+      label: 'Marketplace',
+      href: '/portal/guardian/marketplace',
+      icon: ShoppingBag,
+      id: 'nav-guardian-marketplace',
+    },
+    {
       label: 'Homework & Tasks',
       href: '/portal/guardian/homework',
       icon: BookOpen,
@@ -102,6 +116,13 @@ export function PortalSidebar({ isOpen, onClose }: PortalSidebarProps) {
       href: '/portal/student/homework',
       icon: BookOpen,
       id: 'nav-student-homework',
+      isPermitted: true,
+    },
+    {
+      label: 'My Timetable',
+      href: '/portal/student/timetable',
+      icon: Clock,
+      id: 'nav-student-timetable',
       isPermitted: true,
     },
     {
@@ -144,6 +165,13 @@ export function PortalSidebar({ isOpen, onClose }: PortalSidebarProps) {
       href: '/portal/teacher',
       icon: LayoutDashboard,
       id: 'nav-teacher-dashboard',
+      isPermitted: true,
+    },
+    {
+      label: 'Teaching Schedule',
+      href: '/portal/teacher/timetable',
+      icon: Clock,
+      id: 'nav-teacher-timetable',
       isPermitted: true,
     },
     {

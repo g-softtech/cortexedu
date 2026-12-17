@@ -16,7 +16,9 @@ import {
   CreateStudentDto,
   UpdateStudentDto,
   CreateGuardianDto,
+  UpdateGuardianDto,
   LinkGuardianDto,
+  UpdateGuardianAuthorityDto,
   CreateEnrollmentDto,
   TransferEnrollmentDto,
   WithdrawEnrollmentDto,
@@ -90,6 +92,27 @@ export class StudentsController {
     return { success: true, data: result.guardian, warning: result.duplicateWarning };
   }
 
+  @Get("guardians/:guardianId")
+  async getGuardianById(
+    @Req() req: any,
+    @Param("guardianId") guardianId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.studentsService.getGuardianById(req.user.sub, schoolId, guardianId);
+    return { success: true, data };
+  }
+
+  @Patch("guardians/:guardianId")
+  async updateGuardian(
+    @Req() req: any,
+    @Param("guardianId") guardianId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: UpdateGuardianDto,
+  ) {
+    const data = await this.studentsService.updateGuardian(req.user.sub, schoolId, guardianId, dto);
+    return { success: true, data, message: "Guardian profile updated successfully" };
+  }
+
   @Get(":id")
   async getStudentById(
     @Req() req: any,
@@ -132,6 +155,31 @@ export class StudentsController {
   ) {
     await this.studentsService.unlinkGuardian(req.user.sub, schoolId, studentId, guardianId);
     return { success: true, message: "Guardian unlinked successfully" };
+  }
+
+  @Post(":id/guardians/:guardianId/authority")
+  @HttpCode(200)
+  async updateGuardianAuthority(
+    @Req() req: any,
+    @Param("id") studentId: string,
+    @Param("guardianId") guardianId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: UpdateGuardianAuthorityDto,
+  ) {
+    const data = await this.studentsService.updateGuardianAuthority(
+      req.user.sub,
+      schoolId,
+      studentId,
+      guardianId,
+      dto
+    );
+    return {
+      success: true,
+      message: dto.grant
+        ? "Guardian credential management authority successfully granted"
+        : "Guardian credential management authority successfully revoked",
+      data,
+    };
   }
 
   // -------------------------------------------------------------

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/auth-context';
+import { ReadOnlyGuard } from '@/components/read-only-guard';
 import { apiFetch } from '@/lib/api-client';
 import {
   ShieldCheck,
@@ -468,6 +469,7 @@ export default function AdminHomeworkApprovalsPage() {
                         Inspect Details
                       </button>
 
+                      <ReadOnlyGuard>
                       <button
                         disabled={isProcessingAction}
                         onClick={() => handleApprove(item)}
@@ -477,6 +479,7 @@ export default function AdminHomeworkApprovalsPage() {
                         <Check className="w-4 h-4" />
                         <span>Approve & Publish</span>
                       </button>
+                      </ReadOnlyGuard>
                     </div>
                   </div>
                 ))}

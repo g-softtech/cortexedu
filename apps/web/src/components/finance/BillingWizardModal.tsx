@@ -12,6 +12,7 @@ interface BillingWizardModalProps {
   campuses: any[];
   classes: any[];
   feeStructures: any[];
+  onOpenAccountingPeriods?: () => void;
   onExecute: (payload: {
     schoolId: string;
     academicYearId: string;
@@ -36,6 +37,7 @@ export function BillingWizardModal({
   campuses,
   classes,
   feeStructures,
+  onOpenAccountingPeriods,
   onExecute,
 }: BillingWizardModalProps) {
   const [academicYearId, setAcademicYearId] = useState('');
@@ -262,12 +264,40 @@ export function BillingWizardModal({
                 color: '#F87171',
                 fontSize: '0.85rem',
                 display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
+                flexDirection: 'column',
+                gap: '0.6rem',
               }}
             >
-              <AlertCircle size={16} />
-              <span>{error}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <AlertCircle size={16} />
+                <span>{error}</span>
+              </div>
+              {error.toLowerCase().includes('accounting period') && onOpenAccountingPeriods && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', paddingTop: '0.35rem', borderTop: '1px solid rgba(239, 68, 68, 0.25)' }}>
+                  <span style={{ fontSize: '0.78rem', color: '#FCA5A5' }}>
+                    Create and open an accounting period before executing a billing run.
+                  </span>
+                  <button
+                    type="button"
+                    id="btn-wizard-open-periods"
+                    onClick={() => {
+                      onClose();
+                      onOpenAccountingPeriods();
+                    }}
+                    className="btn-secondary"
+                    style={{
+                      padding: '0.35rem 0.75rem',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      color: '#34D399',
+                      borderColor: 'rgba(16, 185, 129, 0.5)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    Open Accounting Periods
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

@@ -252,10 +252,10 @@ export default function StudentLearningPage() {
                       </span>
                     </td>
                     <td style={{ fontWeight: 700 }}>
-                      {attempt.score !== null ? attempt.score : '—'}
+                      {attempt.score != null ? attempt.score : '—'}
                     </td>
                     <td style={{ fontWeight: 700, color: 'var(--gold-glow)' }}>
-                      {attempt.percentage !== null ? `${attempt.percentage}%` : '—'}
+                      {attempt.percentage != null ? `${attempt.percentage}%` : '—'}
                     </td>
                     <td>
                       {attempt.isPassed !== null && attempt.isPassed !== undefined ? (

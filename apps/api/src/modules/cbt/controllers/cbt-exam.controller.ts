@@ -95,6 +95,36 @@ export class CBTExamController {
     return { success: true, data };
   }
 
+  @Get(":id/results")
+  async getExamResults(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Query("schoolId") querySchoolId?: string
+  ) {
+    const data = await this.examService.getExamResults(
+      req.user.sub,
+      querySchoolId,
+      id
+    );
+    return { success: true, data };
+  }
+
+  @Get(":id/attempts/:attemptId")
+  async getAttemptInspection(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Param("attemptId") attemptId: string,
+    @Query("schoolId") querySchoolId?: string
+  ) {
+    const data = await this.examService.getAttemptInspection(
+      req.user.sub,
+      querySchoolId,
+      id,
+      attemptId
+    );
+    return { success: true, data };
+  }
+
   @Put(":id")
   async updateDraftExam(
     @Req() req: any,

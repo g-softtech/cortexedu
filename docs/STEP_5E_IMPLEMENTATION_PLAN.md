@@ -629,3 +629,17 @@ flowchart TD
 This staged plan establishes a controlled, verified path for Step 5E implementation.
 
 **Implementation remains strictly blocked.** No implementation code will be written, no schema will be modified, no migration will be generated, and no database will be mutated until the owner provides explicit authorization to proceed with **Stage 1 (Migration-History Remediation)**.
+
+---
+
+## 6. Phase 2, Step 3.7 — Owner-Led Browser Acceptance Record (1 December 2026)
+
+- **Status:** **PASSED / OWNER-ACCEPTED**
+- **Target Environment:** `schoolos_v2_staging` — **SchoolOS Access Test Academy (`SOAT`)** (`2026/2027 Academic Session • First Term • Senior Secondary 1 • Gold • ENG-SS1`)
+- **Verified End-to-End Workflow:**
+  1. **Gradebook Configuration (`/dashboard/gradebook-config`):** Created `Standard Secondary Scale` (`SOAT_5TIER`, `[0, 100]` default), Assessment Types (`CA`, `EXAM`, `CBT-EXAM`), 100% Cohort Weighting Matrix (`20%` / `50%` / `30%`), and Term Grading Policy binding; confirmed persistence across browser refresh.
+  2. **Teacher Score Entry & Submission (`/portal/teacher/gradebook`):** Verified assigned teaching staff score entry, automatic total/grade computation, draft persistence, and submission (`SUBMITTED & LOCKED`).
+  3. **Administrator Review, Approval & Publication (`/dashboard/gradebook-workflow`):** Inspected full cohort score matrix and audit log, approved submission, and published/sealed results with arm/class ranks.
+  4. **Guardian & Student Portal Results (`/portal/guardian/results`, `/portal/student`, `/portal/student/results`):** Confirmed published scores, grades, remarks, and ranks appear accurately with strict ward/student isolation.
+  5. **Official Student Academic Performance Report (`/dashboard/report-cards`):** Verified for `SOAT/2026/0001` (`PUBLISHED` status, component scores, total `81.0`, grade `A`, position `1`, teacher attribution, and Grading Scale Reference).
+- **Checkpoint:** `main` @ `5dc788604809dd0ff07d0a32a9b11d767d1cfdf0` | Push Status: **Not verified** *(no Git operations performed)* | Next Roadmap Position: **CBT End-to-End Browser Acceptance** (`/dashboard/cbt/settings`).

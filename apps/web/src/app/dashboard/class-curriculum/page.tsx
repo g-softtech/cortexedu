@@ -314,7 +314,7 @@ function ClassCurriculumContent() {
       try {
         const [yearsRes, classesRes, subjectsRes, groupsRes, campusesRes] = await Promise.all([
           apiFetch(`/api/v1/academics/years?schoolId=${selectedSchoolId}`),
-          apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}`),
+          apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}&status=ACTIVE`),
           apiFetch(`/api/v1/subjects?schoolId=${selectedSchoolId}&status=ACTIVE&limit=100`),
           apiFetch(`/api/v1/academics/subject-groups?schoolId=${selectedSchoolId}`),
           apiFetch(`/api/v1/academics/campuses?schoolId=${selectedSchoolId}`),

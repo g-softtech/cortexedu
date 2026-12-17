@@ -7,7 +7,7 @@ import {
   IsBoolean,
   IsUUID,
 } from "class-validator";
-import { StudentStatus, Gender, GuardianRelationship } from "@schoolos/database";
+import { StudentStatus, Gender, GuardianRelationship, GuardianAuthorityBasis } from "@schoolos/database";
 
 export class CreateStudentDto {
   @IsString()
@@ -123,6 +123,36 @@ export class CreateGuardianDto {
   occupation?: string;
 }
 
+export class UpdateGuardianDto {
+  @IsString()
+  @IsOptional()
+  firstName?: string;
+
+  @IsString()
+  @IsOptional()
+  lastName?: string;
+
+  @IsString()
+  @IsOptional()
+  email?: string;
+
+  @IsString()
+  @IsOptional()
+  phone?: string;
+
+  @IsString()
+  @IsOptional()
+  address?: string;
+
+  @IsString()
+  @IsOptional()
+  occupation?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  syncUserAccountEmail?: boolean;
+}
+
 export class LinkGuardianDto {
   @IsString()
   @IsNotEmpty({ message: "Guardian ID is required" })
@@ -138,6 +168,19 @@ export class LinkGuardianDto {
   @IsBoolean()
   @IsOptional()
   isEmergencyContact?: boolean;
+}
+
+export class UpdateGuardianAuthorityDto {
+  @IsBoolean()
+  grant!: boolean;
+
+  @IsEnum(GuardianAuthorityBasis)
+  @IsOptional()
+  authorityBasis?: GuardianAuthorityBasis;
+
+  @IsString()
+  @IsOptional()
+  revocationReason?: string;
 }
 
 export class CreateEnrollmentDto {

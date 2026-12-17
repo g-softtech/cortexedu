@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { AdminStudentAccessGovernance } from '@/components/portal/admin-student-access-governance';
 import {
   Shield,
   Sliders,
@@ -135,8 +136,6 @@ export default function SchoolPortalSettingsPage() {
           allowStudentFinancials: formData.allowStudentFinancials,
           allowStudentAttendanceView: formData.allowStudentAttendanceView,
           allowStudentReportCardView: formData.allowStudentReportCardView,
-          maxConcurrentSessions: Number(formData.maxConcurrentSessions),
-          sessionTimeoutMinutes: Number(formData.sessionTimeoutMinutes),
         }),
       });
 
@@ -423,6 +422,11 @@ export default function SchoolPortalSettingsPage() {
             </div>
           </div>
         </section>
+
+        {/* Student Access Governance & Approval Queue */}
+        {targetSchoolId && (
+          <AdminStudentAccessGovernance schoolId={targetSchoolId} schoolName={schoolName} />
+        )}
 
         {/* Submit Actions */}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem' }}>

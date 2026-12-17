@@ -13,6 +13,8 @@ import {
   db,
 } from "@schoolos/database";
 import { TimetableRepository } from "../repositories/timetable.repository.js";
+import { assertActiveClassAndArmScope } from "../../common/validation/academic-scope.validator.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import { ConflictDetectorService } from "./conflict-detector.service.js";
 import { TimetableGeneratorService } from "./timetable-generator.service.js";
 import {
@@ -24,6 +26,8 @@ import {
   CreateBellScheduleDto,
   UpdateBellScheduleDto,
   BellScheduleQueryDto,
+  CreateTimetableActivityTypeDto,
+  CreatePeriodSlotDto,
 } from "../dto/bell-schedule.dto.js";
 import {
   CreateTimetableScheduleDto,
@@ -44,13 +48,69 @@ function parseTimeToMinutes(timeStr: string): number {
   return hours * 60 + minutes;
 }
 
+export interface ActivityTypeSummary {
+  id: string;
+  name: string;
+  baseSlotType: PeriodSlotType;
+  isActive?: boolean;
+}
+
+/**
+ * Resolves each period slot's effective `slotType` and `activityTypeId`.
+ * When `activityTypeId` is provided, verifies ownership against `schoolActivityTypes`
+ * and derives `slotType` from the activity's `baseSlotType`.
+ */
+export function resolvePeriodSlotsWithActivityTypes(
+  slots: CreatePeriodSlotDto[],
+  schoolActivityTypes: ActivityTypeSummary[]
+) {
+  const activityMap = new Map(schoolActivityTypes.map((a) => [a.id, a]));
+  return slots.map((s) => {
+    const rawActivityId =
+      typeof s.activityTypeId === "string" && s.activityTypeId.trim().length > 0
+        ? s.activityTypeId.trim()
+        : null;
+
+    if (rawActivityId) {
+      const activity = activityMap.get(rawActivityId);
+      if (!activity) {
+        throw new BadRequestException(
+          "Selected custom activity type does not belong to this school or does not exist."
+        );
+      }
+      return {
+        name: s.name,
+        periodOrder: s.periodOrder,
+        slotType: activity.baseSlotType,
+        activityTypeId: activity.id,
+        dayOfWeek: s.dayOfWeek,
+        startTime: s.startTime,
+        endTime: s.endTime,
+      };
+    }
+
+    return {
+      name: s.name,
+      periodOrder: s.periodOrder,
+      slotType: s.slotType || PeriodSlotType.LESSON,
+      activityTypeId: null,
+      dayOfWeek: s.dayOfWeek,
+      startTime: s.startTime,
+      endTime: s.endTime,
+    };
+  });
+}
+
+import { SupportAccessService } from "../../common/auth/support-access.service.js";
+
 @Injectable()
 export class TimetableService {
   constructor(
     private readonly repo: TimetableRepository,
     private readonly conflictDetector: ConflictDetectorService,
-    private readonly generator: TimetableGeneratorService
-  ) {}
+    private readonly generator: TimetableGeneratorService,
+    private readonly supportAccessService: SupportAccessService
+  ) { }
 
   // ---------------------------------------------------------------------------
   // AUTH & TENANCY AUTHORIZATION
@@ -65,6 +125,10 @@ export class TimetableService {
     let tenantId: string;
     if (!access) {
       if (isSuperAdmin) {
+        await this.supportAccessService.assertSupportReadAccess(userId, schoolId, {
+          resource: "timetable",
+          sensitive: false,
+        });
         const school = await db.school.findUnique({ where: { id: schoolId } });
         if (!school) throw new NotFoundException("School not found.");
         tenantId = school.tenantId;
@@ -76,13 +140,7 @@ export class TimetableService {
     }
 
     const membership = user.tenantMemberships.find((m) => m.tenantId === tenantId);
-    const roles =
-      membership?.roleAssignments
-        .flatMap((ra) => [
-          ra.role.code?.toUpperCase(),
-          ra.role.name?.toUpperCase(),
-        ])
-        .filter(Boolean) as string[] || [];
+    const roles = extractRolesForSchool(membership?.roleAssignments, schoolId, tenantId);
 
     const isTenantAdmin =
       roles.includes("TENANT_ADMIN") || roles.includes("TENANT ADMIN");
@@ -154,6 +212,58 @@ export class TimetableService {
   // ---------------------------------------------------------------------------
   // BELL SCHEDULES & SLOTS
   // ---------------------------------------------------------------------------
+  async getActivityTypes(
+    userId: string,
+    schoolId: string,
+    includeInactive = false
+  ) {
+    const auth = await this.authorizeUser(userId, schoolId);
+    return this.repo.findActivityTypes(auth.tenantId, schoolId, includeInactive);
+  }
+
+  async createActivityType(
+    userId: string,
+    schoolId: string,
+    dto: CreateTimetableActivityTypeDto
+  ) {
+    const auth = await this.authorizeUser(userId, schoolId);
+    if (!auth.isAdmin) {
+      throw new ForbiddenException("Only administrators can manage timetable activity types.");
+    }
+    const cleanName = dto.name.trim();
+    if (!cleanName) {
+      throw new BadRequestException("Activity name is required.");
+    }
+
+    const existing = await this.repo.findActivityTypeByName(auth.tenantId, schoolId, cleanName);
+    if (existing) {
+      if (existing.isActive) {
+        throw new ConflictException(`Activity "${cleanName}" already exists for this school.`);
+      }
+      return this.repo.reactivateActivityType(auth.tenantId, schoolId, existing.id, {
+        name: cleanName,
+        baseSlotType: dto.baseSlotType,
+      });
+    }
+
+    return this.repo.createActivityType(auth.tenantId, schoolId, {
+      name: cleanName,
+      baseSlotType: dto.baseSlotType,
+    });
+  }
+
+  async deactivateActivityType(userId: string, schoolId: string, id: string) {
+    const auth = await this.authorizeUser(userId, schoolId);
+    if (!auth.isAdmin) {
+      throw new ForbiddenException("Only administrators can manage timetable activity types.");
+    }
+    const res = await this.repo.deactivateActivityType(auth.tenantId, schoolId, id);
+    if (res.count === 0) {
+      throw new NotFoundException("Timetable activity type not found.");
+    }
+    return { success: true };
+  }
+
   async createBellSchedule(
     userId: string,
     schoolId: string,
@@ -164,13 +274,16 @@ export class TimetableService {
       throw new ForbiddenException("Only administrators can manage bell schedules.");
     }
 
-    const slots = dto.slots.map((s) => ({
-      name: s.name,
-      periodOrder: s.periodOrder,
-      slotType: s.slotType || PeriodSlotType.LESSON,
-      dayOfWeek: s.dayOfWeek,
-      startTime: s.startTime,
-      endTime: s.endTime,
+    const activityIds = Array.from(
+      new Set(
+        dto.slots
+          .map((s) => s.activityTypeId)
+          .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+      )
+    );
+    const activityTypes = await this.repo.findActivityTypesByIds(auth.tenantId, schoolId, activityIds);
+    const slots = resolvePeriodSlotsWithActivityTypes(dto.slots, activityTypes).map((s) => ({
+      ...s,
       startMinute: parseTimeToMinutes(s.startTime),
       endMinute: parseTimeToMinutes(s.endTime),
     }));
@@ -179,13 +292,7 @@ export class TimetableService {
       ...dto,
       slots,
     });
-    if (bell) {
-      return {
-        ...bell,
-        slots: (bell as any).periodSlots || [],
-      };
-    }
-    return bell;
+    return bell ? { ...bell, slots: (bell as any).periodSlots || [] } : bell;
   }
 
   async getBellSchedules(
@@ -222,34 +329,72 @@ export class TimetableService {
       throw new ForbiddenException("Only administrators can manage bell schedules.");
     }
 
-    const slots = dto.slots?.map((s) => ({
-      name: s.name,
-      periodOrder: s.periodOrder,
-      slotType: s.slotType || PeriodSlotType.LESSON,
-      dayOfWeek: s.dayOfWeek,
-      startTime: s.startTime,
-      endTime: s.endTime,
-      startMinute: parseTimeToMinutes(s.startTime),
-      endMinute: parseTimeToMinutes(s.endTime),
-    }));
+    const existing = await this.repo.findBellScheduleById(auth.tenantId, schoolId, id);
+    if (!existing) {
+      throw new NotFoundException("Bell schedule not found.");
+    }
+
+    let slots:
+      | Array<{
+        name: string;
+        periodOrder: number;
+        slotType: PeriodSlotType;
+        activityTypeId: string | null;
+        dayOfWeek?: DayOfWeek;
+        startTime: string;
+        endTime: string;
+        startMinute: number;
+        endMinute: number;
+      }>
+      | undefined;
+
+    if (dto.slots) {
+      const referencedEntries = await this.repo.countEntriesByBellSchedule(
+        auth.tenantId,
+        schoolId,
+        id
+      );
+      if (referencedEntries > 0) {
+        throw new BadRequestException(
+          "Cannot replace period slots for this bell schedule while existing timetable allocations reference its slots."
+        );
+      }
+
+      const activityIds = Array.from(
+        new Set(
+          dto.slots
+            .map((s) => s.activityTypeId)
+            .filter((aid): aid is string => typeof aid === "string" && aid.trim().length > 0)
+        )
+      );
+      const activityTypes = await this.repo.findActivityTypesByIds(auth.tenantId, schoolId, activityIds);
+      slots = resolvePeriodSlotsWithActivityTypes(dto.slots, activityTypes).map((s) => ({
+        ...s,
+        startMinute: parseTimeToMinutes(s.startTime),
+        endMinute: parseTimeToMinutes(s.endTime),
+      }));
+    }
 
     const bell = await this.repo.updateBellSchedule(auth.tenantId, schoolId, id, {
       ...dto,
       slots,
     });
-    if (bell) {
-      return {
-        ...bell,
-        slots: (bell as any).periodSlots || [],
-      };
-    }
-    return bell;
+    return bell ? { ...bell, slots: (bell as any).periodSlots || [] } : bell;
   }
 
   async deleteBellSchedule(userId: string, schoolId: string, id: string) {
     const auth = await this.authorizeUser(userId, schoolId);
     if (!auth.isAdmin) {
       throw new ForbiddenException("Only administrators can delete bell schedules.");
+    }
+    const bell = await this.repo.findBellScheduleById(auth.tenantId, schoolId, id);
+    if (!bell) {
+      throw new NotFoundException("Bell schedule not found.");
+    }
+    if (((bell as any)._count?.schedules ?? 0) > 0) {
+      throw new BadRequestException(
+        "Cannot delete a bell schedule that is referenced by existing timetable schedules."
+      );
     }
     await this.repo.deleteBellSchedule(auth.tenantId, schoolId, id);
     return { success: true };
@@ -313,7 +458,12 @@ export class TimetableService {
     if (schedule.status !== TimetableScheduleStatus.DRAFT) {
       throw new BadRequestException("Only DRAFT schedules can be deleted.");
     }
-    await this.repo.deleteSchedule(auth.tenantId, schoolId, id);
+    const res = await this.repo.deleteSchedule(auth.tenantId, schoolId, id);
+    if ((res as any)?.blockedByCascade) {
+      throw new BadRequestException(
+        "Cannot delete a DRAFT schedule that already contains entries until fn_delete_draft_timetable_schedule is installed on the database."
+      );
+    }
     return { success: true };
   }
 
@@ -342,6 +492,13 @@ export class TimetableService {
       throw new BadRequestException("startTime must be earlier than endTime.");
     }
 
+    await assertActiveClassAndArmScope({
+      tenantId: auth.tenantId,
+      schoolId,
+      classId: dto.classId,
+      classArmId: dto.classArmId,
+    });
+
     return this.repo.createEntry(auth.tenantId, schoolId, {
       ...dto,
       scheduleId,
@@ -366,6 +523,20 @@ export class TimetableService {
     const schedule = await this.getScheduleById(userId, schoolId, scheduleId);
     if (schedule.status !== TimetableScheduleStatus.DRAFT) {
       throw new BadRequestException("Allocations can only be added to DRAFT schedules.");
+    }
+
+    const seenScopes = new Set<string>();
+    for (const e of dto.entries) {
+      const key = `${e.classId}:${e.classArmId || ""}`;
+      if (!seenScopes.has(key)) {
+        seenScopes.add(key);
+        await assertActiveClassAndArmScope({
+          tenantId: auth.tenantId,
+          schoolId,
+          classId: e.classId,
+          classArmId: e.classArmId,
+        });
+      }
     }
 
     const prepared = dto.entries.map((e) => {
@@ -421,6 +592,15 @@ export class TimetableService {
       throw new NotFoundException("Allocation entry not found.");
     }
 
+    if (dto.classId !== undefined || dto.classArmId !== undefined) {
+      await assertActiveClassAndArmScope({
+        tenantId: auth.tenantId,
+        schoolId,
+        classId: dto.classId ?? entry.classId,
+        classArmId: dto.classArmId !== undefined ? dto.classArmId : entry.classArmId,
+      });
+    }
+
     const updateData: any = { ...dto };
     if (dto.startTime) updateData.startMinute = parseTimeToMinutes(dto.startTime);
     if (dto.endTime) updateData.endMinute = parseTimeToMinutes(dto.endTime);
@@ -444,7 +624,17 @@ export class TimetableService {
       throw new BadRequestException("Allocations can only be deleted from DRAFT schedules.");
     }
 
-    await this.repo.deleteEntry(auth.tenantId, schoolId, entryId);
+    const entry = await this.repo.findEntryById(auth.tenantId, schoolId, entryId);
+    if (!entry || entry.scheduleId !== scheduleId) {
+      throw new NotFoundException("Allocation entry not found.");
+    }
+
+    const result = await this.repo.deleteEntry(auth.tenantId, schoolId, entryId);
+    if ((result as any)?.blockedByPermission) {
+      throw new BadRequestException(
+        "Individual draft entry deletion is blocked by database table permissions (timetable_entries is read/insert/update only). Edit the entry in place or create a new draft schedule."
+      );
+    }
     return { success: true };
   }
 
@@ -586,32 +776,13 @@ export class TimetableService {
     classArmId?: string
   ) {
     const auth = await this.authorizeUser(userId, schoolId);
-    const entries = await this.repo.findPublishedEntriesByClass(
+    return this.repo.findPublishedEntriesByClass(
       auth.tenantId,
       schoolId,
       academicTermId,
       classId,
       classArmId
     );
-    const schedule =
-      entries.length > 0 && (entries[0] as any).schedule
-        ? (entries[0] as any).schedule
-        : await this.repo
-            .findSchedules(auth.tenantId, schoolId, {
-              academicTermId,
-              status: TimetableScheduleStatus.PUBLISHED,
-            })
-            .then((s) => s[0] || null);
-
-    return {
-      classId,
-      classArmId: classArmId || null,
-      schedule,
-      entries,
-      gridSummary: {
-        totalPeriods: entries.length,
-      },
-    };
   }
 
   async getTeacherTimetable(
@@ -621,17 +792,12 @@ export class TimetableService {
     staffProfileId: string
   ) {
     const auth = await this.authorizeUser(userId, schoolId);
-    const entries = await this.repo.findPublishedEntriesByTeacher(
+    return this.repo.findPublishedEntriesByTeacher(
       auth.tenantId,
       schoolId,
       academicTermId,
       staffProfileId
     );
-    return {
-      staffProfileId,
-      entries,
-      weeklyWorkloadPeriods: entries.length,
-    };
   }
 
   async getVenueTimetable(
@@ -641,16 +807,11 @@ export class TimetableService {
     venueId: string
   ) {
     const auth = await this.authorizeUser(userId, schoolId);
-    const entries = await this.repo.findPublishedEntriesByVenue(
+    return this.repo.findPublishedEntriesByVenue(
       auth.tenantId,
       schoolId,
       academicTermId,
       venueId
     );
-    return {
-      venueId,
-      entries,
-      totalBookings: entries.length,
-    };
   }
 }

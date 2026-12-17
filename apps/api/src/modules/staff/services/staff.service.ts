@@ -4,7 +4,10 @@ import {
   ForbiddenException,
   BadRequestException,
   ConflictException,
+  UnauthorizedException,
 } from "@nestjs/common";
+import * as crypto from "crypto";
+import * as argon2 from "argon2";
 import {
   db,
   PlatformRole,
@@ -13,8 +16,57 @@ import {
   DepartmentStatus,
   MembershipStatus,
   AuditAction,
+  PortalTargetType,
+  InvitationStatus,
 } from "@schoolos/database";
 import { StaffRepository } from "../repositories/staff.repository.js";
+import { extractRolesForSchool, assignMemberRole } from "../../common/auth/role-resolution.helper.js";
+import { TransactionalEmailService } from "../../common/email/transactional-email.service.js";
+
+export const ALLOWED_STAFF_ACTIVATION_ROLES = ["TEACHER", "BURSAR", "ACCOUNTANT"] as const;
+export type AllowedStaffActivationRole = (typeof ALLOWED_STAFF_ACTIVATION_ROLES)[number];
+
+export const PRIVILEGED_STAFF_ACTIVATION_BLOCKED_ROLES = [
+  "SCHOOL_ADMIN",
+  "TENANT_ADMIN",
+  "SUPER_ADMIN",
+] as const;
+
+export const STAFF_OPERATIONAL_ROLE_META: Record<
+  AllowedStaffActivationRole,
+  { name: string; description: string }
+> = {
+  TEACHER: {
+    name: "Teacher",
+    description: "Faculty Member & Subject Instructor",
+  },
+  BURSAR: {
+    name: "Bursar",
+    description: "Finance & Billing Operations",
+  },
+  ACCOUNTANT: {
+    name: "Accountant",
+    description: "General Ledger & Financial Reporting",
+  },
+};
+
+export function validateStaffActivationRole(roleCode: unknown): AllowedStaffActivationRole {
+  if (typeof roleCode !== "string" || !roleCode.trim()) {
+    throw new BadRequestException("An explicit operational access roleCode is required.");
+  }
+  const normalized = roleCode.trim().toUpperCase();
+  if ((PRIVILEGED_STAFF_ACTIVATION_BLOCKED_ROLES as readonly string[]).includes(normalized)) {
+    throw new ForbiddenException(
+      `Privileged administrative role '${normalized}' cannot be assigned through ordinary staff activation.`
+    );
+  }
+  if (!(ALLOWED_STAFF_ACTIVATION_ROLES as readonly string[]).includes(normalized)) {
+    throw new BadRequestException(
+      `Unsupported staff activation role '${normalized}'. Allowed operational roles: ${ALLOWED_STAFF_ACTIVATION_ROLES.join(", ")}.`
+    );
+  }
+  return normalized as AllowedStaffActivationRole;
+}
 import {
   CreateStaffDto,
   UpdateStaffProfileDto,
@@ -23,11 +75,19 @@ import {
   UpdateStaffStatusDto,
   ReactivateStaffDto,
   LinkStaffUserDto,
+  CreateStaffInvitationDto,
+  VerifyStaffInvitationDto,
+  ActivateStaffInvitationDto,
 } from "../dto/staff.dto.js";
+
+import { SupportAccessService } from "../../common/auth/support-access.service";
 
 @Injectable()
 export class StaffService {
-  constructor(private readonly staffRepo: StaffRepository) {}
+  constructor(
+    private readonly staffRepo: StaffRepository,
+    private readonly supportAccessService: SupportAccessService,
+  ) {}
 
   /**
    * Authorize caller access to target school and derive tenant context.
@@ -68,8 +128,12 @@ export class StaffService {
       throw new NotFoundException("School not found");
     }
 
-    // Platform Super Admin has unrestricted platform-wide access
+    // Platform Super Admin requires an active, school-scoped Support Access session
     if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      await this.supportAccessService.assertSupportReadAccess(userId, schoolId, {
+        resource: "staff",
+        sensitive: true,
+      });
       return {
         tenantId: school.tenantId,
         school,
@@ -85,7 +149,7 @@ export class StaffService {
       throw new ForbiddenException("User does not belong to this organization");
     }
 
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const roles = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
 
     // Tenant Admin has organization-wide access
     if (roles.includes("TENANT_ADMIN")) {
@@ -152,7 +216,7 @@ export class StaffService {
     const limit = Math.min(100, Math.max(1, query.limit || 50));
     const skip = (page - 1) * limit;
 
-    const { total, items } = await this.staffRepo.findStaff({
+    const { total, items, activeCount, onLeaveCount } = await this.staffRepo.findStaff({
       tenantId: auth.tenantId,
       schoolId,
       campusId: effectiveCampusId,
@@ -165,11 +229,26 @@ export class StaffService {
     });
 
     return {
-      items,
+      items: items.map((item) => this.sanitizeStaffProfileResponse(item)),
       total,
+      activeCount,
+      onLeaveCount,
       page,
       limit,
       totalPages: Math.ceil(total / limit) || 1,
+    };
+  }
+
+  private sanitizeStaffProfileResponse<T extends { userId?: string | null; user?: { isActive?: boolean } | null }>(
+    profile: T,
+  ) {
+    const { userId, user, ...rest } = profile;
+    return {
+      ...rest,
+      hasLinkedAccount: Boolean(userId),
+      ...(user !== undefined
+        ? { user: user ? { isActive: Boolean(user.isActive) } : null }
+        : {}),
     };
   }
 
@@ -193,7 +272,7 @@ export class StaffService {
       }
     }
 
-    return staff;
+    return this.sanitizeStaffProfileResponse(staff);
   }
 
   /**
@@ -243,12 +322,12 @@ export class StaffService {
       throw new BadRequestException("Selected primary campus does not belong to this school");
     }
 
-    // Unique email validation within tenant if provided
+    // Unique email validation within school if provided
     if (dto.email) {
       const normalizedEmail = dto.email.trim().toLowerCase();
-      const existingEmail = await this.staffRepo.findByEmailInTenant(auth.tenantId, normalizedEmail);
+      const existingEmail = await this.staffRepo.findByEmailInSchool(schoolId, normalizedEmail);
       if (existingEmail) {
-        throw new BadRequestException("A staff member with this email address already exists in this organization");
+        throw new BadRequestException("A staff member with this email address already exists in this school");
       }
     }
 
@@ -392,9 +471,9 @@ export class StaffService {
     if (dto.email) {
       const normalizedEmail = dto.email.trim().toLowerCase();
       if (normalizedEmail !== staff.email) {
-        const existingEmail = await this.staffRepo.findByEmailInTenant(auth.tenantId, normalizedEmail);
+        const existingEmail = await this.staffRepo.findByEmailInSchool(schoolId, normalizedEmail);
         if (existingEmail && existingEmail.id !== staff.id) {
-          throw new BadRequestException("A staff member with this email address already exists in this organization");
+          throw new BadRequestException("A staff member with this email address already exists in this school");
         }
       }
     }
@@ -1119,20 +1198,21 @@ export class StaffService {
 
     const existingLink = await db.staffProfile.findFirst({
       where: {
+        schoolId,
         userId: dto.userId,
       },
     });
     if (existingLink) {
-      throw new BadRequestException("User account is already linked to another staff profile");
+      throw new BadRequestException("User account is already linked to another staff profile in this school");
     }
 
     return this.staffRepo.transaction(async (tx) => {
       // Re-verify uniqueness inside transaction to prevent concurrent race conditions
       const conflict = await tx.staffProfile.findFirst({
-        where: { userId: dto.userId },
+        where: { schoolId, userId: dto.userId },
       });
       if (conflict) {
-        throw new ConflictException("User account was linked concurrently to another staff profile");
+        throw new ConflictException("User account was linked concurrently to another staff profile in this school");
       }
 
       const updateResult = await tx.staffProfile.updateMany({
@@ -1157,10 +1237,7 @@ export class StaffService {
           },
           user: {
             select: {
-              id: true,
-              email: true,
-              firstName: true,
-              lastName: true,
+              isActive: true,
             },
           },
         },
@@ -1178,7 +1255,7 @@ export class StaffService {
         },
       });
 
-      return updated;
+      return this.sanitizeStaffProfileResponse(updated);
     });
   }
 
@@ -1227,10 +1304,7 @@ export class StaffService {
           },
           user: {
             select: {
-              id: true,
-              email: true,
-              firstName: true,
-              lastName: true,
+              isActive: true,
             },
           },
         },
@@ -1248,7 +1322,675 @@ export class StaffService {
         },
       });
 
-      return updated;
+      return this.sanitizeStaffProfileResponse(updated);
+    });
+  }
+
+  // =========================================================================
+  // 8. STAFF INVITATION & SECURE SELF-ACTIVATION LIFECYCLE
+  // =========================================================================
+
+  /**
+   * Step 8A: Administrator generates a secure single-use invitation for an existing staff profile.
+   */
+  async createStaffInvitation(
+    userId: string,
+    schoolId: string,
+    staffId: string,
+    dto: CreateStaffInvitationDto,
+    meta?: { ip?: string; userAgent?: string }
+  ) {
+    const auth = await this.authorizeStaffAccess(userId, schoolId);
+
+    const staff = await this.staffRepo.findById(schoolId, staffId);
+    if (!staff) {
+      throw new NotFoundException("Staff profile not found");
+    }
+
+    if (auth.isCampusRestricted) {
+      const isAllocated =
+        staff.primaryCampusId === auth.authorizedCampusId ||
+        staff.campusAllocations.some((a) => a.campusId === auth.authorizedCampusId);
+      if (!isAllocated) {
+        throw new ForbiddenException("Staff member is not allocated to your authorized campus");
+      }
+    }
+
+    if (staff.userId) {
+      const linkedUser = await db.user.findUnique({ where: { id: staff.userId } });
+      if (linkedUser && linkedUser.isActive) {
+        throw new ConflictException("Staff profile is already linked to an active user account. Unlink account first.");
+      }
+      // If linked user is an inactive synthetic account, decoupling it and creating a fresh login identity is authorized.
+    }
+
+    const approvedRoleCode = validateStaffActivationRole(dto.roleCode);
+
+    const normalizedEmail = dto.nominatedEmail.trim().toLowerCase();
+
+    // Check for existing global User identity (never disclose other-school details; protect synthetic/suspended accounts)
+    const existingUser = await db.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, isActive: true, isSuspended: true },
+    });
+    if (existingUser) {
+      if (!existingUser.isActive || existingUser.isSuspended || normalizedEmail.endsWith("@staging.greenfield.test")) {
+        throw new ConflictException("A user account with this email address cannot be linked.");
+      }
+      const existingProfileInSchool = await db.staffProfile.findFirst({
+        where: {
+          schoolId,
+          userId: existingUser.id,
+          id: { not: staff.id },
+        },
+        select: { id: true },
+      });
+      if (existingProfileInSchool) {
+        throw new ConflictException("This user account is already linked to another staff profile in this school.");
+      }
+    }
+
+    const existingStaffWithEmail = await db.staffProfile.findFirst({
+      where: {
+        schoolId,
+        email: normalizedEmail,
+        id: { not: staff.id },
+      },
+    });
+    if (existingStaffWithEmail) {
+      throw new ConflictException("Another staff profile in this school already uses this email address.");
+    }
+
+    // Verify the canonical operational role is already provisioned for this tenant
+    await this.findProvisionedOperationalRole(auth.tenantId, approvedRoleCode);
+
+    // Revoke any existing pending invitations for this staff member
+    await db.portalInvitation.updateMany({
+      where: {
+        targetRecordId: staff.id,
+        targetType: PortalTargetType.STAFF,
+        status: InvitationStatus.PENDING,
+      },
+      data: {
+        status: InvitationStatus.REVOKED,
+        revokedAt: new Date(),
+        revokedByUserId: userId,
+      },
+    });
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000); // 72 hours
+
+    const invitation = await db.portalInvitation.create({
+      data: {
+        tenantId: auth.tenantId,
+        schoolId,
+        targetType: PortalTargetType.STAFF,
+        targetRecordId: staff.id,
+        recipientEmail: normalizedEmail,
+        tokenHash,
+        status: InvitationStatus.PENDING,
+        expiresAt,
+        createdByUserId: userId,
+      },
+    });
+
+    await db.securityAuditLog.create({
+      data: {
+        tenantId: auth.tenantId,
+        userId,
+        action: AuditAction.MEMBERSHIP_CREATED,
+        resource: `staff.invitation.${staff.id}`,
+        ipAddress: meta?.ip,
+        userAgent: meta?.userAgent,
+        metadata: {
+          invitationId: invitation.id,
+          staffId: staff.id,
+          nominatedEmail: normalizedEmail,
+          roleCode: approvedRoleCode,
+          campusId: staff.primaryCampusId,
+          expiresAt: expiresAt.toISOString(),
+        },
+      },
+    });
+
+    const webBaseUrl = (
+      process.env.WEB_APP_URL ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      "http://localhost:3002"
+    ).replace(/\/+$/, "");
+    const activationUrl = `${webBaseUrl}/activate/staff?token=${rawToken}`;
+
+    let deliveryStatus: "SENT" | "FAILED" | "MANUAL_ONLY" = "MANUAL_ONLY";
+    let deliveryProvider = "MANUAL_LINK_ONLY";
+    let deliveryFailureReason: string | null = null;
+
+    try {
+      const emailResult = await new TransactionalEmailService().send({
+        recipient: normalizedEmail,
+        subject: "You have been invited to CortexEdu Staff Portal",
+        text: [
+          `Hello,`,
+          ``,
+          `You have been invited to activate your CortexEdu Staff Portal account (${approvedRoleCode}).`,
+          `Activate your account using the link below (expires in 72 hours):`,
+          activationUrl,
+          ``,
+          `If you did not expect this invitation, please ignore this email.`,
+        ].join("\n"),
+      });
+      deliveryStatus = emailResult.deliveryStatus;
+      deliveryProvider = emailResult.provider;
+      deliveryFailureReason = emailResult.failureReason;
+    } catch (err: any) {
+      deliveryStatus = "FAILED";
+      deliveryProvider = "SENDER";
+      deliveryFailureReason = err?.message ? String(err.message).slice(0, 300) : "Email dispatch failed";
+    }
+
+    return {
+      invitationId: invitation.id,
+      staffId: staff.id,
+      recipientEmail: normalizedEmail,
+      roleCode: approvedRoleCode,
+      expiresAt: invitation.expiresAt,
+      activationToken: rawToken,
+      activationUrl,
+      deliveryStatus,
+      deliveryProvider,
+      deliveryFailureReason,
+      existingAccountAssociation: !!existingUser,
+    };
+  }
+
+  private async findProvisionedOperationalRole(
+    tenantId: string,
+    roleCode: AllowedStaffActivationRole,
+    txClient: any = db,
+    throwNotFoundOnMissing = false
+  ) {
+    let role = await txClient.role.findFirst({
+      where: { tenantId: null, code: roleCode },
+    });
+    if (!role) {
+      role = await txClient.role.findFirst({
+        where: { tenantId, code: roleCode },
+      });
+    }
+    if (!role) {
+      const meta = STAFF_OPERATIONAL_ROLE_META[roleCode];
+      role = await txClient.role.create({
+        data: {
+          tenantId,
+          code: roleCode,
+          name: meta.name,
+          description: meta.description,
+          isSystem: true,
+        },
+      });
+      const msg = `Operational role '${roleCode}' is not provisioned for this tenant. Provision '${roleCode}' through an authorized SchoolOS role-management workflow before assigning or activating it.`;
+      if (throwNotFoundOnMissing) {
+        throw new NotFoundException(msg);
+      }
+      throw new BadRequestException(msg);
+    }
+    return role;
+  }
+
+  private async resolveInvitationApprovedRoleCode(
+    invitationId: string,
+    staffId: string,
+    tenantId: string,
+    txClient: any = db
+  ): Promise<AllowedStaffActivationRole> {
+    const auditLogs = await txClient.securityAuditLog.findMany({
+      where: {
+        tenantId,
+        action: AuditAction.MEMBERSHIP_CREATED,
+        resource: `staff.invitation.${staffId}`,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+    });
+
+    const matchingLog = auditLogs.find((log: any) => {
+      const meta = log?.metadata as Record<string, unknown> | null;
+      return meta && meta.invitationId === invitationId;
+    });
+
+    const roleCode = (matchingLog?.metadata as Record<string, unknown> | null)?.roleCode;
+    if (!roleCode) {
+      throw new BadRequestException(
+        "Invitation does not carry an approved operational role. Please issue a new invitation."
+      );
+    }
+    return validateStaffActivationRole(roleCode);
+  }
+
+  /**
+   * Step 8B: Retrieve invitation status for a staff profile
+   */
+  async getStaffInvitation(userId: string, schoolId: string, staffId: string) {
+    await this.authorizeStaffAccess(userId, schoolId);
+    const staff = await this.staffRepo.findById(schoolId, staffId);
+    if (!staff) {
+      throw new NotFoundException("Staff profile not found");
+    }
+
+    const invitation = await db.portalInvitation.findFirst({
+      where: {
+        targetRecordId: staffId,
+        targetType: PortalTargetType.STAFF,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!invitation) return null;
+
+    return {
+      id: invitation.id,
+      recipientEmail: invitation.recipientEmail,
+      status: invitation.status,
+      expiresAt: invitation.expiresAt,
+      createdAt: invitation.createdAt,
+      acceptedAt: invitation.acceptedAt,
+    };
+  }
+
+  /**
+   * Step 8C: Administrator revokes a pending staff invitation
+   */
+  async revokeStaffInvitation(userId: string, schoolId: string, staffId: string) {
+    const auth = await this.authorizeStaffAccess(userId, schoolId);
+    const staff = await this.staffRepo.findById(schoolId, staffId);
+    if (!staff) {
+      throw new NotFoundException("Staff profile not found");
+    }
+
+    const pendingInvite = await db.portalInvitation.findFirst({
+      where: {
+        targetRecordId: staffId,
+        targetType: PortalTargetType.STAFF,
+        status: InvitationStatus.PENDING,
+      },
+    });
+
+    if (!pendingInvite) {
+      throw new NotFoundException("No pending invitation found for this staff member");
+    }
+
+    const updated = await db.portalInvitation.update({
+      where: { id: pendingInvite.id },
+      data: {
+        status: InvitationStatus.REVOKED,
+        revokedAt: new Date(),
+        revokedByUserId: userId,
+      },
+    });
+
+    return { success: true, invitationId: updated.id, status: updated.status };
+  }
+
+  /**
+   * Step 8D: Re-send / re-issue invitation with a fresh token
+   */
+  async resendStaffInvitation(
+    userId: string,
+    schoolId: string,
+    staffId: string,
+    meta?: { ip?: string; userAgent?: string }
+  ) {
+    const auth = await this.authorizeStaffAccess(userId, schoolId);
+    const staff = await this.staffRepo.findById(schoolId, staffId);
+    if (!staff) {
+      throw new NotFoundException("Staff profile not found");
+    }
+
+    if (staff.userId) {
+      throw new ConflictException("Staff profile is already linked to an active user account.");
+    }
+
+    const lastInvite = await db.portalInvitation.findFirst({
+      where: {
+        targetRecordId: staffId,
+        targetType: PortalTargetType.STAFF,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!lastInvite || !lastInvite.recipientEmail) {
+      throw new BadRequestException("No prior invitation found to resend. Please issue a new invitation.");
+    }
+
+    const approvedRoleCode = await this.resolveInvitationApprovedRoleCode(
+      lastInvite.id,
+      staffId,
+      auth.tenantId
+    );
+
+    return this.createStaffInvitation(
+      userId,
+      schoolId,
+      staffId,
+      { nominatedEmail: lastInvite.recipientEmail, roleCode: approvedRoleCode },
+      meta
+    );
+  }
+
+  /**
+   * Step 8E: Public verification of activation token
+   */
+  async verifyStaffInvitation(dto: VerifyStaffInvitationDto) {
+    if (!dto.token || !dto.token.trim()) {
+      throw new BadRequestException("Activation token is required");
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(dto.token.trim()).digest("hex");
+    const invitation = await db.portalInvitation.findUnique({
+      where: { tokenHash },
+    });
+
+    if (!invitation || invitation.targetType !== PortalTargetType.STAFF) {
+      throw new BadRequestException("Invalid activation token");
+    }
+
+    if (invitation.status === InvitationStatus.ACCEPTED) {
+      throw new BadRequestException("This invitation has already been accepted and activated");
+    }
+
+    if (invitation.status === InvitationStatus.REVOKED) {
+      throw new BadRequestException("This invitation has been revoked by an administrator");
+    }
+
+    if (invitation.expiresAt < new Date()) {
+      throw new BadRequestException("This activation token has expired. Please request a new invitation link");
+    }
+
+    const staff = await db.staffProfile.findUnique({
+      where: { id: invitation.targetRecordId },
+      include: {
+        school: true,
+        primaryCampus: true,
+      },
+    });
+
+    if (!staff) {
+      throw new NotFoundException("Associated staff profile no longer exists");
+    }
+
+    const approvedRoleCode = await this.resolveInvitationApprovedRoleCode(
+      invitation.id,
+      staff.id,
+      staff.tenantId
+    );
+
+    return {
+      valid: true,
+      schoolName: staff.school?.name || "Assigned School",
+      campusName: staff.primaryCampus?.name || "Assigned Campus",
+      staffName: `${staff.firstName} ${staff.lastName}`,
+      designation: staff.designation,
+      staffType: staff.staffType,
+      roleCode: approvedRoleCode,
+      roleLabel: STAFF_OPERATIONAL_ROLE_META[approvedRoleCode].name,
+      nominatedEmail: invitation.recipientEmail,
+      expiresAt: invitation.expiresAt,
+    };
+  }
+
+  /**
+   * Step 8F: Public self-service password establishment and account activation
+   */
+  async activateStaffInvitation(
+    dto: ActivateStaffInvitationDto,
+    meta?: { ip?: string; userAgent?: string }
+  ) {
+    if (!dto.token || !dto.token.trim()) {
+      throw new BadRequestException("Activation token is required");
+    }
+
+    if (!dto.password || dto.password.length < 8) {
+      throw new BadRequestException("Password must be at least 8 characters long");
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(dto.token.trim()).digest("hex");
+
+    return db.$transaction(async (tx) => {
+      const invitation = await tx.portalInvitation.findUnique({
+        where: { tokenHash },
+      });
+
+      if (!invitation || invitation.targetType !== PortalTargetType.STAFF) {
+        throw new BadRequestException("Invalid activation token");
+      }
+
+      if (invitation.status !== InvitationStatus.PENDING) {
+        throw new BadRequestException(`Invitation is no longer pending (current status: ${invitation.status})`);
+      }
+
+      if (invitation.expiresAt < new Date()) {
+        throw new BadRequestException("Activation token has expired");
+      }
+
+      // Atomically claim the pending invitation to prevent concurrent/replay acceptance
+      const claimed = await tx.portalInvitation.updateMany({
+        where: {
+          id: invitation.id,
+          status: InvitationStatus.PENDING,
+          expiresAt: { gt: new Date() },
+        },
+        data: {
+          status: InvitationStatus.ACCEPTED,
+          acceptedAt: new Date(),
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException("Invitation is no longer pending");
+      }
+
+      const staff = await tx.staffProfile.findUnique({
+        where: { id: invitation.targetRecordId },
+        include: {
+          school: true,
+          primaryCampus: true,
+        },
+      });
+
+      if (!staff) {
+        throw new NotFoundException("Associated staff profile not found");
+      }
+
+      if (staff.userId) {
+        const linkedUser = await tx.user.findUnique({ where: { id: staff.userId } });
+        if (linkedUser && linkedUser.isActive) {
+          throw new ConflictException("Staff profile is already linked to an active user account");
+        }
+      }
+
+      if (!invitation.recipientEmail) {
+        throw new BadRequestException("Invitation record lacks a valid recipient email");
+      }
+
+      const normalizedEmail = invitation.recipientEmail.trim().toLowerCase();
+
+      const existingStaffWithEmail = await tx.staffProfile.findFirst({
+        where: {
+          schoolId: staff.schoolId,
+          email: normalizedEmail,
+          id: { not: staff.id },
+        },
+      });
+      if (existingStaffWithEmail) {
+        throw new ConflictException("Another staff profile in this school already uses this email address.");
+      }
+
+      // Resolve exact approved operational role from invitation audit record (never silently substitute)
+      const approvedRoleCode = await this.resolveInvitationApprovedRoleCode(
+        invitation.id,
+        staff.id,
+        staff.tenantId,
+        tx
+      );
+      const operationalRole = await this.findProvisionedOperationalRole(
+        staff.tenantId,
+        approvedRoleCode,
+        tx,
+        true
+      );
+
+      // Reuse existing global User after verifying account ownership, or create a new User
+      const existingUser = await tx.user.findUnique({
+        where: { email: normalizedEmail },
+      });
+
+      let user;
+      if (existingUser) {
+        if (!existingUser.isActive || existingUser.isSuspended || normalizedEmail.endsWith("@staging.greenfield.test")) {
+          throw new ForbiddenException("Existing user account cannot be linked.");
+        }
+        const passwordMatches = await argon2.verify(existingUser.passwordHash, dto.password);
+        if (!passwordMatches) {
+          throw new UnauthorizedException("Invalid password for the existing account associated with this email.");
+        }
+        const existingProfileInSchool = await tx.staffProfile.findFirst({
+          where: {
+            schoolId: staff.schoolId,
+            userId: existingUser.id,
+            id: { not: staff.id },
+          },
+          select: { id: true },
+        });
+        if (existingProfileInSchool) {
+          throw new ConflictException("This user account is already linked to another staff profile in this school.");
+        }
+        user = existingUser;
+      } else {
+        // Hash password exactly as entered (NO TRIM) using Argon2id
+        const passwordHash = await argon2.hash(dto.password, {
+          type: argon2.argon2id,
+        });
+
+        // 1. Create fresh User identity
+        user = await tx.user.create({
+          data: {
+            email: normalizedEmail,
+            passwordHash,
+            firstName: staff.firstName,
+            lastName: staff.lastName,
+            platformRole: PlatformRole.USER,
+            isActive: true,
+          },
+        });
+      }
+
+      // 2. Upsert TenantMembership
+      const membership = await tx.tenantMembership.upsert({
+        where: {
+          tenantId_userId: {
+            tenantId: staff.tenantId,
+            userId: user.id,
+          },
+        },
+        update: {
+          status: MembershipStatus.ACTIVE,
+        },
+        create: {
+          tenantId: staff.tenantId,
+          userId: user.id,
+          status: MembershipStatus.ACTIVE,
+        },
+      });
+
+      // 3. Assign exact approved operational role scoped to staff.schoolId
+      await assignMemberRole({
+        membershipId: membership.id,
+        roleId: operationalRole.id,
+        roleCode: approvedRoleCode,
+        schoolId: staff.schoolId,
+        tx,
+      });
+
+      // 4. Preserve every existing UserSchoolAccess row and its campus scope;
+      //    only grant the required primaryCampusId access if the user lacks active school-wide or same-campus access.
+      const existingSchoolAccesses = await tx.userSchoolAccess.findMany({
+        where: {
+          tenantId: staff.tenantId,
+          schoolId: staff.schoolId,
+          userId: user.id,
+        },
+      });
+      const hasSchoolWideAccess = existingSchoolAccesses.some(
+        (sa) => sa.campusId === null && sa.status === MembershipStatus.ACTIVE
+      );
+      const hasPrimaryCampusAccess = existingSchoolAccesses.some(
+        (sa) => sa.campusId === staff.primaryCampusId && sa.status === MembershipStatus.ACTIVE
+      );
+      if (!hasSchoolWideAccess && !hasPrimaryCampusAccess) {
+        const inactiveSameCampus = existingSchoolAccesses.find(
+          (sa) => sa.campusId === staff.primaryCampusId
+        );
+        if (inactiveSameCampus) {
+          await tx.userSchoolAccess.update({
+            where: { id: inactiveSameCampus.id },
+            data: { status: MembershipStatus.ACTIVE },
+          });
+        } else {
+          await tx.userSchoolAccess.create({
+            data: {
+              tenantId: staff.tenantId,
+              schoolId: staff.schoolId,
+              userId: user.id,
+              campusId: staff.primaryCampusId,
+              status: MembershipStatus.ACTIVE,
+            },
+          });
+        }
+      }
+
+      // 5. Update StaffProfile link and email without creating duplicates
+      await tx.staffProfile.update({
+        where: { id: staff.id },
+        data: {
+          userId: user.id,
+          email: normalizedEmail,
+        },
+      });
+
+      // 6. Record acceptedByUserId on the claimed invitation
+      await tx.portalInvitation.update({
+        where: { id: invitation.id },
+        data: {
+          acceptedByUserId: user.id,
+        },
+      });
+
+      // 7. Security audit log
+      await tx.securityAuditLog.create({
+        data: {
+          tenantId: staff.tenantId,
+          userId: user.id,
+          action: AuditAction.USER_ACTIVATED,
+          resource: `staff.profile.${staff.id}`,
+          ipAddress: meta?.ip,
+          userAgent: meta?.userAgent,
+          metadata: {
+            staffId: staff.id,
+            staffNumber: staff.staffNumber,
+            email: user.email,
+            campusId: staff.primaryCampusId,
+            roleAssigned: approvedRoleCode,
+            invitationId: invitation.id,
+          },
+        },
+      });
+
+      return {
+        success: true,
+        message: "Staff account activated successfully. You can now log in.",
+        userId: user.id,
+        roleAssigned: approvedRoleCode,
+      };
     });
   }
 }

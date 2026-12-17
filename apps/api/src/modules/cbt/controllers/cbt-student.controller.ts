@@ -10,13 +10,13 @@ import {
   HttpCode,
   HttpStatus,
 } from "@nestjs/common";
-import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
+import { CBTCandidateAuthGuard } from "../guards/cbt-candidate-auth.guard.js";
 import { CBTAttemptService } from "../services/cbt-attempt.service.js";
 import { StartAttemptDto } from "../dto/start-attempt.dto.js";
 import { SaveAnswerDto } from "../dto/save-answer.dto.js";
 
 @Controller("api/v1/cbt/student")
-@UseGuards(JwtAuthGuard)
+@UseGuards(CBTCandidateAuthGuard)
 export class CBTStudentController {
   constructor(private readonly attemptService: CBTAttemptService) {}
 

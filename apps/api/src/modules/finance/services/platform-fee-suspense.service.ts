@@ -118,7 +118,11 @@ export class PlatformFeeSuspenseService {
    * Query suspense entries for a specific school.
    */
   async getSchoolSuspenseEntries(schoolId: string, query?: QuerySuspenseDto) {
-    const where: Prisma.FinPlatformFeeSuspenseEntryWhereInput = { schoolId };
+    const normalizedSchoolId = (schoolId || "").trim();
+    if (!normalizedSchoolId) {
+      throw new BadRequestException("schoolId is required to query school suspense entries.");
+    }
+    const where: Prisma.FinPlatformFeeSuspenseEntryWhereInput = { schoolId: normalizedSchoolId };
 
     if (query?.status) where.status = query.status;
     if (query?.reason) where.reason = query.reason;
@@ -163,8 +167,12 @@ export class PlatformFeeSuspenseService {
    * Calculate authoritative suspense summary for a school.
    */
   async getSchoolSuspenseSummary(schoolId: string) {
+    const normalizedSchoolId = (schoolId || "").trim();
+    if (!normalizedSchoolId) {
+      throw new BadRequestException("schoolId is required to summarize school suspense entries.");
+    }
     const entries = await db.finPlatformFeeSuspenseEntry.findMany({
-      where: { schoolId },
+      where: { schoolId: normalizedSchoolId },
     });
 
     let totalOpenSuspense = 0;

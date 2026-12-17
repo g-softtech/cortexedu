@@ -86,7 +86,10 @@ export class EmailAdapter implements ChannelAdapter {
           },
           body: JSON.stringify({
             personalizations: [{ to: [{ email: recipient }] }],
-            from: { email: process.env.EMAIL_FROM || 'notifications@schoolos.ng', name: 'SchoolOS Finance' },
+            from: {
+            email: process.env.SENDER_FROM_EMAIL || process.env.EMAIL_FROM || 'notifications@schoolos.ng',
+            name: process.env.SENDER_FROM_NAME || 'SchoolOS',
+          },
             subject,
             content: [{ type: 'text/html', value: body }],
           }),

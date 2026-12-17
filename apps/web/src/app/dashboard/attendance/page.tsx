@@ -53,7 +53,7 @@ function AttendanceWorkspaceContent() {
   const searchParams = useSearchParams();
   const querySchoolId = searchParams.get('schoolId') || '';
   const router = useRouter();
-  const { user, activeWorkspace, workspaces, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { user, activeWorkspace, workspaces, isLoading: authLoading, isAuthenticated, isReadOnlySupportMode } = useAuth();
 
   // Roles calculation
   const roles = useMemo(() => {
@@ -180,7 +180,7 @@ function AttendanceWorkspaceContent() {
       try {
         const [yearsRes, classesRes, policyRes] = await Promise.all([
           apiFetch<YearOption[]>(`/api/v1/academics/years?schoolId=${selectedSchoolId}`),
-          apiFetch<ClassOption[]>(`/api/v1/academics/classes?schoolId=${selectedSchoolId}`),
+          apiFetch<ClassOption[]>(`/api/v1/academics/classes?schoolId=${selectedSchoolId}&status=ACTIVE`),
           apiFetch<{ excusedPolicy: any }>(`/api/v1/attendance/policy?schoolId=${selectedSchoolId}`),
         ]);
 
@@ -1032,8 +1032,8 @@ function AttendanceWorkspaceContent() {
                 classNameStr={classNameDisplay}
                 saveStatus={saveStatus}
                 saveError={saveError}
-                isAdmin={isAdmin}
-                isTeacher={isTeacher}
+                isAdmin={isAdmin && !isReadOnlySupportMode}
+                isTeacher={isTeacher && !isReadOnlySupportMode}
                 auditLogs={auditLogs}
                 onStatusChange={handleStatusChange}
                 onBulkMark={handleBulkMark}

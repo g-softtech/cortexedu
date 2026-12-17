@@ -1,7 +1,9 @@
 import { Module } from "@nestjs/common";
 import { JwtModule } from "@nestjs/jwt";
 import { AuthController } from "./controllers/auth.controller.js";
+import { RolesController } from "./controllers/roles.controller.js";
 import { AuthService } from "./services/auth.service.js";
+import { RoleProvisioningService } from "./services/role-provisioning.service.js";
 import { UserRepository } from "./repositories/user.repository.js";
 import { TenantRepository } from "./repositories/tenant.repository.js";
 import { AuditRepository } from "./repositories/audit.repository.js";
@@ -14,14 +16,23 @@ import { JwtAuthGuard } from "./guards/jwt-auth.guard.js";
       signOptions: { expiresIn: "15m" },
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, RolesController],
   providers: [
     AuthService,
+    RoleProvisioningService,
     UserRepository,
     TenantRepository,
     AuditRepository,
     JwtAuthGuard,
   ],
-  exports: [AuthService, JwtAuthGuard, UserRepository, TenantRepository, AuditRepository, JwtModule],
+  exports: [
+    AuthService,
+    RoleProvisioningService,
+    JwtAuthGuard,
+    UserRepository,
+    TenantRepository,
+    AuditRepository,
+    JwtModule,
+  ],
 })
 export class IdentityModule {}

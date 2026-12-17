@@ -6,12 +6,14 @@ import {
   formatCurrency,
   formatDate,
 } from './finance-types';
+import { buildInvoicePdfEndpoint, downloadAuthenticatedPdf } from '@/lib/api-client';
 import { X, Printer, Building2, CheckCircle2, Download } from 'lucide-react';
 
 interface InvoicePrintModalProps {
   invoice: InvoiceRecord | null;
   isOpen: boolean;
   onClose: () => void;
+  schoolId?: string;
   school?: {
     name?: string;
     address?: string;
@@ -25,6 +27,7 @@ export function InvoicePrintModal({
   invoice,
   isOpen,
   onClose,
+  schoolId,
   school,
 }: InvoicePrintModalProps) {
   if (!isOpen || !invoice) return null;
@@ -122,22 +125,11 @@ export function InvoicePrintModal({
               id="btn-download-invoice-pdf"
               onClick={async () => {
                 try {
-                  const token = localStorage.getItem('schoolos_token') || sessionStorage.getItem('schoolos_token');
-                  const res = await fetch(`http://localhost:3005/api/v1/finance/invoices/${invoice.id}/pdf`, {
-                    headers: { Authorization: `Bearer ${token}` },
-                  });
-                  if (!res.ok) throw new Error('Failed to generate PDF');
-                  const blob = await res.blob();
-                  const url = window.URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `Invoice-${invoice.invoiceNumber}.pdf`;
-                  document.body.appendChild(a);
-                  a.click();
-                  window.URL.revokeObjectURL(url);
-                  document.body.removeChild(a);
+                  const effectiveSchoolId = schoolId || (invoice as any).schoolId;
+                  const endpoint = buildInvoicePdfEndpoint(invoice.id, effectiveSchoolId);
+                  await downloadAuthenticatedPdf(endpoint, `Invoice-${invoice.invoiceNumber}.pdf`);
                 } catch (err: any) {
-                  alert('PDF Download Error: ' + err.message);
+                  alert('PDF Download Error: ' + (err?.message || 'Failed to generate PDF'));
                 }
               }}
               className="btn-secondary"

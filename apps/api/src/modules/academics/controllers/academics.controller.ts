@@ -2,6 +2,9 @@ import {
   Controller,
   Get,
   Post,
+  Put,
+  Patch,
+  Delete,
   Body,
   Param,
   Query,
@@ -12,10 +15,16 @@ import {
 import { AcademicsService } from "../services/academics.service.js";
 import {
   CreateAcademicYearDto,
+  UpdateAcademicYearDto,
   CreateAcademicTermDto,
+  UpdateAcademicTermDto,
   CreateClassDto,
+  UpdateClassDto,
   CreateClassArmDto,
+  UpdateClassArmDto,
   CreateCampusDto,
+  UpdateCampusDto,
+  AssignCampusUserDto,
 } from "../dto/academics.dto.js";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 
@@ -55,6 +64,27 @@ export class AcademicsController {
     return { success: true, data, message: "Academic Year marked as current" };
   }
 
+  @Patch("years/:id")
+  async updateYear(
+    @Req() req: any,
+    @Param("id") yearId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: UpdateAcademicYearDto,
+  ) {
+    const data = await this.academicsService.updateAcademicYear(req.user.sub, schoolId, yearId, dto);
+    return { success: true, data };
+  }
+
+  @Delete("years/:id")
+  async deleteYear(
+    @Req() req: any,
+    @Param("id") yearId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.academicsService.deleteAcademicYear(req.user.sub, schoolId, yearId);
+    return { success: true, data };
+  }
+
   // -------------------------------------------------------------
   // ACADEMIC TERMS
   // -------------------------------------------------------------
@@ -90,13 +120,38 @@ export class AcademicsController {
     return { success: true, data, message: "Academic Term marked as current" };
   }
 
+  @Patch("terms/:id")
+  async updateTerm(
+    @Req() req: any,
+    @Param("id") termId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: UpdateAcademicTermDto,
+  ) {
+    const data = await this.academicsService.updateTerm(req.user.sub, schoolId, termId, dto);
+    return { success: true, data };
+  }
+
+  @Delete("terms/:id")
+  async deleteTerm(
+    @Req() req: any,
+    @Param("id") termId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.academicsService.deleteTerm(req.user.sub, schoolId, termId);
+    return { success: true, data };
+  }
+
   // -------------------------------------------------------------
   // CLASSES & ARMS
   // -------------------------------------------------------------
 
   @Get("classes")
-  async getClasses(@Req() req: any, @Query("schoolId") schoolId: string) {
-    const data = await this.academicsService.getClasses(req.user.sub, schoolId);
+  async getClasses(
+    @Req() req: any,
+    @Query("schoolId") schoolId: string,
+    @Query("status") status?: string,
+  ) {
+    const data = await this.academicsService.getClasses(req.user.sub, schoolId, status);
     return { success: true, data };
   }
 
@@ -115,8 +170,9 @@ export class AcademicsController {
     @Req() req: any,
     @Param("classId") classId: string,
     @Query("schoolId") schoolId: string,
+    @Query("status") status?: string,
   ) {
-    const data = await this.academicsService.getArms(req.user.sub, schoolId, classId);
+    const data = await this.academicsService.getArms(req.user.sub, schoolId, classId, status);
     return { success: true, data };
   }
 
@@ -131,6 +187,48 @@ export class AcademicsController {
     return { success: true, data };
   }
 
+  @Patch("classes/:classId")
+  async updateClass(
+    @Req() req: any,
+    @Param("classId") classId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: UpdateClassDto,
+  ) {
+    const data = await this.academicsService.updateClass(req.user.sub, schoolId, classId, dto);
+    return { success: true, data };
+  }
+
+  @Delete("classes/:classId")
+  async deleteClass(
+    @Req() req: any,
+    @Param("classId") classId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.academicsService.deleteClass(req.user.sub, schoolId, classId);
+    return { success: true, data };
+  }
+
+  @Patch("arms/:armId")
+  async updateArm(
+    @Req() req: any,
+    @Param("armId") armId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: UpdateClassArmDto,
+  ) {
+    const data = await this.academicsService.updateArm(req.user.sub, schoolId, armId, dto);
+    return { success: true, data };
+  }
+
+  @Delete("arms/:armId")
+  async deleteArm(
+    @Req() req: any,
+    @Param("armId") armId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.academicsService.deleteArm(req.user.sub, schoolId, armId);
+    return { success: true, data };
+  }
+
   // -------------------------------------------------------------
   // CAMPUSES
   // -------------------------------------------------------------
@@ -138,6 +236,16 @@ export class AcademicsController {
   @Get("campuses")
   async getCampuses(@Req() req: any, @Query("schoolId") schoolId: string) {
     const data = await this.academicsService.getCampuses(req.user.sub, schoolId);
+    return { success: true, data };
+  }
+
+  @Get("campuses/:id")
+  async getCampusById(
+    @Req() req: any,
+    @Param("id") campusId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.academicsService.getCampusById(req.user.sub, schoolId, campusId);
     return { success: true, data };
   }
 
@@ -149,6 +257,55 @@ export class AcademicsController {
   ) {
     const data = await this.academicsService.createCampus(req.user.sub, schoolId, dto);
     return { success: true, data };
+  }
+
+  @Put("campuses/:id")
+  async updateCampus(
+    @Req() req: any,
+    @Param("id") campusId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: UpdateCampusDto,
+  ) {
+    const data = await this.academicsService.updateCampus(req.user.sub, schoolId, campusId, dto);
+    return { success: true, data, message: "Campus updated successfully" };
+  }
+
+  @Get("campuses/:id/users")
+  async getCampusUsers(
+    @Req() req: any,
+    @Param("id") campusId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.academicsService.getCampusUsers(req.user.sub, schoolId, campusId);
+    return { success: true, data };
+  }
+
+  @Post("campuses/:id/users")
+  async assignCampusUser(
+    @Req() req: any,
+    @Param("id") campusId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: AssignCampusUserDto,
+  ) {
+    const data = await this.academicsService.assignCampusUser(
+      req.user.sub,
+      schoolId,
+      campusId,
+      dto.userId,
+      dto.roleCode
+    );
+    return { success: true, data, message: "User assigned to campus successfully" };
+  }
+
+  @Delete("campuses/:id/users/:userId")
+  async revokeCampusUser(
+    @Req() req: any,
+    @Param("id") campusId: string,
+    @Param("userId") targetUserId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.academicsService.revokeCampusUser(req.user.sub, schoolId, campusId, targetUserId);
+    return { success: true, data, message: "Campus access revoked successfully" };
   }
 
   // -------------------------------------------------------------

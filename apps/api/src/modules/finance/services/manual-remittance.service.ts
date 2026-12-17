@@ -118,7 +118,11 @@ export class ManualRemittanceService {
    * Query remittance claims for a school.
    */
   async getClaims(schoolId: string, query?: QueryManualRemittancesDto) {
-    const where: Prisma.FinManualRemittanceClaimWhereInput = { schoolId };
+    const normalizedSchoolId = (schoolId || "").trim();
+    if (!normalizedSchoolId) {
+      throw new BadRequestException("schoolId is required to query school remittance claims.");
+    }
+    const where: Prisma.FinManualRemittanceClaimWhereInput = { schoolId: normalizedSchoolId };
 
     if (query?.status) where.status = query.status;
 

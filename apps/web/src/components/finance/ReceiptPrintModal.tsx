@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { downloadAuthenticatedPdf } from '@/lib/api-client';
 import { X, Printer, Building2, CheckCircle2, ShieldCheck, CreditCard, User, Calendar, Receipt, FileText, Download } from 'lucide-react';
 
 export interface ReceiptAllocationItem {
@@ -53,6 +54,15 @@ export interface ReceiptData {
   } | null;
   allocations: ReceiptAllocationItem[];
   unappliedAmount: number;
+  receiptCategory?: 'WALLET_TOPUP' | 'INVOICE_SETTLEMENT' | 'UNAPPLIED_PAYMENT';
+  walletTopup?: {
+    isWalletTopup: true;
+    walletNumber: string;
+    transactionNumber: string;
+    reference?: string | null;
+    amount: number;
+    purpose: string;
+  } | null;
   school?: {
     id: string;
     name: string;
@@ -72,6 +82,7 @@ interface ReceiptPrintModalProps {
   receipt: ReceiptData | null;
   isOpen: boolean;
   onClose: () => void;
+  pdfEndpoint?: string;
 }
 
 export function formatCurrency(amount: number, currency: string = 'NGN'): string {
@@ -92,7 +103,7 @@ export function formatDate(dateVal?: string | Date): string {
   });
 }
 
-export function ReceiptPrintModal({ receipt, isOpen, onClose }: ReceiptPrintModalProps) {
+export function ReceiptPrintModal({ receipt, isOpen, onClose, pdfEndpoint }: ReceiptPrintModalProps) {
   if (!isOpen || !receipt) return null;
 
   const schoolName = receipt.school?.name || 'SchoolOS Institutional Academy';
@@ -207,22 +218,12 @@ export function ReceiptPrintModal({ receipt, isOpen, onClose }: ReceiptPrintModa
               id="btn-download-receipt-pdf"
               onClick={async () => {
                 try {
-                  const token = localStorage.getItem('schoolos_token') || sessionStorage.getItem('schoolos_token');
-                  const res = await fetch(`http://localhost:3005/api/v1/finance/receipts/${receipt.id}/pdf`, {
-                    headers: { Authorization: `Bearer ${token}` },
-                  });
-                  if (!res.ok) throw new Error('Failed to generate PDF');
-                  const blob = await res.blob();
-                  const url = window.URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `Receipt-${receipt.receiptNumber}.pdf`;
-                  document.body.appendChild(a);
-                  a.click();
-                  window.URL.revokeObjectURL(url);
-                  document.body.removeChild(a);
+                  await downloadAuthenticatedPdf(
+                    pdfEndpoint || `api/v1/finance/receipts/${receipt.id}/pdf`,
+                    `Receipt-${receipt.receiptNumber}.pdf`
+                  );
                 } catch (err: any) {
-                  alert('PDF Download Error: ' + err.message);
+                  alert('PDF Download Error: ' + (err?.message || 'Failed to generate PDF'));
                 }
               }}
               style={{
@@ -550,6 +551,31 @@ export function ReceiptPrintModal({ receipt, isOpen, onClose }: ReceiptPrintModa
                         </td>
                       </tr>
                     ))
+                  ) : receipt.walletTopup?.isWalletTopup && receipt.walletTopup?.walletNumber ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        style={{
+                          padding: '1.1rem 1rem',
+                          textAlign: 'left',
+                          color: 'var(--text-primary, #F8FAFC)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#34D399' }}>
+                              Family Wallet Top-Up
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary, #94A3B8)', marginTop: '2px' }}>
+                              Credited to Family Wallet Stored-Value Balance (GL 2050) &bull; Wallet {receipt.walletTopup.walletNumber} &bull; Tx {receipt.walletTopup.transactionNumber}
+                            </div>
+                          </div>
+                          <div style={{ fontWeight: 700, color: '#34D399' }}>
+                            {formatCurrency(receipt.totalAmount, receipt.currency)}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
                   ) : (
                     <tr>
                       <td
@@ -570,8 +596,32 @@ export function ReceiptPrintModal({ receipt, isOpen, onClose }: ReceiptPrintModa
             </div>
           </div>
 
-          {/* Unapplied Amount Notice (if any) */}
-          {receipt.unappliedAmount > 0 && (
+          {/* Wallet Top-Up or Unapplied Amount Notice */}
+          {receipt.allocations.length === 0 && receipt.walletTopup?.isWalletTopup && receipt.walletTopup?.walletNumber ? (
+            <div
+              style={{
+                background: 'rgba(16, 185, 129, 0.08)',
+                border: '1px solid rgba(16, 185, 129, 0.3)',
+                borderRadius: '10px',
+                padding: '1rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 600, fontSize: '0.875rem', color: '#34D399' }}>
+                  Family Wallet Top-Up (GL 2050)
+                </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary, #94A3B8)', marginTop: '2px' }}>
+                  Funds credited to Family Wallet Stored-Value Balance (GL 2050) for {receipt.walletTopup.walletNumber}.
+                </div>
+              </div>
+              <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#34D399' }}>
+                {formatCurrency(receipt.totalAmount, receipt.currency)}
+              </div>
+            </div>
+          ) : receipt.unappliedAmount > 0 && (
             <div
               style={{
                 background: 'rgba(59, 130, 246, 0.08)',

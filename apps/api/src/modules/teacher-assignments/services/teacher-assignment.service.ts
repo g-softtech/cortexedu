@@ -6,6 +6,7 @@ import {
   ConflictException,
   MethodNotAllowedException,
 } from "@nestjs/common";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import {
   PrismaClient,
   PlatformRole,
@@ -95,7 +96,7 @@ export class TeacherAssignmentService {
       throw new ForbiddenException("User does not belong to this organization");
     }
 
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const roles = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
 
     // Tenant Admin
     if (roles.includes("TENANT_ADMIN")) {

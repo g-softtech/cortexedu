@@ -6,6 +6,7 @@ import { UpdateSchoolBrandingDto } from "../dto/school-branding.dto.js";
 export interface ResolvedSchoolBranding {
   id?: string;
   tenantId: string;
+  tenantName: string | null;
   schoolId: string;
   schoolName: string;
   schoolCode: string;
@@ -51,7 +52,10 @@ export class SchoolBrandingService {
    * Get effective branding for a school using already-authorized context.
    */
   async getBrandingForSchool(tenantId: string, schoolId: string): Promise<ResolvedSchoolBranding> {
-    const school = await db.school.findUnique({ where: { id: schoolId } });
+    const school = await db.school.findUnique({
+      where: { id: schoolId },
+      include: { tenant: true },
+    });
     if (!school) {
       throw new NotFoundException("School not found");
     }
@@ -68,6 +72,7 @@ export class SchoolBrandingService {
     if (!branding) {
       return {
         tenantId,
+        tenantName: school.tenant?.name || null,
         schoolId,
         schoolName: school.name,
         schoolCode: school.code,
@@ -96,6 +101,7 @@ export class SchoolBrandingService {
     return {
       id: branding.id,
       tenantId: branding.tenantId,
+      tenantName: school.tenant?.name || null,
       schoolId: branding.schoolId,
       schoolName: school.name,
       schoolCode: school.code,
@@ -125,7 +131,7 @@ export class SchoolBrandingService {
    * Get effective branding for a school.
    * If custom branding is configured, returns it; otherwise provides professional defaults.
    */
-  async getBranding(userId: string, schoolId: string): Promise<ResolvedSchoolBranding> {
+  async getBranding(userId: string, schoolId?: string): Promise<ResolvedSchoolBranding> {
     const auth = await this.authService.authorizeReadAccess(userId, schoolId);
     return this.getBrandingForSchool(auth.tenantId, auth.schoolId);
   }
@@ -136,10 +142,18 @@ export class SchoolBrandingService {
    */
   async updateBranding(
     userId: string,
-    schoolId: string,
+    schoolId: string | undefined,
     dto: UpdateSchoolBrandingDto
   ): Promise<ResolvedSchoolBranding> {
     const auth = await this.authService.authorizeAdminAccess(userId, schoolId);
+
+    if (dto.schoolName && dto.schoolName.trim().length > 0) {
+      await db.school.update({
+        where: { id: auth.schoolId },
+        data: { name: dto.schoolName.trim() },
+      });
+      auth.school.name = dto.schoolName.trim();
+    }
 
     const saved = await db.schoolBranding.upsert({
       where: {
@@ -195,6 +209,7 @@ export class SchoolBrandingService {
     return {
       id: saved.id,
       tenantId: saved.tenantId,
+      tenantName: auth.school.tenant?.name || null,
       schoolId: saved.schoolId,
       schoolName: auth.school.name,
       schoolCode: auth.school.code,

@@ -6,6 +6,7 @@ import {
   ConflictException,
   MethodNotAllowedException,
 } from "@nestjs/common";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import { PlatformRole, SubjectGroupStatus } from "@schoolos/database";
 import { SubjectGroupRepository } from "../repositories/subject-group.repository.js";
 import {
@@ -80,7 +81,7 @@ export class SubjectGroupService {
       throw new ForbiddenException("User does not belong to this organization");
     }
 
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const roles = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
 
     // Tenant Admin
     if (roles.includes("TENANT_ADMIN")) {

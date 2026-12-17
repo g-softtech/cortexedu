@@ -443,6 +443,9 @@ export class FinancePdfEngineService {
     y += 18;
 
     const allocations = receipt.allocations || [];
+    const isVerifiedWalletTopup =
+      allocations.length === 0 &&
+      Boolean(receipt.walletTopup?.isWalletTopup && receipt.walletTopup?.walletNumber);
     let idx = 1;
     for (const alloc of allocations) {
       const rowBg = idx % 2 === 0 ? this.BG_LIGHT : '#FFFFFF';
@@ -463,11 +466,32 @@ export class FinancePdfEngineService {
       doc.rect(40, y, doc.page.width - 80, 18).fill('#FFFFFF');
       doc.strokeColor(this.BORDER).lineWidth(0.5).rect(40, y, doc.page.width - 80, 18).stroke();
       doc.fontSize(8).font('Helvetica').fillColor(this.MUTED).text('1', colX[0] + 5, y + 5);
-      doc.text('Direct Payment Settlement', colX[1], y + 5);
-      doc.text('Current Term', colX[2], y + 5);
-      doc.font('Helvetica-Bold').fillColor(this.ACCENT).text(this.formatCurrency(receipt.totalAmount), colX[3], y + 5, { width: colW[3], align: 'right' });
-      doc.font('Helvetica').fillColor(this.MUTED).text('NGN 0.00', colX[4], y + 5, { width: colW[4], align: 'right' });
+      if (isVerifiedWalletTopup) {
+        doc.font('Helvetica-Bold').fillColor(this.PRIMARY).text(
+          `Family Wallet Top-Up (${receipt.walletTopup.walletNumber})`,
+          colX[1],
+          y + 5
+        );
+        doc.font('Helvetica').fillColor(this.MUTED).text('Stored-Value (GL 2050)', colX[2], y + 5);
+        doc.font('Helvetica-Bold').fillColor(this.ACCENT).text(this.formatCurrency(receipt.totalAmount), colX[3], y + 5, { width: colW[3], align: 'right' });
+        doc.font('Helvetica').fillColor(this.ACCENT).text('Credited to Wallet', colX[4], y + 5, { width: colW[4], align: 'right' });
+      } else {
+        doc.text('Unapplied Payment (GL 2020)', colX[1], y + 5);
+        doc.text('Current Term', colX[2], y + 5);
+        doc.font('Helvetica-Bold').fillColor(this.ACCENT).text(this.formatCurrency(receipt.totalAmount), colX[3], y + 5, { width: colW[3], align: 'right' });
+        doc.font('Helvetica').fillColor(this.MUTED).text('NGN 0.00', colX[4], y + 5, { width: colW[4], align: 'right' });
+      }
       y += 18;
+    }
+
+    if (isVerifiedWalletTopup) {
+      y += 6;
+      doc.fontSize(8).font('Helvetica-Bold').fillColor(this.ACCENT).text(
+        `Family Wallet Top-Up: Funds credited to Family Wallet Stored-Value Balance (GL 2050) • Wallet ${receipt.walletTopup.walletNumber} • Tx ${receipt.walletTopup.transactionNumber}`,
+        40,
+        y
+      );
+      y += 10;
     }
 
     y += 12;
@@ -486,8 +510,17 @@ export class FinancePdfEngineService {
     tY += 16;
 
     const unapplied = receipt.unappliedAmount || 0;
-    doc.fontSize(8).font('Helvetica').fillColor(this.MUTED).text('Unallocated Balance:', totalsBoxX + 10, tY);
-    doc.font('Helvetica-Bold').fillColor(this.PRIMARY).text(this.formatCurrency(unapplied), totalsBoxX + 110, tY, { width: 100, align: 'right' });
+    doc.fontSize(8).font('Helvetica').fillColor(this.MUTED).text(
+      isVerifiedWalletTopup ? 'Wallet Credit (GL 2050):' : 'Unallocated Balance:',
+      totalsBoxX + 10,
+      tY
+    );
+    doc.font('Helvetica-Bold').fillColor(this.PRIMARY).text(
+      this.formatCurrency(isVerifiedWalletTopup ? receipt.totalAmount : unapplied),
+      totalsBoxX + 110,
+      tY,
+      { width: 100, align: 'right' }
+    );
     tY += 14;
 
     doc.fontSize(8).font('Helvetica').fillColor(this.MUTED).text('Settlement Status:', totalsBoxX + 10, tY);

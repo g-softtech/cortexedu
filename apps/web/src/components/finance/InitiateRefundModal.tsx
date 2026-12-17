@@ -1,8 +1,17 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { apiFetch } from '@/lib/api-client';
-import { X, RefreshCw, AlertCircle, DollarSign, CreditCard, FileText } from 'lucide-react';
+import {
+  RefundEligiblePayment,
+  filterRefundEligiblePayments,
+  formatRefundPaymentLabel,
+  getRefundAllocationOptions,
+  computeRefundSummary,
+  validateRefundAmount,
+  formatNairaAmount,
+} from './finance-types';
+import { X, RefreshCw, AlertCircle, Search, FileText, CreditCard } from 'lucide-react';
 
 interface InitiateRefundModalProps {
   isOpen: boolean;
@@ -19,6 +28,10 @@ export function InitiateRefundModal({
   schoolId,
   campusId,
 }: InitiateRefundModalProps) {
+  const [payments, setPayments] = useState<RefundEligiblePayment[]>([]);
+  const [loadingPayments, setLoadingPayments] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
   const [paymentId, setPaymentId] = useState('');
   const [invoiceId, setInvoiceId] = useState('');
   const [amount, setAmount] = useState('');
@@ -27,20 +40,91 @@ export function InitiateRefundModal({
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen || !schoolId) return;
+    let cancelled = false;
+
+    const loadEligiblePayments = async () => {
+      setLoadingPayments(true);
+      setErrorMessage(null);
+      try {
+        const params = new URLSearchParams({
+          schoolId,
+          settlementStatus: 'CONFIRMED',
+          limit: '100',
+        });
+        if (campusId) {
+          params.set('campusId', campusId);
+        }
+        const res = await apiFetch<any>(`api/v1/finance/payments?${params.toString()}`);
+        const list = res?.data?.data || res?.data || [];
+        if (!cancelled) {
+          setPayments(Array.isArray(list) ? list : []);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setErrorMessage(err?.message || 'Failed to load eligible confirmed payments.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingPayments(false);
+        }
+      }
+    };
+
+    loadEligiblePayments();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, schoolId, campusId]);
+
+  const filteredPayments = useMemo(
+    () => filterRefundEligiblePayments(payments, searchQuery),
+    [payments, searchQuery]
+  );
+
+  const selectedPayment = useMemo(
+    () => payments.find((p) => p.id === paymentId) || null,
+    [payments, paymentId]
+  );
+
+  const allocationOptions = useMemo(
+    () => getRefundAllocationOptions(selectedPayment),
+    [selectedPayment]
+  );
+
+  const refundSummary = useMemo(
+    () => computeRefundSummary(selectedPayment, invoiceId),
+    [selectedPayment, invoiceId]
+  );
+
+  const handleSelectPayment = (nextPaymentId: string) => {
+    setPaymentId(nextPaymentId);
+    setErrorMessage(null);
+    const nextPayment = payments.find((p) => p.id === nextPaymentId) || null;
+    const nextAllocs = getRefundAllocationOptions(nextPayment);
+    const unalloc = Number(nextPayment?.unallocatedAmount || 0);
+    if (nextAllocs.length > 0 && unalloc <= 0) {
+      setInvoiceId(nextAllocs[0].invoiceId);
+    } else {
+      setInvoiceId('');
+    }
+  };
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
-    const parsedAmount = parseFloat(amount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      setErrorMessage('Please enter a valid refund amount greater than 0.');
+    if (!paymentId.trim() || !selectedPayment) {
+      setErrorMessage('Please select a confirmed payment to refund.');
       return;
     }
 
-    if (!paymentId.trim()) {
-      setErrorMessage('Payment UUID is required to initiate a refund.');
+    const amountError = validateRefundAmount(amount, refundSummary.maxRefundable);
+    if (amountError) {
+      setErrorMessage(amountError);
       return;
     }
 
@@ -49,6 +133,7 @@ export function InitiateRefundModal({
       return;
     }
 
+    const parsedAmount = parseFloat(amount);
     setSubmitting(true);
     try {
       await apiFetch('/api/v1/finance/refunds', {
@@ -64,7 +149,7 @@ export function InitiateRefundModal({
         }),
       });
 
-      // Reset and close
+      setSearchQuery('');
       setPaymentId('');
       setInvoiceId('');
       setAmount('');
@@ -74,7 +159,9 @@ export function InitiateRefundModal({
       onClose();
     } catch (err: any) {
       console.error('Failed to initiate refund', err);
-      setErrorMessage(err?.message || 'Failed to initiate refund. Check that payment is confirmed and balance is available.');
+      setErrorMessage(
+        err?.message || 'Failed to initiate refund. Check that payment is confirmed and balance is available.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -82,7 +169,7 @@ export function InitiateRefundModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="relative w-full max-w-lg rounded-xl border border-border bg-card text-card-foreground shadow-2xl p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-150">
+      <div className="relative w-full max-w-xl rounded-xl border border-border bg-card text-card-foreground shadow-2xl p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-150">
         <button
           onClick={onClose}
           disabled={submitting}
@@ -98,7 +185,9 @@ export function InitiateRefundModal({
           </div>
           <div>
             <h2 className="text-xl font-semibold text-foreground">Initiate Refund Request</h2>
-            <p className="text-xs text-muted-foreground">Submit a refund request for maker-checker bursary approval</p>
+            <p className="text-xs text-muted-foreground">
+              Search by student name, registration number, or payment number
+            </p>
           </div>
         </div>
 
@@ -110,44 +199,94 @@ export function InitiateRefundModal({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-foreground mb-1">
-              Payment UUID <span className="text-destructive">*</span>
+          {/* Searchable Confirmed Payment Picker */}
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-foreground">
+              Select Confirmed Payment <span className="text-destructive">*</span>
             </label>
             <div className="relative">
-              <CreditCard className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <input
                 type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search student name, reg # (e.g. SOAT/2026/0003), or PMT-..."
+                className="w-full rounded-md border border-input bg-background pl-9 pr-3 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+
+            <div className="relative">
+              <CreditCard className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
+              <select
                 required
                 value={paymentId}
-                onChange={(e) => setPaymentId(e.target.value)}
-                placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
-                className="w-full rounded-md border border-input bg-background pl-9 pr-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
-              />
+                onChange={(e) => handleSelectPayment(e.target.value)}
+                disabled={loadingPayments}
+                className="w-full rounded-md border border-input bg-background pl-9 pr-3 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+              >
+                <option value="">
+                  {loadingPayments
+                    ? 'Loading confirmed payments...'
+                    : filteredPayments.length === 0
+                      ? 'No matching eligible confirmed payments found'
+                      : `-- Select a payment (${filteredPayments.length} eligible) --`}
+                </option>
+                {filteredPayments.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {formatRefundPaymentLabel(p)}
+                  </option>
+                ))}
+              </select>
             </div>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              The confirmed settlement payment from which funds are being refunded.
-            </p>
           </div>
 
+          {/* Contextual Target Invoice Dropdown */}
           <div>
             <label className="block text-xs font-medium text-foreground mb-1">
-              Target Invoice UUID <span className="text-muted-foreground">(Optional)</span>
+              Target Invoice <span className="text-muted-foreground">(Allocated to Selected Payment)</span>
             </label>
             <div className="relative">
-              <FileText className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <input
-                type="text"
+              <FileText className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
+              <select
                 value={invoiceId}
-                onChange={(e) => setInvoiceId(e.target.value)}
-                placeholder="Leave blank to refund unallocated account credit"
-                className="w-full rounded-md border border-input bg-background pl-9 pr-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
-              />
+                onChange={(e) => {
+                  setInvoiceId(e.target.value);
+                  setErrorMessage(null);
+                }}
+                disabled={!selectedPayment}
+                className="w-full rounded-md border border-input bg-background pl-9 pr-3 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-60"
+              >
+                <option value="">
+                  None — Refund Unallocated Credit ({formatNairaAmount(refundSummary.unallocatedAvailable)} available)
+                </option>
+                {allocationOptions.map((alloc) => (
+                  <option key={alloc.allocationId} value={alloc.invoiceId}>
+                    {alloc.invoiceNumber} — {alloc.studentName} ({formatNairaAmount(alloc.allocatedAmount)} allocated)
+                  </option>
+                ))}
+              </select>
             </div>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              Specify only if refunding funds previously applied to a specific invoice.
-            </p>
           </div>
+
+          {/* Refund Balance Context */}
+          {selectedPayment && (
+            <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+              <div>
+                <span className="block text-[11px] text-muted-foreground">Original Payment</span>
+                <strong className="text-foreground">{formatNairaAmount(refundSummary.originalAmount)}</strong>
+              </div>
+              <div>
+                <span className="block text-[11px] text-muted-foreground">Previously Refunded</span>
+                <strong className="text-foreground">{formatNairaAmount(refundSummary.previouslyRefunded)}</strong>
+              </div>
+              <div>
+                <span className="block text-[11px] text-muted-foreground">Max Refundable</span>
+                <strong className={refundSummary.maxRefundable > 0 ? 'text-emerald-500' : 'text-destructive'}>
+                  {formatNairaAmount(refundSummary.maxRefundable)}
+                </strong>
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-foreground mb-1">
@@ -159,6 +298,7 @@ export function InitiateRefundModal({
                 type="number"
                 step="0.01"
                 min="0.01"
+                max={selectedPayment && refundSummary.maxRefundable > 0 ? refundSummary.maxRefundable : undefined}
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -207,8 +347,8 @@ export function InitiateRefundModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="px-4 py-2 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors flex items-center gap-1.5 shadow-sm"
+              disabled={submitting || !selectedPayment || refundSummary.maxRefundable <= 0}
+              className="px-4 py-2 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors flex items-center gap-1.5 shadow-sm disabled:opacity-50"
             >
               {submitting ? (
                 <>
@@ -225,4 +365,3 @@ export function InitiateRefundModal({
     </div>
   );
 }
-

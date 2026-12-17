@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { ReadOnlyGuard } from '@/components/read-only-guard';
 import {
   Calendar,
   Sparkles,
@@ -280,6 +281,7 @@ export function ScheduleLifecycleManager({
         </div>
 
         {isAdmin && (
+          <ReadOnlyGuard>
           <button
             data-testid="create-schedule-btn"
             onClick={() => {
@@ -293,6 +295,7 @@ export function ScheduleLifecycleManager({
             <Plus size={16} />
             <span>Create Draft Schedule</span>
           </button>
+          </ReadOnlyGuard>
         )}
       </div>
 

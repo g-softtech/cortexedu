@@ -409,23 +409,22 @@ export function TimetableGridEditor({
                 selectedSchedule?.status === 'PUBLISHED'
                   ? 'rgba(3, 151, 113, 0.2)'
                   : selectedSchedule?.status === 'ARCHIVED'
-                  ? 'rgba(148, 163, 184, 0.2)'
-                  : 'rgba(210, 173, 54, 0.2)',
-              border: `1px solid ${
-                selectedSchedule?.status === 'PUBLISHED'
-                  ? '#039771'
-                  : selectedSchedule?.status === 'ARCHIVED'
+                    ? 'rgba(148, 163, 184, 0.2)'
+                    : 'rgba(210, 173, 54, 0.2)',
+              border: `1px solid ${selectedSchedule?.status === 'PUBLISHED'
+                ? '#039771'
+                : selectedSchedule?.status === 'ARCHIVED'
                   ? '#64748B'
                   : '#D2AD36'
-              }`,
+                }`,
               fontSize: '0.75rem',
               fontWeight: 800,
               color:
                 selectedSchedule?.status === 'PUBLISHED'
                   ? '#6EE7B7'
                   : selectedSchedule?.status === 'ARCHIVED'
-                  ? '#CBD5E1'
-                  : '#FCD34D',
+                    ? '#CBD5E1'
+                    : '#FCD34D',
             }}
           >
             {isReadOnly ? <Lock size={12} /> : <Unlock size={12} />}
@@ -611,13 +610,13 @@ export function TimetableGridEditor({
                           background: isLesson
                             ? 'rgba(20, 184, 166, 0.15)'
                             : isBreak
-                            ? 'rgba(245, 158, 11, 0.15)'
-                            : 'rgba(99, 102, 241, 0.15)',
+                              ? 'rgba(245, 158, 11, 0.15)'
+                              : 'rgba(99, 102, 241, 0.15)',
                           color: isLesson ? '#5EEAD4' : isBreak ? '#FDE68A' : '#C7D2FE',
                           fontWeight: 600,
                         }}
                       >
-                        {SLOT_TYPE_LABELS[slot.slotType] || slot.slotType}
+                        {slot.activityType?.name || SLOT_TYPE_LABELS[slot.slotType] || slot.slotType}
                       </span>
                     </td>
 
@@ -647,7 +646,9 @@ export function TimetableGridEditor({
                                 fontStyle: 'italic',
                               }}
                             >
-                              {isBreak ? (
+                              {slot.activityType?.name ? (
+                                <span>{slot.activityType.name}</span>
+                              ) : isBreak ? (
                                 <>
                                   <Coffee size={14} color="#F59E0B" />
                                   <span>Break / Lunch</span>

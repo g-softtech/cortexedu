@@ -150,6 +150,9 @@ export class CBTRepository {
         where: { id: params.classId, tenantId: params.tenantId, schoolId: params.schoolId },
       });
       if (!cls) return { valid: false, error: "Class not found in this school" };
+      if (cls.status !== "ACTIVE") {
+        return { valid: false, error: `Class '${cls.name}' is ${cls.status} and cannot be used for new CBT exams` };
+      }
 
       if (params.classArmId) {
         const arm = await db.classArm.findFirst({
@@ -161,6 +164,9 @@ export class CBTRepository {
           },
         });
         if (!arm) return { valid: false, error: "Class arm not found for this class" };
+        if (arm.status !== "ACTIVE") {
+          return { valid: false, error: `Class arm '${arm.name}' is ${arm.status} and cannot be used for new CBT exams` };
+        }
       }
     } else if (params.classArmId) {
       return { valid: false, error: "Cannot specify classArmId without classId" };
@@ -414,9 +420,11 @@ export class CBTRepository {
     tenantId: string;
     schoolId: string;
     policy: CBTPublishingPolicy;
+    requireInvigilatorVerification: boolean;
     actorUserId: string;
     actorRole: string;
     previousPolicy: CBTPublishingPolicy;
+    previousRequireInvigilatorVerification: boolean;
   }) {
     return db.$transaction(async (tx) => {
       const config = await tx.cBTSchoolConfig.upsert({
@@ -430,10 +438,12 @@ export class CBTRepository {
           tenantId: params.tenantId,
           schoolId: params.schoolId,
           publishingPolicy: params.policy,
+          requireInvigilatorVerification: params.requireInvigilatorVerification,
           updatedByUserId: params.actorUserId,
         },
         update: {
           publishingPolicy: params.policy,
+          requireInvigilatorVerification: params.requireInvigilatorVerification,
           updatedByUserId: params.actorUserId,
         },
       });
@@ -451,6 +461,10 @@ export class CBTRepository {
           metadata: {
             previousPolicy: params.previousPolicy,
             newPolicy: params.policy,
+            previousRequireInvigilatorVerification:
+              params.previousRequireInvigilatorVerification,
+            newRequireInvigilatorVerification:
+              params.requireInvigilatorVerification,
           },
         },
       });
@@ -1275,6 +1289,7 @@ export class CBTRepository {
     deadline: Date;
     seed: string;
     questions: Array<{ id: string }>;
+    requireInvigilatorVerification?: boolean;
   }) {
     return db.$transaction(async (tx) => {
       const attempt = await tx.cBTAttempt.create({
@@ -1290,6 +1305,51 @@ export class CBTRepository {
           seed: params.seed,
         },
       });
+
+      if (params.requireInvigilatorVerification) {
+        const activeVerification = await tx.cBTAttemptVerification.findFirst({
+          where: {
+            tenantId: params.tenantId,
+            schoolId: params.schoolId,
+            examId: params.examId,
+            studentId: params.studentId,
+            attemptId: null,
+            revokedAt: null,
+            consumedAt: null,
+            expiresAt: { gt: params.startedAt },
+          },
+          orderBy: { verifiedAt: "desc" },
+        });
+
+        if (!activeVerification) {
+          throw new ForbiddenException({
+            code: "INVIGILATOR_VERIFICATION_REQUIRED",
+            message:
+              "Invigilator identity verification is required before starting this formal examination.",
+          });
+        }
+
+        const bound = await tx.cBTAttemptVerification.updateMany({
+          where: {
+            id: activeVerification.id,
+            attemptId: null,
+            consumedAt: null,
+            revokedAt: null,
+          },
+          data: {
+            attemptId: attempt.id,
+            consumedAt: params.startedAt,
+          },
+        });
+
+        if (bound.count !== 1) {
+          throw new ForbiddenException({
+            code: "INVIGILATOR_VERIFICATION_REQUIRED",
+            message:
+              "Invigilator verification could not be bound to this sitting. Please request a fresh check-in.",
+          });
+        }
+      }
 
       if (params.questions.length > 0) {
         await tx.cBTAttemptAnswer.createMany({
@@ -1424,6 +1484,521 @@ export class CBTRepository {
       }
 
       return { won: true };
+    });
+  }
+
+  // -------------------------------------------------------------
+  // CBT DIRECT ACCESS CREDENTIALS & SITTING VERIFICATION
+  // -------------------------------------------------------------
+
+  async findVerificationForAttempt(attemptId: string, examId: string, studentId: string) {
+    return db.cBTAttemptVerification.findFirst({
+      where: {
+        attemptId,
+        examId,
+        studentId,
+      },
+    });
+  }
+
+  async findCredentialById(credentialId: string, schoolId: string) {
+    return db.cBTExamCredential.findFirst({
+      where: {
+        id: credentialId,
+        schoolId,
+      },
+    });
+  }
+
+  async findCredentialByUsername(examId: string, accessUsername: string) {
+    return db.cBTExamCredential.findFirst({
+      where: {
+        examId,
+        accessUsername: {
+          equals: accessUsername,
+          mode: "insensitive",
+        },
+      },
+      include: {
+        student: true,
+        exam: {
+          include: {
+            school: true,
+            subject: true,
+            class: true,
+            classArm: true,
+          },
+        },
+      },
+    });
+  }
+
+  async findPublicExamForAccess(examId: string) {
+    return db.cBTExam.findUnique({
+      where: { id: examId },
+      include: {
+        school: {
+          select: { id: true, tenantId: true, name: true, code: true },
+        },
+        subject: { select: { id: true, name: true, code: true } },
+        class: { select: { id: true, name: true } },
+        classArm: { select: { id: true, name: true } },
+      },
+    });
+  }
+
+  async findEligibleStudentsForExam(params: {
+    tenantId: string;
+    schoolId: string;
+    academicYearId: string;
+    classId: string | null;
+    classArmId: string | null;
+    studentIds?: string[];
+  }) {
+    return db.student.findMany({
+      where: {
+        tenantId: params.tenantId,
+        schoolId: params.schoolId,
+        status: StudentStatus.ACTIVE,
+        ...(params.studentIds && params.studentIds.length > 0
+          ? { id: { in: params.studentIds } }
+          : {}),
+        enrollments: {
+          some: {
+            academicYearId: params.academicYearId,
+            status: EnrollmentStatus.ACTIVE,
+            ...(params.classId ? { classId: params.classId } : {}),
+            ...(params.classArmId ? { classArmId: params.classArmId } : {}),
+          },
+        },
+      },
+      orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    });
+  }
+
+  async listExamCredentialsWithDetails(tenantId: string, schoolId: string, examId: string) {
+    const [credentials, verifications, attempts] = await Promise.all([
+      db.cBTExamCredential.findMany({
+        where: { tenantId, schoolId, examId },
+        include: {
+          student: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              studentNumber: true,
+              status: true,
+            },
+          },
+        },
+        orderBy: [{ issuedAt: "desc" }],
+      }),
+      db.cBTAttemptVerification.findMany({
+        where: { tenantId, schoolId, examId, revokedAt: null },
+        orderBy: { verifiedAt: "desc" },
+      }),
+      db.cBTAttempt.findMany({
+        where: { tenantId, schoolId, examId },
+        select: { id: true, studentId: true, status: true, startedAt: true, submittedAt: true },
+      }),
+    ]);
+
+    return { credentials, verifications, attempts };
+  }
+
+  async upsertExamCredentialsWithAudit(params: {
+    tenantId: string;
+    schoolId: string;
+    examId: string;
+    actorUserId: string;
+    actorRole: string;
+    entries: Array<{
+      studentId: string;
+      accessUsername: string;
+      pinHash: string;
+      expiresAt: Date;
+    }>;
+  }) {
+    return db.$transaction(async (tx) => {
+      const results = [];
+      for (const entry of params.entries) {
+        const cred = await tx.cBTExamCredential.upsert({
+          where: {
+            examId_studentId: {
+              examId: params.examId,
+              studentId: entry.studentId,
+            },
+          },
+          create: {
+            tenantId: params.tenantId,
+            schoolId: params.schoolId,
+            examId: params.examId,
+            studentId: entry.studentId,
+            accessUsername: entry.accessUsername,
+            pinHash: entry.pinHash,
+            issuedByUserId: params.actorUserId,
+            issuedAt: new Date(),
+            expiresAt: entry.expiresAt,
+            revokedAt: null,
+            revokedByUserId: null,
+            failedAttempts: 0,
+            lockedUntil: null,
+          },
+          update: {
+            accessUsername: entry.accessUsername,
+            pinHash: entry.pinHash,
+            issuedByUserId: params.actorUserId,
+            issuedAt: new Date(),
+            expiresAt: entry.expiresAt,
+            revokedAt: null,
+            revokedByUserId: null,
+            failedAttempts: 0,
+            lockedUntil: null,
+          },
+        });
+        results.push(cred);
+      }
+
+      await tx.cBTAuditLog.create({
+        data: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          examId: params.examId,
+          actorUserId: params.actorUserId,
+          actorRole: params.actorRole,
+          action: CBTAuditAction.EXAM_CREDENTIALS_ISSUED,
+          metadata: {
+            count: params.entries.length,
+            studentIds: params.entries.map((e) => e.studentId),
+          },
+        },
+      });
+
+      return results;
+    });
+  }
+
+  async revokeExamCredentialWithAudit(params: {
+    tenantId: string;
+    schoolId: string;
+    examId: string;
+    credentialId: string;
+    actorUserId: string;
+    actorRole: string;
+    reason?: string;
+  }) {
+    return db.$transaction(async (tx) => {
+      const existing = await tx.cBTExamCredential.findFirst({
+        where: {
+          id: params.credentialId,
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          examId: params.examId,
+        },
+      });
+      if (!existing) {
+        throw new NotFoundException("CBT exam credential not found.");
+      }
+
+      const updated = await tx.cBTExamCredential.update({
+        where: { id: existing.id },
+        data: {
+          revokedAt: new Date(),
+          revokedByUserId: params.actorUserId,
+        },
+      });
+
+      await tx.cBTAuditLog.create({
+        data: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          examId: params.examId,
+          actorUserId: params.actorUserId,
+          actorRole: params.actorRole,
+          action: CBTAuditAction.EXAM_CREDENTIAL_REVOKED,
+          reason: params.reason || null,
+          metadata: {
+            credentialId: existing.id,
+            studentId: existing.studentId,
+            accessUsername: existing.accessUsername,
+          },
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async recordFailedCredentialAttempt(credentialId: string, failedAttempts: number, lockedUntil: Date | null) {
+    return db.cBTExamCredential.update({
+      where: { id: credentialId },
+      data: {
+        failedAttempts,
+        lockedUntil,
+      },
+    });
+  }
+
+  async recordSuccessfulCredentialLogin(credentialId: string) {
+    return db.cBTExamCredential.update({
+      where: { id: credentialId },
+      data: {
+        failedAttempts: 0,
+        lockedUntil: null,
+        lastLoginAt: new Date(),
+      },
+    });
+  }
+
+  async findActiveUnboundVerification(examId: string, studentId: string, now: Date) {
+    return db.cBTAttemptVerification.findFirst({
+      where: {
+        examId,
+        studentId,
+        attemptId: null,
+        revokedAt: null,
+        consumedAt: null,
+        expiresAt: { gt: now },
+      },
+    });
+  }
+
+  async createSittingVerificationWithAudit(params: {
+    tenantId: string;
+    schoolId: string;
+    examId: string;
+    studentId: string;
+    actorUserId: string;
+    actorRole: string;
+    expiresAt: Date;
+    notes?: string;
+  }) {
+    return db.$transaction(async (tx) => {
+      const now = new Date();
+      const existing = await tx.cBTAttemptVerification.findFirst({
+        where: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          examId: params.examId,
+          studentId: params.studentId,
+          attemptId: null,
+          revokedAt: null,
+          consumedAt: null,
+          expiresAt: { gt: now },
+        },
+      });
+
+      if (existing) {
+        return existing;
+      }
+
+      // Mark any expired unbound verification as revoked so the partial unique index stays clean
+      await tx.cBTAttemptVerification.updateMany({
+        where: {
+          examId: params.examId,
+          studentId: params.studentId,
+          attemptId: null,
+          revokedAt: null,
+          consumedAt: null,
+          expiresAt: { lte: now },
+        },
+        data: { revokedAt: now },
+      });
+
+      const verification = await tx.cBTAttemptVerification.create({
+        data: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          examId: params.examId,
+          studentId: params.studentId,
+          verifiedByUserId: params.actorUserId,
+          verifiedAt: now,
+          expiresAt: params.expiresAt,
+          notes: params.notes || null,
+        },
+      });
+
+      await tx.cBTAuditLog.create({
+        data: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          examId: params.examId,
+          actorUserId: params.actorUserId,
+          actorRole: params.actorRole,
+          action: CBTAuditAction.EXAM_CANDIDATE_VERIFIED,
+          reason: params.notes || null,
+          metadata: {
+            verificationId: verification.id,
+            studentId: params.studentId,
+            expiresAt: params.expiresAt.toISOString(),
+          },
+        },
+      });
+
+      return verification;
+    });
+  }
+
+  // -------------------------------------------------------------
+  // CBT RESULTS & ATTEMPT INSPECTION (READ-ONLY)
+  // -------------------------------------------------------------
+
+  async findExamResultsContext(params: {
+    tenantId: string;
+    schoolId: string;
+    examId: string;
+    academicYearId: string;
+    termId: string;
+    subjectId: string;
+    classId: string | null;
+  }) {
+    const [examMeta, attempts, submissions] = await Promise.all([
+      db.cBTExam.findUnique({
+        where: { id: params.examId },
+        select: {
+          subject: { select: { name: true, code: true } },
+          class: { select: { name: true } },
+          classArm: { select: { name: true } },
+          academicYear: { select: { name: true } },
+          term: { select: { name: true } },
+        },
+      }),
+      db.cBTAttempt.findMany({
+        where: {
+          tenantId: params.tenantId,
+          schoolId: params.schoolId,
+          examId: params.examId,
+        },
+        include: {
+          student: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              studentNumber: true,
+              enrollments: {
+                where: {
+                  academicYearId: params.academicYearId,
+                  status: EnrollmentStatus.ACTIVE,
+                },
+                include: {
+                  class: { select: { id: true, name: true } },
+                  classArm: { select: { id: true, name: true } },
+                  campus: { select: { id: true, name: true } },
+                },
+                take: 1,
+              },
+            },
+          },
+        },
+        orderBy: [{ submittedAt: "desc" }, { startedAt: "desc" }],
+      }),
+      params.classId
+        ? db.gradebookSubmission.findMany({
+            where: {
+              tenantId: params.tenantId,
+              schoolId: params.schoolId,
+              academicYearId: params.academicYearId,
+              termId: params.termId,
+              subjectId: params.subjectId,
+              classId: params.classId,
+            },
+            select: {
+              id: true,
+              classArmId: true,
+              status: true,
+              submittedAt: true,
+              approvedAt: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    return { examMeta, attempts, submissions };
+  }
+
+  async findEligibleStudentsWithCohort(params: {
+    tenantId: string;
+    schoolId: string;
+    academicYearId: string;
+    classId: string | null;
+    classArmId: string | null;
+  }) {
+    return db.student.findMany({
+      where: {
+        tenantId: params.tenantId,
+        schoolId: params.schoolId,
+        status: StudentStatus.ACTIVE,
+        enrollments: {
+          some: {
+            academicYearId: params.academicYearId,
+            status: EnrollmentStatus.ACTIVE,
+            ...(params.classId ? { classId: params.classId } : {}),
+            ...(params.classArmId ? { classArmId: params.classArmId } : {}),
+          },
+        },
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        studentNumber: true,
+        enrollments: {
+          where: {
+            academicYearId: params.academicYearId,
+            status: EnrollmentStatus.ACTIVE,
+          },
+          include: {
+            class: { select: { id: true, name: true } },
+            classArm: { select: { id: true, name: true } },
+            campus: { select: { id: true, name: true } },
+          },
+          take: 1,
+        },
+      },
+      orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    });
+  }
+
+  async findExamAttemptForInspection(
+    tenantId: string,
+    schoolId: string,
+    examId: string,
+    attemptId: string
+  ) {
+    return db.cBTAttempt.findFirst({
+      where: {
+        id: attemptId,
+        examId,
+        tenantId,
+        schoolId,
+      },
+      include: {
+        student: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            studentNumber: true,
+          },
+        },
+        exam: {
+          include: {
+            subject: { select: { id: true, name: true, code: true } },
+            class: { select: { id: true, name: true } },
+            classArm: { select: { id: true, name: true } },
+            questions: {
+              include: {
+                options: {
+                  orderBy: { orderIndex: "asc" },
+                },
+              },
+              orderBy: { orderIndex: "asc" },
+            },
+          },
+        },
+        answers: true,
+      },
     });
   }
 }

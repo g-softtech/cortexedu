@@ -23,7 +23,7 @@ interface AttendanceSummary {
   absentCount: number;
   lateCount: number;
   excusedCount: number;
-  attendancePercentage: number;
+  attendancePercentage: number | null;
 }
 
 interface AttendanceRecordItem {
@@ -152,7 +152,9 @@ export default function GuardianAttendancePage() {
           </div>
           <div className="metric-card-body">
             <div className="metric-value">
-              {summary ? `${summary.attendancePercentage}%` : '100%'}
+              {summary && summary.totalSessions > 0 && summary.attendancePercentage !== null
+                ? `${summary.attendancePercentage}%`
+                : 'N/A'}
             </div>
             <div className="metric-subtext">
               <span>{summary?.totalSessions ?? 0} Recorded Sessions</span>
@@ -302,7 +304,9 @@ export default function GuardianAttendancePage() {
         ) : (
           <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-secondary)' }}>
             <CalendarCheck2 size={36} className="text-muted" style={{ margin: '0 auto 0.75rem auto' }} />
-            <p style={{ fontWeight: 600 }}>No attendance records found for this filter</p>
+            <p style={{ fontWeight: 600 }}>
+              {summary?.totalSessions === 0 ? 'No finalized attendance records yet.' : 'No attendance records found for this filter.'}
+            </p>
             <p style={{ fontSize: '0.825rem', marginTop: '0.25rem' }}>
               Finalized daily registers will appear as roll-call sessions are completed and locked by class teachers.
             </p>

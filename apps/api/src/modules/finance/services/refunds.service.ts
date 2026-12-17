@@ -8,6 +8,7 @@ import {
 import {
   db,
   Prisma,
+  PlatformRole,
   FinRefundStatus,
   FinInvoiceStatus,
   FinJournalSourceType,
@@ -29,6 +30,55 @@ import {
   DisburseRefundDto,
   QueryRefundsDto,
 } from "../dto/refund-credit-note.dto.js";
+
+const AUTHORITY_RANK: Record<string, number> = {
+  SUPER_ADMIN: 4,
+  TENANT_ADMIN: 3,
+  SCHOOL_ADMIN: 2,
+  BURSAR: 1,
+  ACCOUNTANT: 1,
+};
+
+export function getFinanceAuthorityRank(roleCodes: string[] = []): number {
+  let maxRank = 0;
+  for (const code of roleCodes) {
+    const rank = AUTHORITY_RANK[code] || 0;
+    if (rank > maxRank) maxRank = rank;
+  }
+  return maxRank;
+}
+
+export function assertRefundMakerCheckerPolicy(params: {
+  callerUserId: string;
+  callerRoleCodes: string[];
+  makerUserId: string;
+  makerRoleCodes: string[];
+  action: "approve" | "reject";
+}) {
+  const { callerUserId, callerRoleCodes, makerUserId, makerRoleCodes, action } = params;
+
+  if (makerUserId && callerUserId === makerUserId) {
+    throw new ForbiddenException(
+      `Maker-Checker violation: You cannot ${action} a refund request you initiated.`
+    );
+  }
+
+  const callerRank = getFinanceAuthorityRank(callerRoleCodes);
+  if (callerRank < 2) {
+    throw new ForbiddenException(
+      `Checker authorization denied: Bursar and Accountant roles may initiate refunds but cannot ${action} them.`
+    );
+  }
+
+  const makerRank = getFinanceAuthorityRank(makerRoleCodes);
+  if (makerRank >= 2 && makerRank < 4 && callerRank <= makerRank) {
+    throw new ForbiddenException(
+      `Maker-Checker hierarchy violation: A refund initiated by a ${
+        makerRank === 3 ? "TENANT_ADMIN" : "SCHOOL_ADMIN"
+      } requires a higher-authority administrator to ${action}.`
+    );
+  }
+}
 
 @Injectable()
 export class RefundsService {
@@ -202,6 +252,34 @@ export class RefundsService {
     });
   }
 
+  private async resolveUserRoleCodesForTenant(userId: string, tenantId: string): Promise<string[]> {
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      select: {
+        platformRole: true,
+        tenantMemberships: {
+          where: { tenantId },
+          include: {
+            roleAssignments: {
+              include: { role: { select: { code: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!user) return [];
+    const codes = new Set<string>();
+    if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      codes.add("SUPER_ADMIN");
+    }
+    for (const m of user.tenantMemberships || []) {
+      for (const ra of m.roleAssignments || []) {
+        if (ra.role?.code) codes.add(ra.role.code);
+      }
+    }
+    return Array.from(codes);
+  }
+
   /**
    * Approve a requested refund (Maker-Checker Authorization).
    */
@@ -216,6 +294,19 @@ export class RefundsService {
     if (auth.isCampusRestricted && refund.campusId && refund.campusId !== auth.authorizedCampusId) {
       throw new ForbiddenException("Access denied: Refund belongs to another campus.");
     }
+
+    const callerRoleCodes = auth.roleCodes?.length ? auth.roleCodes : [auth.role];
+    const makerRoleCodes = await this.resolveUserRoleCodesForTenant(
+      refund.requestedById,
+      auth.tenantId
+    );
+    assertRefundMakerCheckerPolicy({
+      callerUserId: userId,
+      callerRoleCodes,
+      makerUserId: refund.requestedById,
+      makerRoleCodes,
+      action: "approve",
+    });
 
     if (refund.status !== FinRefundStatus.REQUESTED) {
       throw new BadRequestException(
@@ -245,6 +336,19 @@ export class RefundsService {
     if (auth.isCampusRestricted && refund.campusId && refund.campusId !== auth.authorizedCampusId) {
       throw new ForbiddenException("Access denied: Refund belongs to another campus.");
     }
+
+    const callerRoleCodes = auth.roleCodes?.length ? auth.roleCodes : [auth.role];
+    const makerRoleCodes = await this.resolveUserRoleCodesForTenant(
+      refund.requestedById,
+      auth.tenantId
+    );
+    assertRefundMakerCheckerPolicy({
+      callerUserId: userId,
+      callerRoleCodes,
+      makerUserId: refund.requestedById,
+      makerRoleCodes,
+      action: "reject",
+    });
 
     if (
       refund.status !== FinRefundStatus.REQUESTED &&

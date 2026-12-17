@@ -16,6 +16,7 @@ import {
 } from "@schoolos/database";
 import { TeacherGradebookRepository } from "../repositories/teacher-gradebook.repository.js";
 import { ResultsEngineService } from "../../gradebook-config/services/results-engine.service.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import {
   GetGradebookMatrixQueryDto,
   SaveDraftGradebookDto,
@@ -93,7 +94,7 @@ export class TeacherGradebookService {
       throw new ForbiddenException("User does not belong to this organization.");
     }
 
-    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    const roleCodes = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
     if (roleCodes.includes("TENANT_ADMIN")) {
       return {
         tenantId: school.tenantId,
@@ -191,7 +192,7 @@ export class TeacherGradebookService {
         throw new ForbiddenException("User does not belong to this organization.");
       }
 
-      const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+      const roleCodes = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
       isTenantAdmin = roleCodes.includes("TENANT_ADMIN");
 
       if (!isTenantAdmin) {
@@ -1349,7 +1350,7 @@ export class TeacherGradebookService {
 
     const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
     const membership = user.tenantMemberships.find((m) => m.tenantId === school.tenantId);
-    const roleCodes = membership ? membership.roleAssignments.map((ra) => ra.role.code) : [];
+    const roleCodes = extractRolesForSchool(membership?.roleAssignments, dto.schoolId, school.tenantId);
     const isTenantAdmin = roleCodes.includes("TENANT_ADMIN");
     const hasSchoolAccess = user.schoolAccess.some((sa) => sa.schoolId === dto.schoolId);
     const isSchoolAdmin = hasSchoolAccess && roleCodes.includes("SCHOOL_ADMIN");

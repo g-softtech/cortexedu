@@ -264,23 +264,24 @@ export class GradebookConfigController {
   }
 
   // -------------------------------------------------------------
-  // SCHOOL BRANDING & REPORT CARD SETTINGS
+  // SCHOOL BRANDING & REPORT CARD SETTINGS / SCHOOL SETTINGS
   // -------------------------------------------------------------
 
-  @Get("school-branding")
+  @Get(["school-branding", "school-settings"])
   async getSchoolBranding(@Req() req: any, @Query("schoolId") schoolId: string) {
-    const data = await this.brandingService.getBranding(req.user.sub, schoolId || req.query.schoolId);
+    const targetSchoolId = schoolId || req.query?.schoolId;
+    const data = await this.brandingService.getBranding(req.user.sub, targetSchoolId);
     return { success: true, data };
   }
 
-  @Put("school-branding")
+  @Put(["school-branding", "school-settings"])
   async updateSchoolBranding(
     @Req() req: any,
     @Query("schoolId") schoolId: string,
     @Body() dto: UpdateSchoolBrandingDto
   ) {
-    const targetSchoolId = schoolId || (req.body as any)?.schoolId;
+    const targetSchoolId = schoolId || req.query?.schoolId || (req.body as any)?.schoolId;
     const data = await this.brandingService.updateBranding(req.user.sub, targetSchoolId, dto);
-    return { success: true, data, message: "School branding updated successfully" };
+    return { success: true, data, message: "School settings updated successfully" };
   }
 }

@@ -18,6 +18,7 @@ import {
 } from "./cbt-gradebook-integration.service.js";
 import { CreateExamDto } from "../dto/create-exam.dto.js";
 import { UpdateExamDto } from "../dto/update-exam.dto.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import { QueryExamsDto } from "../dto/query-exams.dto.js";
 import { SyncGradebookDto } from "../dto/sync-gradebook.dto.js";
 import {
@@ -37,12 +38,15 @@ export interface CBTAuthContext {
   role?: string;
 }
 
+import { SupportAccessService } from "../../common/auth/support-access.service.js";
+
 @Injectable()
 export class CBTExamService {
   private readonly logger = new Logger(CBTExamService.name);
 
   constructor(
     private readonly repo: CBTRepository,
+    private readonly supportAccessService: SupportAccessService,
     @Optional() private readonly integrationService?: CBTGradebookIntegrationService
   ) {}
 
@@ -69,8 +73,12 @@ export class CBTExamService {
       throw new NotFoundException("Target school not found.");
     }
 
-    // 1. Super Admin
+    // 1. Super Admin (requires active Support Access session)
     if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      await this.supportAccessService.assertSupportReadAccess(userId, schoolId, {
+        resource: "cbt/exam",
+        sensitive: true,
+      });
       const staff = await this.repo.findStaffProfile(userId, school.tenantId, schoolId);
       return {
         tenantId: school.tenantId,
@@ -89,7 +97,7 @@ export class CBTExamService {
       throw new ForbiddenException("User does not belong to this school organization.");
     }
 
-    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    const roleCodes = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
     const isTenantAdmin = roleCodes.includes("TENANT_ADMIN");
     const isSchoolAdmin = roleCodes.includes("SCHOOL_ADMIN");
     const staff = await this.repo.findStaffProfile(userId, school.tenantId, schoolId);
@@ -262,6 +270,17 @@ export class CBTExamService {
     }
 
     // 7. Persist Exam Draft
+    if (dto.requireInvigilatorVerification === false) {
+      const schoolConfig = await this.repo.findSchoolConfig(auth.tenantId, auth.schoolId);
+      if (schoolConfig?.requireInvigilatorVerification && !auth.isAdmin) {
+        throw new ForbiddenException({
+          code: "SCHOOL_POLICY_BYPASS_FORBIDDEN",
+          message:
+            "School policy requires invigilator verification for formal examinations. Only an administrator can explicitly override this setting.",
+        });
+      }
+    }
+
     const exam = await this.repo.createExam({
       tenantId: auth.tenantId,
       schoolId: auth.schoolId,
@@ -284,6 +303,10 @@ export class CBTExamService {
       randomizeOptions: dto.randomizeOptions ?? true,
       allowReview: dto.allowReview ?? true,
       showScoreImmediate: dto.showScoreImmediate ?? false,
+      requireInvigilatorVerification:
+        dto.requireInvigilatorVerification !== undefined
+          ? dto.requireInvigilatorVerification
+          : null,
     });
 
     this.logger.log(`[CBT AUDIT] Exam draft created: ${exam.id} by user ${userId} in school ${auth.schoolId}`);
@@ -545,6 +568,19 @@ export class CBTExamService {
     if (dto.randomizeOptions !== undefined) updateData.randomizeOptions = dto.randomizeOptions;
     if (dto.allowReview !== undefined) updateData.allowReview = dto.allowReview;
     if (dto.showScoreImmediate !== undefined) updateData.showScoreImmediate = dto.showScoreImmediate;
+    if (dto.requireInvigilatorVerification !== undefined) {
+      if (dto.requireInvigilatorVerification === false) {
+        const schoolConfig = await this.repo.findSchoolConfig(auth.tenantId, auth.schoolId);
+        if (schoolConfig?.requireInvigilatorVerification && !auth.isAdmin) {
+          throw new ForbiddenException({
+            code: "SCHOOL_POLICY_BYPASS_FORBIDDEN",
+            message:
+              "School policy requires invigilator verification for formal examinations. Only an administrator can explicitly override this setting.",
+          });
+        }
+      }
+      updateData.requireInvigilatorVerification = dto.requireInvigilatorVerification;
+    }
 
     const updated = await this.repo.updateExam(examId, updateData);
     this.logger.log(`[CBT AUDIT] Exam draft updated: ${examId} by user ${userId}`);
@@ -863,6 +899,361 @@ export class CBTExamService {
       ...reconciliation,
       assessmentComponentTitle: exam.assessmentComponent.title,
       assessmentComponentMaxScore: Number(exam.assessmentComponent.maxScore),
+    };
+  }
+
+  /**
+   * Read-only authorization helper for CBT exam results & attempt inspection.
+   * Rejects cross-tenant, cross-school, unauthorized teachers, and unpublished exams.
+   */
+  private async authorizeExamResultsViewer(
+    userId: string,
+    schoolId: string | undefined,
+    examId: string
+  ) {
+    const exam = await this.repo.findExamById(examId);
+    if (!exam) {
+      throw new NotFoundException({
+        code: "CBT_EXAM_NOT_FOUND",
+        message: "CBT exam not found.",
+      });
+    }
+
+    if (schoolId && schoolId !== exam.schoolId) {
+      throw new NotFoundException({
+        code: "CBT_EXAM_NOT_FOUND",
+        message: "CBT exam not found in this school context.",
+      });
+    }
+
+    const auth = await this.authorizeUser(userId, exam.schoolId);
+
+    if (exam.tenantId !== auth.tenantId || exam.schoolId !== auth.schoolId) {
+      throw new ForbiddenException({
+        code: "CROSS_TENANT_OR_SCHOOL_ACCESS_DENIED",
+        message: "Access to examination results from an unauthorized tenant or school is denied.",
+      });
+    }
+
+    if (
+      exam.status !== CBTExamStatus.PUBLISHED &&
+      exam.status !== CBTExamStatus.CLOSED &&
+      exam.status !== CBTExamStatus.ARCHIVED &&
+      (exam.status as string) !== "ACTIVE"
+    ) {
+      throw new BadRequestException({
+        code: "EXAM_RESULTS_NOT_AVAILABLE",
+        message: `Examination results are only available for PUBLISHED or CLOSED exams (current status: '${exam.status}').`,
+      });
+    }
+
+    if (!auth.isAdmin && exam.authorId !== auth.staffProfileId) {
+      const assignment = await this.repo.findPrimaryTeacherAssignment({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        userId,
+        academicYearId: exam.academicYearId,
+        subjectId: exam.subjectId,
+        classId: exam.classId,
+        classArmId: exam.classArmId,
+      });
+      if (!assignment) {
+        throw new ForbiddenException({
+          code: "PRIMARY_TEACHER_ASSIGNMENT_REQUIRED",
+          message: "You are not authorized to view results for this examination cohort.",
+        });
+      }
+    }
+
+    return { auth, exam };
+  }
+
+  /**
+   * Read-only CBT Results & Candidate Attempt Summary (independent of Gradebook).
+   */
+  async getExamResults(userId: string, schoolId: string | undefined, examId: string) {
+    const { auth, exam } = await this.authorizeExamResultsViewer(userId, schoolId, examId);
+
+    const [{ examMeta, attempts, submissions }, eligibleStudents] = await Promise.all([
+      this.repo.findExamResultsContext({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        examId: exam.id,
+        academicYearId: exam.academicYearId,
+        termId: exam.termId,
+        subjectId: exam.subjectId,
+        classId: exam.classId,
+      }),
+      this.repo.findEligibleStudentsWithCohort({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        academicYearId: exam.academicYearId,
+        classId: exam.classId,
+        classArmId: exam.classArmId,
+      }),
+    ]);
+
+    let syncData: any = null;
+    if (exam.assessmentComponentId && this.integrationService) {
+      syncData = await this.integrationService.reconcileCandidates({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        examId: exam.id,
+      });
+    }
+
+    const syncByStudent = new Map<string, any>(
+      (syncData?.candidates || []).map((c: any) => [c.studentId, c])
+    );
+    const attemptByStudent = new Map<string, any>(
+      attempts.map((a: any) => [a.studentId, a])
+    );
+
+    const lockedSubmission = submissions.find(
+      (s) => s.status === "SUBMITTED" || s.status === "APPROVED" || s.status === "PUBLISHED"
+    );
+
+    const candidateMap = new Map<string, any>();
+    for (const s of eligibleStudents) {
+      candidateMap.set(s.id, s);
+    }
+    for (const a of attempts) {
+      if (!candidateMap.has(a.studentId)) {
+        candidateMap.set(a.studentId, a.student);
+      }
+    }
+
+    const maxMarks = Number(exam.totalMarks);
+    const passMarks = exam.passMarks ? Number(exam.passMarks) : null;
+
+    const candidates = Array.from(candidateMap.values()).map((student: any) => {
+      const attempt = attemptByStudent.get(student.id) || null;
+      const enrollment = student.enrollments?.[0] || null;
+      const syncInfo = syncByStudent.get(student.id) || null;
+
+      let gradebookSyncStatus:
+        | "SYNCHRONIZED"
+        | "MANUAL_OVERRIDE"
+        | "PENDING"
+        | "FAILED"
+        | "EXCLUDED"
+        | "NOT_LINKED" = "NOT_LINKED";
+      let syncMessage: string | null = null;
+
+      if (!exam.assessmentComponentId) {
+        gradebookSyncStatus = "NOT_LINKED";
+        syncMessage = "No Gradebook component linked to this exam.";
+      } else if (syncInfo) {
+        if (syncInfo.status === "SYNCED") {
+          gradebookSyncStatus = "SYNCHRONIZED";
+          syncMessage = syncInfo.message || "Synchronized to Gradebook.";
+        } else if (syncInfo.status === "SKIPPED_OVERRIDE") {
+          gradebookSyncStatus = "MANUAL_OVERRIDE";
+          syncMessage = syncInfo.message || "Preserved teacher manual override.";
+        } else if (syncInfo.status === "CANCELLED") {
+          gradebookSyncStatus = "EXCLUDED";
+          syncMessage = syncInfo.message || "Cancelled attempt excluded from Gradebook.";
+        } else if (
+          (syncInfo.status === "UNRECONCILED" || syncInfo.status === "STALE") &&
+          lockedSubmission
+        ) {
+          gradebookSyncStatus = "FAILED";
+          syncMessage = `Gradebook is locked in ${lockedSubmission.status} status (${syncInfo.message || "awaiting reopen"}).`;
+        } else if (syncInfo.status === "UNATTEMPTED") {
+          gradebookSyncStatus = "EXCLUDED";
+          syncMessage = "No submitted CBT attempt yet.";
+        } else {
+          gradebookSyncStatus = "PENDING";
+          syncMessage = syncInfo.message || "Pending Gradebook synchronization.";
+        }
+      } else if (attempt?.status === "CANCELLED") {
+        gradebookSyncStatus = "EXCLUDED";
+        syncMessage = "Attempt cancelled.";
+      } else if (attempt?.status === "SUBMITTED" || attempt?.status === "TIMED_OUT") {
+        gradebookSyncStatus = lockedSubmission ? "FAILED" : "PENDING";
+        syncMessage = lockedSubmission
+          ? `Gradebook is locked (${lockedSubmission.status}).`
+          : "Ready for Gradebook sync.";
+      }
+
+      const score =
+        attempt && attempt.totalScore !== null && attempt.totalScore !== undefined
+          ? Number(attempt.totalScore)
+          : null;
+      const percentage =
+        attempt && attempt.percentage !== null && attempt.percentage !== undefined
+          ? Number(attempt.percentage)
+          : null;
+
+      return {
+        studentId: student.id,
+        studentNumber: student.studentNumber,
+        studentName: `${student.firstName} ${student.lastName}`.trim(),
+        classId: enrollment?.class?.id || null,
+        className: enrollment?.class?.name || examMeta?.class?.name || null,
+        classArmId: enrollment?.classArm?.id || null,
+        classArmName: enrollment?.classArm?.name || examMeta?.classArm?.name || null,
+        campusId: enrollment?.campus?.id || null,
+        campusName: enrollment?.campus?.name || null,
+        attemptId: attempt?.id || null,
+        attemptStatus: attempt?.status || "NOT_STARTED",
+        score,
+        maxMarks,
+        percentage,
+        isPassed: attempt?.isPassed ?? null,
+        startedAt: attempt?.startedAt || null,
+        submittedAt: attempt?.submittedAt || null,
+        gradebookSyncStatus,
+        syncMessage,
+      };
+    });
+
+    const submittedRows = candidates.filter(
+      (c) => (c.attemptStatus === "SUBMITTED" || c.attemptStatus === "TIMED_OUT") && c.score !== null
+    );
+    const inProgressCount = candidates.filter((c) => c.attemptStatus === "IN_PROGRESS").length;
+    const notStartedCount = candidates.filter((c) => c.attemptStatus === "NOT_STARTED").length;
+    const passedCount = submittedRows.filter((c) => c.isPassed === true).length;
+
+    const scores = submittedRows.map((c) => c.score as number);
+    const averageScore =
+      scores.length > 0
+        ? Number((scores.reduce((acc, v) => acc + v, 0) / scores.length).toFixed(2))
+        : null;
+    const highestScore = scores.length > 0 ? Math.max(...scores) : null;
+    const lowestScore = scores.length > 0 ? Math.min(...scores) : null;
+    const passRate =
+      submittedRows.length > 0
+        ? Number(((passedCount / submittedRows.length) * 100).toFixed(1))
+        : null;
+
+    return {
+      exam: {
+        id: exam.id,
+        title: exam.title,
+        status: exam.status,
+        totalMarks: maxMarks,
+        passMarks,
+        durationMinutes: exam.durationMinutes,
+        subjectName: examMeta?.subject?.name || null,
+        subjectCode: examMeta?.subject?.code || null,
+        className: examMeta?.class?.name || null,
+        classArmName: examMeta?.classArm?.name || null,
+        academicYearName: examMeta?.academicYear?.name || null,
+        termName: examMeta?.term?.name || null,
+        assessmentComponentId: exam.assessmentComponentId,
+        assessmentComponentTitle: exam.assessmentComponent?.title || null,
+      },
+      summary: {
+        totalEligible: candidates.length,
+        attemptedCount: candidates.length - notStartedCount,
+        submittedCount: submittedRows.length,
+        inProgressCount,
+        notStartedCount,
+        passedCount,
+        averageScore,
+        highestScore,
+        lowestScore,
+        passRate,
+      },
+      gradebookSync: {
+        status: syncData?.status || (exam.assessmentComponentId ? "SYNC_PENDING" : "NOT_LINKED"),
+        lockedStatus: lockedSubmission?.status || null,
+        explanation: lockedSubmission
+          ? `Matching Gradebook submission is currently ${lockedSubmission.status}. CBT scores remain recorded here and cannot overwrite a locked Gradebook unless an administrator reopens it.`
+          : exam.assessmentComponentId
+          ? "Linked to Gradebook component. Scores sync automatically on exam closure or via Sync to Gradebook."
+          : "No Gradebook component linked.",
+      },
+      candidates,
+    };
+  }
+
+  /**
+   * Read-only Individual CBT Attempt Inspector for authorized Teachers and School Admins.
+   */
+  async getAttemptInspection(
+    userId: string,
+    schoolId: string | undefined,
+    examId: string,
+    attemptId: string
+  ) {
+    const { auth, exam } = await this.authorizeExamResultsViewer(userId, schoolId, examId);
+    const attempt = await this.repo.findExamAttemptForInspection(
+      auth.tenantId,
+      auth.schoolId,
+      exam.id,
+      attemptId
+    );
+
+    if (!attempt) {
+      throw new NotFoundException({
+        code: "CBT_ATTEMPT_NOT_FOUND",
+        message: "CBT attempt not found for this examination.",
+      });
+    }
+
+    const answerByQuestionId = new Map<string, any>(
+      (attempt.answers || []).map((ans: any) => [ans.questionId, ans])
+    );
+
+    const questions = (attempt.exam?.questions || []).map((q: any, idx: number) => {
+      const ans = answerByQuestionId.get(q.id);
+      const payload = (ans?.answerPayload || {}) as any;
+      const selectedOptionIds: string[] = Array.isArray(payload.selectedOptionIds)
+        ? payload.selectedOptionIds
+        : payload.selectedOptionId
+        ? [payload.selectedOptionId]
+        : [];
+
+      return {
+        questionId: q.id,
+        number: idx + 1,
+        questionType: q.questionType,
+        questionText: q.questionText,
+        explanation: q.explanation || null,
+        points: Number(q.points),
+        awardedScore:
+          ans?.awardedScore !== null && ans?.awardedScore !== undefined
+            ? Number(ans.awardedScore)
+            : null,
+        isCorrect: ans?.isCorrect ?? null,
+        selectedOptionIds,
+        options: (q.options || []).map((opt: any) => ({
+          id: opt.id,
+          content: opt.content,
+          isCorrect: opt.isCorrect,
+          isSelected: selectedOptionIds.includes(opt.id),
+        })),
+      };
+    });
+
+    return {
+      attempt: {
+        id: attempt.id,
+        status: attempt.status,
+        startedAt: attempt.startedAt,
+        submittedAt: attempt.submittedAt,
+        totalScore:
+          attempt.totalScore !== null && attempt.totalScore !== undefined
+            ? Number(attempt.totalScore)
+            : null,
+        maxMarks: Number(exam.totalMarks),
+        percentage:
+          attempt.percentage !== null && attempt.percentage !== undefined
+            ? Number(attempt.percentage)
+            : null,
+        isPassed: attempt.isPassed ?? null,
+      },
+      student: attempt.student,
+      exam: {
+        id: exam.id,
+        title: exam.title,
+        subjectName: attempt.exam?.subject?.name || null,
+        className: attempt.exam?.class?.name || null,
+        classArmName: attempt.exam?.classArm?.name || null,
+      },
+      questions,
     };
   }
 

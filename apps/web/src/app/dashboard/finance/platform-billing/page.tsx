@@ -4,6 +4,12 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { resolveExplicitSchoolId } from '@/lib/workspace-mode';
+import {
+  buildSuspenseResolutionRequest,
+  buildManualRemittanceActionRequest,
+  buildDisputeResolutionRequest,
+} from '@/lib/platform-billing-actions';
 import {
   CreditCard,
   RefreshCw,
@@ -47,12 +53,7 @@ export default function PlatformBillingPortalPage() {
     return user?.platformRole === 'SUPER_ADMIN' || user?.platformRole === 'PLATFORM_OPERATOR';
   }, [user]);
 
-  const schoolId =
-    activeWorkspace?.schoolId ||
-    user?.schoolId ||
-    (workspaces?.find((w: any) => w.type === 'TENANT') as any)?.schools?.[0]?.schoolId ||
-    (workspaces?.[0] as any)?.schoolId ||
-    '';
+  const schoolId = resolveExplicitSchoolId(user, activeWorkspace, workspaces) || '';
 
   const [activeTab, setActiveTab] = useState<
     'overview' | 'schools' | 'subledger' | 'suspense' | 'disputes' | 'remittance' | 'sweeper'
@@ -90,22 +91,29 @@ export default function PlatformBillingPortalPage() {
   const [selectedSuspense, setSelectedSuspense] = useState<any | null>(null);
   const [suspenseResolutionModalOpen, setSuspenseResolutionModalOpen] = useState(false);
   const [suspenseActionType, setSuspenseActionType] = useState<'refund' | 'reallocate' | 'credit'>('refund');
+  const [suspenseAmount, setSuspenseAmount] = useState('');
   const [suspenseNotes, setSuspenseNotes] = useState('');
   const [suspensePayerRef, setSuspensePayerRef] = useState('');
   const [suspenseTargetAssessmentId, setSuspenseTargetAssessmentId] = useState('');
+  const [suspenseClientRef, setSuspenseClientRef] = useState('');
+  const [suspenseCreditRef, setSuspenseCreditRef] = useState('');
+  const [suspenseModalError, setSuspenseModalError] = useState<string | null>(null);
 
   // Dispute Resolution Modal
   const [selectedDispute, setSelectedDispute] = useState<any | null>(null);
   const [disputeModalOpen, setDisputeModalOpen] = useState(false);
   const [disputeDecision, setDisputeDecision] = useState<'ACCEPT_LIABILITY_RESTORED' | 'REJECT_MAINTAIN_RECOVERY'>('ACCEPT_LIABILITY_RESTORED');
   const [disputeNotes, setDisputeNotes] = useState('');
+  const [disputeModalError, setDisputeModalError] = useState<string | null>(null);
 
   // Remittance Verification Modal
   const [selectedRemittance, setSelectedRemittance] = useState<any | null>(null);
   const [remittanceVerifyModalOpen, setRemittanceVerifyModalOpen] = useState(false);
-  const [bankStatementCreditRef, setBankStatementCreditRef] = useState('');
+  const [remittanceVerificationEvidence, setRemittanceVerificationEvidence] = useState('');
   const [remittanceTargetAssessmentId, setRemittanceTargetAssessmentId] = useState('');
+  const [remittanceVerifyNotes, setRemittanceVerifyNotes] = useState('');
   const [remitRejectReason, setRemitRejectReason] = useState('');
+  const [remittanceModalError, setRemittanceModalError] = useState<string | null>(null);
 
   const fetchPlatformData = useCallback(() => {
     if (!isPlatformAdmin) return;
@@ -114,13 +122,13 @@ export default function PlatformBillingPortalPage() {
     Promise.all([
       apiFetch<any>('/api/v1/finance/platform-billing/platform/overview'),
       apiFetch<any>(`/api/v1/finance/platform-billing/platform/schools?searchQuery=${schoolsSearch}&status=${schoolsStatusFilter}&limit=100`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/allocations?limit=100${schoolId ? `&schoolId=${schoolId}` : ''}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/suspense${schoolId ? `?schoolId=${schoolId}` : ''}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/suspense/summary${schoolId ? `?schoolId=${schoolId}` : ''}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/disputes${schoolId ? `?schoolId=${schoolId}` : ''}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/manual-remittance${schoolId ? `?schoolId=${schoolId}` : ''}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/reconciliation/exceptions${schoolId ? `?schoolId=${schoolId}` : ''}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/reconciliation/summary${schoolId ? `?schoolId=${schoolId}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/allocations?limit=100${schoolId ? `&schoolId=${encodeURIComponent(schoolId)}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/suspense${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/suspense/summary${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/disputes${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/manual-remittance${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/reconciliation/exceptions${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/reconciliation/summary${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
     ])
       .then(
         ([
@@ -192,21 +200,30 @@ export default function PlatformBillingPortalPage() {
 
   const handleResolveSuspense = async () => {
     if (!selectedSuspense) return;
+    setSuspenseModalError(null);
+    let requestSpec;
     try {
-      const endpoint =
-        suspenseActionType === 'refund'
-          ? `/api/v1/finance/platform-billing/suspense/${selectedSuspense.id}/refund`
-          : suspenseActionType === 'reallocate'
-          ? `/api/v1/finance/platform-billing/suspense/${selectedSuspense.id}/reallocate`
-          : `/api/v1/finance/platform-billing/suspense/${selectedSuspense.id}/credit`;
+      requestSpec = buildSuspenseResolutionRequest({
+        suspenseId: selectedSuspense.id,
+        targetSchoolId: selectedSuspense.schoolId || schoolId,
+        actionType: suspenseActionType,
+        amountInput: suspenseAmount,
+        maxAvailableAmount: Number(selectedSuspense.amount),
+        refundReference: suspensePayerRef,
+        targetAssessmentId: suspenseTargetAssessmentId,
+        clientReference: suspenseClientRef,
+        creditReference: suspenseCreditRef,
+        reasonNotes: suspenseNotes,
+      });
+    } catch (validationErr: any) {
+      setSuspenseModalError(validationErr.message || 'Please complete all required fields.');
+      return;
+    }
 
-      const body: any = { notes: suspenseNotes };
-      if (suspenseActionType === 'refund') body.payerRefundReference = suspensePayerRef;
-      if (suspenseActionType === 'reallocate') body.targetAssessmentId = suspenseTargetAssessmentId;
-
-      await apiFetch<any>(endpoint, {
+    try {
+      await apiFetch<any>(requestSpec.url, {
         method: 'POST',
-        body: JSON.stringify(body),
+        body: JSON.stringify(requestSpec.body),
       });
 
       setActionMessage({
@@ -215,21 +232,35 @@ export default function PlatformBillingPortalPage() {
       });
       setSuspenseResolutionModalOpen(false);
       setSelectedSuspense(null);
+      setSuspenseModalError(null);
       fetchPlatformData();
     } catch (err: any) {
-      setActionMessage({ text: err.message || 'Failed to resolve suspense entry', type: 'error' });
+      const msg = err.message || 'Failed to resolve suspense entry';
+      setSuspenseModalError(msg);
+      setActionMessage({ text: msg, type: 'error' });
     }
   };
 
   const handleResolveDispute = async () => {
     if (!selectedDispute) return;
+    setDisputeModalError(null);
+    let requestSpec;
     try {
-      await apiFetch<any>(`/api/v1/finance/platform-billing/disputes/${selectedDispute.id}/resolve`, {
+      requestSpec = buildDisputeResolutionRequest({
+        disputeId: selectedDispute.id,
+        targetSchoolId: selectedDispute.schoolId || schoolId,
+        decision: disputeDecision,
+        resolutionNotes: disputeNotes,
+      });
+    } catch (validationErr: any) {
+      setDisputeModalError(validationErr.message || 'Please provide adjudication notes.');
+      return;
+    }
+
+    try {
+      await apiFetch<any>(requestSpec.url, {
         method: 'POST',
-        body: JSON.stringify({
-          decision: disputeDecision,
-          resolutionNotes: disputeNotes,
-        }),
+        body: JSON.stringify(requestSpec.body),
       });
 
       setActionMessage({
@@ -238,36 +269,53 @@ export default function PlatformBillingPortalPage() {
       });
       setDisputeModalOpen(false);
       setSelectedDispute(null);
+      setDisputeModalError(null);
       fetchPlatformData();
     } catch (err: any) {
-      setActionMessage({ text: err.message || 'Failed to adjudicate dispute', type: 'error' });
+      const msg = err.message || 'Failed to adjudicate dispute';
+      setDisputeModalError(msg);
+      setActionMessage({ text: msg, type: 'error' });
     }
   };
 
   const handleVerifyRemittance = async (isReject: boolean = false) => {
     if (!selectedRemittance) return;
+    setRemittanceModalError(null);
+    let requestSpec;
     try {
-      if (isReject) {
-        await apiFetch<any>(`/api/v1/finance/platform-billing/manual-remittance/${selectedRemittance.id}/reject`, {
-          method: 'POST',
-          body: JSON.stringify({ rejectionReason: remitRejectReason }),
-        });
-        setActionMessage({ text: `Remittance claim ${selectedRemittance.claimReference} rejected.`, type: 'success' });
-      } else {
-        await apiFetch<any>(`/api/v1/finance/platform-billing/manual-remittance/${selectedRemittance.id}/verify`, {
-          method: 'POST',
-          body: JSON.stringify({
-            bankStatementCreditReference: bankStatementCreditRef,
-            targetAssessmentId: remittanceTargetAssessmentId || undefined,
-          }),
-        });
-        setActionMessage({ text: `Remittance claim ${selectedRemittance.claimReference} verified & allocated!`, type: 'success' });
-      }
+      requestSpec = buildManualRemittanceActionRequest({
+        claimId: selectedRemittance.id,
+        targetSchoolId: selectedRemittance.schoolId || schoolId,
+        isReject,
+        verificationEvidence: remittanceVerificationEvidence,
+        targetAssessmentId: remittanceTargetAssessmentId,
+        notes: remittanceVerifyNotes,
+        rejectionReason: remitRejectReason,
+      });
+    } catch (validationErr: any) {
+      setRemittanceModalError(validationErr.message || 'Please complete all required fields.');
+      return;
+    }
+
+    try {
+      await apiFetch<any>(requestSpec.url, {
+        method: 'POST',
+        body: JSON.stringify(requestSpec.body),
+      });
+      setActionMessage({
+        text: isReject
+          ? `Remittance claim ${selectedRemittance.claimReference} rejected.`
+          : `Remittance claim ${selectedRemittance.claimReference} verified & allocated!`,
+        type: 'success',
+      });
       setRemittanceVerifyModalOpen(false);
       setSelectedRemittance(null);
+      setRemittanceModalError(null);
       fetchPlatformData();
     } catch (err: any) {
-      setActionMessage({ text: err.message || 'Failed to process remittance action', type: 'error' });
+      const msg = err.message || 'Failed to process remittance action';
+      setRemittanceModalError(msg);
+      setActionMessage({ text: msg, type: 'error' });
     }
   };
 
@@ -694,6 +742,7 @@ export default function PlatformBillingPortalPage() {
                 <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', background: 'rgba(15, 23, 42, 0.7)' }}>
                   <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>School Name & Code</th>
                   <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Enrolled</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Assessed</th>
                   <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Assessed (₦)</th>
                   <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Recovered (₦)</th>
                   <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Outstanding (₦)</th>
@@ -705,7 +754,7 @@ export default function PlatformBillingPortalPage() {
               <tbody>
                 {schoolsDirectory.length === 0 ? (
                   <tr>
-                    <td colSpan={8} style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <td colSpan={9} style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                       No schools matching current filter criteria.
                     </td>
                   </tr>
@@ -716,7 +765,8 @@ export default function PlatformBillingPortalPage() {
                         <strong style={{ color: '#F8FAFC', display: 'block' }}>{sch.schoolName}</strong>
                         <span style={{ fontSize: '0.75rem', fontFamily: 'monospace', color: '#93C5FD' }}>{sch.schoolCode}</span>
                       </td>
-                      <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{sch.billableChildCount}</td>
+                      <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{sch.enrolledStudentCount ?? 0}</td>
+                      <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{sch.assessedChildCount ?? 0}</td>
                       <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>₦{sch.totalAssessed.toFixed(2)}</td>
                       <td style={{ padding: '0.85rem 1rem', color: '#34D399', fontWeight: 600 }}>₦{sch.totalRecovered.toFixed(2)}</td>
                       <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: sch.totalOutstanding > 0 ? '#F87171' : '#34D399' }}>
@@ -924,6 +974,14 @@ export default function PlatformBillingPortalPage() {
                           <button
                             onClick={() => {
                               setSelectedSuspense(s);
+                              setSuspenseActionType('refund');
+                              setSuspenseAmount(String(Number(s.amount)));
+                              setSuspensePayerRef('');
+                              setSuspenseTargetAssessmentId('');
+                              setSuspenseClientRef('');
+                              setSuspenseCreditRef('');
+                              setSuspenseNotes('');
+                              setSuspenseModalError(null);
                               setSuspenseResolutionModalOpen(true);
                             }}
                             className="btn-primary"
@@ -982,6 +1040,8 @@ export default function PlatformBillingPortalPage() {
                           <button
                             onClick={() => {
                               setSelectedDispute(d);
+                              setDisputeNotes('');
+                              setDisputeModalError(null);
                               setDisputeModalOpen(true);
                             }}
                             className="btn-primary"
@@ -1008,7 +1068,7 @@ export default function PlatformBillingPortalPage() {
               <thead>
                 <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', background: 'rgba(15, 23, 42, 0.7)' }}>
                   <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Claim Ref</th>
-                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Depositor</th>
+                  <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>School</th>
                   <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Bank</th>
                   <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Teller / Ref</th>
                   <th style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>Amount (₦)</th>
@@ -1029,7 +1089,9 @@ export default function PlatformBillingPortalPage() {
                       <td style={{ padding: '0.85rem 1rem', fontFamily: 'monospace', color: '#93C5FD' }}>
                         {r.claimReference}
                       </td>
-                      <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{r.depositorName}</td>
+                      <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>
+                        {r.school?.name ? `${r.school.name} (${r.school.code})` : r.schoolId}
+                      </td>
                       <td style={{ padding: '0.85rem 1rem' }}>{r.bankName}</td>
                       <td style={{ padding: '0.85rem 1rem', fontFamily: 'monospace', color: '#FDE68A' }}>
                         {r.tellerOrTransactionRef}
@@ -1043,6 +1105,11 @@ export default function PlatformBillingPortalPage() {
                           <button
                             onClick={() => {
                               setSelectedRemittance(r);
+                              setRemittanceVerificationEvidence('');
+                              setRemittanceTargetAssessmentId(r.assessmentId || '');
+                              setRemittanceVerifyNotes('');
+                              setRemitRejectReason('');
+                              setRemittanceModalError(null);
                               setRemittanceVerifyModalOpen(true);
                             }}
                             className="btn-primary"
@@ -1249,8 +1316,12 @@ export default function PlatformBillingPortalPage() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.85rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Billable Students:</span>
-                <strong>{inspectedSchool.billableChildCount} children</strong>
+                <span style={{ color: 'var(--text-secondary)' }}>Enrolled Students:</span>
+                <strong>{inspectedSchool.enrolledStudentCount ?? 0} active</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Assessed Children:</span>
+                <strong>{inspectedSchool.assessedChildCount ?? 0} assessed</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Registered Card Status:</span>
@@ -1309,11 +1380,20 @@ export default function PlatformBillingPortalPage() {
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {suspenseModalError && (
+                <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.45)', color: '#FCA5A5', fontSize: '0.8rem' }}>
+                  {suspenseModalError}
+                </div>
+              )}
+
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Resolution Type</label>
                 <select
                   value={suspenseActionType}
-                  onChange={(e) => setSuspenseActionType(e.target.value as any)}
+                  onChange={(e) => {
+                    setSuspenseActionType(e.target.value as any);
+                    setSuspenseModalError(null);
+                  }}
                   style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
                 >
                   <option value="refund">Refund Payer</option>
@@ -1322,9 +1402,29 @@ export default function PlatformBillingPortalPage() {
                 </select>
               </div>
 
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                  {suspenseActionType === 'refund'
+                    ? 'Refund Amount (₦) *'
+                    : suspenseActionType === 'reallocate'
+                    ? 'Reallocate Amount (₦) *'
+                    : 'Credit Amount (₦) *'}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  max={Number(selectedSuspense.amount)}
+                  value={suspenseAmount}
+                  onChange={(e) => setSuspenseAmount(e.target.value)}
+                  placeholder="0.00"
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                />
+              </div>
+
               {suspenseActionType === 'refund' && (
                 <div>
-                  <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Refund Reference</label>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Refund Reference *</label>
                   <input
                     type="text"
                     value={suspensePayerRef}
@@ -1336,20 +1436,45 @@ export default function PlatformBillingPortalPage() {
               )}
 
               {suspenseActionType === 'reallocate' && (
+                <>
+                  <div>
+                    <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Target Assessment ID (UUID) *</label>
+                    <input
+                      type="text"
+                      value={suspenseTargetAssessmentId}
+                      onChange={(e) => setSuspenseTargetAssessmentId(e.target.value)}
+                      placeholder="Target assessment UUID"
+                      style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Allocation Client Reference *</label>
+                    <input
+                      type="text"
+                      value={suspenseClientRef}
+                      onChange={(e) => setSuspenseClientRef(e.target.value)}
+                      placeholder="e.g. REALLOC-SUSP-12345"
+                      style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                    />
+                  </div>
+                </>
+              )}
+
+              {suspenseActionType === 'credit' && (
                 <div>
-                  <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Target Assessment ID</label>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Credit Reference *</label>
                   <input
                     type="text"
-                    value={suspenseTargetAssessmentId}
-                    onChange={(e) => setSuspenseTargetAssessmentId(e.target.value)}
-                    placeholder="Target assessment UUID"
+                    value={suspenseCreditRef}
+                    onChange={(e) => setSuspenseCreditRef(e.target.value)}
+                    placeholder="e.g. CRED-REF-12345"
                     style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
                   />
                 </div>
               )}
 
               <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Audit Notes</label>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Reason Notes (Optional)</label>
                 <textarea
                   value={suspenseNotes}
                   onChange={(e) => setSuspenseNotes(e.target.value)}
@@ -1394,6 +1519,12 @@ export default function PlatformBillingPortalPage() {
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {disputeModalError && (
+                <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.45)', color: '#FCA5A5', fontSize: '0.8rem' }}>
+                  {disputeModalError}
+                </div>
+              )}
+
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>Decision</label>
                 <select
@@ -1448,18 +1579,24 @@ export default function PlatformBillingPortalPage() {
               Verify Manual Remittance Claim
             </h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-              Ref: {selectedRemittance.claimReference} &bull; Depositor: {selectedRemittance.depositorName} &bull; ₦{Number(selectedRemittance.claimedAmount).toFixed(2)}
+              Ref: {selectedRemittance.claimReference} &bull; School: {selectedRemittance.school?.name || selectedRemittance.schoolId} &bull; ₦{Number(selectedRemittance.claimedAmount).toFixed(2)}
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {remittanceModalError && (
+                <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.45)', color: '#FCA5A5', fontSize: '0.8rem' }}>
+                  {remittanceModalError}
+                </div>
+              )}
+
               <div>
                 <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
-                  Bank Statement Credit Line Reference *
+                  Verification Evidence (Bank Statement / Teller Ref) *
                 </label>
                 <input
                   type="text"
-                  value={bankStatementCreditRef}
-                  onChange={(e) => setBankStatementCreditRef(e.target.value)}
+                  value={remittanceVerificationEvidence}
+                  onChange={(e) => setRemittanceVerificationEvidence(e.target.value)}
                   placeholder="e.g. CBN-CR-LINE-20261118-01"
                   style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
                 />
@@ -1474,6 +1611,19 @@ export default function PlatformBillingPortalPage() {
                   value={remittanceTargetAssessmentId}
                   onChange={(e) => setRemittanceTargetAssessmentId(e.target.value)}
                   placeholder="Assessment UUID to allocate recovery"
+                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                  Verification Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={remittanceVerifyNotes}
+                  onChange={(e) => setRemittanceVerifyNotes(e.target.value)}
+                  placeholder="Optional operator verification notes"
                   style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', background: '#1E293B', color: '#FFF' }}
                 />
               </div>

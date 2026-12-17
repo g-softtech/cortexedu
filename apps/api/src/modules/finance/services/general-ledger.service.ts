@@ -13,6 +13,7 @@ import {
 } from "@schoolos/database";
 import { FinanceRepository } from "../repositories/finance.repository.js";
 import { SequenceService } from "./sequence.service.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import {
   CreateAccountDto,
   QueryAccountsDto,
@@ -30,18 +31,22 @@ export interface FinanceAuthContext {
   schoolId: string;
   userId: string;
   role: string;
+  roleCodes?: string[];
   isAdminOrBursar: boolean;
   isCampusRestricted: boolean;
   authorizedCampusId: string | null;
 }
+
+import { SupportAccessService } from "../../common/auth/support-access.service";
 
 @Injectable()
 export class GeneralLedgerService {
   constructor(
     private readonly repo: FinanceRepository,
     private readonly sequenceService: SequenceService,
-    private readonly pdfEngine: FinancePdfEngineService
-  ) {}
+    private readonly pdfEngine: FinancePdfEngineService,
+    private readonly supportAccessService: SupportAccessService
+  ) { }
 
   /**
    * Authorize caller for financial administrative / bursary operations.
@@ -70,13 +75,18 @@ export class GeneralLedgerService {
       throw new NotFoundException("School not found.");
     }
 
-    // 1. Platform Super Admin
+    // 1. Platform Super Admin (requires active Support Access session)
     if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      await this.supportAccessService.assertSupportReadAccess(userId, schoolId, {
+        resource: "finance/general-ledger",
+        sensitive: true,
+      });
       return {
         tenantId: school.tenantId,
         schoolId,
         userId,
         role: "SUPER_ADMIN",
+        roleCodes: ["SUPER_ADMIN"],
         isAdminOrBursar: true,
         isCampusRestricted: false,
         authorizedCampusId: null,
@@ -89,7 +99,7 @@ export class GeneralLedgerService {
       throw new ForbiddenException("User does not belong to this organization.");
     }
 
-    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    const roleCodes = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
     const hasFinancePrivilege =
       roleCodes.includes("TENANT_ADMIN") ||
       roleCodes.includes("SCHOOL_ADMIN") ||
@@ -108,15 +118,13 @@ export class GeneralLedgerService {
     // Enforce school-level & campus-level authorization for non-tenant administrators
     if (!roleCodes.includes("TENANT_ADMIN")) {
       const userSchoolAccessList = user.schoolAccess || [];
-      if (userSchoolAccessList.length > 0) {
-        const specificAccess = userSchoolAccessList.find((sa) => sa.schoolId === schoolId);
-        if (!specificAccess) {
-          throw new ForbiddenException("User lacks active authorization for this specific school.");
-        }
-        if (specificAccess.campusId) {
-          isCampusRestricted = true;
-          authorizedCampusId = specificAccess.campusId;
-        }
+      const specificAccess = userSchoolAccessList.find((sa) => sa.schoolId === schoolId);
+      if (!specificAccess) {
+        throw new ForbiddenException("User lacks active authorization for this specific school.");
+      }
+      if (specificAccess.campusId) {
+        isCampusRestricted = true;
+        authorizedCampusId = specificAccess.campusId;
       }
     }
 
@@ -125,6 +133,7 @@ export class GeneralLedgerService {
       schoolId,
       userId,
       role: roleCodes[0] || "BURSAR",
+      roleCodes,
       isAdminOrBursar: true,
       isCampusRestricted,
       authorizedCampusId,
@@ -184,18 +193,68 @@ export class GeneralLedgerService {
 
   async createPeriod(userId: string, dto: CreateAccountingPeriodDto) {
     const auth = await this.authorizeFinanceAccess(userId, dto.schoolId);
+    if (auth.isCampusRestricted) {
+      throw new ForbiddenException(
+        "Campus-restricted users cannot create school-wide accounting periods."
+      );
+    }
+
+    const name = dto.name?.trim();
+    if (!name) {
+      throw new BadRequestException("Accounting period name is required.");
+    }
+
+    const startDate = new Date(dto.startDate);
+    const endDate = new Date(dto.endDate);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      throw new BadRequestException("Valid startDate and endDate are required.");
+    }
+    if (startDate >= endDate) {
+      throw new BadRequestException("End date must be after start date.");
+    }
+
+    const academicYear = await db.academicYear.findFirst({
+      where: {
+        id: dto.academicYearId,
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+      },
+      select: { id: true },
+    });
+    if (!academicYear) {
+      throw new NotFoundException("Academic year not found for this school.");
+    }
+
+    const existingPeriods = await this.repo.findPeriods(auth.tenantId, auth.schoolId);
+    const overlapping = existingPeriods.find(
+      (p) => p.startDate <= endDate && p.endDate >= startDate
+    );
+    if (overlapping) {
+      throw new ConflictException(
+        `Accounting period dates overlap with existing period "${overlapping.name}".`
+      );
+    }
+
     return this.repo.createPeriod({
       tenantId: auth.tenantId,
       schoolId: auth.schoolId,
       academicYearId: dto.academicYearId,
-      name: dto.name,
-      startDate: new Date(dto.startDate),
-      endDate: new Date(dto.endDate),
+      name,
+      startDate,
+      endDate,
     });
   }
 
   async closePeriod(userId: string, schoolId: string, periodId: string) {
+    if (!schoolId) {
+      throw new BadRequestException("schoolId is required.");
+    }
     const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    if (auth.isCampusRestricted) {
+      throw new ForbiddenException(
+        "Campus-restricted users cannot close school-wide accounting periods."
+      );
+    }
     const period = await this.repo.findPeriodById(auth.tenantId, auth.schoolId, periodId);
     if (!period) throw new NotFoundException("Accounting period not found.");
     if (period.status === FinAccountingPeriodStatus.CLOSED) {
@@ -212,9 +271,20 @@ export class GeneralLedgerService {
   }
 
   async reopenPeriod(userId: string, schoolId: string, periodId: string) {
+    if (!schoolId) {
+      throw new BadRequestException("schoolId is required.");
+    }
     const auth = await this.authorizeFinanceAccess(userId, schoolId);
+    if (auth.isCampusRestricted) {
+      throw new ForbiddenException(
+        "Campus-restricted users cannot reopen school-wide accounting periods."
+      );
+    }
     const period = await this.repo.findPeriodById(auth.tenantId, auth.schoolId, periodId);
     if (!period) throw new NotFoundException("Accounting period not found.");
+    if (period.status === FinAccountingPeriodStatus.OPEN) {
+      throw new BadRequestException("Period is already open.");
+    }
 
     return this.repo.updatePeriodStatus(
       auth.tenantId,

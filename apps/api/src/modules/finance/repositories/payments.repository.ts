@@ -190,6 +190,20 @@ export class PaymentsRepository {
           include: {
             student: true,
             depositedAccount: true,
+            walletTransactions: {
+              where: {
+                type: "CREDIT_TOPUP",
+                status: "COMPLETED",
+              },
+              include: {
+                wallet: {
+                  select: {
+                    id: true,
+                    walletNumber: true,
+                  },
+                },
+              },
+            },
             allocations: {
               include: {
                 invoice: {
@@ -219,6 +233,20 @@ export class PaymentsRepository {
           include: {
             student: true,
             depositedAccount: true,
+            walletTransactions: {
+              where: {
+                type: "CREDIT_TOPUP",
+                status: "COMPLETED",
+              },
+              include: {
+                wallet: {
+                  select: {
+                    id: true,
+                    walletNumber: true,
+                  },
+                },
+              },
+            },
             allocations: {
               include: {
                 invoice: {
@@ -247,6 +275,20 @@ export class PaymentsRepository {
         payment: {
           include: {
             student: true,
+            walletTransactions: {
+              where: {
+                type: "CREDIT_TOPUP",
+                status: "COMPLETED",
+              },
+              include: {
+                wallet: {
+                  select: {
+                    id: true,
+                    walletNumber: true,
+                  },
+                },
+              },
+            },
             allocations: {
               include: {
                 invoice: {

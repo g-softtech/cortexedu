@@ -8,6 +8,13 @@
 
 import assert from 'node:assert';
 import test from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __staffTestDir = path.dirname(fileURLToPath(import.meta.url));
+const globalsCssPath = path.resolve(__staffTestDir, '../src/styles/globals.css');
+const dashboardCssPath = path.resolve(__staffTestDir, '../src/styles/dashboard.css');
 
 // =========================================================================
 // 1. STATUTORY CALENDAR AGE & REGISTRATION FORM VALIDATION
@@ -686,60 +693,49 @@ test('Frontend Mobile Cards: Card encapsulates essential staff data and single e
 // 13. FIXED PAGE CONTROLS, STICKY TABLE HEADER & INDEPENDENT SCROLLING
 // =========================================================================
 
-test('Frontend Layout: Page controls remain stationary while staff records scroll independently', () => {
-  const LAYOUT_RULES = {
-    pageContainer: {
-      height: '100dvh',
-      maxHeight: '100dvh',
-      overflow: 'hidden',
-      display: 'flex',
-      flexDirection: 'column',
-    },
-    controlsPanel: {
-      flexShrink: 0,
-      display: 'flex',
-      flexDirection: 'column',
-    },
-    dataSection: {
-      flex: '1 1 0',
-      minHeight: 0,
-      display: 'flex',
-      flexDirection: 'column',
-      overflow: 'hidden',
-    },
-    tableContainer: {
-      flex: '1 1 0',
-      minHeight: 0,
-      overflowY: 'auto',
-      overflowX: 'auto',
-    },
-    mobileContainer: {
-      flex: '1 1 0',
-      minHeight: 0,
-      overflowY: 'auto',
-      overflowX: 'hidden',
-    },
-    paginationBar: {
-      flexShrink: 0,
-      display: 'flex',
-    }
+test('Frontend Layout: Staff & Subjects pages flow inside .dash-content without crushing table height', () => {
+  const globalsCss = fs.readFileSync(globalsCssPath, 'utf8').replace(/\r\n/g, '\n');
+  const dashboardCss = fs.readFileSync(dashboardCssPath, 'utf8').replace(/\r\n/g, '\n');
+
+  const extractRule = (css, selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+    assert.ok(match, `Expected CSS rule for ${selector}`);
+    return match[1];
   };
 
-  // Root container must prevent whole-page scrolling
-  assert.strictEqual(LAYOUT_RULES.pageContainer.overflow, 'hidden');
-  assert.strictEqual(LAYOUT_RULES.pageContainer.height, '100dvh');
+  // Dashboard shell content remains the primary vertical scroll container
+  const dashContentRule = extractRule(dashboardCss, '.dash-content');
+  assert.match(dashContentRule, /overflow-y:\s*auto/);
+  assert.match(dashContentRule, /height:\s*100%/);
 
-  // Controls panel is strictly pinned (flexShrink: 0)
-  assert.strictEqual(LAYOUT_RULES.controlsPanel.flexShrink, 0, 'Controls panel must have flexShrink: 0 to stay stationary');
+  // Page container must NOT force 100vh/100dvh or overflow: hidden
+  const pageRule = extractRule(globalsCss, '.staff-directory-page,\n.subject-catalog-page');
+  assert.match(pageRule, /height:\s*auto/);
+  assert.match(pageRule, /max-height:\s*none/);
+  assert.match(pageRule, /overflow:\s*visible/);
+  assert.doesNotMatch(pageRule, /100dvh|100vh/);
 
-  // Data section and table container have flex: 1 1 0 and minHeight: 0 for independent scrolling
-  assert.strictEqual(LAYOUT_RULES.dataSection.flex, '1 1 0');
-  assert.strictEqual(LAYOUT_RULES.dataSection.minHeight, 0);
-  assert.strictEqual(LAYOUT_RULES.tableContainer.overflowY, 'auto');
-  assert.strictEqual(LAYOUT_RULES.tableContainer.overflowX, 'auto');
+  // Data section expands to fit short lists while preserving rounded corners
+  const dataSectionRule = extractRule(globalsCss, '.staff-directory-data-section,\n.subject-catalog-data-section');
+  assert.match(dataSectionRule, /flex:\s*0\s+1\s+auto/);
+  assert.match(dataSectionRule, /overflow:\s*hidden/);
+  assert.match(dataSectionRule, /border-radius:\s*14px/);
 
-  // Pagination bar is pinned at bottom of data section
-  assert.strictEqual(LAYOUT_RULES.paginationBar.flexShrink, 0);
+  // Desktop table and mobile cards containers expand naturally up to 65vh
+  const tableRule = extractRule(globalsCss, '.desktop-table-container');
+  assert.match(tableRule, /flex:\s*0\s+1\s+auto/);
+  assert.match(tableRule, /max-height:\s*65vh/);
+  assert.match(tableRule, /overflow-y:\s*auto/);
+  assert.match(tableRule, /overflow-x:\s*auto/);
+
+  const mobileRule = extractRule(globalsCss, '.mobile-cards-container');
+  assert.match(mobileRule, /flex:\s*0\s+1\s+auto/);
+  assert.match(mobileRule, /max-height:\s*65vh/);
+  assert.match(mobileRule, /overflow-y:\s*auto/);
+
+  const paginationRule = extractRule(globalsCss, '.staff-pagination-bar,\n.subject-pagination-bar');
+  assert.match(paginationRule, /flex-shrink:\s*0/);
 });
 
 test('Frontend Layout: Sticky table header remains pinned and opaque during record scrolling', () => {

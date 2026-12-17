@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from "@nestjs/common";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import {
   db,
   PlatformRole,
@@ -50,7 +51,7 @@ export class AttendancePolicyService {
       throw new ForbiddenException("User does not belong to this organization.");
     }
 
-    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    const roleCodes = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
     if (roleCodes.includes("TENANT_ADMIN") || roleCodes.includes("SCHOOL_ADMIN")) {
       return { tenantId: school.tenantId, schoolId, userId, role: "ADMIN" };
     }

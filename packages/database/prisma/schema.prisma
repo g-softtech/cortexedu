@@ -14,6 +14,72 @@ datasource db {
 // ENUMS
 // -------------------------------------------------------------
 
+
+enum StudentAccessStatus {
+  NOT_INVITED
+  PENDING_APPROVAL
+  DECLINED
+  ACTIVE
+  PARENT_HOLD
+  SUSPENDED
+  DEPROVISIONED
+}
+
+enum StudentAccessApprovalPolicy {
+  DIRECT_AUTHORIZATION
+  MANDATORY_ADMIN_APPROVAL
+}
+
+enum StudentEligibilityMode {
+  ALL_CURRENT_ENROLLED
+  STAGE_GRADE_FILTER
+  MANUAL_ADMIN_DESIGNATION
+}
+
+enum StudentAuthorizationSource {
+  DIRECT_PARENT_AUTHORIZED
+  SLIP_ACTIVATION
+  ADMIN_DIRECT
+}
+
+enum GuardianAuthorityBasis {
+  COURT_ORDER_LEGAL_GUARDIAN
+  ENROLLMENT_AUTHORIZED_PARENT
+  ADMINISTRATIVE_EXPLICIT_DELEGATION
+  POWER_OF_ATTORNEY_ON_FILE
+}
+
+enum SlipPurpose {
+  INITIAL_ACTIVATION
+  PASSWORD_RECOVERY
+}
+
+enum SlipStatus {
+  ISSUED
+  USED
+  EXPIRED
+  REVOKED
+  LOCKED
+}
+
+enum StudentAccessAuditEventType {
+  ACCESS_REQUESTED
+  ADMIN_APPROVED
+  ADMIN_DECLINED
+  DIRECT_ACTIVATED
+  SLIP_ISSUED
+  SLIP_PIN_ATTEMPT_FAILED
+  SLIP_PIN_LOCKED
+  SLIP_ACTIVATED
+  PARENT_HOLD_APPLIED
+  PARENT_HOLD_RELEASED
+  ADMIN_SUSPENDED
+  ADMIN_REINSTATED
+  PASSWORD_RECOVERY_ISSUED
+  PASSWORD_RECOVERY_COMPLETED
+  STUDENT_ACCOUNT_DEPROVISIONED
+}
+
 enum PlatformRole {
   SUPER_ADMIN
   PLATFORM_OPERATOR
@@ -182,6 +248,39 @@ enum AuditAction {
   TIMETABLE_PUBLISHED
   TIMETABLE_PUBLICATION_FAILED
   TIMETABLE_ARCHIVED
+  ROLE_PROVISIONED
+  SCHOOL_PROVISIONED
+  SCHOOL_ADMIN_INVITATION_CREATED
+  SCHOOL_ADMIN_INVITATION_DELIVERY
+  SCHOOL_ADMIN_ACTIVATED
+  SCHOOL_APPLICATION_SUBMITTED
+  SCHOOL_APPLICATION_INFO_REQUESTED
+  SCHOOL_APPLICATION_RESPONSE_SUBMITTED
+  SCHOOL_APPLICATION_WITHDRAWN
+  SCHOOL_APPLICATION_STATUS_TOKEN_REISSUED
+  SCHOOL_APPLICATION_APPROVED
+  SCHOOL_APPLICATION_REJECTED
+  SCHOOL_APPLICATION_PROVISION_FAILED
+  SCHOOL_APPLICATION_IP_CLEARED
+  SCHOOL_APPLICATION_EXPIRED_WITHDRAWN
+  SCHOOL_APPLICATION_PII_ANONYMISED
+}
+
+enum SchoolApplicationStatus {
+  PENDING_REVIEW
+  INFO_REQUESTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum SchoolApplicationRejectionCode {
+  INCOMPLETE_OR_UNVERIFIED_INFO
+  DUPLICATE_OR_EXISTING_SCHOOL
+  INELIGIBLE_INSTITUTION
+  APPLICANT_NON_RESPONSE
+  POLICY_OR_COMPLIANCE
+  OTHER
 }
 
 enum TimetableScheduleStatus {
@@ -225,6 +324,21 @@ enum DayOfWeek {
 enum PortalTargetType {
   GUARDIAN
   STUDENT
+  STAFF
+  SCHOOL_ADMIN
+}
+
+enum InvitationDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  MANUAL_ONLY
+}
+
+enum PlatformProvisioningStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
 }
 
 enum InvitationStatus {
@@ -502,6 +616,14 @@ model User {
   updatedAt           DateTime     @updatedAt
 
   tenantMemberships               TenantMembership[]
+  portalSchoolConfigsUpdated      PortalSchoolConfig[]  @relation("PortalSchoolConfigUpdatedBy")
+  studentGuardiansGranted         StudentGuardian[]     @relation("StudentGuardianGrantingAdmin")
+  studentGuardiansRevoked         StudentGuardian[]     @relation("StudentGuardianRevokingAdmin")
+  provisionedStudentPortals       StudentPortalAccess[] @relation("ProvisionedStudentUser")
+  authorizedStudentPortals        StudentPortalAccess[] @relation("StudentAccessAuthorizedBy")
+  deprovisionedStudentPortals     StudentPortalAccess[] @relation("StudentAccessDeprovisionedBy")
+  issuedStudentSlips              StudentAccessSlip[]   @relation("SlipIssuingAdmin")
+  studentAccessAuditLogs          StudentAccessAuditLog[] @relation("StudentAccessAuditActor")
   schoolAccess                    UserSchoolAccess[]
   auditLogs                       SecurityAuditLog[]
   staffProfiles                   StaffProfile[]
@@ -521,6 +643,15 @@ model User {
   paymentMandatesSchoolAuthorized FinSchoolPaymentMandate[]          @relation("PaymentMandateSchoolAuthorizedBy")
   paymentMandatesRevoked          FinSchoolPaymentMandate[]          @relation("PaymentMandateRevokedBy")
   paymentMethodAuditLogs          FinPaymentMethodAuditLog[]         @relation("PaymentMethodAuditPerformedBy")
+  fulfilledMarketOrders           MarketOrder[]                      @relation("MarketOrderFulfilledBy")
+  marketOrderStatusLogs           MarketOrderStatusLog[]             @relation("MarketOrderStatusLogChangedBy")
+  websiteAuditLogs                WebsiteAuditLog[]                  @relation("WebsiteAuditLogActor")
+  issuedCbtExamCredentials        CBTExamCredential[]                @relation("CBTExamCredentialIssuedBy")
+  revokedCbtExamCredentials       CBTExamCredential[]                @relation("CBTExamCredentialRevokedBy")
+  verifiedCbtAttempts             CBTAttemptVerification[]           @relation("CBTAttemptVerifiedBy")
+  supportAccessSessions           SupportAccessSession[]             @relation("SupportOperator")
+  revokedSupportAccessSessions    SupportAccessSession[]             @relation("SupportRevoker")
+  supportAccessAuditLogs          SupportAccessAuditLog[]            @relation("SupportAuditOperator")
 
   @@index([email])
   @@index([platformRole])
@@ -575,6 +706,8 @@ model Tenant {
   workflowAuditLogs                  WorkflowAuditLog[]
   cbtExams                           CBTExam[]
   cbtAttempts                        CBTAttempt[]
+  cbtExamCredentials                 CBTExamCredential[]
+  cbtAttemptVerifications            CBTAttemptVerification[]
   cbtSchoolConfigs                   CBTSchoolConfig[]
   cbtAuditLogs                       CBTAuditLog[]
   schoolBrandings                    SchoolBranding[]
@@ -611,6 +744,10 @@ model Tenant {
   finNotificationTemplates           FinNotificationTemplate[]
   portalInvitations                  PortalInvitation[]
   portalSchoolConfigs                PortalSchoolConfig[]
+  portalEligibleClasses              PortalEligibleClass[]
+  studentPortalAccesses              StudentPortalAccess[]
+  studentAccessSlips                 StudentAccessSlip[]
+  studentAccessAuditLogs             StudentAccessAuditLog[]
   finSchoolPaymentMethods            FinSchoolPaymentMethod[]
   finSchoolPaymentMandates           FinSchoolPaymentMandate[]
   finPaymentMethodAuditLogs          FinPaymentMethodAuditLog[]
@@ -631,9 +768,26 @@ model Tenant {
   homeworkAuditLogs                  HomeworkAuditLog[]
   classroomVenues                    ClassroomVenue[]
   bellSchedules                      BellSchedule[]
+  timetableActivityTypes             TimetableActivityType[]
   timetablePeriodSlots               TimetablePeriodSlot[]
   timetableSchedules                 TimetableSchedule[]
   timetableEntries                   TimetableAllocationEntry[]
+  marketCategories                   MarketCategory[]
+  marketProducts                     MarketProduct[]
+  marketProductVariants              MarketProductVariant[]
+  marketInventories                  MarketInventory[]
+  marketOrders                       MarketOrder[]
+  marketOrderItems                   MarketOrderItem[]
+  marketOrderStatusLogs              MarketOrderStatusLog[]
+  websiteSites                       WebsiteSite[]
+  websitePages                       WebsitePage[]
+  websiteSections                    WebsiteSection[]
+  websiteNavigationItems             WebsiteNavigationItem[]
+  websiteMediaAssets                 WebsiteMediaAsset[]
+  websiteEnquiries                   WebsiteEnquiry[]
+  websiteAuditLogs                   WebsiteAuditLog[]
+  supportAccessSessions              SupportAccessSession[]
+  supportAccessAuditLogs             SupportAccessAuditLog[]
 
   @@index([slug])
   @@index([status])
@@ -679,6 +833,8 @@ model School {
   workflowAuditLogs                  WorkflowAuditLog[]
   cbtExams                           CBTExam[]
   cbtAttempts                        CBTAttempt[]
+  cbtExamCredentials                 CBTExamCredential[]
+  cbtAttemptVerifications            CBTAttemptVerification[]
   cbtSchoolConfigs                   CBTSchoolConfig[]
   cbtAuditLogs                       CBTAuditLog[]
   branding                           SchoolBranding?
@@ -714,7 +870,13 @@ model School {
   finGuardianNotificationPreferences FinGuardianNotificationPreference[]
   finNotificationTemplates           FinNotificationTemplate[]
   portalInvitations                  PortalInvitation[]
+  memberRoleAssignments              MemberRoleAssignment[]
   portalConfig                       PortalSchoolConfig?
+  studentGuardians                   StudentGuardian[]
+  portalEligibleClasses              PortalEligibleClass[]
+  studentPortalAccesses              StudentPortalAccess[]
+  studentAccessSlips                 StudentAccessSlip[]
+  studentAccessAuditLogs             StudentAccessAuditLog[]
   finSchoolPaymentMethods            FinSchoolPaymentMethod[]
   finSchoolPaymentMandates           FinSchoolPaymentMandate[]
   finPaymentMethodAuditLogs          FinPaymentMethodAuditLog[]
@@ -735,9 +897,26 @@ model School {
   homeworkAuditLogs                  HomeworkAuditLog[]
   classroomVenues                    ClassroomVenue[]
   bellSchedules                      BellSchedule[]
+  timetableActivityTypes             TimetableActivityType[]
   timetablePeriodSlots               TimetablePeriodSlot[]
   timetableSchedules                 TimetableSchedule[]
   timetableEntries                   TimetableAllocationEntry[]
+  marketCategories                   MarketCategory[]
+  marketProducts                     MarketProduct[]
+  marketProductVariants              MarketProductVariant[]
+  marketInventories                  MarketInventory[]
+  marketOrders                       MarketOrder[]
+  marketOrderItems                   MarketOrderItem[]
+  marketOrderStatusLogs              MarketOrderStatusLog[]
+  websiteSites                       WebsiteSite[]
+  websitePages                       WebsitePage[]
+  websiteSections                    WebsiteSection[]
+  websiteNavigationItems             WebsiteNavigationItem[]
+  websiteMediaAssets                 WebsiteMediaAsset[]
+  websiteEnquiries                   WebsiteEnquiry[]
+  websiteAuditLogs                   WebsiteAuditLog[]
+  supportAccessSessions              SupportAccessSession[]
+  supportAccessAuditLogs             SupportAccessAuditLog[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -887,14 +1066,17 @@ model MemberRoleAssignment {
   id           String   @id @default(uuid())
   membershipId String
   roleId       String
+  schoolId     String?
   createdAt    DateTime @default(now())
 
   membership TenantMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
   role       Role             @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  school     School?          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
-  @@unique([membershipId, roleId])
+  @@unique([membershipId, roleId, schoolId])
   @@index([membershipId])
   @@index([roleId])
+  @@index([schoolId])
   @@map("member_role_assignments")
 }
 
@@ -966,10 +1148,16 @@ model PortalInvitation {
   acceptedAt       DateTime?
   acceptedByUserId String?
   revokedAt        DateTime?
-  revokedByUserId  String?
-  createdByUserId  String
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
+  revokedByUserId       String?
+  createdByUserId       String
+  deliveryStatus        InvitationDeliveryStatus @default(PENDING)
+  deliveryAttempts      Int                      @default(0)
+  lastDeliveryAttemptAt DateTime?
+  lastDeliveryError     String?
+  deliveryProvider      String?
+  providerMessageId     String?
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
 
   tenant   Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school   School? @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
@@ -985,20 +1173,116 @@ model PortalInvitation {
   @@map("portal_invitations")
 }
 
-model PortalSchoolConfig {
-  id                         String   @id @default(uuid())
-  tenantId                   String
-  schoolId                   String
-  isStudentPortalEnabled     Boolean  @default(false)
-  allowStudentFinancials     Boolean  @default(false)
-  allowStudentAttendanceView Boolean  @default(true)
-  allowStudentReportCardView Boolean  @default(true)
-  updatedByUserId            String?
-  createdAt                  DateTime @default(now())
-  updatedAt                  DateTime @updatedAt
+model PlatformProvisioningRequest {
+  id              String                     @id @default(uuid())
+  idempotencyKey  String                     @unique
+  requestHash     String
+  status          PlatformProvisioningStatus @default(IN_PROGRESS)
+  tenantId        String?
+  schoolId        String?
+  campusId        String?
+  adminUserId     String?
+  invitationId    String?
+  createdByUserId String
+  errorMessage    String?
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  school School @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  @@index([schoolId])
+  @@index([status])
+  @@map("platform_provisioning_requests")
+}
+
+model SchoolApplication {
+  id                         String                          @id @default(uuid())
+  applicationNumber          String                          @unique
+  statusTokenHash            String?                         @unique
+  statusTokenExpiresAt       DateTime?
+  organizationName           String?
+  schoolName                 String
+  schoolType                 String?
+  primaryCampusName          String
+  estimatedStudentCount      Int?
+  countryState               String
+  websiteUrl                 String?
+  applicantFirstName         String
+  applicantLastName          String
+  applicantEmail             String
+  applicantPhone             String
+  applicantRoleTitle         String
+  applicantNotes             String?
+  proposedAdminSameAsApplicant Boolean                       @default(false)
+  proposedAdminFirstName     String
+  proposedAdminLastName      String
+  proposedAdminEmail         String
+  proposedAdminPhone         String?
+  status                     SchoolApplicationStatus         @default(PENDING_REVIEW)
+  assignedTenantSlug         String?
+  assignedSchoolCode         String?
+  assignedCampusCode         String?
+  reviewerPrompt             String?
+  applicantResponse          String?
+  rejectionCode              SchoolApplicationRejectionCode?
+  publicRejectionDetail      String?
+  withdrawalReason           String?
+  internalNotes              String?
+  reviewedByUserId           String?
+  reviewedAt                 DateTime?
+  closedAt                   DateTime?
+  approvedAt                 DateTime?
+  piiAnonymisedAt            DateTime?
+  ackDeliveryStatus          InvitationDeliveryStatus        @default(PENDING)
+  ackDeliveryAttempts        Int                             @default(0)
+  ackLastDeliveryError       String?
+  outcomeDeliveryStatus      InvitationDeliveryStatus?
+  outcomeLastDeliveryError   String?
+  provisioningIdempotencyKey String                          @unique
+  provisioningAttemptCount   Int                             @default(0)
+  lastProvisioningAttemptAt  DateTime?
+  lastProvisioningError      String?
+  provisionedTenantId        String?
+  provisionedSchoolId        String?
+  provisionedCampusId        String?
+  provisionedAdminUserId     String?
+  provisionedInvitationId    String?
+  submittedIp                String?
+  createdAt                  DateTime                        @default(now())
+  updatedAt                  DateTime                        @updatedAt
+
+  @@index([status])
+  @@index([applicantEmail])
+  @@index([proposedAdminEmail])
+  @@index([createdAt])
+  @@index([closedAt])
+  @@index([approvedAt])
+  @@index([statusTokenExpiresAt])
+  @@map("school_applications")
+}
+
+model PortalSchoolConfig {
+  id                                 String                      @id @default(uuid())
+  tenantId                           String
+  schoolId                           String
+  isStudentPortalEnabled             Boolean                     @default(false)
+  allowStudentFinancials             Boolean                     @default(false)
+  allowStudentAttendanceView         Boolean                     @default(true)
+  allowStudentReportCardView         Boolean                     @default(true)
+  
+  allowGuardianManagedAccess         Boolean                     @default(false)
+  allowStudentSelfServiceAccess      Boolean                     @default(false)
+  approvalPolicy                     StudentAccessApprovalPolicy @default(MANDATORY_ADMIN_APPROVAL)
+  studentEligibilityMode             StudentEligibilityMode      @default(STAGE_GRADE_FILTER)
+  minimumClassDisplayOrder           Int?
+  requireGuardianEmailForIndependent Boolean                     @default(true)
+  
+  updatedByUserId                    String?
+  createdAt                          DateTime                    @default(now())
+  updatedAt                          DateTime                    @updatedAt
+
+  tenant                             Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school                             School                      @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  updatedByUser                      User?                       @relation("PortalSchoolConfigUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  eligibleClasses                    PortalEligibleClass[]
 
   @@unique([tenantId, schoolId])
   @@unique([tenantId, schoolId, id])
@@ -1113,6 +1397,7 @@ model Class {
   tenant                    Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school                    School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   arms                      ClassArm[]
+  portalEligibility         PortalEligibleClass[]
   enrollments               StudentEnrollment[]
   teacherSubjectAssignments TeacherSubjectAssignment[]
   subjectOfferings          ClassSubjectOffering[]     @relation("ClassSubjectOfferings")
@@ -1124,6 +1409,7 @@ model Class {
   finFeeStructures          FinFeeStructure[]
   homeworkAssignments       HomeworkAssignment[]
   timetableEntries          TimetableAllocationEntry[]
+  marketProducts            MarketProduct[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -1199,9 +1485,14 @@ model Student {
   currentCampus                 Campus?                        @relation(fields: [tenantId, schoolId, currentCampusId], references: [tenantId, schoolId, id], onDelete: SetNull)
   user                          User?                          @relation(fields: [userId], references: [id], onDelete: SetNull)
   guardians                     StudentGuardian[]
+  portalAccess                  StudentPortalAccess?
+  accessSlips                   StudentAccessSlip[]
+  portalAccessAudits            StudentAccessAuditLog[]
   enrollments                   StudentEnrollment[]
   scoreAuditLogs                ScoreAuditLog[]
   cbtAttempts                   CBTAttempt[]
+  cbtExamCredentials            CBTExamCredential[]
+  cbtAttemptVerifications       CBTAttemptVerification[]
   reportCardComments            StudentReportCardComment[]
   attendanceRecords             AttendanceRecord[]
   attendanceReportCardSnapshots AttendanceReportCardSnapshot[]
@@ -1213,6 +1504,9 @@ model Student {
   platformFeeAssessments        FinPlatformFeeAssessment[]
   finNotifications              FinNotification[]
   homeworkSubmissions           HomeworkSubmission[]
+  marketOrders                  MarketOrder[]
+  marketOrderItems              MarketOrderItem[]
+  websiteEnquiries              WebsiteEnquiry[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, studentNumber])
@@ -1241,9 +1535,11 @@ model Guardian {
   tenant                  Tenant                              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user                    User?                               @relation(fields: [userId], references: [id], onDelete: SetNull)
   students                StudentGuardian[]
+  requestedPortalAccesses StudentPortalAccess[] @relation("StudentAccessRequestedBy")
   wallets                 FinFamilyWallet[]
   notifications           FinNotification[]
   notificationPreferences FinGuardianNotificationPreference[]
+  marketOrders            MarketOrder[]
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -1254,22 +1550,39 @@ model Guardian {
 }
 
 model StudentGuardian {
-  id                 String               @id @default(uuid())
-  tenantId           String
-  studentId          String
-  guardianId         String
-  relationship       GuardianRelationship @default(GUARDIAN)
-  isPrimary          Boolean              @default(false)
-  isEmergencyContact Boolean              @default(false)
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
+  id                     String                 @id @default(uuid())
+  tenantId               String
+  schoolId               String
+  studentId              String
+  guardianId             String
+  relationship           GuardianRelationship   @default(GUARDIAN)
+  isPrimary              Boolean                @default(false)
+  isEmergencyContact     Boolean                @default(false)
+  canManageCredentials   Boolean                @default(false)
+  authorityBasis         GuardianAuthorityBasis?
+  grantingAdminUserId    String?
+  grantedAt              DateTime?
+  revokingAdminUserId    String?
+  revokedAt              DateTime?
+  revocationReason       String?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
 
-  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+  tenant                 Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school                 School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  student                Student                @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  guardian               Guardian               @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+  grantingAdmin          User?                  @relation("StudentGuardianGrantingAdmin", fields: [grantingAdminUserId], references: [id], onDelete: SetNull)
+  revokingAdmin          User?                  @relation("StudentGuardianRevokingAdmin", fields: [revokingAdminUserId], references: [id], onDelete: SetNull)
+
+  parentHoldPortalAccess StudentPortalAccess[]  @relation("ParentHoldGuardian")
+  issuedSlips            StudentAccessSlip[]    @relation("SlipIssuingGuardian")
 
   @@unique([studentId, guardianId])
+  @@unique([tenantId, schoolId, studentId, guardianId])
+  @@unique([tenantId, schoolId, id])
   @@index([tenantId])
+  @@index([schoolId])
   @@index([studentId])
   @@index([guardianId])
   @@map("student_guardians")
@@ -1325,6 +1638,7 @@ model StudentEnrollment {
   subjectResults                SubjectResult[]
   attendanceRecords             AttendanceRecord[]
   attendanceReportCardSnapshots AttendanceReportCardSnapshot[]
+  websiteEnquiries              WebsiteEnquiry[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, studentId, id])
@@ -1383,7 +1697,8 @@ model StaffProfile {
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, staffNumber])
-  @@unique([tenantId, email])
+  @@unique([schoolId, email])
+  @@unique([schoolId, userId])
   @@index([tenantId])
   @@index([schoolId])
   @@index([primaryCampusId])
@@ -1951,6 +2266,9 @@ enum CBTAuditAction {
   EXAM_RESUBMITTED
   EXAM_PUBLISHED
   EXAM_CLOSED
+  EXAM_CREDENTIALS_ISSUED
+  EXAM_CREDENTIAL_REVOKED
+  EXAM_CANDIDATE_VERIFIED
 }
 
 enum CBTExamStatus {
@@ -1993,10 +2311,11 @@ model CBTExam {
   endDateTime   DateTime
   status        CBTExamStatus @default(DRAFT)
 
-  randomizeQuestions Boolean @default(true)
-  randomizeOptions   Boolean @default(true)
-  allowReview        Boolean @default(true)
-  showScoreImmediate Boolean @default(false)
+  randomizeQuestions             Boolean  @default(true)
+  randomizeOptions               Boolean  @default(true)
+  allowReview                    Boolean  @default(true)
+  showScoreImmediate             Boolean  @default(false)
+  requireInvigilatorVerification Boolean? // null = inherit CBTSchoolConfig.requireInvigilatorVerification
 
   publishedPayload    Json? // Authoritative server-side snapshot with keys
   presentationPayload Json? // Sanitized student-facing presentation snapshot
@@ -2023,9 +2342,11 @@ model CBTExam {
   author              StaffProfile         @relation(fields: [tenantId, schoolId, authorId], references: [tenantId, schoolId, id], onDelete: Restrict)
   assessmentComponent AssessmentComponent? @relation(fields: [tenantId, schoolId, assessmentComponentId], references: [tenantId, schoolId, id], onDelete: Restrict)
 
-  questions CBTQuestion[]
-  attempts  CBTAttempt[]
-  auditLogs CBTAuditLog[]
+  questions           CBTQuestion[]
+  attempts            CBTAttempt[]
+  auditLogs           CBTAuditLog[]
+  examCredentials     CBTExamCredential[]
+  attemptVerifications CBTAttemptVerification[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, assessmentComponentId])
@@ -2085,7 +2406,8 @@ model CBTAttempt {
   isPassed   Boolean?
   seed       String // Deterministic shuffle seed
 
-  answers CBTAttemptAnswer[]
+  answers      CBTAttemptAnswer[]
+  verification CBTAttemptVerification?
 
   exam    CBTExam @relation(fields: [examId], references: [id], onDelete: Cascade)
   student Student @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
@@ -2123,13 +2445,14 @@ model CBTAttemptAnswer {
 // -------------------------------------------------------------
 
 model CBTSchoolConfig {
-  id               String              @id @default(uuid())
-  tenantId         String
-  schoolId         String
-  publishingPolicy CBTPublishingPolicy @default(DIRECT_PUBLISH)
-  updatedByUserId  String?
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
+  id                             String              @id @default(uuid())
+  tenantId                       String
+  schoolId                       String
+  publishingPolicy               CBTPublishingPolicy @default(DIRECT_PUBLISH)
+  requireInvigilatorVerification Boolean             @default(false)
+  updatedByUserId                String?
+  createdAt                      DateTime            @default(now())
+  updatedAt                      DateTime            @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school School @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
@@ -2167,6 +2490,68 @@ model CBTAuditLog {
   @@index([action])
   @@index([createdAt])
   @@map("acd_cbt_audit_logs")
+}
+
+model CBTExamCredential {
+  id              String    @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  examId          String
+  studentId       String
+  accessUsername  String
+  pinHash         String
+  issuedByUserId  String
+  issuedAt        DateTime  @default(now())
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  revokedByUserId String?
+  failedAttempts  Int       @default(0)
+  lockedUntil     DateTime?
+  lastLoginAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  tenant        Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school        School  @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  exam          CBTExam @relation(fields: [tenantId, schoolId, examId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  student       Student @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  issuedByUser  User    @relation("CBTExamCredentialIssuedBy", fields: [issuedByUserId], references: [id], onDelete: Restrict)
+  revokedByUser User?   @relation("CBTExamCredentialRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([examId, studentId])
+  @@unique([examId, accessUsername])
+  @@index([tenantId, schoolId, examId])
+  @@index([studentId])
+  @@map("acd_cbt_exam_credentials")
+}
+
+model CBTAttemptVerification {
+  id               String    @id @default(uuid())
+  tenantId         String
+  schoolId         String
+  examId           String
+  studentId        String
+  attemptId        String?   @unique
+  verifiedByUserId String
+  verifiedAt       DateTime  @default(now())
+  consumedAt       DateTime?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  notes            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school         School      @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  exam           CBTExam     @relation(fields: [tenantId, schoolId, examId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  student        Student     @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  attempt        CBTAttempt? @relation(fields: [tenantId, schoolId, attemptId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  verifiedByUser User        @relation("CBTAttemptVerifiedBy", fields: [verifiedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, schoolId, attemptId])
+  @@index([tenantId, schoolId, examId, studentId])
+  @@index([expiresAt])
+  @@map("acd_cbt_attempt_verifications")
 }
 
 // -------------------------------------------------------------
@@ -4364,6 +4749,28 @@ model BellSchedule {
   @@map("bell_schedules")
 }
 
+model TimetableActivityType {
+  id           String         @id @default(uuid())
+  tenantId     String
+  schoolId     String
+  name         String
+  baseSlotType PeriodSlotType @default(HOMEROOM)
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  tenant      Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school      School                @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  periodSlots TimetablePeriodSlot[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, name])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([tenantId, schoolId, isActive])
+  @@map("timetable_activity_types")
+}
+
 model TimetablePeriodSlot {
   id             String         @id @default(uuid())
   tenantId       String
@@ -4372,6 +4779,7 @@ model TimetablePeriodSlot {
   name           String
   periodOrder    Int
   slotType       PeriodSlotType @default(LESSON)
+  activityTypeId String?
   dayOfWeek      DayOfWeek?
   startTime      String
   endTime        String
@@ -4383,12 +4791,14 @@ model TimetablePeriodSlot {
   tenant           Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   school           School                     @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
   bellSchedule     BellSchedule               @relation(fields: [tenantId, schoolId, bellScheduleId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  activityType     TimetableActivityType?     @relation(fields: [tenantId, schoolId, activityTypeId], references: [tenantId, schoolId, id], onDelete: Restrict)
   timetableEntries TimetableAllocationEntry[]
 
   @@unique([tenantId, schoolId, id])
   @@index([tenantId])
   @@index([schoolId])
   @@index([bellScheduleId])
+  @@index([tenantId, schoolId, activityTypeId])
   @@map("timetable_period_slots")
 }
 
@@ -4468,4 +4878,749 @@ model TimetableAllocationEntry {
   @@index([staffProfileId])
   @@index([venueId])
   @@map("timetable_entries")
+}
+
+// -------------------------------------------------------------
+// MARKETPLACE & SCHOOL STORE VERTICAL (Section 50)
+// -------------------------------------------------------------
+
+enum MarketProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum MarketOrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PROCESSING
+  READY_FOR_PICKUP
+  PARTIALLY_FULFILLED
+  FULFILLED
+  CANCELLED
+  REFUNDED
+}
+
+enum MarketPaymentMethod {
+  FAMILY_WALLET
+  GATEWAY_ONLINE
+  CASHIER_DESK
+}
+
+model MarketCategory {
+  id           String   @id @default(uuid())
+  tenantId     String
+  schoolId     String
+  name         String
+  code         String
+  description  String?
+  displayOrder Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school   School          @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  products MarketProduct[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, code])
+  @@index([tenantId, schoolId])
+  @@map("market_categories")
+}
+
+model MarketProduct {
+  id                 String              @id @default(uuid())
+  tenantId           String
+  schoolId           String
+  categoryId         String
+  title              String
+  slug               String
+  description        String?
+  basePrice          Decimal             @db.Decimal(12, 2)
+  currency           String              @default("NGN")
+  imageUrl           String?
+  galleryUrls        String[]
+  targetClassId      String?
+  status             MarketProductStatus @default(DRAFT)
+  isInventoryTracked Boolean             @default(true)
+  allowBackorders    Boolean             @default(false)
+  tags               String[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  tenant      Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school      School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  category    MarketCategory         @relation(fields: [tenantId, schoolId, categoryId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  targetClass Class?                 @relation(fields: [tenantId, schoolId, targetClassId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  variants    MarketProductVariant[]
+  inventory   MarketInventory[]
+  orderItems  MarketOrderItem[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, slug])
+  @@index([tenantId, schoolId, status])
+  @@index([tenantId, schoolId, categoryId])
+  @@index([targetClassId])
+  @@map("market_products")
+}
+
+model MarketProductVariant {
+  id            String   @id @default(uuid())
+  tenantId      String
+  schoolId      String
+  productId     String
+  name          String
+  sku           String
+  priceOverride Decimal? @db.Decimal(12, 2)
+  isDefault     Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school     School            @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  product    MarketProduct     @relation(fields: [tenantId, schoolId, productId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  inventory  MarketInventory[]
+  orderItems MarketOrderItem[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, sku])
+  @@index([productId])
+  @@map("market_product_variants")
+}
+
+model MarketInventory {
+  id               String    @id @default(uuid())
+  tenantId         String
+  schoolId         String
+  productId        String
+  variantId        String?
+  quantityOnHand   Int       @default(0)
+  quantityReserved Int       @default(0)
+  reorderThreshold Int       @default(5)
+  lastRestockedAt  DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  tenant  Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school  School                @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  product MarketProduct         @relation(fields: [tenantId, schoolId, productId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  variant MarketProductVariant? @relation(fields: [tenantId, schoolId, variantId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, productId, variantId])
+  @@map("market_inventories")
+}
+
+model MarketOrder {
+  id                  String              @id @default(uuid())
+  tenantId            String
+  schoolId            String
+  orderNumber         String
+  guardianId          String
+  studentId           String?
+  status              MarketOrderStatus   @default(PENDING_PAYMENT)
+  paymentMethod       MarketPaymentMethod
+  paymentReference    String?
+  subtotalAmount      Decimal             @db.Decimal(12, 2)
+  taxAmount           Decimal             @default(0.0) @db.Decimal(12, 2)
+  feeAmount           Decimal             @default(0.0) @db.Decimal(12, 2)
+  totalAmount         Decimal             @db.Decimal(12, 2)
+  currency                 String              @default("NGN")
+  collectionPinHash        String
+  failedCollectionAttempts Int                 @default(0)
+  collectionLockedUntil    DateTime?
+  isCollectionPinUsed      Boolean             @default(false)
+  pickupLocation           String              @default("School Bursary / Front Office")
+  notes               String?
+  paidAt              DateTime?
+  fulfilledAt         DateTime?
+  fulfilledById       String?
+  expiresAt           DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  tenant      Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school      School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  guardian    Guardian               @relation(fields: [guardianId], references: [id], onDelete: Restrict)
+  student     Student?               @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  fulfilledBy User?                  @relation("MarketOrderFulfilledBy", fields: [fulfilledById], references: [id], onDelete: SetNull)
+  items       MarketOrderItem[]
+  statusLogs  MarketOrderStatusLog[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, orderNumber])
+  @@index([tenantId, schoolId, status])
+  @@index([guardianId])
+  @@index([studentId])
+  @@map("market_orders")
+}
+
+model MarketOrderItem {
+  id                   String   @id @default(uuid())
+  tenantId             String
+  schoolId             String
+  orderId              String
+  productId            String
+  variantId            String?
+  studentId            String?
+  productTitleSnapshot String
+  variantNameSnapshot  String?
+  skuSnapshot          String
+  unitPrice            Decimal  @db.Decimal(12, 2)
+  quantity             Int
+  totalPrice           Decimal  @db.Decimal(12, 2)
+  isFulfilled          Boolean  @default(false)
+  createdAt            DateTime @default(now())
+
+  tenant  Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school  School                @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  order   MarketOrder           @relation(fields: [tenantId, schoolId, orderId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  product MarketProduct         @relation(fields: [tenantId, schoolId, productId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  variant MarketProductVariant? @relation(fields: [tenantId, schoolId, variantId], references: [tenantId, schoolId, id], onDelete: SetNull)
+  student Student?              @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([orderId])
+  @@map("market_order_items")
+}
+
+model MarketOrderStatusLog {
+  id          String            @id @default(uuid())
+  tenantId    String
+  schoolId    String
+  orderId     String
+  oldStatus   MarketOrderStatus
+  newStatus   MarketOrderStatus
+  changedById String?
+  reason      String?
+  metadata    Json?
+  createdAt   DateTime          @default(now())
+
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school    School      @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  order     MarketOrder @relation(fields: [tenantId, schoolId, orderId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  changedBy User?       @relation("MarketOrderStatusLogChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([orderId])
+  @@map("market_order_status_logs")
+}
+
+// =============================================================
+// SECTION 51: WEBSITE BUILDER & PUBLIC SCHOOL SITES
+// =============================================================
+
+enum WebsiteSiteStatus {
+  DRAFT
+  PUBLISHED
+  MAINTENANCE
+  ARCHIVED
+}
+
+enum WebsitePageStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum WebsiteTemplateTheme {
+  ACADEMY_CLASSIC
+  INNOVATION_MODERN
+  MONTESSORI_VIBRANT
+}
+
+enum WebsiteSectionType {
+  HERO_BANNER
+  FEATURES_GRID
+  ABOUT_INTRO
+  ACADEMICS_SHOWCASE
+  STATS_COUNTER
+  PHOTO_GALLERY
+  STAFF_GRID
+  TESTIMONIALS
+  FAQ_ACCORDION
+  ADMISSIONS_CTA
+  CONTACT_LOCATION
+  RICH_TEXT
+}
+
+enum WebsiteEnquiryStatus {
+  NEW
+  CONTACTED
+  SCHEDULED_TOUR
+  CONVERTED
+  ARCHIVED
+}
+
+// =============================================================
+// TIER 2: READ-WRITE NON-DELETABLE DOMAIN ENTITIES
+// =============================================================
+
+model WebsiteSite {
+  id               String               @id @default(uuid())
+  tenantId         String
+  schoolId         String
+  subdomain        String               @unique // e.g. "greenfield" -> greenfield.schoolos.site
+  customDomain     String?              @unique // e.g. "www.greenfieldacademy.org"
+  isCustomVerified Boolean              @default(false)
+  title            String               // e.g. "Greenfield Primary School"
+  tagline          String?              // e.g. "Inspiring Tomorrow's Leaders"
+  description      String?              // SEO meta description
+  status           WebsiteSiteStatus    @default(DRAFT)
+  templateTheme    WebsiteTemplateTheme @default(ACADEMY_CLASSIC)
+  themeConfig      Json?                // { pageBackgroundMode, pageBackgroundColor }
+  publishedAt      DateTime?
+  faviconUrl       String?
+  socialLinks      Json?                // { facebook, instagram, twitter, linkedin, youtube }
+  analyticsId      String?              // Google Analytics / Plausible ID
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  tenant           Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school           School               @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  pages            WebsitePage[]
+  navigationItems  WebsiteNavigationItem[]
+  mediaAssets      WebsiteMediaAsset[]
+  enquiries        WebsiteEnquiry[]
+  auditLogs        WebsiteAuditLog[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId]) // Exactly 1 website per school per tenant (no global schoolId @unique)
+  @@index([tenantId, schoolId, status])
+  @@index([subdomain])
+  @@index([customDomain])
+  @@map("website_sites")
+}
+
+model WebsitePage {
+  id              String            @id @default(uuid())
+  tenantId        String
+  schoolId        String
+  siteId          String
+  title           String            // e.g. "Admissions"
+  slug            String            // e.g. "admissions"
+  isHome          Boolean           @default(false)
+  status          WebsitePageStatus @default(DRAFT)
+  displayOrder    Int               @default(0)
+  metaTitle       String?
+  metaDescription String?
+  ogImageUrl      String?
+  publishedAt     DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school          School            @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  site            WebsiteSite       @relation(fields: [tenantId, schoolId, siteId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  sections        WebsiteSection[]
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, siteId, slug]) // Page slug unique within tenant/school/site
+  @@index([tenantId, schoolId, status])
+  @@index([siteId, isHome])
+  @@index([siteId, displayOrder])
+  @@map("website_pages")
+}
+
+model WebsiteEnquiry {
+  id                    String               @id @default(uuid())
+  tenantId              String
+  schoolId              String
+  siteId                String
+  enquiryType           String               @default("ADMISSIONS") // ADMISSIONS | GENERAL | TOUR
+  senderName            String
+  senderEmail           String
+  senderPhone           String?
+  childName             String?
+  childAge              Int?
+  targetGrade           String?
+  message               String
+  status                WebsiteEnquiryStatus @default(NEW)
+  convertedStudentId    String?              // Optional verifiable reference to Student
+  convertedEnrollmentId String?              // Optional verifiable reference to StudentEnrollment
+  adminNotes            String?
+  ipAddress             String?
+  userAgent             String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  // STRICT NON-CASCADING INTEGRITY: Cannot be destroyed via tenant, school, or site deletion
+  tenant              Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  school              School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Restrict)
+  site                WebsiteSite        @relation(fields: [tenantId, schoolId, siteId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  convertedStudent    Student?           @relation(fields: [tenantId, schoolId, convertedStudentId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  convertedEnrollment StudentEnrollment? @relation(fields: [tenantId, schoolId, convertedStudentId, convertedEnrollmentId], references: [tenantId, schoolId, studentId, id], onDelete: Restrict)
+
+  // Migration Note: PostgreSQL requires custom CHECK constraints for paired-nullability
+  // and status-contingent conversion semantics (enforced via migration SQL in Stage 2):
+  // 1. CK_website_enquiries_conversion_pair: Both IDs must be NULL or both non-NULL.
+  // 2. CK_website_enquiries_converted_status: status = 'CONVERTED' <=> IDs are non-NULL.
+  @@unique([tenantId, schoolId, id])
+  @@index([siteId, status])
+  @@index([createdAt])
+  @@map("website_enquiries")
+}
+
+// =============================================================
+// TIER 3: FULL DML RELATIONAL & CONFIGURATION ENTITIES
+// =============================================================
+
+model WebsiteSection {
+  id           String             @id @default(uuid())
+  tenantId     String
+  schoolId     String
+  pageId       String
+  type         WebsiteSectionType
+  title        String?            // Internal label e.g. "Homepage Hero"
+  displayOrder Int                @default(0)
+  isVisible    Boolean            @default(true)
+  content      Json               // Schema-validated section block content
+  styles       Json?              // Custom layout / color overrides
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  page         WebsitePage        @relation(fields: [tenantId, schoolId, pageId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([pageId, displayOrder])
+  @@index([pageId, isVisible])
+  @@map("website_sections")
+}
+
+model WebsiteNavigationItem {
+  id           String                 @id @default(uuid())
+  tenantId     String
+  schoolId     String
+  siteId       String
+  label        String                 // e.g. "About Us"
+  url          String                 // e.g. "/about" or "https://external.com"
+  target       String                 @default("_self") // _self | _blank
+  location     String                 @default("HEADER") // HEADER | FOOTER | BOTH
+  displayOrder Int                    @default(0)
+  parentItemId String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  tenant       Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school       School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  site         WebsiteSite            @relation(fields: [tenantId, schoolId, siteId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  parentItem   WebsiteNavigationItem? @relation("NavHierarchy", fields: [tenantId, schoolId, parentItemId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  children     WebsiteNavigationItem[] @relation("NavHierarchy")
+
+  @@unique([tenantId, schoolId, id])
+  @@index([siteId, location, displayOrder])
+  @@map("website_navigation_items")
+}
+
+model WebsiteMediaAsset {
+  id               String      @id @default(uuid())
+  tenantId         String
+  schoolId         String
+  siteId           String
+  originalFileName String
+  storedFileName   String
+  storageKey       String      // Authoritative object reference in bucket
+  storageDriver    String      @default("R2") // R2 | S3 | LOCAL_MOCK
+  mimeType         String      // image/jpeg, image/png, image/webp, application/pdf
+  fileSizeBytes    Int
+  width            Int?
+  height           Int?
+  altText          String?
+  caption          String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  tenant           Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school           School      @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  site             WebsiteSite @relation(fields: [tenantId, schoolId, siteId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([tenantId, schoolId, id])
+  @@unique([tenantId, schoolId, storageKey]) // Storage key uniqueness scoped per school
+  @@index([siteId, mimeType])
+  @@map("website_media_assets")
+}
+
+// =============================================================
+// TIER 1: APPEND-ONLY AUDIT LEDGERS
+// =============================================================
+
+model WebsiteAuditLog {
+  id            String      @id @default(uuid())
+  tenantId      String
+  schoolId      String
+  siteId        String
+  actorUserId   String?
+  action        String      // SITE_PUBLISHED, SITE_UNPUBLISHED, PAGE_CREATED, PAGE_MODIFIED, SECTION_REORDERED
+  resourceType  String      // SITE, PAGE, SECTION, MEDIA
+  resourceId    String
+  previousState Json?
+  newState      Json?
+  createdAt     DateTime    @default(now())
+
+  // STRICT NON-CASCADING INTEGRITY: Cannot be destroyed via tenant, school, or site deletion
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  school        School      @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Restrict)
+  site          WebsiteSite @relation(fields: [tenantId, schoolId, siteId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  actor         User?       @relation("WebsiteAuditLogActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, schoolId, id])
+  @@index([siteId, createdAt])
+  @@map("website_audit_logs")
+}
+
+
+model PortalEligibleClass {
+  id                   String             @id @default(uuid())
+  tenantId             String
+  schoolId             String
+  portalSchoolConfigId String
+  classId              String
+  createdAt            DateTime           @default(now())
+
+  tenant               Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school               School             @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  portalSchoolConfig   PortalSchoolConfig @relation(fields: [tenantId, schoolId, portalSchoolConfigId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  class                Class              @relation(fields: [tenantId, schoolId, classId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@unique([portalSchoolConfigId, classId])
+  @@unique([tenantId, schoolId, classId])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([classId])
+  @@map("portal_eligible_classes")
+}
+
+model StudentPortalAccess {
+  id                       String                      @id @default(uuid())
+  tenantId                 String
+  schoolId                 String
+  studentId                String
+  provisionedUserId        String?
+  status                   StudentAccessStatus         @default(NOT_INVITED)
+  authorizationSource      StudentAuthorizationSource?
+  isParentHold             Boolean                     @default(false)
+  parentHoldReason         String?
+  parentHoldAt             DateTime?
+  parentHoldByGuardianId   String?
+  isSuspended              Boolean                     @default(false)
+  suspendedReason          String?
+  suspendedAt              DateTime?
+  suspendedByUserId        String?
+  isManuallyDesignated     Boolean                     @default(false)
+  manualDesignatedAt       DateTime?
+  manualDesignatedByUserId String?
+  manualDesignationReason  String?
+  approvalRequestedAt      DateTime?
+  requestedByGuardianId    String?
+  authorizedAt             DateTime?
+  authorizedByUserId       String?
+  activatedAt              DateTime?
+  lastActivatedSlipId      String?
+  deprovisionedAt          DateTime?
+  deprovisionedByUserId    String?
+  deprovisionedReason      String?
+  createdAt                DateTime                    @default(now())
+  updatedAt                DateTime                    @updatedAt
+
+  tenant                   Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school                   School                      @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  student                  Student                     @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  provisionedUser          User?                       @relation("ProvisionedStudentUser", fields: [provisionedUserId], references: [id], onDelete: SetNull)
+  authorizedByUser         User?                       @relation("StudentAccessAuthorizedBy", fields: [authorizedByUserId], references: [id], onDelete: SetNull)
+  deprovisionedByUser      User?                       @relation("StudentAccessDeprovisionedBy", fields: [deprovisionedByUserId], references: [id], onDelete: SetNull)
+  parentHoldGuardian       StudentGuardian?            @relation("ParentHoldGuardian", fields: [tenantId, schoolId, studentId, parentHoldByGuardianId], references: [tenantId, schoolId, studentId, guardianId], onDelete: Restrict)
+  requestedGuardian        Guardian?                   @relation("StudentAccessRequestedBy", fields: [requestedByGuardianId], references: [id], onDelete: SetNull)
+
+  // In PostgreSQL DDL: ON DELETE SET NULL ("lastActivatedSlipId"). In Prisma: onDelete: NoAction to preserve custom column-specific clause.
+  lastActivatedSlip        StudentAccessSlip?          @relation("LastActivatedSlip", fields: [tenantId, schoolId, studentId, lastActivatedSlipId], references: [tenantId, schoolId, studentId, id], onDelete: NoAction)
+
+  accessSlips              StudentAccessSlip[]         @relation("AccessToSlips")
+  auditLogs                StudentAccessAuditLog[]
+
+  @@unique([tenantId, schoolId, studentId])
+  @@unique([tenantId, schoolId, studentId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([studentId])
+  @@index([provisionedUserId])
+  @@index([status])
+  @@map("student_portal_accesses")
+}
+
+model StudentAccessSlip {
+  id                  String              @id @default(uuid())
+  tenantId            String
+  schoolId            String
+  studentId           String
+  accessId            String
+  referenceCode       String              @unique
+  pinHash             String
+  purpose             SlipPurpose         @default(INITIAL_ACTIVATION)
+  status              SlipStatus          @default(ISSUED)
+  expiresAt           DateTime
+  pinAttempts         Int                 @default(0)
+  maxAttempts         Int                 @default(5)
+  lockoutUntil        DateTime?
+  issuedByGuardianId  String?
+  issuedByAdminUserId String?
+  usedAt              DateTime?
+  revokedAt           DateTime?
+  revocationReason    String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  tenant              Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school              School              @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  student             Student             @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  access              StudentPortalAccess @relation("AccessToSlips", fields: [tenantId, schoolId, studentId, accessId], references: [tenantId, schoolId, studentId, id], onDelete: Cascade)
+  issuingGuardian     StudentGuardian?    @relation("SlipIssuingGuardian", fields: [tenantId, schoolId, studentId, issuedByGuardianId], references: [tenantId, schoolId, studentId, guardianId], onDelete: Restrict)
+  issuingAdmin        User?               @relation("SlipIssuingAdmin", fields: [issuedByAdminUserId], references: [id], onDelete: SetNull)
+
+  activatedAccesses   StudentPortalAccess[] @relation("LastActivatedSlip")
+  auditLogs           StudentAccessAuditLog[]
+
+  @@unique([tenantId, schoolId, studentId, id])
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([studentId])
+  @@index([accessId])
+  @@index([referenceCode])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("student_access_slips")
+}
+
+model StudentAccessAuditLog {
+  id          String                      @id @default(uuid())
+  tenantId    String
+  schoolId    String
+  studentId   String
+  accessId    String?
+  slipId      String?
+  eventType   StudentAccessAuditEventType
+  actorUserId String?
+  actorType   String
+  ipAddress   String?
+  userAgent   String?
+  metadata    Json?
+  createdAt   DateTime                    @default(now())
+
+  tenant      Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  school      School                      @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  student     Student                     @relation(fields: [tenantId, schoolId, studentId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  
+  // In PostgreSQL DDL: ON DELETE SET NULL ("accessId"). In Prisma: onDelete: NoAction to preserve column-specific behavior.
+  access      StudentPortalAccess?        @relation(fields: [tenantId, schoolId, studentId, accessId], references: [tenantId, schoolId, studentId, id], onDelete: NoAction)
+  
+  // In PostgreSQL DDL: ON DELETE SET NULL ("slipId"). In Prisma: onDelete: NoAction to preserve column-specific behavior.
+  slip        StudentAccessSlip?          @relation(fields: [tenantId, schoolId, studentId, slipId], references: [tenantId, schoolId, studentId, id], onDelete: NoAction)
+  actorUser   User?                       @relation("StudentAccessAuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([schoolId])
+  @@index([studentId])
+  @@index([accessId])
+  @@index([slipId])
+  @@index([eventType])
+  @@index([createdAt])
+  @@map("student_access_audit_logs")
+}
+
+enum SupportAccessStatus {
+  ACTIVE
+  ENDED
+  REVOKED
+  EXPIRED
+  SUPERSEDED
+}
+
+enum SupportAccessMode {
+  READ_ONLY
+}
+
+enum SupportAccessAuditEventType {
+  SUPPORT_ACCESS_STARTED
+  SUPPORT_ACCESS_ENDED
+  SUPPORT_ACCESS_REVOKED
+  SUPPORT_ACCESS_EXPIRED
+  SUPPORT_ACCESS_SUPERSEDED
+  SUPPORT_ACCESS_SENSITIVE_READ
+  SUPPORT_ACCESS_WRITE_BLOCKED
+}
+
+model SupportAccessSession {
+  id                    String              @id @default(uuid())
+  operatorUserId        String?
+  tenantId              String?
+  schoolId              String?
+  revokedByUserId       String?
+  operatorEmailSnapshot String
+  operatorNameSnapshot  String
+  tenantNameSnapshot    String
+  schoolNameSnapshot    String
+  schoolCodeSnapshot    String
+  revokedByEmailSnapshot String?
+  reason                String
+  accessMode            SupportAccessMode   @default(READ_ONLY)
+  status                SupportAccessStatus @default(ACTIVE)
+  startedAt             DateTime            @default(now())
+  expiresAt             DateTime
+  endedAt               DateTime?
+  revokedAt             DateTime?
+  ipAddress             String?
+  userAgent             String?
+
+  operator  User?   @relation("SupportOperator", fields: [operatorUserId], references: [id], onDelete: SetNull)
+  revoker   User?   @relation("SupportRevoker", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  tenant    Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  school    School? @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: SetNull)
+  auditLogs SupportAccessAuditLog[]
+
+  @@index([operatorUserId, status])
+  @@index([schoolId, status])
+  @@index([expiresAt])
+  @@map("support_access_sessions")
+}
+
+model SupportAccessAuditLog {
+  id                    String                      @id @default(uuid())
+  sessionId             String?
+  operatorUserId        String?
+  tenantId              String?
+  schoolId              String?
+  eventType             SupportAccessAuditEventType
+  resource              String
+  httpMethod            String?
+  reasonSnapshot        String?
+  operatorEmailSnapshot String?
+  schoolNameSnapshot    String?
+  schoolCodeSnapshot    String?
+  ipAddress             String?
+  userAgent             String?
+  metadata              Json?
+  createdAt             DateTime                    @default(now())
+
+  session  SupportAccessSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  operator User?                 @relation("SupportAuditOperator", fields: [operatorUserId], references: [id], onDelete: SetNull)
+  tenant   Tenant?               @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  school   School?               @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: SetNull)
+
+  @@index([sessionId])
+  @@index([operatorUserId])
+  @@index([schoolId])
+  @@index([eventType])
+  @@index([createdAt])
+  @@map("support_access_audit_logs")
+}
+
+model SchedulerLease {
+  jobName   String   @id @map("job_name")
+  ownerId   String   @map("owner_id")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("scheduler_leases")
 }

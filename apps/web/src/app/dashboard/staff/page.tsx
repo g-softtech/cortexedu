@@ -38,7 +38,8 @@ interface StaffProfileItem {
   tenantId: string;
   schoolId: string;
   primaryCampusId: string;
-  userId: string | null;
+  userId?: string | null;
+  hasLinkedAccount?: boolean;
   staffNumber: string;
   firstName: string;
   lastName: string;
@@ -48,6 +49,11 @@ interface StaffProfileItem {
   joiningDate: string;
   phone?: string | null;
   email?: string | null;
+  user?: {
+    id: string;
+    email: string;
+    isActive: boolean;
+  } | null;
   staffType: 'TEACHING' | 'NON_TEACHING' | 'ADMINISTRATIVE' | 'MANAGEMENT';
   status: 'ACTIVE' | 'ON_LEAVE' | 'SUSPENDED' | 'RESIGNED' | 'TERMINATED';
   currentCycle: number;
@@ -81,7 +87,7 @@ interface StaffProfileItem {
 }
 
 function StaffDirectoryContent() {
-  const { user, workspaces, activeWorkspace, isLoading, isAuthenticated } = useAuth();
+  const { user, workspaces, activeWorkspace, isLoading, isAuthenticated, canMutateSchoolData } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const querySchoolId = searchParams.get('schoolId');
@@ -101,6 +107,8 @@ function StaffDirectoryContent() {
   const [campuses, setCampuses] = useState<any[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
   const [totalStaff, setTotalStaff] = useState(0);
+  const [activeCount, setActiveCount] = useState(0);
+  const [onLeaveCount, setOnLeaveCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(10);
@@ -219,6 +227,8 @@ function StaffDirectoryContent() {
       const res = await apiFetch<{
         items: StaffProfileItem[];
         total: number;
+        activeCount?: number;
+        onLeaveCount?: number;
         page: number;
         pageSize: number;
         totalPages: number;
@@ -227,6 +237,8 @@ function StaffDirectoryContent() {
       if (res.data) {
         setStaffList(res.data.items || []);
         setTotalStaff(res.data.total || 0);
+        setActiveCount(res.data.activeCount ?? res.data.total ?? 0);
+        setOnLeaveCount(res.data.onLeaveCount ?? 0);
         setTotalPages(res.data.totalPages || 1);
       }
     } catch (err: any) {
@@ -360,305 +372,307 @@ function StaffDirectoryContent() {
       <div className="staff-directory-controls">
         {/* Top Header */}
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.75rem', flexWrap: 'wrap', gap: '0.75rem', paddingRight: '6.5rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-          <button
-            onClick={() => router.push('/dashboard')}
-            className="btn-secondary"
-            style={{ padding: '0.5rem 0.75rem', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
-          >
-            <ArrowLeft size={16} />
-            <span>Dashboard</span>
-          </button>
-          <div style={{
-            width: '44px',
-            height: '44px',
-            borderRadius: '12px',
-            background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.2) 0%, rgba(13, 148, 136, 0.2) 100%)',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0
-          }}>
-            <Briefcase size={22} color="#F59E0B" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+            <button
+              onClick={() => router.push('/dashboard')}
+              className="btn-secondary"
+              style={{ padding: '0.5rem 0.75rem', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
+            >
+              <ArrowLeft size={16} />
+              <span>Dashboard</span>
+            </button>
+            <div style={{
+              width: '44px',
+              height: '44px',
+              borderRadius: '12px',
+              background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.2) 0%, rgba(13, 148, 136, 0.2) 100%)',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
+            }}>
+              <Briefcase size={22} color="#F59E0B" />
+            </div>
+            <div>
+              <h1 style={{ fontSize: '1.5rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                Staff <span className="gold-gradient-text">Profiles & Allocations</span>
+              </h1>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                Personnel Directory, Multi-Campus Allocations & Lifecycle Controls (Step 5C)
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 style={{ fontSize: '1.5rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-              Staff <span className="gold-gradient-text">Profiles & Allocations</span>
-            </h1>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-              Personnel Directory, Multi-Campus Allocations & Lifecycle Controls (Step 5C)
-            </p>
-          </div>
-        </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            {canMutateSchoolData && (
+              <button
+                id="register-staff-btn"
+                onClick={() => {
+                  setModalError(null);
+                  setIsRegisterModalOpen(true);
+                }}
+                className="btn-primary"
+                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', width: 'auto' }}
+              >
+                <UserPlus size={18} />
+                <span>Register New Staff</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Segmented Navigation Tab Switcher */}
+        <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem', flexWrap: 'wrap' }}>
           <button
-            id="register-staff-btn"
-            onClick={() => {
-              setModalError(null);
-              setIsRegisterModalOpen(true);
+            style={{
+              padding: '0.6rem 1.25rem',
+              borderRadius: '8px',
+              fontSize: '0.9rem',
+              fontWeight: 700,
+              background: 'rgba(245, 158, 11, 0.15)',
+              color: 'var(--gold-glow)',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              cursor: 'default',
             }}
-            className="btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', width: 'auto' }}
           >
-            <UserPlus size={18} />
-            <span>Register New Staff</span>
+            <Users size={16} />
+            <span>Personnel Directory ({totalStaff})</span>
           </button>
-        </div>
-      </header>
 
-      {/* Segmented Navigation Tab Switcher */}
-      <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem', flexWrap: 'wrap' }}>
-        <button
-          style={{
-            padding: '0.6rem 1.25rem',
-            borderRadius: '8px',
-            fontSize: '0.9rem',
-            fontWeight: 700,
-            background: 'rgba(245, 158, 11, 0.15)',
-            color: 'var(--gold-glow)',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
+          <Link
+            href={`/dashboard/departments${selectedSchoolId ? `?schoolId=${selectedSchoolId}` : ''}`}
+            style={{
+              padding: '0.6rem 1.25rem',
+              borderRadius: '8px',
+              fontSize: '0.9rem',
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+              textDecoration: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              transition: 'all 0.2s ease',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
+            onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
+          >
+            <FolderTree size={16} />
+            <span>Departments ({departments.length})</span>
+          </Link>
+        </div>
+
+        {/* Notifications */}
+        {message && (
+          <div style={{
+            background: 'rgba(16, 185, 129, 0.15)',
+            border: '1px solid #10B981',
+            padding: '0.85rem 1.25rem',
+            borderRadius: '10px',
+            color: '#34D399',
             display: 'flex',
             alignItems: 'center',
-            gap: '0.5rem',
-            cursor: 'default',
-          }}
-        >
-          <Users size={16} />
-          <span>Personnel Directory ({totalStaff})</span>
-        </button>
+            gap: '0.75rem'
+          }}>
+            <CheckCircle2 size={18} />
+            <span>{message}</span>
+            <button onClick={() => setMessage(null)} style={{ marginLeft: 'auto', background: 'transparent', border: 'none', color: '#34D399', cursor: 'pointer', fontWeight: 700 }}>✕</button>
+          </div>
+        )}
 
-        <Link
-          href={`/dashboard/departments${selectedSchoolId ? `?schoolId=${selectedSchoolId}` : ''}`}
-          style={{
-            padding: '0.6rem 1.25rem',
-            borderRadius: '8px',
-            fontSize: '0.9rem',
-            fontWeight: 600,
-            color: 'var(--text-secondary)',
-            textDecoration: 'none',
+        {error && (
+          <div style={{
+            background: 'rgba(239, 68, 68, 0.15)',
+            border: '1px solid #EF4444',
+            padding: '0.85rem 1.25rem',
+            borderRadius: '10px',
+            color: '#F87171',
             display: 'flex',
             alignItems: 'center',
-            gap: '0.5rem',
-            transition: 'all 0.2s ease',
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
-          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
-        >
-          <FolderTree size={16} />
-          <span>Departments ({departments.length})</span>
-        </Link>
-      </div>
+            gap: '0.75rem'
+          }}>
+            <AlertCircle size={18} />
+            <span>{error}</span>
+            <button onClick={() => setError(null)} style={{ marginLeft: 'auto', background: 'transparent', border: 'none', color: '#F87171', cursor: 'pointer', fontWeight: 700 }}>✕</button>
+          </div>
+        )}
 
-      {/* Notifications */}
-      {message && (
-        <div style={{
-          background: 'rgba(16, 185, 129, 0.15)',
-          border: '1px solid #10B981',
-          padding: '0.85rem 1.25rem',
-          borderRadius: '10px',
-          color: '#34D399',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.75rem'
-        }}>
-          <CheckCircle2 size={18} />
-          <span>{message}</span>
-          <button onClick={() => setMessage(null)} style={{ marginLeft: 'auto', background: 'transparent', border: 'none', color: '#34D399', cursor: 'pointer', fontWeight: 700 }}>✕</button>
-        </div>
-      )}
+        {/* Controls & School Selector Bar */}
+        <section className="glass-panel" style={{ padding: '1.25rem clamp(0.75rem, 3vw, 1.5rem)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            {/* School Selector */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 'min(100%, 280px)', flex: '1 1 240px' }}>
+              <School size={18} color="var(--gold-glow)" />
+              <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>School Scope:</label>
+              <select
+                id="school-scope-select"
+                value={selectedSchoolId}
+                onChange={(e) => {
+                  setSelectedSchoolId(e.target.value);
+                  setPage(1);
+                }}
+                style={{
+                  background: 'var(--bg-input)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '0.5rem 0.75rem',
+                  fontSize: '0.9rem',
+                  flex: 1,
+                  minWidth: '160px'
+                }}
+              >
+                {availableSchools.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.code})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-      {error && (
-        <div style={{
-          background: 'rgba(239, 68, 68, 0.15)',
-          border: '1px solid #EF4444',
-          padding: '0.85rem 1.25rem',
-          borderRadius: '10px',
-          color: '#F87171',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.75rem'
-        }}>
-          <AlertCircle size={18} />
-          <span>{error}</span>
-          <button onClick={() => setError(null)} style={{ marginLeft: 'auto', background: 'transparent', border: 'none', color: '#F87171', cursor: 'pointer', fontWeight: 700 }}>✕</button>
-        </div>
-      )}
-
-      {/* Controls & School Selector Bar */}
-      <section className="glass-panel" style={{ padding: '1.25rem clamp(0.75rem, 3vw, 1.5rem)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-          {/* School Selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 'min(100%, 280px)', flex: '1 1 240px' }}>
-            <School size={18} color="var(--gold-glow)" />
-            <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>School Scope:</label>
-            <select
-              id="school-scope-select"
-              value={selectedSchoolId}
-              onChange={(e) => {
-                setSelectedSchoolId(e.target.value);
-                setPage(1);
-              }}
-              style={{
-                background: 'var(--bg-input)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '0.5rem 0.75rem',
-                fontSize: '0.9rem',
-                flex: 1,
-                minWidth: '160px'
-              }}
-            >
-              {availableSchools.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.code})
-                </option>
-              ))}
-            </select>
+            {/* Quick Stats Banner */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.85rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
+              <span>Total Staff: <strong style={{ color: 'var(--text-primary)' }}>{totalStaff}</strong></span>
+              <span>•</span>
+              <span>Active: <strong style={{ color: '#34D399' }}>{activeCount}</strong></span>
+              <span>•</span>
+              <span>On Leave: <strong style={{ color: '#FBBF24' }}>{onLeaveCount}</strong></span>
+            </div>
           </div>
 
-          {/* Quick Stats Banner */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.85rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
-            <span>Total Staff: <strong style={{ color: 'var(--text-primary)' }}>{totalStaff}</strong></span>
-            <span>•</span>
-            <span>Active: <strong style={{ color: '#34D399' }}>{staffList.filter(s => s.status === 'ACTIVE').length}</strong></span>
-            <span>•</span>
-            <span>On Leave: <strong style={{ color: '#FBBF24' }}>{staffList.filter(s => s.status === 'ON_LEAVE').length}</strong></span>
-          </div>
-        </div>
+          {/* Search & Filters Row */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '0.75rem', alignItems: 'center' }}>
+            {/* Search Input */}
+            <div style={{ position: 'relative' }}>
+              <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+              <input
+                id="staff-search-input"
+                type="text"
+                placeholder="Search by name or staff number..."
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                style={{
+                  width: '100%',
+                  background: 'var(--bg-input)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '0.55rem 0.75rem 0.55rem 2.25rem',
+                  fontSize: '0.85rem'
+                }}
+              />
+            </div>
 
-        {/* Search & Filters Row */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '0.75rem', alignItems: 'center' }}>
-          {/* Search Input */}
-          <div style={{ position: 'relative' }}>
-            <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input
-              id="staff-search-input"
-              type="text"
-              placeholder="Search by name or staff number..."
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setPage(1);
-              }}
-              style={{
-                width: '100%',
-                background: 'var(--bg-input)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '0.55rem 0.75rem 0.55rem 2.25rem',
-                fontSize: '0.85rem'
-              }}
-            />
-          </div>
+            {/* Campus Filter */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <MapPin size={16} color="var(--text-muted)" />
+              <select
+                id="filter-campus-select"
+                value={selectedCampusId}
+                onChange={handleFilterChange(setSelectedCampusId)}
+                style={{
+                  width: '100%',
+                  background: 'var(--bg-input)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '0.55rem 0.75rem',
+                  fontSize: '0.85rem'
+                }}
+              >
+                <option value="">All Campuses</option>
+                {campuses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.code})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {/* Campus Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <MapPin size={16} color="var(--text-muted)" />
-            <select
-              id="filter-campus-select"
-              value={selectedCampusId}
-              onChange={handleFilterChange(setSelectedCampusId)}
-              style={{
-                width: '100%',
-                background: 'var(--bg-input)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '0.55rem 0.75rem',
-                fontSize: '0.85rem'
-              }}
-            >
-              <option value="">All Campuses</option>
-              {campuses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.code})
-                </option>
-              ))}
-            </select>
-          </div>
+            {/* Department Filter */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <FolderTree size={16} color="var(--text-muted)" />
+              <select
+                id="filter-department-select"
+                value={selectedDepartmentId}
+                onChange={handleFilterChange(setSelectedDepartmentId)}
+                style={{
+                  width: '100%',
+                  background: 'var(--bg-input)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '0.55rem 0.75rem',
+                  fontSize: '0.85rem'
+                }}
+              >
+                <option value="">All Departments</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} {d.code ? `(${d.code})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {/* Department Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <FolderTree size={16} color="var(--text-muted)" />
-            <select
-              id="filter-department-select"
-              value={selectedDepartmentId}
-              onChange={handleFilterChange(setSelectedDepartmentId)}
-              style={{
-                width: '100%',
-                background: 'var(--bg-input)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '0.55rem 0.75rem',
-                fontSize: '0.85rem'
-              }}
-            >
-              <option value="">All Departments</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} {d.code ? `(${d.code})` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+            {/* Staff Type Filter */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Briefcase size={16} color="var(--text-muted)" />
+              <select
+                id="filter-type-select"
+                value={selectedStaffType}
+                onChange={handleFilterChange(setSelectedStaffType)}
+                style={{
+                  width: '100%',
+                  background: 'var(--bg-input)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '0.55rem 0.75rem',
+                  fontSize: '0.85rem'
+                }}
+              >
+                <option value="">All Staff Types</option>
+                <option value="TEACHING">Teaching</option>
+                <option value="ADMINISTRATIVE">Administrative</option>
+                <option value="MANAGEMENT">Management</option>
+                <option value="NON_TEACHING">Non-Teaching</option>
+              </select>
+            </div>
 
-          {/* Staff Type Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Briefcase size={16} color="var(--text-muted)" />
-            <select
-              id="filter-type-select"
-              value={selectedStaffType}
-              onChange={handleFilterChange(setSelectedStaffType)}
-              style={{
-                width: '100%',
-                background: 'var(--bg-input)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '0.55rem 0.75rem',
-                fontSize: '0.85rem'
-              }}
-            >
-              <option value="">All Staff Types</option>
-              <option value="TEACHING">Teaching</option>
-              <option value="ADMINISTRATIVE">Administrative</option>
-              <option value="MANAGEMENT">Management</option>
-              <option value="NON_TEACHING">Non-Teaching</option>
-            </select>
+            {/* Status Filter */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Filter size={16} color="var(--text-muted)" />
+              <select
+                id="filter-status-select"
+                value={selectedStatus}
+                onChange={handleFilterChange(setSelectedStatus)}
+                style={{
+                  width: '100%',
+                  background: 'var(--bg-input)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '0.55rem 0.75rem',
+                  fontSize: '0.85rem'
+                }}
+              >
+                <option value="">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="ON_LEAVE">On Leave</option>
+                <option value="SUSPENDED">Suspended</option>
+                <option value="RESIGNED">Resigned</option>
+                <option value="TERMINATED">Terminated</option>
+              </select>
+            </div>
           </div>
-
-          {/* Status Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Filter size={16} color="var(--text-muted)" />
-            <select
-              id="filter-status-select"
-              value={selectedStatus}
-              onChange={handleFilterChange(setSelectedStatus)}
-              style={{
-                width: '100%',
-                background: 'var(--bg-input)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '0.55rem 0.75rem',
-                fontSize: '0.85rem'
-              }}
-            >
-              <option value="">All Statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="ON_LEAVE">On Leave</option>
-              <option value="SUSPENDED">Suspended</option>
-              <option value="RESIGNED">Resigned</option>
-              <option value="TERMINATED">Terminated</option>
-            </select>
-          </div>
-        </div>
-      </section>
+        </section>
       </div>
 
       {/* Staff Directory Data Section (Independent Scroll Container) */}
@@ -976,28 +990,54 @@ function StaffDirectoryContent() {
                         </div>
                       </td>
 
-                      {/* Actions Column — Exactly ONE Edit Action (Non-Sticky, No Overlap) */}
+                      {/* Actions Column — Invite (when unlinked) + Edit */}
                       <td style={{ padding: '0.85rem', textAlign: 'right', verticalAlign: 'middle' }}>
-                        <Link
-                          id={`edit-staff-${st.id}`}
-                          href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&edit=true`}
-                          className="btn-primary"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.35rem',
-                            fontSize: '0.78rem',
-                            padding: '0.38rem 0.65rem',
-                            width: 'auto',
-                            borderRadius: '6px',
-                            textDecoration: 'none'
-                          }}
-                          title={`Edit ${st.firstName} ${st.lastName}'s Profile`}
-                          aria-label={`Edit ${st.firstName} ${st.lastName}'s profile`}
-                        >
-                          <Briefcase size={12} />
-                          <span>Edit</span>
-                        </Link>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', justifyContent: 'flex-end' }}>
+                          {(!(st.hasLinkedAccount ?? Boolean(st.userId)) || st.user?.isActive !== true) && (
+                            <Link
+                              id={`invite-staff-${st.id}`}
+                              href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&invite=true`}
+                              className="btn-secondary"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                fontSize: '0.78rem',
+                                padding: '0.38rem 0.65rem',
+                                width: 'auto',
+                                borderRadius: '6px',
+                                textDecoration: 'none',
+                                borderColor: 'rgba(6, 182, 212, 0.45)',
+                                color: '#67E8F9',
+                              }}
+                              title={`Send Portal Activation Invitation to ${st.firstName} ${st.lastName}`}
+                              aria-label={`Invite ${st.firstName} ${st.lastName}`}
+                            >
+                              <Mail size={12} />
+                              <span>Invite</span>
+                            </Link>
+                          )}
+                          <Link
+                            id={`edit-staff-${st.id}`}
+                            href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&edit=true`}
+                            className="btn-primary"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              fontSize: '0.78rem',
+                              padding: '0.38rem 0.65rem',
+                              width: 'auto',
+                              borderRadius: '6px',
+                              textDecoration: 'none'
+                            }}
+                            title={`Edit ${st.firstName} ${st.lastName}'s Profile`}
+                            aria-label={`Edit ${st.firstName} ${st.lastName}'s profile`}
+                          >
+                            <Briefcase size={12} />
+                            <span>Edit</span>
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1168,8 +1208,35 @@ function StaffDirectoryContent() {
                     )}
                   </div>
 
-                  {/* Prominent Single Mobile Card Action with touch target >= 42px */}
-                  <div className="mobile-card-actions">
+                  {/* Mobile Card Actions (Invite + Edit) */}
+                  <div className="mobile-card-actions" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    {(!(st.hasLinkedAccount ?? Boolean(st.userId)) || st.user?.isActive !== true) && (
+                      <Link
+                        id={`mobile-invite-staff-${st.id}`}
+                        href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&invite=true`}
+                        className="btn-secondary"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.4rem',
+                          fontSize: '0.85rem',
+                          fontWeight: 600,
+                          padding: '0.65rem 1rem',
+                          minHeight: '42px',
+                          flex: '1 1 0',
+                          borderRadius: '8px',
+                          textDecoration: 'none',
+                          borderColor: 'rgba(6, 182, 212, 0.45)',
+                          color: '#67E8F9',
+                        }}
+                        title={`Send Portal Activation Invitation to ${st.firstName} ${st.lastName}`}
+                        aria-label={`Invite ${st.firstName} ${st.lastName}`}
+                      >
+                        <Mail size={15} />
+                        <span>Invite</span>
+                      </Link>
+                    )}
                     <Link
                       id={`mobile-edit-staff-${st.id}`}
                       href={`/dashboard/staff/${st.id}?schoolId=${selectedSchoolId}&edit=true`}
@@ -1183,7 +1250,7 @@ function StaffDirectoryContent() {
                         fontWeight: 600,
                         padding: '0.65rem 1rem',
                         minHeight: '42px',
-                        width: '100%',
+                        flex: '1 1 0',
                         borderRadius: '8px',
                         textDecoration: 'none'
                       }}

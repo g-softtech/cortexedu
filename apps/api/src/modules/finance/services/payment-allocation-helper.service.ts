@@ -13,6 +13,7 @@ import {
   FinPaymentReconciliationStatus,
 } from "@schoolos/database";
 import { GeneralLedgerService } from "./general-ledger.service.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 
 export interface ItemAllocationPlan {
   invoiceItemId: string;
@@ -464,7 +465,7 @@ export class PaymentAllocationHelperService {
         if (!membership) {
           throw new ForbiddenException("User does not belong to this organization.");
         }
-        const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+        const roleCodes = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
         const hasFinancePrivilege =
           roleCodes.includes("TENANT_ADMIN") ||
           roleCodes.includes("SCHOOL_ADMIN") ||
@@ -474,6 +475,12 @@ export class PaymentAllocationHelperService {
           throw new ForbiddenException(
             "Access denied. Financial operations require Administrator, Bursar, or Accountant role."
           );
+        }
+        const hasSchoolAccess = user.schoolAccess.some(
+          (sa) => sa.tenantId === school.tenantId && sa.schoolId === schoolId && sa.status === "ACTIVE"
+        );
+        if (!hasSchoolAccess) {
+          throw new ForbiddenException("User does not have active access to this school.");
         }
       }
     }

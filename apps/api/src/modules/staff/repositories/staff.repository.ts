@@ -40,21 +40,17 @@ export class StaffRepository {
     skip: number;
     take: number;
   }) {
-    const where: any = {
+    const baseWhere: any = {
       tenantId: filter.tenantId,
       schoolId: filter.schoolId,
     };
 
     if (filter.departmentId) {
-      where.departmentId = filter.departmentId;
+      baseWhere.departmentId = filter.departmentId;
     }
 
     if (filter.staffType) {
-      where.staffType = filter.staffType;
-    }
-
-    if (filter.status) {
-      where.status = filter.status;
+      baseWhere.staffType = filter.staffType;
     }
 
     let campusCondition: any = null;
@@ -84,14 +80,19 @@ export class StaffRepository {
     }
 
     if (campusCondition && searchCondition) {
-      where.AND = [campusCondition, searchCondition];
+      baseWhere.AND = [campusCondition, searchCondition];
     } else if (campusCondition) {
-      where.OR = campusCondition.OR;
+      baseWhere.OR = campusCondition.OR;
     } else if (searchCondition) {
-      where.OR = searchCondition.OR;
+      baseWhere.OR = searchCondition.OR;
     }
 
-    const [total, items] = await Promise.all([
+    const where: any = { ...baseWhere };
+    if (filter.status) {
+      where.status = filter.status;
+    }
+
+    const [total, items, activeCount, onLeaveCount] = await Promise.all([
       db.staffProfile.count({ where }),
       db.staffProfile.findMany({
         where,
@@ -108,17 +109,26 @@ export class StaffRepository {
           },
           user: {
             select: {
-              id: true,
-              email: true,
-              firstName: true,
-              lastName: true,
+              isActive: true,
             },
           },
         },
       }),
+      db.staffProfile.count({
+        where: {
+          ...baseWhere,
+          status: StaffStatus.ACTIVE,
+        },
+      }),
+      db.staffProfile.count({
+        where: {
+          ...baseWhere,
+          status: StaffStatus.ON_LEAVE,
+        },
+      }),
     ]);
 
-    return { total, items };
+    return { total, items, activeCount, onLeaveCount };
   }
 
   async findById(schoolId: string, id: string) {
@@ -137,21 +147,18 @@ export class StaffRepository {
         },
         user: {
           select: {
-            id: true,
-            email: true,
-            firstName: true,
-            lastName: true,
+            isActive: true,
           },
         },
       },
     });
   }
 
-  async findByEmailInTenant(tenantId: string, email: string) {
+  async findByEmailInSchool(schoolId: string, email: string) {
     return db.staffProfile.findUnique({
       where: {
-        tenantId_email: {
-          tenantId,
+        schoolId_email: {
+          schoolId,
           email,
         },
       },

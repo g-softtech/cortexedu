@@ -40,6 +40,52 @@ import {
   QueryEligibleInvoicesDto,
 } from "../dto/payment.dto.js";
 
+export interface VerifiedWalletTopupInfo {
+  isWalletTopup: true;
+  walletNumber: string;
+  transactionNumber: string;
+  reference: string | null;
+  amount: number;
+  purpose: string;
+}
+
+export function extractWalletTopupInfo(payment: any): VerifiedWalletTopupInfo | null {
+  const txs = Array.isArray(payment?.walletTransactions) ? payment.walletTransactions : [];
+  const topupTx = txs.find(
+    (tx: any) =>
+      tx?.type === "CREDIT_TOPUP" &&
+      tx?.status === "COMPLETED" &&
+      typeof tx?.wallet?.walletNumber === "string" &&
+      tx.wallet.walletNumber.trim().length > 0 &&
+      typeof tx?.transactionNumber === "string" &&
+      tx.transactionNumber.trim().length > 0
+  );
+
+  if (!topupTx) return null;
+
+  return {
+    isWalletTopup: true,
+    walletNumber: topupTx.wallet.walletNumber.trim(),
+    transactionNumber: topupTx.transactionNumber.trim(),
+    reference: topupTx.reference || null,
+    amount: Number(topupTx.amount ?? payment?.amount ?? 0),
+    purpose: "Family Wallet Stored-Value Top-Up (GL 2050)",
+  };
+}
+
+export function classifyReceipt(
+  allocations: any[],
+  walletTopup: VerifiedWalletTopupInfo | null
+): "WALLET_TOPUP" | "INVOICE_SETTLEMENT" | "UNAPPLIED_PAYMENT" {
+  if (allocations.length === 0 && walletTopup?.isWalletTopup) {
+    return "WALLET_TOPUP";
+  }
+  if (allocations.length > 0) {
+    return "INVOICE_SETTLEMENT";
+  }
+  return "UNAPPLIED_PAYMENT";
+}
+
 @Injectable()
 export class PaymentsService {
   private readonly allocationHelper: PaymentAllocationHelperService;
@@ -1779,7 +1825,7 @@ export class PaymentsService {
   /**
    * Format comprehensive branded receipt response with breakdown.
    */
-  private formatReceiptResponse(receipt: any) {
+  public formatReceiptResponse(receipt: any) {
     const payment = receipt.payment;
     const allocations = (payment?.allocations || []).map((alloc: any) => ({
       allocationId: alloc.id,
@@ -1797,6 +1843,8 @@ export class PaymentsService {
         amount: Number(item.subtotalAmount || item.unitAmount || item.amount || 0),
       })),
     }));
+    const walletTopup = extractWalletTopupInfo(payment);
+    const receiptCategory = classifyReceipt(allocations, walletTopup);
 
     return {
       id: receipt.id,
@@ -1813,6 +1861,8 @@ export class PaymentsService {
       notes: receipt.notes,
       issuedById: receipt.issuedById,
       createdAt: receipt.createdAt,
+      receiptCategory,
+      walletTopup,
       payment: {
         id: payment?.id,
         paymentNumber: payment?.paymentNumber,

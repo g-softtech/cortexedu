@@ -139,7 +139,11 @@ export class PlatformFeeDisputeService {
    * Query disputes for a school.
    */
   async getDisputes(schoolId: string, query?: QueryDisputesDto) {
-    const where: Prisma.FinPlatformFeeDisputeWhereInput = { schoolId };
+    const normalizedSchoolId = (schoolId || "").trim();
+    if (!normalizedSchoolId) {
+      throw new BadRequestException("schoolId is required to query school disputes.");
+    }
+    const where: Prisma.FinPlatformFeeDisputeWhereInput = { schoolId: normalizedSchoolId };
 
     if (query?.status) where.status = query.status;
     if (query?.disputeType) where.disputeType = query.disputeType;

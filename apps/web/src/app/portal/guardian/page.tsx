@@ -60,7 +60,7 @@ interface GuardianDashboardData {
       presentCount: number;
       absentCount: number;
       lateCount: number;
-      attendancePercentage: number;
+      attendancePercentage: number | null;
       publishedResultsCount: number;
       totalInvoiced: number;
       totalPaid: number;
@@ -125,7 +125,7 @@ export default function GuardianDashboardPage() {
       <div className="portal-page-header">
         <div className="portal-page-title-group">
           <h1>
-            Welcome back, <span className="gold-gradient-text">{user?.firstName || 'Guardian'}</span>
+            Welcome back, <span className="gold-gradient-text">{activeContext?.guardianData?.firstName || user?.firstName || 'Guardian'}</span>
           </h1>
           <p>
             Guardian Overview for {activeContext?.activeSchool?.name || 'SchoolOS'} •{' '}
@@ -197,17 +197,23 @@ export default function GuardianDashboardPage() {
           </div>
           <div className="metric-card-body">
             <div className="metric-value">
-              {attendanceMetrics?.attendancePercentage !== undefined
+              {attendanceMetrics && attendanceMetrics.totalSessions > 0 && attendanceMetrics.attendancePercentage !== null && attendanceMetrics.attendancePercentage !== undefined
                 ? `${attendanceMetrics.attendancePercentage}%`
-                : '100%'}
+                : 'N/A'}
             </div>
             <div className="metric-subtext">
-              <span>
-                {attendanceMetrics?.presentCount ?? 0} Present • {attendanceMetrics?.absentCount ?? 0} Absent
-              </span>
-              {attendanceMetrics?.lateCount ? (
-                <span> • {attendanceMetrics.lateCount} Late</span>
-              ) : null}
+              {attendanceMetrics && attendanceMetrics.totalSessions > 0 ? (
+                <>
+                  <span>
+                    {attendanceMetrics.presentCount ?? 0} Present • {attendanceMetrics.absentCount ?? 0} Absent
+                  </span>
+                  {attendanceMetrics.lateCount ? (
+                    <span> • {attendanceMetrics.lateCount} Late</span>
+                  ) : null}
+                </>
+              ) : (
+                <span>No finalized sessions</span>
+              )}
             </div>
           </div>
         </div>
@@ -371,6 +377,19 @@ export default function GuardianDashboardPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <FileSpreadsheet size={16} className="text-gold" />
                 <span>View Academic Report Cards & Remarks</span>
+              </div>
+              <ArrowRight size={14} />
+            </Link>
+
+            <Link
+              href="/portal/guardian/timetable"
+              id="dash-link-timetable"
+              className="btn-secondary"
+              style={{ justifyContent: 'space-between', textDecoration: 'none' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Clock size={16} className="text-gold" />
+                <span>View Class Timetable & Schedule</span>
               </div>
               <ArrowRight size={14} />
             </Link>

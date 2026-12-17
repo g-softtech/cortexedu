@@ -1,8 +1,8 @@
 import { IsEmail, IsNotEmpty, IsOptional, IsString, MinLength } from "class-validator";
 
 export class LoginDto {
-  @IsEmail({}, { message: "Please provide a valid email address" })
-  @IsNotEmpty({ message: "Email is required" })
+  @IsString({ message: "Please provide a valid email or student ID" })
+  @IsNotEmpty({ message: "Email or Student ID is required" })
   email!: string;
 
   @IsString({ message: "Password must be a string" })

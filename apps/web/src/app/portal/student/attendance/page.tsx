@@ -25,7 +25,7 @@ interface AttendanceSummary {
   absentCount: number;
   lateCount: number;
   excusedCount: number;
-  attendancePercentage: number;
+  attendancePercentage: number | null;
 }
 
 interface AttendanceRecordItem {
@@ -150,7 +150,9 @@ export default function StudentAttendancePage() {
           </div>
           <div className="metric-card-body">
             <div className="metric-value">
-              {summary ? `${summary.attendancePercentage}%` : '100%'}
+              {summary && summary.totalSessions > 0 && summary.attendancePercentage !== null
+                ? `${summary.attendancePercentage}%`
+                : 'N/A'}
             </div>
             <div className="metric-subtext">
               <span>{summary?.totalSessions ?? 0} Total Sessions</span>

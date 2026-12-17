@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth, TenantWorkspace } from '@/context/auth-context';
+import { ReadOnlyGuard } from '@/components/read-only-guard';
 import { apiFetch } from '@/lib/api-client';
 import {
   ArrowLeft,
@@ -741,16 +742,18 @@ function GradebookWorkflowContent() {
 
                         {sub.status === 'SUBMITTED' && (
                           <>
-                            <button
-                              id={`btn-approve-${sub.id}`}
-                              onClick={() => handleApprove(sub.id)}
-                              disabled={actionLoading}
-                              className="btn-primary"
-                              style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-                            >
-                              <Check size={14} />
-                              <span>Approve</span>
-                            </button>
+                            <ReadOnlyGuard>
+                              <button
+                                id={`btn-approve-${sub.id}`}
+                                onClick={() => handleApprove(sub.id)}
+                                disabled={actionLoading}
+                                className="btn-primary"
+                                style={{ padding: '0.45rem 0.8rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                              >
+                                <Check size={14} />
+                                <span>Approve</span>
+                              </button>
+                            </ReadOnlyGuard>
                             <button
                               id={`btn-reject-${sub.id}`}
                               onClick={() => openReasonModal(sub.id, 'REJECT')}

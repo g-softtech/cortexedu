@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 3002",
     "lint": "next lint",
-    "test": "node test/login.frontend.test.mjs && node test/staff.frontend.test.mjs && node test/department.frontend.test.mjs && node test/subjects.frontend.test.mjs && node test/teacher-assignments.frontend.test.mjs && node test/class-curriculum.frontend.test.mjs && node test/attendance.frontend.test.mjs",
+    "test": "node test/login.frontend.test.mjs && node test/staff.frontend.test.mjs && node test/department.frontend.test.mjs && node test/subjects.frontend.test.mjs && node test/teacher-assignments.frontend.test.mjs && node test/class-curriculum.frontend.test.mjs && node test/attendance.frontend.test.mjs && node test/school-settings.frontend.test.mjs",
     "test:login": "node test/login.frontend.test.mjs",
     "test:staff": "node test/staff.frontend.test.mjs",
     "test:department": "node test/department.frontend.test.mjs",
@@ -15,6 +15,7 @@
     "test:teacher-assignments": "node test/teacher-assignments.frontend.test.mjs",
     "test:class-curriculum": "node test/class-curriculum.frontend.test.mjs",
     "test:gradebook-config": "node test/gradebook-config.frontend.test.mjs",
+    "test:settings": "node test/school-settings.frontend.test.mjs",
     "test:attendance": "node test/attendance.frontend.test.mjs",
     "test:timetable": "node test/timetable.frontend.test.mjs",
     "test:portal": "node test/portal-guardian.frontend.test.mjs && node test/portal-student.frontend.test.mjs && node test/portal-admin-config.frontend.test.mjs && node test/portal-multirole-navigation.frontend.test.mjs && node test/portal-runtime-interaction.frontend.test.mjs"

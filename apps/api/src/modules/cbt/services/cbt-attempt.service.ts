@@ -24,13 +24,16 @@ import * as crypto from "crypto";
 
 const Decimal = Prisma.Decimal;
 
+import { SupportAccessService } from "../../common/auth/support-access.service.js";
+
 @Injectable()
 export class CBTAttemptService {
   private readonly logger = new Logger(CBTAttemptService.name);
 
   constructor(
     private readonly repo: CBTRepository,
-    private readonly randomizer: CBTRandomizerService
+    private readonly randomizer: CBTRandomizerService,
+    private readonly supportAccessService: SupportAccessService
   ) {}
 
   /**
@@ -40,8 +43,69 @@ export class CBTAttemptService {
   async resolveStudentContext(
     authUser: any,
     schoolId: string,
-    requestedStudentId?: string
+    requestedStudentId?: string,
+    requestedExamId?: string
   ) {
+    const isCandidateToken =
+      typeof authUser === "object" && authUser?.tokenType === "CBT_CANDIDATE";
+
+    if (isCandidateToken) {
+      if (authUser.schoolId !== schoolId) {
+        throw new ForbiddenException({
+          code: "SCHOOL_SCOPE_MISMATCH",
+          message: "Candidate token is not authorized for this school.",
+        });
+      }
+      if (requestedExamId && authUser.examId !== requestedExamId) {
+        throw new ForbiddenException({
+          code: "EXAM_SCOPE_MISMATCH",
+          message: "Candidate token is scoped to a different examination.",
+        });
+      }
+
+      const school = await this.repo.findSchool(schoolId);
+      if (!school || school.tenantId !== authUser.tenantId) {
+        throw new ForbiddenException("Target school or tenant mismatch.");
+      }
+
+      if (requestedStudentId && requestedStudentId !== authUser.studentId) {
+        throw new ForbiddenException({
+          code: "STUDENT_ID_MISMATCH",
+          message: "You cannot perform attempt operations for a different student identifier.",
+        });
+      }
+
+      if (authUser.credentialId) {
+        const cred = await this.repo.findCredentialById(authUser.credentialId, schoolId);
+        if (!cred || cred.revokedAt || cred.expiresAt <= new Date()) {
+          throw new ForbiddenException({
+            code: "CREDENTIAL_INVALID_OR_REVOKED",
+            message: "Your CBT examination credential is revoked or expired.",
+          });
+        }
+      }
+
+      const student = await this.repo.findStudentById(authUser.studentId, schoolId);
+      if (!student) {
+        throw new ForbiddenException({
+          code: "STUDENT_NOT_FOUND",
+          message: "Student record not found in this school.",
+        });
+      }
+      if (student.status !== StudentStatus.ACTIVE) {
+        throw new ForbiddenException({
+          code: "STUDENT_INACTIVE",
+          message: `Student account is in '${student.status}' status and cannot sit for examinations.`,
+        });
+      }
+
+      return {
+        tenantId: school.tenantId,
+        schoolId: school.id,
+        student,
+      };
+    }
+
     const userId = typeof authUser === "string" ? authUser : authUser?.sub;
     const user = await this.repo.findUserWithRoles(userId);
     if (!user || !user.isActive || user.isSuspended) {
@@ -54,7 +118,12 @@ export class CBTAttemptService {
     }
 
     // Tenant Membership Verification
-    if (user.platformRole !== PlatformRole.SUPER_ADMIN) {
+    if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      await this.supportAccessService.assertSupportReadAccess(user.id, schoolId, {
+        resource: "cbt/attempt",
+        sensitive: true,
+      });
+    } else {
       const membership = user.tenantMemberships.find(
         (m) => m.tenantId === school.tenantId && m.status === "ACTIVE"
       );
@@ -106,7 +175,7 @@ export class CBTAttemptService {
    * Starts a new examination attempt or idempotently resumes an existing active attempt.
    */
   async startAttempt(authUser: any, dto: StartAttemptDto) {
-    const ctx = await this.resolveStudentContext(authUser, dto.schoolId, dto.studentId);
+    const ctx = await this.resolveStudentContext(authUser, dto.schoolId, dto.studentId, dto.examId);
     const serverNow = new Date();
 
     // 1. Retrieve Exam
@@ -167,7 +236,11 @@ export class CBTAttemptService {
       });
     }
 
-    // 4. Single Attempt Enforcement & Existing Attempt Resolution
+    // 4. Resolve Effective Invigilator Verification Policy & Single Attempt Enforcement
+    const schoolConfig = await this.repo.findSchoolConfig(ctx.tenantId, ctx.schoolId);
+    const effectiveRequireVerification =
+      exam.requireInvigilatorVerification ?? schoolConfig?.requireInvigilatorVerification ?? false;
+
     const existingAttempt = await this.repo.findAttemptByExamAndStudent(exam.id, ctx.student.id);
 
     if (existingAttempt) {
@@ -195,6 +268,25 @@ export class CBTAttemptService {
         return this.internalFinalizeTimeout(existingAttempt, exam);
       }
 
+      if (effectiveRequireVerification) {
+        const sittingVerification = await this.repo.findVerificationForAttempt(
+          existingAttempt.id,
+          exam.id,
+          ctx.student.id
+        );
+        if (
+          !sittingVerification ||
+          sittingVerification.revokedAt ||
+          sittingVerification.expiresAt <= serverNow
+        ) {
+          throw new ForbiddenException({
+            code: "INVIGILATOR_VERIFICATION_REQUIRED",
+            message:
+              "Invigilator verification for this sitting is missing, revoked, or expired.",
+          });
+        }
+      }
+
       // Idempotent resume of valid in-progress attempt
       return this.buildAttemptSessionResponse(existingAttempt, exam, ctx.student.id);
     }
@@ -207,7 +299,7 @@ export class CBTAttemptService {
     const attemptId = crypto.randomUUID();
     const seed = this.randomizer.deriveQuestionSeed(attemptId, ctx.student.id);
 
-    // 6. Atomically Initialize Attempt with Pre-allocated Answer Rows
+    // 6. Atomically Initialize Attempt with Pre-allocated Answer Rows (& Sitting Verification Binding)
     let createdAttempt: any;
     try {
       createdAttempt = await this.repo.createAttemptWithPreallocatedAnswers({
@@ -220,6 +312,7 @@ export class CBTAttemptService {
         deadline: authoritativeDeadline,
         seed,
         questions: exam.questions,
+        requireInvigilatorVerification: effectiveRequireVerification,
       });
     } catch (err: any) {
       // Catch race condition: another concurrent request created the attempt
@@ -245,7 +338,7 @@ export class CBTAttemptService {
       throw new NotFoundException("Attempt not found in this school.");
     }
 
-    const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId);
+    const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId, attempt.examId);
     if (attempt.studentId !== ctx.student.id) {
       throw new ForbiddenException({
         code: "STUDENT_ID_MISMATCH",
@@ -270,7 +363,7 @@ export class CBTAttemptService {
       throw new NotFoundException("Attempt not found in this school.");
     }
 
-    const ctx = await this.resolveStudentContext(authUser, dto.schoolId, attempt.studentId);
+    const ctx = await this.resolveStudentContext(authUser, dto.schoolId, attempt.studentId, attempt.examId);
     if (attempt.studentId !== ctx.student.id) {
       throw new ForbiddenException({
         code: "STUDENT_ID_MISMATCH",
@@ -364,7 +457,7 @@ export class CBTAttemptService {
       throw new NotFoundException("Attempt not found in this school.");
     }
 
-    const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId);
+    const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId, attempt.examId);
     if (attempt.studentId !== ctx.student.id) {
       throw new ForbiddenException({
         code: "STUDENT_ID_MISMATCH",
@@ -467,7 +560,7 @@ export class CBTAttemptService {
       throw new NotFoundException("Attempt not found in this school.");
     }
 
-    const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId);
+    const ctx = await this.resolveStudentContext(authUser, schoolId, attempt.studentId, attempt.examId);
     if (attempt.studentId !== ctx.student.id) {
       throw new ForbiddenException({
         code: "STUDENT_ID_MISMATCH",

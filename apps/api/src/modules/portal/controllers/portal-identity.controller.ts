@@ -57,6 +57,22 @@ export class PortalIdentityController {
     };
   }
 
+  @Post("auth/guardian/verify-invite")
+  @HttpCode(200)
+  async verifyGuardianInvitation(
+    @Body("token") token: string,
+  ) {
+    if (!token) {
+      throw new BadRequestException("Invitation token is required");
+    }
+    const result = await this.portalService.verifyGuardianInvitation(token);
+    return {
+      success: true,
+      message: "Invitation token verified successfully",
+      data: result,
+    };
+  }
+
   @Post("auth/guardian/accept-invite")
   @HttpCode(200)
   async acceptGuardianInvitation(

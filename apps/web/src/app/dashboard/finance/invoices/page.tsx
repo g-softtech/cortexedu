@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
+import { ReadOnlyGuard } from '@/components/read-only-guard';
 import { apiFetch } from '@/lib/api-client';
 import {
   InvoiceRecord,
@@ -24,6 +25,7 @@ import { VoidInvoiceModal } from '@/components/finance/VoidInvoiceModal';
 import { RecordPaymentModal } from '@/components/finance/RecordPaymentModal';
 import { HistoricalReconcileModal } from '@/components/finance/HistoricalReconcileModal';
 import { CashierShiftModal } from '@/components/finance/CashierShiftModal';
+import { AccountingPeriodsModal } from '@/components/finance/AccountingPeriodsModal';
 import { ReceiptPrintModal, ReceiptData } from '@/components/finance/ReceiptPrintModal';
 import {
   FileText,
@@ -43,6 +45,7 @@ import {
   FileMinus,
   Wallet,
   Scale,
+  Calendar,
 } from 'lucide-react';
 
 export default function FinanceInvoicesPage() {
@@ -112,6 +115,7 @@ export default function FinanceInvoicesPage() {
   const [isAdHocOpen, setIsAdHocOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
+  const [isPeriodsModalOpen, setIsPeriodsModalOpen] = useState(false);
   const [selectedInvoiceForDetails, setSelectedInvoiceForDetails] = useState<InvoiceRecord | null>(null);
   const [selectedInvoiceForPrint, setSelectedInvoiceForPrint] = useState<InvoiceRecord | null>(null);
   const [selectedInvoiceForPayment, setSelectedInvoiceForPayment] = useState<InvoiceRecord | null>(null);
@@ -226,11 +230,16 @@ export default function FinanceInvoicesPage() {
 
   // Open Invoice Details (Fetches complete details including lines and balanced journal entry)
   const handleSelectInvoice = async (inv: InvoiceRecord) => {
+    setError(null);
     try {
       const res = await apiFetch<InvoiceRecord>(`api/v1/finance/invoices/${inv.id}?schoolId=${schoolId}`);
-      setSelectedInvoiceForDetails(res.data || inv);
-    } catch {
-      setSelectedInvoiceForDetails(inv);
+      if (!res.data) {
+        throw new Error('Invoice details were not returned by the server.');
+      }
+      setSelectedInvoiceForDetails(res.data);
+    } catch (err: any) {
+      setSelectedInvoiceForDetails(null);
+      setError(err?.message || `Failed to load details for invoice ${inv.invoiceNumber}.`);
     }
   };
 
@@ -577,6 +586,24 @@ export default function FinanceInvoicesPage() {
           </button>
 
           <button
+            id="btn-accounting-periods"
+            onClick={() => setIsPeriodsModalOpen(true)}
+            className="btn-secondary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.65rem 1rem',
+              fontSize: '0.85rem',
+              borderColor: 'rgba(16, 185, 129, 0.35)',
+              color: '#34D399',
+            }}
+          >
+            <Calendar size={15} color="#34D399" />
+            <span>Accounting Periods</span>
+          </button>
+
+          <button
             id="btn-cashier-shift"
             onClick={() => setIsShiftModalOpen(true)}
             className="btn-secondary"
@@ -594,13 +621,14 @@ export default function FinanceInvoicesPage() {
             <span>Cashier Till & Shift</span>
           </button>
 
-          <button
-            id="btn-cashier-desk"
-            onClick={() => {
-              setSelectedInvoiceForPayment(null);
-              setIsPaymentModalOpen(true);
-            }}
-            className="btn-primary"
+          <ReadOnlyGuard>
+            <button
+              id="btn-cashier-desk"
+              onClick={() => {
+                setSelectedInvoiceForPayment(null);
+                setIsPaymentModalOpen(true);
+              }}
+              className="btn-primary"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -617,6 +645,7 @@ export default function FinanceInvoicesPage() {
             <Receipt size={16} />
             <span>Cashier Desk Settlement</span>
           </button>
+          </ReadOnlyGuard>
 
           <button
             id="btn-create-adhoc-invoice"
@@ -969,6 +998,7 @@ export default function FinanceInvoicesPage() {
         campuses={campuses}
         classes={classes}
         feeStructures={feeStructures}
+        onOpenAccountingPeriods={() => setIsPeriodsModalOpen(true)}
         onExecute={handleExecuteBillingRun}
       />
 
@@ -1028,6 +1058,7 @@ export default function FinanceInvoicesPage() {
         invoice={selectedInvoiceForPrint}
         isOpen={!!selectedInvoiceForPrint}
         onClose={() => setSelectedInvoiceForPrint(null)}
+        schoolId={schoolId}
         school={{
           name: activeWorkspace?.schoolName || activeWorkspace?.name || 'SchoolOS Institutional Academy',
         }}
@@ -1046,6 +1077,15 @@ export default function FinanceInvoicesPage() {
         onClose={() => setIsShiftModalOpen(false)}
         schoolId={schoolId}
         onShiftUpdated={() => fetchInvoices()}
+      />
+
+      <AccountingPeriodsModal
+        isOpen={isPeriodsModalOpen}
+        onClose={() => setIsPeriodsModalOpen(false)}
+        schoolId={schoolId}
+        schoolName={activeWorkspace?.schoolName || activeWorkspace?.name || 'SchoolOS Academy'}
+        academicYears={academicYears}
+        onPeriodsChanged={() => fetchInvoices()}
       />
 
       <RecordPaymentModal

@@ -10,6 +10,8 @@ import {
   HttpStatus,
 } from "@nestjs/common";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
+import { verifyDatabasePlatformRole } from "../../common/auth/platform-admin-auth.helper.js";
+import { PlatformRole } from "@schoolos/database";
 import { PlatformCommercialService } from "../services/platform-commercial.service.js";
 import {
   UpdatePlatformCommercialPolicyDto,
@@ -30,7 +32,12 @@ export class FinanceCommercialController {
   }
 
   @Get("policy/audits")
-  async getPolicyAudits() {
+  async getPolicyAudits(@Req() req: any) {
+    await verifyDatabasePlatformRole(
+      req.user?.sub || req.user?.id,
+      [PlatformRole.SUPER_ADMIN, PlatformRole.PLATFORM_OPERATOR],
+      "Access denied. Only SchoolOS Platform Administrators may view policy audit history."
+    );
     const data = await this.commercialService.getPolicyAuditHistory();
     return { success: true, data };
   }

@@ -21,6 +21,7 @@ import { InvoicesRepository } from "../repositories/invoices.repository.js";
 import { FinanceRepository } from "../repositories/finance.repository.js";
 import { GeneralLedgerService } from "./general-ledger.service.js";
 import { SequenceService } from "./sequence.service.js";
+import { assertActiveClassAndArmScope } from "../../common/validation/academic-scope.validator.js";
 import {
   CreateCohortBillingRunDto,
   RetryBillingRunDto,
@@ -106,6 +107,39 @@ export class BillingEngineService {
     }
     if (feeStructure.classArmId && dto.targetType === FinBillingTargetType.CLASS_ARM && feeStructure.classArmId !== targetScopeId) {
       throw new BadRequestException("Fee structure class arm does not match billing run target class arm.");
+    }
+
+    // Validate ACTIVE status and ownership for Class / ClassArm targets before creating any billing records
+    if (feeStructure.classId) {
+      await assertActiveClassAndArmScope({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        classId: feeStructure.classId,
+        classArmId:
+          dto.targetType === FinBillingTargetType.CLASS_ARM && targetScopeId !== "SCHOOL_WIDE"
+            ? targetScopeId
+            : feeStructure.classArmId,
+      });
+    } else if (dto.targetType === FinBillingTargetType.CLASS && targetScopeId !== "SCHOOL_WIDE") {
+      await assertActiveClassAndArmScope({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        classId: targetScopeId,
+      });
+    } else if (dto.targetType === FinBillingTargetType.CLASS_ARM && targetScopeId !== "SCHOOL_WIDE") {
+      const targetArm = await db.classArm.findFirst({
+        where: { id: targetScopeId, tenantId: auth.tenantId, schoolId: auth.schoolId },
+        select: { id: true, classId: true },
+      });
+      if (!targetArm) {
+        throw new BadRequestException("Target class arm does not belong to this school.");
+      }
+      await assertActiveClassAndArmScope({
+        tenantId: auth.tenantId,
+        schoolId: auth.schoolId,
+        classId: targetArm.classId,
+        classArmId: targetArm.id,
+      });
     }
 
     // 3. Prevent Concurrent Active Billing Runs for the Same Scope

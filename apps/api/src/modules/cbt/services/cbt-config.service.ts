@@ -33,6 +33,7 @@ export class CBTConfigService {
         tenantId: auth.tenantId,
         publishingPolicy: CBTPublishingPolicy.DIRECT_PUBLISH,
         policy: CBTPublishingPolicy.DIRECT_PUBLISH,
+        requireInvigilatorVerification: false,
         isDefault: true,
         updatedAt: null,
         updatedByUserId: null,
@@ -44,6 +45,7 @@ export class CBTConfigService {
       tenantId: auth.tenantId,
       publishingPolicy: config.publishingPolicy,
       policy: config.publishingPolicy,
+      requireInvigilatorVerification: config.requireInvigilatorVerification,
       isDefault: false,
       updatedAt: config.updatedAt,
       updatedByUserId: config.updatedByUserId,
@@ -72,11 +74,14 @@ export class CBTConfigService {
       });
     }
 
-    const targetPolicy = dto.policy || dto.publishingPolicy;
+    const currentConfig = await this.repo.findSchoolConfig(auth.tenantId, schoolId);
+    const currentPolicy = currentConfig?.publishingPolicy ?? CBTPublishingPolicy.DIRECT_PUBLISH;
+    const currentVerification = currentConfig?.requireInvigilatorVerification ?? false;
+
+    const targetPolicy = dto.policy || dto.publishingPolicy || currentPolicy;
     if (
-      !targetPolicy ||
-      (targetPolicy !== CBTPublishingPolicy.DIRECT_PUBLISH &&
-        targetPolicy !== CBTPublishingPolicy.REQUIRE_APPROVAL)
+      targetPolicy !== CBTPublishingPolicy.DIRECT_PUBLISH &&
+      targetPolicy !== CBTPublishingPolicy.REQUIRE_APPROVAL
     ) {
       throw new BadRequestException({
         code: "INVALID_PUBLISHING_POLICY",
@@ -84,19 +89,26 @@ export class CBTConfigService {
       });
     }
 
-    const currentConfig = await this.repo.findSchoolConfig(auth.tenantId, schoolId);
-    const currentPolicy = currentConfig?.publishingPolicy ?? CBTPublishingPolicy.DIRECT_PUBLISH;
+    const targetVerification =
+      typeof dto.requireInvigilatorVerification === "boolean"
+        ? dto.requireInvigilatorVerification
+        : currentVerification;
 
-    // Avoid duplicate change events if already explicitly configured to the same policy
-    if (currentConfig !== null && currentPolicy === targetPolicy) {
+    // Avoid duplicate change events if already explicitly configured to the same settings
+    if (
+      currentConfig !== null &&
+      currentPolicy === targetPolicy &&
+      currentVerification === targetVerification
+    ) {
       this.logger.log(
-        `[CBT POLICY] Policy unchanged for school ${schoolId} (${targetPolicy}); skipping redundant audit event.`
+        `[CBT POLICY] Policy unchanged for school ${schoolId} (${targetPolicy}, verification=${targetVerification}); skipping redundant audit event.`
       );
       return {
         schoolId,
         tenantId: auth.tenantId,
         publishingPolicy: currentConfig.publishingPolicy,
         policy: currentConfig.publishingPolicy,
+        requireInvigilatorVerification: currentConfig.requireInvigilatorVerification,
         isDefault: false,
         updatedAt: currentConfig.updatedAt,
         updatedByUserId: currentConfig.updatedByUserId,
@@ -110,13 +122,15 @@ export class CBTConfigService {
       tenantId: auth.tenantId,
       schoolId,
       policy: targetPolicy,
+      requireInvigilatorVerification: targetVerification,
       actorUserId: userId,
       actorRole,
       previousPolicy: currentPolicy,
+      previousRequireInvigilatorVerification: currentVerification,
     });
 
     this.logger.log(
-      `[CBT POLICY] School ${schoolId} policy updated: ${currentPolicy} -> ${targetPolicy} by user ${userId} (${actorRole})`
+      `[CBT POLICY] School ${schoolId} policy updated: ${currentPolicy}->${targetPolicy}, verification=${currentVerification}->${targetVerification} by user ${userId} (${actorRole})`
     );
 
     return {
@@ -124,6 +138,7 @@ export class CBTConfigService {
       tenantId: auth.tenantId,
       publishingPolicy: updatedConfig.publishingPolicy,
       policy: updatedConfig.publishingPolicy,
+      requireInvigilatorVerification: updatedConfig.requireInvigilatorVerification,
       isDefault: false,
       updatedAt: updatedConfig.updatedAt,
       updatedByUserId: updatedConfig.updatedByUserId,

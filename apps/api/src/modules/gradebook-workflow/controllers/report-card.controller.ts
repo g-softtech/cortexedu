@@ -48,7 +48,7 @@ export class ReportCardController {
   @Get("my-students")
   async getMyStudents(
     @Req() req: any,
-    @Query("schoolId") schoolId?: string
+    @Query("schoolId") schoolId: string
   ) {
     const data = await this.reportCardService.getAuthorizedStudents(
       req.user,

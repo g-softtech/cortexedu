@@ -1,9 +1,11 @@
+import { SupportAccessService } from "../../common/auth/support-access.service.js";
 import {
   Injectable,
   NotFoundException,
   ForbiddenException,
   BadRequestException,
 } from "@nestjs/common";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import {
   db,
   PlatformRole,
@@ -15,17 +17,24 @@ import {
   StaffType,
   AssignmentStatus,
   WorkflowStatus,
+  AcademicStatus,
 } from "@schoolos/database";
 import {
   PortalContextQueryDto,
   WardAttendanceQueryDto,
   WardResultsQueryDto,
+  WardTimetableQueryDto,
   StudentAttendanceQueryDto,
   StudentResultsQueryDto,
   StudentLearningQueryDto,
+  StudentTimetableQueryDto,
   UpdatePortalSchoolConfigDto,
   isValidGregorianDate,
 } from "../dto/portal-access.dto.js";
+import {
+  StudentAccessApprovalPolicy,
+  StudentEligibilityMode,
+} from "../dto/student-access-governance.dto.js";
 import { AttendanceRosterService } from "../../attendance/services/attendance-roster.service.js";
 
 export interface PortalSchoolConfigData {
@@ -33,6 +42,12 @@ export interface PortalSchoolConfigData {
   allowStudentFinancials: boolean;
   allowStudentAttendanceView: boolean;
   allowStudentReportCardView: boolean;
+  allowGuardianManagedAccess: boolean;
+  allowStudentSelfServiceAccess: boolean;
+  approvalPolicy: StudentAccessApprovalPolicy;
+  studentEligibilityMode: StudentEligibilityMode;
+  minimumClassDisplayOrder?: number | null;
+  requireGuardianEmailForIndependent: boolean;
 }
 
 const DEFAULT_PORTAL_CONFIG: PortalSchoolConfigData = {
@@ -40,10 +55,31 @@ const DEFAULT_PORTAL_CONFIG: PortalSchoolConfigData = {
   allowStudentFinancials: false,
   allowStudentAttendanceView: true,
   allowStudentReportCardView: true,
+  allowGuardianManagedAccess: false,
+  allowStudentSelfServiceAccess: false,
+  approvalPolicy: StudentAccessApprovalPolicy.MANDATORY_ADMIN_APPROVAL,
+  studentEligibilityMode: StudentEligibilityMode.STAGE_GRADE_FILTER,
+  minimumClassDisplayOrder: null,
+  requireGuardianEmailForIndependent: true,
 };
+
+const DAY_TO_NUMBER_MAP: Record<string, number> = {
+  MONDAY: 1,
+  TUESDAY: 2,
+  WEDNESDAY: 3,
+  THURSDAY: 4,
+  FRIDAY: 5,
+  SATURDAY: 6,
+  SUNDAY: 7,
+};
+
+function parseDayOfWeekNumber(day: any): number {
+  return typeof day === "number" ? day : (DAY_TO_NUMBER_MAP[String(day).toUpperCase()] || 1);
+}
 
 @Injectable()
 export class PortalAccessService {
+  constructor(private readonly supportAccessService: SupportAccessService) {}
   // ---------------------------------------------------------------------------
   // AUTHENTICATION & IDENTITY RESOLUTION
   // ---------------------------------------------------------------------------
@@ -94,6 +130,10 @@ export class PortalAccessService {
     }
 
     if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      await this.supportAccessService.assertSupportReadAccess(userId, schoolId, {
+        resource: "portal-access",
+        sensitive: true,
+      });
       return { user, school };
     }
 
@@ -102,7 +142,7 @@ export class PortalAccessService {
       throw new ForbiddenException("User does not belong to this tenant organization.");
     }
 
-    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    const roleCodes = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
     const isTenantAdmin = roleCodes.includes("TENANT_ADMIN");
     const isSchoolAdmin = roleCodes.includes("SCHOOL_ADMIN");
     const hasSchoolAccess = user.schoolAccess.some((sa) => sa.schoolId === schoolId);
@@ -136,6 +176,42 @@ export class PortalAccessService {
       allowStudentFinancials: config.allowStudentFinancials,
       allowStudentAttendanceView: config.allowStudentAttendanceView,
       allowStudentReportCardView: config.allowStudentReportCardView,
+      allowGuardianManagedAccess: (config as any).allowGuardianManagedAccess ?? false,
+      allowStudentSelfServiceAccess: (config as any).allowStudentSelfServiceAccess ?? false,
+      approvalPolicy: ((config as any).approvalPolicy as StudentAccessApprovalPolicy) || StudentAccessApprovalPolicy.MANDATORY_ADMIN_APPROVAL,
+      studentEligibilityMode: ((config as any).studentEligibilityMode as StudentEligibilityMode) || StudentEligibilityMode.STAGE_GRADE_FILTER,
+      minimumClassDisplayOrder: (config as any).minimumClassDisplayOrder ?? null,
+      requireGuardianEmailForIndependent: (config as any).requireGuardianEmailForIndependent ?? true,
+    };
+  }
+
+  /**
+   * Authoritative Academic Context Resolution.
+   * Resolves the school's current active academic term (isCurrent: true) and its parent academic year.
+   * If no current term is configured, returns an explicit unset state (null).
+   * Does NOT silently select the latest future term.
+   */
+  async resolveActiveAcademicContext(schoolId: string) {
+    const activeTerm = await db.academicTerm.findFirst({
+      where: {
+        schoolId,
+        isCurrent: true,
+        status: AcademicStatus.ACTIVE,
+        academicYear: { status: AcademicStatus.ACTIVE },
+      },
+      include: { academicYear: true },
+    });
+
+    if (!activeTerm) {
+      return {
+        activeTerm: null,
+        activeYear: null,
+      };
+    }
+
+    return {
+      activeTerm,
+      activeYear: activeTerm.academicYear,
     };
   }
 
@@ -235,9 +311,9 @@ export class PortalAccessService {
 
     for (const sp of staffProfiles) {
       const membership = user.tenantMemberships.find((m) => m.tenantId === sp.tenantId && m.status === "ACTIVE");
-      const roles = membership ? membership.roleAssignments.map((ra) => ra.role.code) : [];
-      const hasTeacherRole = isSuperAdmin || roles.includes("TEACHER") || roles.includes("SCHOOL_ADMIN");
-      const hasSchoolAccess = isSuperAdmin || user.schoolAccess.some((sa) => sa.schoolId === sp.schoolId && sa.status === "ACTIVE");
+      const roles = membership ? extractRolesForSchool(membership.roleAssignments, sp.schoolId, sp.tenantId) : [];
+      const hasTeacherRole = roles.includes("TEACHER") || roles.includes("SCHOOL_ADMIN");
+      const hasSchoolAccess = user.schoolAccess.some((sa) => sa.schoolId === sp.schoolId && sa.status === "ACTIVE");
 
       if (hasTeacherRole && hasSchoolAccess) {
         teacherSchoolsMap.set(sp.schoolId, sp);
@@ -356,45 +432,34 @@ export class PortalAccessService {
         activeSchool.id
       );
 
-      // Resolve current active term and year
-      const activeTerm = await db.academicTerm.findFirst({
-        where: {
-          schoolId: activeSchool.id,
-          academicYear: { status: "ACTIVE" },
-        },
-        include: { academicYear: true },
-        orderBy: { startDate: "desc" },
-      });
+      // Resolve current active term and year authoritatively
+      const { activeTerm } = await this.resolveActiveAcademicContext(activeSchool.id);
 
       // Check if user has Guardian experience in active school
       const guardianData = guardianSchoolsMap.get(activeSchool.id);
+      const activeGuardianProfile = guardianProfiles.find((gp) =>
+        gp.students.some((sg) => sg.student.schoolId === activeSchool.id)
+      ) || guardianProfiles[0];
       // Check if user has Student experience in active school
       const studentData = studentProfiles.find((sp) => sp.schoolId === activeSchool.id);
       // Check if user has Teacher experience in active school
       const teacherStaff = teacherSchoolsMap.get(activeSchool.id);
 
-      // Role selection: Respect explicit query.role if authorized, otherwise prioritize active enabled role
+      // Role selection: Respect explicit query.role if authorized in activeSchool;
+      // otherwise resolve only from authorized roles in activeSchool (never fall back to generic STAFF when a valid role exists).
       let activeRole: "GUARDIAN" | "STUDENT" | "TEACHER" | "STAFF" = "STAFF";
-      if (query?.role) {
-        if (query.role === "GUARDIAN" && guardianData) {
-          activeRole = "GUARDIAN";
-        } else if (query.role === "STUDENT" && studentData) {
-          activeRole = "STUDENT";
-        } else if (query.role === "TEACHER" && teacherStaff) {
-          activeRole = "TEACHER";
-        } else if (query.role === "STAFF") {
-          activeRole = "STAFF";
-        }
-      } else {
-        if (guardianData) {
-          activeRole = "GUARDIAN";
-        } else if (teacherStaff) {
-          activeRole = "TEACHER";
-        } else if (studentData) {
-          activeRole = "STUDENT";
-        } else {
-          activeRole = "STAFF";
-        }
+      if (query?.role === "GUARDIAN" && guardianData) {
+        activeRole = "GUARDIAN";
+      } else if (query?.role === "STUDENT" && studentData) {
+        activeRole = "STUDENT";
+      } else if (query?.role === "TEACHER" && teacherStaff) {
+        activeRole = "TEACHER";
+      } else if (guardianData) {
+        activeRole = "GUARDIAN";
+      } else if (teacherStaff) {
+        activeRole = "TEACHER";
+      } else if (studentData) {
+        activeRole = "STUDENT";
       }
 
       activeContext = {
@@ -417,6 +482,11 @@ export class PortalAccessService {
         activeRole,
         guardianData: guardianData
           ? {
+              id: activeGuardianProfile?.id,
+              firstName: activeGuardianProfile?.firstName,
+              lastName: activeGuardianProfile?.lastName,
+              email: activeGuardianProfile?.email,
+              phone: activeGuardianProfile?.phone,
               wards: guardianData.wards,
               isAvailable: true,
             }
@@ -457,12 +527,16 @@ export class PortalAccessService {
       };
     }
 
+    const primaryGuardian = guardianProfiles[0];
+    const resolvedFirstName = primaryGuardian?.firstName || user.firstName;
+    const resolvedLastName = primaryGuardian?.lastName || user.lastName;
+
     return {
       user: {
         id: user.id,
         email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
+        firstName: resolvedFirstName,
+        lastName: resolvedLastName,
         isActive: user.isActive,
         isSuspended: user.isSuspended,
       },
@@ -614,7 +688,7 @@ export class PortalAccessService {
         const absentCount = attendanceRecords.filter((r) => r.status === "ABSENT").length;
         const lateCount = attendanceRecords.filter((r) => r.status === "LATE").length;
         const attendancePercentage =
-          totalSessions > 0 ? Math.round(((presentCount + lateCount) / totalSessions) * 100) : 100;
+          totalSessions > 0 ? Math.round(((presentCount + lateCount) / totalSessions) * 100) : null;
 
         // Count published results
         const publishedResultsCount = await db.subjectResult.count({
@@ -787,7 +861,7 @@ export class PortalAccessService {
     const attendancePercentage =
       totalSessions > 0
         ? Math.round(((presentCount + lateCount) / totalSessions) * 100 * 100) / 100
-        : 100;
+        : null;
 
     return {
       studentId: student.id,
@@ -920,7 +994,7 @@ export class PortalAccessService {
    * Reuses authoritative Finance models and calculation invariants.
    */
   async getWardFinance(userId: string, wardId: string, schoolId?: string) {
-    const { student } = await this.authorizeGuardianWardAccess(userId, wardId, schoolId);
+    const { student, guardian } = await this.authorizeGuardianWardAccess(userId, wardId, schoolId);
 
     const invoices = await db.finInvoice.findMany({
       where: {
@@ -947,12 +1021,24 @@ export class PortalAccessService {
                 paymentDate: true,
                 settlementStatus: true,
                 amount: true,
+                receipts: {
+                  select: { id: true, receiptNumber: true },
+                  take: 1,
+                },
               },
             },
           },
         },
       },
       orderBy: { dueDate: "desc" },
+    });
+
+    // Fetch family wallet for the guardian in this school
+    const wallet = await db.finFamilyWallet.findFirst({
+      where: {
+        guardianId: guardian.id,
+        schoolId: student.schoolId,
+      },
     });
 
     const totalInvoiced = invoices.reduce((s, inv) => s + Number(inv.totalAmount), 0);
@@ -966,6 +1052,15 @@ export class PortalAccessService {
         totalPaid,
         outstandingBalance,
       },
+      wallet: wallet
+        ? {
+            id: wallet.id,
+            walletNumber: wallet.walletNumber,
+            balance: Number(wallet.balance),
+            status: wallet.status,
+            currency: wallet.currency,
+          }
+        : null,
       invoices: invoices.map((inv) => ({
         id: inv.id,
         invoiceNumber: inv.invoiceNumber,
@@ -981,15 +1076,154 @@ export class PortalAccessService {
           category: item.category,
           amount: Number(item.subtotalAmount),
         })),
-        payments: inv.allocations.map((alloc) => ({
-          allocationId: alloc.id,
-          allocatedAmount: Number(alloc.allocatedAmount),
-          paymentNumber: alloc.payment.paymentNumber,
-          channel: alloc.payment.channel,
-          paymentDate: alloc.payment.paymentDate,
-          settlementStatus: alloc.payment.settlementStatus,
-        })),
+        payments: inv.allocations.map((alloc) => {
+          const isConfirmed = alloc.payment.settlementStatus === "CONFIRMED";
+          const linkedReceipt = isConfirmed ? alloc.payment.receipts?.[0] || null : null;
+          return {
+            allocationId: alloc.id,
+            allocatedAmount: Number(alloc.allocatedAmount),
+            paymentNumber: alloc.payment.paymentNumber,
+            channel: alloc.payment.channel,
+            paymentDate: alloc.payment.paymentDate,
+            settlementStatus: alloc.payment.settlementStatus,
+            receiptId: linkedReceipt?.id || null,
+            receiptNumber: linkedReceipt?.receiptNumber || null,
+          };
+        }),
       })),
+    };
+  }
+
+  /**
+   * Guardian Ward Timetable: returns the published weekly class timetable for the selected ward.
+   * Gated strictly to verified guardians of the ward with Anti-IDOR enforcement.
+   */
+  async getWardTimetable(
+    userId: string,
+    wardId: string,
+    queryOrSchoolId?: WardTimetableQueryDto | string,
+    legacyTermId?: string
+  ) {
+    const query: WardTimetableQueryDto =
+      typeof queryOrSchoolId === "string"
+        ? { schoolId: queryOrSchoolId, termId: legacyTermId }
+        : queryOrSchoolId || {};
+
+    const { student } = await this.authorizeGuardianWardAccess(userId, wardId, query.schoolId);
+
+    const activeEnrollment = student.enrollments[0];
+    if (!activeEnrollment) {
+      return {
+        wardId: student.id,
+        studentName: `${student.firstName} ${student.lastName}`,
+        studentNumber: student.studentNumber,
+        classId: null,
+        className: null,
+        classArmId: null,
+        classArmName: null,
+        academicTermId: null,
+        academicTermName: null,
+        academicYearName: null,
+        isPublished: false,
+        schedule: null,
+        entries: [],
+        gridSummary: { totalAllocations: 0, daysCount: 0 },
+      };
+    }
+
+    const termId = query.termId || query.academicTermId;
+    let academicTerm: any = null;
+    if (termId) {
+      academicTerm = await db.academicTerm.findUnique({
+        where: { id: termId },
+        include: { academicYear: true },
+      });
+    } else {
+      const { activeTerm } = await this.resolveActiveAcademicContext(student.schoolId);
+      academicTerm = activeTerm;
+    }
+
+    const academicTermId = academicTerm?.id || undefined;
+
+    const where: any = {
+      tenantId: student.tenantId,
+      schoolId: student.schoolId,
+      ...(academicTermId ? { academicTermId } : {}),
+      classId: activeEnrollment.class.id,
+      schedule: { status: "PUBLISHED" },
+    };
+    if (activeEnrollment.classArmId) {
+      where.OR = [{ classArmId: activeEnrollment.classArmId }, { classArmId: null }];
+    }
+
+    const entries = await db.timetableAllocationEntry.findMany({
+      where,
+      include: {
+        class: true,
+        classArm: true,
+        subject: true,
+        teacher: true,
+        venue: true,
+        periodSlot: true,
+        schedule: true,
+      },
+      orderBy: [{ dayOfWeek: "asc" }, { startMinute: "asc" }],
+    });
+
+    const schedule =
+      entries.length > 0 && entries[0].schedule
+        ? entries[0].schedule
+        : await db.timetableSchedule.findFirst({
+            where: {
+              tenantId: student.tenantId,
+              schoolId: student.schoolId,
+              ...(academicTermId ? { academicTermId } : {}),
+              status: "PUBLISHED",
+            },
+          });
+
+    return {
+      wardId: student.id,
+      studentName: `${student.firstName} ${student.lastName}`,
+      studentNumber: student.studentNumber,
+      classId: activeEnrollment.class.id,
+      className: activeEnrollment.class.name,
+      classArmId: activeEnrollment.classArm?.id || null,
+      classArmName: activeEnrollment.classArm?.name || null,
+      academicTermId: academicTermId || null,
+      academicTermName: academicTerm?.name || null,
+      academicYearName: academicTerm?.academicYear?.name || null,
+      isPublished: Boolean(schedule),
+      schedule: schedule
+        ? {
+            id: schedule.id,
+            name: schedule.name,
+            status: schedule.status,
+            bellScheduleId: schedule.bellScheduleId,
+            publishedAt: schedule.publishedAt,
+          }
+        : null,
+      entries: entries.map((e) => ({
+        id: e.id,
+        dayOfWeek: parseDayOfWeekNumber(e.dayOfWeek),
+        dayOfWeekEnum: e.dayOfWeek,
+        startMinute: e.startMinute,
+        endMinute: e.endMinute,
+        subjectId: e.subjectId,
+        subjectName: e.subject?.name,
+        subjectCode: e.subject?.code,
+        staffProfileId: e.staffProfileId,
+        teacherName: e.teacher ? `${e.teacher.firstName} ${e.teacher.lastName}` : null,
+        venueId: e.venueId,
+        venueName: e.venue?.name,
+        periodSlotId: e.periodSlotId,
+        periodName: e.periodSlot?.name,
+        periodType: e.periodSlot?.slotType,
+      })),
+      gridSummary: {
+        totalAllocations: entries.length,
+        daysCount: new Set(entries.map((e) => e.dayOfWeek)).size,
+      },
     };
   }
 
@@ -1041,6 +1275,34 @@ export class PortalAccessService {
       );
     }
 
+    // Enforce Step 4.4 student portal access governance (Parental Hold / Suspension / Deprovisioning)
+    const accessRecord = await db.studentPortalAccess.findUnique({
+      where: {
+        tenantId_schoolId_studentId: {
+          tenantId: student.tenantId,
+          schoolId: student.schoolId,
+          studentId: student.id,
+        },
+      },
+    });
+    if (accessRecord) {
+      if (accessRecord.isParentHold || accessRecord.status === "PARENT_HOLD") {
+        throw new ForbiddenException(
+          "Student portal access is currently paused by a guardian (Parental Hold)."
+        );
+      }
+      if (accessRecord.isSuspended || accessRecord.status === "SUSPENDED") {
+        throw new ForbiddenException(
+          "Student portal access has been suspended by school administration."
+        );
+      }
+      if (accessRecord.status === "DEPROVISIONED") {
+        throw new ForbiddenException(
+          "Student portal account has been deprovisioned by school administration."
+        );
+      }
+    }
+
     return { student, config };
   }
 
@@ -1050,15 +1312,8 @@ export class PortalAccessService {
   async getStudentDashboard(userId: string, schoolId?: string) {
     const { student, config } = await this.authorizeStudentAccess(userId, schoolId);
 
-    // Active term
-    const activeTerm = await db.academicTerm.findFirst({
-      where: {
-        schoolId: student.schoolId,
-        academicYear: { status: "ACTIVE" },
-      },
-      include: { academicYear: true },
-      orderBy: { startDate: "desc" },
-    });
+    // Active term and year authoritatively
+    const { activeTerm } = await this.resolveActiveAcademicContext(student.schoolId);
 
     // Attendance summary (finalized only, strictly gated by allowStudentAttendanceView policy)
     let attendanceSummary = null;
@@ -1079,7 +1334,7 @@ export class PortalAccessService {
       const presentCount = attendanceRecords.filter((r) => r.status === "PRESENT").length;
       const lateCount = attendanceRecords.filter((r) => r.status === "LATE").length;
       const attendancePercentage =
-        totalSessions > 0 ? Math.round(((presentCount + lateCount) / totalSessions) * 100) : 100;
+        totalSessions > 0 ? Math.round(((presentCount + lateCount) / totalSessions) * 100) : null;
 
       attendanceSummary = {
         totalSessions,
@@ -1141,9 +1396,16 @@ export class PortalAccessService {
         ? {
             id: activeTerm.id,
             name: activeTerm.name,
-            academicYear: activeTerm.academicYear.name,
+            code: activeTerm.code,
+            academicYear: {
+              id: activeTerm.academicYear.id,
+              name: activeTerm.academicYear.name,
+              code: activeTerm.academicYear.code,
+            },
           }
         : null,
+      attendanceSummary,
+      academicsSummary,
       attendance: attendanceSummary,
       academics: academicsSummary,
       financialSummary,
@@ -1242,7 +1504,7 @@ export class PortalAccessService {
     const attendancePercentage =
       totalSessions > 0
         ? Math.round(((presentCount + lateCount) / totalSessions) * 100 * 100) / 100
-        : 100;
+        : null;
 
     return {
       studentId: student.id,
@@ -1362,6 +1624,23 @@ export class PortalAccessService {
     const totalPaid = invoices.reduce((s, inv) => s + Number(inv.paidAmount), 0);
     const outstandingBalance = Math.max(0, totalInvoiced - totalPaid);
 
+    const disbursedRefunds = await db.finRefund.findMany({
+      where: {
+        tenantId: student.tenantId,
+        schoolId: student.schoolId,
+        status: "DISBURSED",
+        payment: {
+          studentId: student.id,
+        },
+      },
+      include: {
+        payment: { select: { paymentNumber: true } },
+        invoice: { select: { id: true, invoiceNumber: true } },
+      },
+      orderBy: [{ disbursedAt: "desc" }, { createdAt: "desc" }],
+      take: 50,
+    });
+
     return {
       studentId: student.id,
       summary: {
@@ -1383,6 +1662,18 @@ export class PortalAccessService {
           category: item.category,
           amount: Number(item.subtotalAmount),
         })),
+      })),
+      refunds: disbursedRefunds.map((r: any) => ({
+        id: r.id,
+        refundNumber: r.refundNumber,
+        refundDate: r.disbursedAt || r.createdAt,
+        amount: Number(r.amount),
+        currency: r.currency || "NGN",
+        channel: r.disbursementChannel || "Bank Transfer",
+        payoutReference: r.disbursementReference || "—",
+        reason: r.reason || "Refund",
+        paymentNumber: r.payment?.paymentNumber || null,
+        invoiceNumber: r.invoice?.invoiceNumber || null,
       })),
     };
   }
@@ -1453,10 +1744,137 @@ export class PortalAccessService {
         examTitle: ca.exam.title,
         durationMinutes: ca.exam.durationMinutes,
         status: ca.status,
-        score: ca.totalScore ? Number(ca.totalScore) : null,
+        score: ca.totalScore !== null && ca.totalScore !== undefined ? Number(ca.totalScore) : null,
+        percentage: ca.percentage !== null && ca.percentage !== undefined ? Number(ca.percentage) : null,
+        isPassed: ca.isPassed ?? null,
         startedAt: ca.startedAt,
         submittedAt: ca.submittedAt,
       })),
+    };
+  }
+
+  /**
+   * Student Timetable: Published class schedule for the authenticated student.
+   * Only returns schedule entries when schedule status is PUBLISHED.
+   * Enforces Anti-IDOR (student can only access their own schedule) and
+   * verifies isStudentPortalEnabled school policy.
+   */
+  async getStudentTimetable(userId: string, query: StudentTimetableQueryDto = {}) {
+    const { student } = await this.authorizeStudentAccess(userId, query.schoolId);
+
+    const activeEnrollment = student.enrollments[0];
+    if (!activeEnrollment) {
+      return {
+        studentId: student.id,
+        studentName: `${student.firstName} ${student.lastName}`,
+        studentNumber: student.studentNumber,
+        classId: null,
+        className: null,
+        classArmId: null,
+        classArmName: null,
+        academicTermId: null,
+        academicTermName: null,
+        academicYearName: null,
+        isPublished: false,
+        schedule: null,
+        entries: [],
+        gridSummary: { totalAllocations: 0, daysCount: 0 },
+      };
+    }
+
+    const termId = query.termId || query.academicTermId;
+    let academicTerm: any = null;
+    if (termId) {
+      academicTerm = await db.academicTerm.findUnique({
+        where: { id: termId },
+        include: { academicYear: true },
+      });
+    } else {
+      const { activeTerm } = await this.resolveActiveAcademicContext(student.schoolId);
+      academicTerm = activeTerm;
+    }
+
+    const academicTermId = academicTerm?.id || undefined;
+
+    const where: any = {
+      tenantId: student.tenantId,
+      schoolId: student.schoolId,
+      ...(academicTermId ? { academicTermId } : {}),
+      classId: activeEnrollment.class.id,
+      schedule: { status: "PUBLISHED" },
+    };
+    if (activeEnrollment.classArmId) {
+      where.OR = [{ classArmId: activeEnrollment.classArmId }, { classArmId: null }];
+    }
+
+    const entries = await db.timetableAllocationEntry.findMany({
+      where,
+      include: {
+        class: true,
+        classArm: true,
+        subject: true,
+        teacher: true,
+        venue: true,
+        periodSlot: true,
+        schedule: true,
+      },
+      orderBy: [{ dayOfWeek: "asc" }, { startMinute: "asc" }],
+    });
+
+    const schedule =
+      entries.length > 0 && entries[0].schedule
+        ? entries[0].schedule
+        : await db.timetableSchedule.findFirst({
+            where: {
+              tenantId: student.tenantId,
+              schoolId: student.schoolId,
+              ...(academicTermId ? { academicTermId } : {}),
+              status: "PUBLISHED",
+            },
+          });
+
+    return {
+      studentId: student.id,
+      studentName: `${student.firstName} ${student.lastName}`,
+      studentNumber: student.studentNumber,
+      classId: activeEnrollment.class.id,
+      className: activeEnrollment.class.name,
+      classArmId: activeEnrollment.classArm?.id || null,
+      classArmName: activeEnrollment.classArm?.name || null,
+      academicTermId: academicTermId || null,
+      academicTermName: academicTerm?.name || null,
+      academicYearName: academicTerm?.academicYear?.name || null,
+      isPublished: Boolean(schedule),
+      schedule: schedule
+        ? {
+            id: schedule.id,
+            name: schedule.name,
+            status: schedule.status,
+            bellScheduleId: schedule.bellScheduleId,
+            publishedAt: schedule.publishedAt,
+          }
+        : null,
+      entries: entries.map((e) => ({
+        id: e.id,
+        dayOfWeek: parseDayOfWeekNumber(e.dayOfWeek),
+        dayOfWeekEnum: e.dayOfWeek,
+        startMinute: e.startMinute,
+        endMinute: e.endMinute,
+        subjectId: e.subjectId,
+        subjectName: e.subject?.name,
+        subjectCode: e.subject?.code,
+        staffProfileId: e.staffProfileId,
+        teacherName: e.teacher ? `${e.teacher.firstName} ${e.teacher.lastName}` : null,
+        venueId: e.venueId,
+        venueName: e.venue?.name,
+        periodSlotId: e.periodSlotId,
+        periodName: e.periodSlot?.name,
+        periodType: e.periodSlot?.slotType,
+      })),
+      gridSummary: {
+        totalAllocations: entries.length,
+        daysCount: new Set(entries.map((e) => e.dayOfWeek)).size,
+      },
     };
   }
 
@@ -1497,6 +1915,12 @@ export class PortalAccessService {
         allowStudentFinancials: dto.allowStudentFinancials ?? false,
         allowStudentAttendanceView: dto.allowStudentAttendanceView ?? true,
         allowStudentReportCardView: dto.allowStudentReportCardView ?? true,
+        allowGuardianManagedAccess: dto.allowGuardianManagedAccess ?? false,
+        allowStudentSelfServiceAccess: dto.allowStudentSelfServiceAccess ?? false,
+        approvalPolicy: dto.approvalPolicy ?? StudentAccessApprovalPolicy.MANDATORY_ADMIN_APPROVAL,
+        studentEligibilityMode: dto.studentEligibilityMode ?? StudentEligibilityMode.STAGE_GRADE_FILTER,
+        minimumClassDisplayOrder: dto.minimumClassDisplayOrder ?? null,
+        requireGuardianEmailForIndependent: dto.requireGuardianEmailForIndependent ?? true,
         updatedByUserId: adminUserId,
       },
       update: {
@@ -1512,6 +1936,24 @@ export class PortalAccessService {
         ...(dto.allowStudentReportCardView !== undefined
           ? { allowStudentReportCardView: dto.allowStudentReportCardView }
           : {}),
+        ...(dto.allowGuardianManagedAccess !== undefined
+          ? { allowGuardianManagedAccess: dto.allowGuardianManagedAccess }
+          : {}),
+        ...(dto.allowStudentSelfServiceAccess !== undefined
+          ? { allowStudentSelfServiceAccess: dto.allowStudentSelfServiceAccess }
+          : {}),
+        ...(dto.approvalPolicy !== undefined
+          ? { approvalPolicy: dto.approvalPolicy }
+          : {}),
+        ...(dto.studentEligibilityMode !== undefined
+          ? { studentEligibilityMode: dto.studentEligibilityMode }
+          : {}),
+        ...(dto.minimumClassDisplayOrder !== undefined
+          ? { minimumClassDisplayOrder: dto.minimumClassDisplayOrder }
+          : {}),
+        ...(dto.requireGuardianEmailForIndependent !== undefined
+          ? { requireGuardianEmailForIndependent: dto.requireGuardianEmailForIndependent }
+          : {}),
         updatedByUserId: adminUserId,
       },
     });
@@ -1523,6 +1965,12 @@ export class PortalAccessService {
       allowStudentFinancials: updated.allowStudentFinancials,
       allowStudentAttendanceView: updated.allowStudentAttendanceView,
       allowStudentReportCardView: updated.allowStudentReportCardView,
+      allowGuardianManagedAccess: updated.allowGuardianManagedAccess,
+      allowStudentSelfServiceAccess: updated.allowStudentSelfServiceAccess,
+      approvalPolicy: updated.approvalPolicy,
+      studentEligibilityMode: updated.studentEligibilityMode,
+      minimumClassDisplayOrder: updated.minimumClassDisplayOrder,
+      requireGuardianEmailForIndependent: updated.requireGuardianEmailForIndependent,
       updatedAt: updated.updatedAt,
     };
   }
@@ -1580,7 +2028,12 @@ export class PortalAccessService {
 
     // Role & authorization check
     const isSuperAdmin = user.platformRole === PlatformRole.SUPER_ADMIN;
-    if (!isSuperAdmin) {
+    if (isSuperAdmin) {
+      await this.supportAccessService.assertSupportReadAccess(userId, staff.schoolId, {
+        resource: "portal-access/staff",
+        sensitive: true,
+      });
+    } else {
       const membership = user.tenantMemberships.find(
         (m) => m.tenantId === staff.tenantId && m.status === "ACTIVE"
       );
@@ -1588,7 +2041,7 @@ export class PortalAccessService {
         throw new ForbiddenException("User does not belong to this organization.");
       }
 
-      const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+      const roleCodes = extractRolesForSchool(membership.roleAssignments, staff.schoolId, staff.tenantId);
       const hasTeacherRole = roleCodes.includes("TEACHER") || roleCodes.includes("SCHOOL_ADMIN");
       if (!hasTeacherRole) {
         throw new ForbiddenException("User lacks required Teacher role assignment.");
@@ -1622,19 +2075,8 @@ export class PortalAccessService {
 
     const { staff, school } = await this.authorizeTeacherAccess(userId, schoolId);
 
-    // Active term and year
-    const activeTerm = await db.academicTerm.findFirst({
-      where: {
-        schoolId: school.id,
-        academicYear: { status: "ACTIVE" },
-      },
-      include: { academicYear: true },
-      orderBy: { startDate: "desc" },
-    });
-    const activeYear = activeTerm?.academicYear || await db.academicYear.findFirst({
-      where: { schoolId: school.id, status: "ACTIVE" },
-      orderBy: { startDate: "desc" },
-    });
+    // Active term and year authoritatively
+    const { activeTerm, activeYear } = await this.resolveActiveAcademicContext(school.id);
 
     // Query teacher's active teaching assignments in this school
     const assignments = await db.teacherSubjectAssignment.findMany({
@@ -1962,15 +2404,7 @@ export class PortalAccessService {
   ) {
     const { staff, school } = await this.authorizeTeacherAccess(userId, schoolId);
 
-    const activeTerm = await db.academicTerm.findFirst({
-      where: {
-        schoolId: school.id,
-        academicYear: { status: "ACTIVE" },
-      },
-      include: { academicYear: true },
-      orderBy: { startDate: "desc" },
-    });
-    const activeYear = activeTerm?.academicYear || null;
+    const { activeTerm, activeYear } = await this.resolveActiveAcademicContext(school.id);
 
     const targetArmId = classArmId && classArmId !== "ALL" && classArmId.trim() !== "" ? classArmId : null;
 
@@ -2078,6 +2512,110 @@ export class PortalAccessService {
         status: e.student.status,
         admissionDate: e.student.admissionDate,
       })),
+    };
+  }
+
+  /**
+   * Retrieves the authenticated teacher's published teaching timetable
+   * for the active (or specified) academic term within the school.
+   */
+  async getTeacherTimetable(userId: string, schoolId?: string, termId?: string) {
+    const { staff, school } = await this.authorizeTeacherAccess(userId, schoolId);
+
+    let academicTerm: any = null;
+    if (termId) {
+      academicTerm = await db.academicTerm.findUnique({
+        where: { id: termId },
+        include: { academicYear: true },
+      });
+    } else {
+      const { activeTerm } = await this.resolveActiveAcademicContext(school.id);
+      academicTerm = activeTerm;
+    }
+
+    const academicTermId = academicTerm?.id || undefined;
+
+    const entries = await db.timetableAllocationEntry.findMany({
+      where: {
+        tenantId: school.tenantId,
+        schoolId: school.id,
+        ...(academicTermId ? { academicTermId } : {}),
+        staffProfileId: staff.id,
+        schedule: { status: "PUBLISHED" },
+      },
+      include: {
+        class: true,
+        classArm: true,
+        subject: true,
+        teacher: true,
+        venue: true,
+        periodSlot: {
+          include: {
+            activityType: {
+              select: { id: true, name: true, baseSlotType: true },
+            },
+          },
+        },
+        schedule: true,
+      },
+      orderBy: [{ dayOfWeek: "asc" }, { startMinute: "asc" }],
+    });
+
+    const schedule =
+      entries.length > 0 && entries[0].schedule
+        ? entries[0].schedule
+        : await db.timetableSchedule.findFirst({
+            where: {
+              tenantId: school.tenantId,
+              schoolId: school.id,
+              ...(academicTermId ? { academicTermId } : {}),
+              status: "PUBLISHED",
+            },
+          });
+
+    return {
+      staffProfileId: staff.id,
+      staffName: `${staff.firstName} ${staff.lastName}`,
+      staffNumber: staff.staffNumber,
+      schoolId: school.id,
+      schoolName: school.name,
+      academicTermId: academicTermId || null,
+      academicTermName: academicTerm?.name || null,
+      academicYearName: academicTerm?.academicYear?.name || null,
+      isPublished: Boolean(schedule),
+      schedule: schedule
+        ? {
+            id: schedule.id,
+            name: schedule.name,
+            status: schedule.status,
+            bellScheduleId: schedule.bellScheduleId,
+            publishedAt: schedule.publishedAt,
+          }
+        : null,
+      entries: entries.map((e) => ({
+        id: e.id,
+        dayOfWeek: parseDayOfWeekNumber(e.dayOfWeek),
+        dayOfWeekEnum: e.dayOfWeek,
+        startMinute: e.startMinute,
+        endMinute: e.endMinute,
+        classId: e.classId,
+        className: e.class?.name || null,
+        classArmId: e.classArmId,
+        classArmName: e.classArm?.name || null,
+        subjectId: e.subjectId,
+        subjectName: e.subject?.name || null,
+        subjectCode: e.subject?.code || null,
+        venueId: e.venueId,
+        venueName: e.venue?.name || null,
+        periodSlotId: e.periodSlotId,
+        periodName: e.periodSlot?.name || null,
+        periodType: e.periodSlot?.slotType || null,
+        activityName: e.periodSlot?.activityType?.name || null,
+      })),
+      gridSummary: {
+        totalAllocations: entries.length,
+        daysCount: new Set(entries.map((e) => e.dayOfWeek)).size,
+      },
     };
   }
 }

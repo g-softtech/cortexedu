@@ -5,6 +5,12 @@ import Link from "next/link";
 import { Download, FileText, Printer, ShieldCheck, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 import { getAccessToken } from "@/lib/api-client";
+import {
+  normalizeTrialBalanceResponse,
+  normalizeIncomeStatementResponse,
+  normalizeBalanceSheetResponse,
+  formatNairaAmount,
+} from "@/components/finance/finance-types";
 import { ReconcilePaymentModal } from "../../../../components/finance/ReconcilePaymentModal";
 import { BatchReconcileModal } from "../../../../components/finance/BatchReconcileModal";
 
@@ -200,9 +206,17 @@ export default function FinanceReportsPage() {
       });
       const json = await res.json();
       if (res.ok) {
-        setTrialBalanceData(json.data);
+        const normalized = normalizeTrialBalanceResponse(json?.data);
+        if (normalized.error || !normalized.data) {
+          setTrialBalanceData(null);
+          setErrorMessage(normalized.error || "Unable to parse Trial Balance data.");
+        } else {
+          setErrorMessage(null);
+          setTrialBalanceData(normalized.data);
+        }
       } else {
-        setErrorMessage(json.message);
+        setTrialBalanceData(null);
+        setErrorMessage(json?.message || "Failed to load Trial Balance.");
       }
     } catch (err: any) {
       setErrorMessage(err.message);
@@ -224,11 +238,20 @@ export default function FinanceReportsPage() {
       });
       const json = await res.json();
       if (res.ok) {
-        setIncomeStatementData(json.data);
+        const normalized = normalizeIncomeStatementResponse(json?.data);
+        if (normalized.error || !normalized.data) {
+          setIncomeStatementData(null);
+          setErrorMessage(normalized.error || "Unable to parse Income Statement data.");
+        } else {
+          setErrorMessage(null);
+          setIncomeStatementData(normalized.data);
+        }
       } else {
-        setErrorMessage(json.message);
+        setIncomeStatementData(null);
+        setErrorMessage(json?.message || "Failed to load Income Statement.");
       }
     } catch (err: any) {
+      setIncomeStatementData(null);
       setErrorMessage(err.message);
     } finally {
       setIsLoading(false);
@@ -247,11 +270,20 @@ export default function FinanceReportsPage() {
       });
       const json = await res.json();
       if (res.ok) {
-        setBalanceSheetData(json.data);
+        const normalized = normalizeBalanceSheetResponse(json?.data);
+        if (normalized.error || !normalized.data) {
+          setBalanceSheetData(null);
+          setErrorMessage(normalized.error || "Unable to parse Balance Sheet data.");
+        } else {
+          setErrorMessage(null);
+          setBalanceSheetData(normalized.data);
+        }
       } else {
-        setErrorMessage(json.message);
+        setBalanceSheetData(null);
+        setErrorMessage(json?.message || "Failed to load Balance Sheet.");
       }
     } catch (err: any) {
+      setBalanceSheetData(null);
       setErrorMessage(err.message);
     } finally {
       setIsLoading(false);
@@ -1187,13 +1219,13 @@ export default function FinanceReportsPage() {
                   <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
                     <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Debits</div>
                     <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
-                      ₦{Number(trialBalanceData.totalDebit || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {formatNairaAmount(trialBalanceData.grandDebit)}
                     </div>
                   </div>
                   <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
                     <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Credits</div>
                     <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
-                      ₦{Number(trialBalanceData.totalCredit || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {formatNairaAmount(trialBalanceData.grandCredit)}
                     </div>
                   </div>
                   <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
@@ -1222,28 +1254,36 @@ export default function FinanceReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {trialBalanceData.accounts?.map((acc: any) => (
-                        <tr key={acc.accountId || acc.code} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="p-3 font-mono font-bold text-slate-900 dark:text-slate-100">{acc.code}</td>
-                          <td className="p-3 font-medium text-slate-800 dark:text-slate-200">{acc.name}</td>
-                          <td className="p-3 text-slate-500">{acc.type}</td>
-                          <td className="p-3 text-right font-mono font-medium">
-                            {Number(acc.debit) > 0 ? Number(acc.debit).toLocaleString(undefined, { minimumFractionDigits: 2 }) : "—"}
-                          </td>
-                          <td className="p-3 text-right font-mono font-medium">
-                            {Number(acc.credit) > 0 ? Number(acc.credit).toLocaleString(undefined, { minimumFractionDigits: 2 }) : "—"}
+                      {trialBalanceData.rows.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="p-6 text-center text-slate-500">
+                            No posted General Ledger accounts or balances found for this period.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        trialBalanceData.rows.map((acc: any) => (
+                          <tr key={acc.id || acc.code} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td className="p-3 font-mono font-bold text-slate-900 dark:text-slate-100">{acc.code}</td>
+                            <td className="p-3 font-medium text-slate-800 dark:text-slate-200">{acc.name}</td>
+                            <td className="p-3 text-slate-500">{acc.category}</td>
+                            <td className="p-3 text-right font-mono font-medium">
+                              {acc.totalDebit > 0 ? formatNairaAmount(acc.totalDebit) : "—"}
+                            </td>
+                            <td className="p-3 text-right font-mono font-medium">
+                              {acc.totalCredit > 0 ? formatNairaAmount(acc.totalCredit) : "—"}
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                     <tfoot>
                       <tr className="bg-slate-50 dark:bg-slate-800/80 font-bold border-t-2 border-slate-300 dark:border-slate-700">
                         <td colSpan={3} className="p-3 text-right">Trial Balance Grand Totals:</td>
                         <td className="p-3 text-right font-mono text-indigo-600 dark:text-indigo-400">
-                          ₦{Number(trialBalanceData.totalDebit || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                          {formatNairaAmount(trialBalanceData.grandDebit)}
                         </td>
                         <td className="p-3 text-right font-mono text-indigo-600 dark:text-indigo-400">
-                          ₦{Number(trialBalanceData.totalCredit || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                          {formatNairaAmount(trialBalanceData.grandCredit)}
                         </td>
                       </tr>
                     </tfoot>
@@ -1290,25 +1330,25 @@ export default function FinanceReportsPage() {
                   <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
                     <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Gross Billed Revenue</div>
                     <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
-                      ₦{Number(incomeStatementData.revenue?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {formatNairaAmount(incomeStatementData.totalRevenue)}
                     </div>
                   </div>
                   <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
                     <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Discounts / Contra-Rev</div>
                     <div className="text-lg font-bold text-amber-600 dark:text-amber-400 mt-1">
-                      ₦{Number(incomeStatementData.contraRevenue?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {formatNairaAmount(incomeStatementData.contraRevenueTotal)}
                     </div>
                   </div>
                   <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
                     <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Operating Expenditures</div>
                     <div className="text-lg font-bold text-rose-600 dark:text-rose-400 mt-1">
-                      ₦{Number(incomeStatementData.expenses?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {formatNairaAmount(incomeStatementData.totalExpenses)}
                     </div>
                   </div>
                   <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
                     <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Net Operating Surplus</div>
                     <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-                      ₦{Number(incomeStatementData.netOperatingSurplus || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {formatNairaAmount(incomeStatementData.netOperatingSurplus)}
                     </div>
                   </div>
                 </div>
@@ -1320,16 +1360,20 @@ export default function FinanceReportsPage() {
                       Operating Revenues
                     </h4>
                     <div className="space-y-2">
-                      {incomeStatementData.revenue?.accounts?.map((acc: any) => (
-                        <div key={acc.code} className="flex justify-between text-xs">
-                          <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
-                          <span className="font-mono font-bold">₦{Number(acc.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                        </div>
-                      ))}
+                      {incomeStatementData.revenues?.length ? (
+                        incomeStatementData.revenues.map((acc: any) => (
+                          <div key={acc.id || acc.code} className="flex justify-between text-xs">
+                            <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
+                            <span className="font-mono font-bold">{formatNairaAmount(acc.amount)}</span>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-xs text-slate-400 italic">No operating revenues recognized in selected period.</p>
+                      )}
                     </div>
                     <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between font-bold text-xs">
-                      <span>Net Realized Revenue:</span>
-                      <span className="text-emerald-600 font-mono">₦{Number(incomeStatementData.netRevenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                      <span>Total Operating Revenue:</span>
+                      <span className="text-emerald-600 font-mono">{formatNairaAmount(incomeStatementData.totalRevenue)}</span>
                     </div>
                   </div>
 
@@ -1339,11 +1383,11 @@ export default function FinanceReportsPage() {
                       Operating Expenditures
                     </h4>
                     <div className="space-y-2">
-                      {incomeStatementData.expenses?.accounts?.length ? (
-                        incomeStatementData.expenses.accounts.map((acc: any) => (
-                          <div key={acc.code} className="flex justify-between text-xs">
+                      {incomeStatementData.expenses?.length ? (
+                        incomeStatementData.expenses.map((acc: any) => (
+                          <div key={acc.id || acc.code} className="flex justify-between text-xs">
                             <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
-                            <span className="font-mono font-bold">₦{Number(acc.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                            <span className="font-mono font-bold">{formatNairaAmount(acc.amount)}</span>
                           </div>
                         ))
                       ) : (
@@ -1352,7 +1396,7 @@ export default function FinanceReportsPage() {
                     </div>
                     <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between font-bold text-xs">
                       <span>Total Operating Expenses:</span>
-                      <span className="text-rose-600 font-mono">₦{Number(incomeStatementData.expenses?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                      <span className="text-rose-600 font-mono">{formatNairaAmount(incomeStatementData.totalExpenses)}</span>
                     </div>
                   </div>
                 </div>
@@ -1396,13 +1440,13 @@ export default function FinanceReportsPage() {
                   <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
                     <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Assets</div>
                     <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
-                      ₦{Number(balanceSheetData.assets?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {formatNairaAmount(balanceSheetData.totalAssets)}
                     </div>
                   </div>
                   <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
                     <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Liabilities + Equity</div>
                     <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
-                      ₦{Number(balanceSheetData.totalLiabilitiesAndEquity || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {formatNairaAmount(balanceSheetData.totalLiabilitiesAndEquity)}
                     </div>
                   </div>
                   <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs">
@@ -1426,16 +1470,20 @@ export default function FinanceReportsPage() {
                       Assets
                     </h4>
                     <div className="space-y-2">
-                      {balanceSheetData.assets?.accounts?.map((acc: any) => (
-                        <div key={acc.code} className="flex justify-between text-xs">
-                          <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
-                          <span className="font-mono font-bold">₦{Number(acc.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                        </div>
-                      ))}
+                      {balanceSheetData.assets?.length ? (
+                        balanceSheetData.assets.map((acc: any) => (
+                          <div key={acc.id || acc.code} className="flex justify-between text-xs">
+                            <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
+                            <span className="font-mono font-bold">{formatNairaAmount(acc.amount)}</span>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-xs text-slate-400 italic">No assets recognized.</p>
+                      )}
                     </div>
                     <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between font-bold text-xs">
                       <span>Total Assets:</span>
-                      <span className="text-indigo-600 font-mono">₦{Number(balanceSheetData.assets?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                      <span className="text-indigo-600 font-mono">{formatNairaAmount(balanceSheetData.totalAssets)}</span>
                     </div>
                   </div>
 
@@ -1445,11 +1493,11 @@ export default function FinanceReportsPage() {
                       Liabilities
                     </h4>
                     <div className="space-y-2">
-                      {balanceSheetData.liabilities?.accounts?.length ? (
-                        balanceSheetData.liabilities.accounts.map((acc: any) => (
-                          <div key={acc.code} className="flex justify-between text-xs">
+                      {balanceSheetData.liabilities?.length ? (
+                        balanceSheetData.liabilities.map((acc: any) => (
+                          <div key={acc.id || acc.code} className="flex justify-between text-xs">
                             <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
-                            <span className="font-mono font-bold">₦{Number(acc.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                            <span className="font-mono font-bold">{formatNairaAmount(acc.amount)}</span>
                           </div>
                         ))
                       ) : (
@@ -1458,7 +1506,7 @@ export default function FinanceReportsPage() {
                     </div>
                     <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between font-bold text-xs">
                       <span>Total Liabilities:</span>
-                      <span className="text-rose-600 font-mono">₦{Number(balanceSheetData.liabilities?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                      <span className="text-rose-600 font-mono">{formatNairaAmount(balanceSheetData.totalLiabilities)}</span>
                     </div>
                   </div>
 
@@ -1468,16 +1516,20 @@ export default function FinanceReportsPage() {
                       Equity & Reserves
                     </h4>
                     <div className="space-y-2">
-                      {balanceSheetData.equity?.accounts?.map((acc: any) => (
-                        <div key={acc.code} className="flex justify-between text-xs">
-                          <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
-                          <span className="font-mono font-bold">₦{Number(acc.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                        </div>
-                      ))}
+                      {balanceSheetData.equity?.length ? (
+                        balanceSheetData.equity.map((acc: any) => (
+                          <div key={acc.id || acc.code} className="flex justify-between text-xs">
+                            <span className="text-slate-600 dark:text-slate-400">{acc.code} - {acc.name}</span>
+                            <span className="font-mono font-bold">{formatNairaAmount(acc.amount)}</span>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-xs text-slate-400 italic">No equity accounts recognized.</p>
+                      )}
                     </div>
                     <div className="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between font-bold text-xs">
                       <span>Total Equity:</span>
-                      <span className="text-emerald-600 font-mono">₦{Number(balanceSheetData.equity?.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                      <span className="text-emerald-600 font-mono">{formatNairaAmount(balanceSheetData.totalEquity)}</span>
                     </div>
                   </div>
                 </div>

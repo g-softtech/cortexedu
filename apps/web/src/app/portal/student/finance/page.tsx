@@ -10,12 +10,12 @@ import {
 } from '@/components/portal/portal-policy-banner';
 import {
   CreditCard,
-  Receipt,
   CheckCircle2,
   RefreshCw,
   ShieldCheck,
   Lock,
 } from 'lucide-react';
+import { ReceiptNaira } from '@/components/portal/ReceiptNaira';
 
 interface InvoiceItem {
   id: string;
@@ -141,7 +141,7 @@ export default function StudentFinancePage() {
           <div className="metric-card-header">
             <span className="metric-label">Total Invoiced</span>
             <div className="metric-icon-box">
-              <Receipt size={18} className="text-gold" />
+              <ReceiptNaira size={18} className="text-gold" />
             </div>
           </div>
           <div className="metric-card-body">
@@ -230,8 +230,56 @@ export default function StudentFinancePage() {
           </div>
         ) : (
           <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-secondary)' }}>
-            <Receipt size={36} className="text-muted" style={{ margin: '0 auto 0.75rem auto' }} />
+            <ReceiptNaira size={36} className="text-muted" style={{ margin: '0 auto 0.75rem auto' }} />
             <p style={{ fontWeight: 600 }}>No invoices on file</p>
+          </div>
+        )}
+      </section>
+
+      {/* Refunds & Disbursements */}
+      <section className="glass-panel" style={{ padding: '1.5rem', marginTop: '1.5rem' }}>
+        <div style={{ marginBottom: '1rem' }}>
+          <h2 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0 }}>Refunds &amp; Disbursements</h2>
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.2rem 0 0 0' }}>
+            Confirmed disbursed refunds on your student account.
+          </p>
+        </div>
+
+        {Array.isArray((financeData as any)?.refunds) && (financeData as any).refunds.length > 0 ? (
+          <div style={{ overflowX: 'auto' }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Refund #</th>
+                  <th>Refund Date</th>
+                  <th>Channel</th>
+                  <th>Payout Ref</th>
+                  <th>Reason</th>
+                  <th>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(financeData as any).refunds.map((r: any) => (
+                  <tr key={r.id}>
+                    <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.refundNumber}</td>
+                    <td>{new Date(r.refundDate).toLocaleDateString()}</td>
+                    <td>{r.channel}</td>
+                    <td style={{ fontFamily: 'monospace', fontSize: '0.82rem' }}>{r.payoutReference}</td>
+                    <td>{r.reason}</td>
+                    <td style={{ fontWeight: 700, color: 'var(--success)' }}>
+                      ₦{Number(r.amount).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div style={{ textAlign: 'center', padding: '2rem 1rem', color: 'var(--text-secondary)' }}>
+            <p style={{ fontWeight: 600, margin: 0 }}>No disbursed refunds on record</p>
+            <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
+              Confirmed refund payouts will appear here once disbursed by the school bursary.
+            </p>
           </div>
         )}
       </section>

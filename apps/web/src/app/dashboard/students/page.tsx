@@ -23,13 +23,148 @@ import {
   UserCheck,
   HeartHandshake,
   Layers,
-  ArrowRight
+  ArrowRight,
+  X,
+  Copy,
+  ExternalLink,
+  Clock,
+  KeyRound,
+  GraduationCap,
+  UserMinus,
+  Edit3,
+  Save
 } from 'lucide-react';
 
 type TabType = 'students' | 'guardians';
 
+interface GuardianPortalStatus {
+  state: 'ACTIVE' | 'INACTIVE_PLACEHOLDER' | 'INVITATION_PENDING' | 'NOT_ACTIVATED' | 'INVITATION_EXPIRED' | 'INVITATION_REVOKED';
+  label: string;
+  badgeStyle: {
+    bg: string;
+    color: string;
+    border: string;
+  };
+  icon: 'active' | 'placeholder' | 'pending' | 'expired' | 'revoked' | 'none';
+}
+
+function getGuardianPortalStatus(guardian?: {
+  user?: { id?: string; isActive?: boolean } | null;
+  latestInvitation?: { status?: string; expiresAt?: string | Date } | null;
+  pendingInvitation?: { status?: string; expiresAt?: string | Date } | null;
+} | null): GuardianPortalStatus {
+  if (!guardian) {
+    return {
+      state: 'NOT_ACTIVATED',
+      label: 'Not Activated',
+      badgeStyle: {
+        bg: 'rgba(148, 163, 184, 0.15)',
+        color: '#94A3B8',
+        border: '1px solid rgba(148, 163, 184, 0.3)',
+      },
+      icon: 'none',
+    };
+  }
+
+  // 1. Active User Account
+  if (guardian.user && guardian.user.isActive) {
+    return {
+      state: 'ACTIVE',
+      label: 'Active',
+      badgeStyle: {
+        bg: 'rgba(16, 185, 129, 0.15)',
+        color: '#34D399',
+        border: '1px solid rgba(16, 185, 129, 0.3)',
+      },
+      icon: 'active',
+    };
+  }
+
+  // 2. Inactive Synthetic User (Placeholder)
+  if (guardian.user && !guardian.user.isActive) {
+    return {
+      state: 'INACTIVE_PLACEHOLDER',
+      label: 'Inactive Placeholder',
+      badgeStyle: {
+        bg: 'rgba(239, 68, 68, 0.15)',
+        color: '#F87171',
+        border: '1px solid rgba(239, 68, 68, 0.3)',
+      },
+      icon: 'placeholder',
+    };
+  }
+
+  // 3. Invitation evaluation
+  const invite = guardian.latestInvitation || guardian.pendingInvitation;
+  if (invite) {
+    if (invite.status === 'ACCEPTED') {
+      return {
+        state: 'ACTIVE',
+        label: 'Active',
+        badgeStyle: {
+          bg: 'rgba(16, 185, 129, 0.15)',
+          color: '#34D399',
+          border: '1px solid rgba(16, 185, 129, 0.3)',
+        },
+        icon: 'active',
+      };
+    }
+    if (invite.status === 'REVOKED') {
+      return {
+        state: 'INVITATION_REVOKED',
+        label: 'Invitation Revoked',
+        badgeStyle: {
+          bg: 'rgba(148, 163, 184, 0.15)',
+          color: '#94A3B8',
+          border: '1px solid rgba(148, 163, 184, 0.3)',
+        },
+        icon: 'revoked',
+      };
+    }
+    const isExpired =
+      invite.status === 'EXPIRED' ||
+      (invite.expiresAt && new Date(invite.expiresAt).getTime() < Date.now());
+    if (isExpired) {
+      return {
+        state: 'INVITATION_EXPIRED',
+        label: 'Invitation Expired',
+        badgeStyle: {
+          bg: 'rgba(239, 68, 68, 0.15)',
+          color: '#F87171',
+          border: '1px solid rgba(239, 68, 68, 0.3)',
+        },
+        icon: 'expired',
+      };
+    }
+    if (invite.status === 'PENDING') {
+      return {
+        state: 'INVITATION_PENDING',
+        label: 'Invitation Pending',
+        badgeStyle: {
+          bg: 'rgba(245, 158, 11, 0.15)',
+          color: '#FBBF24',
+          border: '1px solid rgba(245, 158, 11, 0.3)',
+        },
+        icon: 'pending',
+      };
+    }
+  }
+
+  // 4. Default: No account and no active invitation
+  return {
+    state: 'NOT_ACTIVATED',
+    label: 'Not Activated',
+    badgeStyle: {
+      bg: 'rgba(148, 163, 184, 0.15)',
+      color: '#94A3B8',
+      border: '1px solid rgba(148, 163, 184, 0.3)',
+    },
+    icon: 'none',
+  };
+}
+
 function StudentsDirectoryContent() {
-  const { user, workspaces, activeWorkspace, isLoading, isAuthenticated } = useAuth();
+  const { user, workspaces, activeWorkspace, isLoading, isAuthenticated, isReadOnlySupportMode } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const querySchoolId = searchParams.get('schoolId');
@@ -81,6 +216,32 @@ function StudentsDirectoryContent() {
   const [guardianPhone, setGuardianPhone] = useState('');
   const [guardianAddress, setGuardianAddress] = useState('');
   const [guardianOccupation, setGuardianOccupation] = useState('');
+
+  // Guardian Details Drawer State
+  const [selectedGuardianDetail, setSelectedGuardianDetail] = useState<any | null>(null);
+  const [isGuardianDrawerOpen, setIsGuardianDrawerOpen] = useState(false);
+  const [loadingGuardianDetail, setLoadingGuardianDetail] = useState(false);
+  const [guardianDrawerError, setGuardianDrawerError] = useState<string | null>(null);
+  const [isIssuingInvite, setIsIssuingInvite] = useState(false);
+  const [inviteSuccessData, setInviteSuccessData] = useState<any | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [isUnlinkConfirmOpen, setIsUnlinkConfirmOpen] = useState(false);
+  const [isUnlinking, setIsUnlinking] = useState(false);
+  const [unlinkSuccessMsg, setUnlinkSuccessMsg] = useState<string | null>(null);
+  const [unlinkErrorMsg, setUnlinkErrorMsg] = useState<string | null>(null);
+
+  // Guardian Edit Profile State
+  const [isEditingGuardianProfile, setIsEditingGuardianProfile] = useState(false);
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editOccupation, setEditOccupation] = useState('');
+  const [isSavingGuardianProfile, setIsSavingGuardianProfile] = useState(false);
+  const [editGuardianError, setEditGuardianError] = useState<string | null>(null);
+  const [editGuardianSuccess, setEditGuardianSuccess] = useState<string | null>(null);
 
   // Discover available schools for current user
   const availableSchools = React.useMemo(() => {
@@ -174,6 +335,162 @@ function StudentsDirectoryContent() {
     }
   }, []);
 
+  const openGuardianDetail = async (guardianId: string) => {
+    setIsGuardianDrawerOpen(true);
+    setLoadingGuardianDetail(true);
+    setSelectedGuardianDetail(null);
+    setGuardianDrawerError(null);
+    setInviteSuccessData(null);
+    setInviteError(null);
+    setCopiedLink(false);
+    setIsUnlinkConfirmOpen(false);
+    setIsUnlinking(false);
+    setUnlinkSuccessMsg(null);
+    setUnlinkErrorMsg(null);
+
+    try {
+      const res = await apiFetch<any>(`/api/v1/students/guardians/${guardianId}?schoolId=${selectedSchoolId}`);
+      if (res?.success && res.data) {
+        setSelectedGuardianDetail(res.data);
+      } else {
+        setGuardianDrawerError('Guardian profile could not be loaded');
+      }
+    } catch (err: any) {
+      setGuardianDrawerError(err.message || 'Failed to fetch guardian profile');
+    } finally {
+      setLoadingGuardianDetail(false);
+    }
+  };
+
+  const refreshGuardianDetail = async (guardianId: string) => {
+    try {
+      const res = await apiFetch<any>(`/api/v1/students/guardians/${guardianId}?schoolId=${selectedSchoolId}`);
+      if (res?.success && res.data) {
+        setSelectedGuardianDetail(res.data);
+      }
+    } catch (_) {}
+  };
+
+  const handleUnlinkInactivePlaceholder = async (guardianId: string) => {
+    setIsUnlinking(true);
+    setUnlinkErrorMsg(null);
+    setUnlinkSuccessMsg(null);
+    try {
+      const tenantId = (activeWorkspace as any)?.tenantId || (workspaces.find((w: any) => w.type === 'TENANT') as any)?.tenantId;
+      const res = await apiFetch<any>('/api/v1/portal/admin/identities/unlink', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId,
+          domainType: 'GUARDIAN',
+          domainRecordId: guardianId,
+          justificationReason: 'Administrator unlinked inactive synthetic placeholder to issue fresh onboarding invitation',
+        }),
+      });
+
+      if (res?.success) {
+        setUnlinkSuccessMsg('Inactive placeholder unlinked successfully. You may now issue a portal invitation.');
+        setIsUnlinkConfirmOpen(false);
+        // Refresh guardian details & list without resetting drawer state
+        await refreshGuardianDetail(guardianId);
+        if (selectedSchoolId) {
+          loadGuardians(selectedSchoolId, page, debouncedSearch, pageSize);
+        }
+      } else {
+        setUnlinkErrorMsg(res?.message || 'Failed to unlink identity');
+      }
+    } catch (err: any) {
+      setUnlinkErrorMsg(err.message || 'Error unlinking inactive identity');
+    } finally {
+      setIsUnlinking(false);
+    }
+  };
+
+  const handleIssuePortalInvitation = async (guardianId: string) => {
+    setIsIssuingInvite(true);
+    setInviteError(null);
+    setInviteSuccessData(null);
+    try {
+      const tenantId = (activeWorkspace as any)?.tenantId || (workspaces.find((w: any) => w.type === 'TENANT') as any)?.tenantId;
+      const res = await apiFetch<any>(`/api/v1/portal/admin/guardians/invite?tenantId=${tenantId || ''}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          guardianId,
+          tenantId,
+        }),
+      });
+
+      if (res?.success && res.data) {
+        setInviteSuccessData(res.data);
+        // Refresh guardian details without resetting drawer state or wiping inviteSuccessData
+        await refreshGuardianDetail(guardianId);
+        // Also refresh list so table updates status
+        if (selectedSchoolId) {
+          loadGuardians(selectedSchoolId, page, debouncedSearch, pageSize);
+        }
+      } else {
+        setInviteError(res?.message || 'Failed to generate invitation');
+      }
+    } catch (err: any) {
+      setInviteError(err.message || 'Error generating guardian invitation');
+    } finally {
+      setIsIssuingInvite(false);
+    }
+  };
+
+  const startEditingGuardian = (guardian: any) => {
+    setEditFirstName(guardian.firstName || '');
+    setEditLastName(guardian.lastName || '');
+    setEditEmail(guardian.email || '');
+    setEditPhone(guardian.phone || '');
+    setEditAddress(guardian.address || '');
+    setEditOccupation(guardian.occupation || '');
+    setEditGuardianError(null);
+    setEditGuardianSuccess(null);
+    setIsEditingGuardianProfile(true);
+  };
+
+  const cancelEditingGuardian = () => {
+    setIsEditingGuardianProfile(false);
+    setEditGuardianError(null);
+  };
+
+  const handleSaveGuardianProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedGuardianDetail) return;
+    setIsSavingGuardianProfile(true);
+    setEditGuardianError(null);
+    setEditGuardianSuccess(null);
+
+    try {
+      const res = await apiFetch<any>(`/api/v1/students/guardians/${selectedGuardianDetail.id}?schoolId=${selectedSchoolId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          firstName: editFirstName.trim(),
+          lastName: editLastName.trim(),
+          email: editEmail.trim(),
+          phone: editPhone.trim(),
+          address: editAddress.trim(),
+          occupation: editOccupation.trim(),
+        }),
+      });
+
+      if (res?.success) {
+        setEditGuardianSuccess('Guardian profile updated successfully.');
+        setIsEditingGuardianProfile(false);
+        await refreshGuardianDetail(selectedGuardianDetail.id);
+        if (selectedSchoolId) {
+          loadGuardians(selectedSchoolId, page, debouncedSearch, pageSize);
+        }
+      } else {
+        setEditGuardianError(res?.message || 'Failed to update guardian profile');
+      }
+    } catch (err: any) {
+      setEditGuardianError(err.message || 'Error updating guardian profile');
+    } finally {
+      setIsSavingGuardianProfile(false);
+    }
+  };
+
   // Sync data load
   useEffect(() => {
     if (selectedSchoolId) {
@@ -186,7 +503,7 @@ function StudentsDirectoryContent() {
           if (cur) setFormYearId(cur.id);
         }
       }).catch(() => {});
-      apiFetch<any[]>(`/api/v1/academics/classes?schoolId=${selectedSchoolId}`).then(res => {
+      apiFetch<any[]>(`/api/v1/academics/classes?schoolId=${selectedSchoolId}&status=ACTIVE`).then(res => {
         if (res.success) {
           setClasses(res.data || []);
         }
@@ -467,7 +784,7 @@ function StudentsDirectoryContent() {
             />
           </div>
 
-          {activeTab === 'students' ? (
+          {!isReadOnlySupportMode && (activeTab === 'students' ? (
             <button id="register-student-btn" onClick={() => { setModalError(null); setIsStudentModalOpen(true); }} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem' }}>
               <UserPlus size={16} />
               <span>Register Student</span>
@@ -477,7 +794,7 @@ function StudentsDirectoryContent() {
               <UserPlus size={16} />
               <span>New Guardian</span>
             </button>
-          )}
+          ))}
         </div>
       </section>
 
@@ -583,13 +900,15 @@ function StudentsDirectoryContent() {
                   <th style={{ padding: '0.75rem 1rem' }}>Email</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Occupation</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Linked Children</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Portal Access</th>
+                  <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {guardians.map((g: any) => (
                   <tr key={g.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)', fontSize: '0.9rem' }}>
                     <td style={{ padding: '0.85rem 1rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {g.firstName} {g.lastName}
+                      <span>{g.firstName} {g.lastName}</span>
                     </td>
                     <td style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>{g.phone || 'N/A'}</td>
                     <td style={{ padding: '0.85rem 1rem', color: 'var(--text-secondary)' }}>{g.email || 'N/A'}</td>
@@ -614,6 +933,52 @@ function StudentsDirectoryContent() {
                           <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>No links</span>
                         )}
                       </div>
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem' }}>
+                      {(() => {
+                        const status = getGuardianPortalStatus(g);
+                        return (
+                          <span style={{
+                            fontSize: '0.75rem',
+                            padding: '3px 8px',
+                            borderRadius: '12px',
+                            background: status.badgeStyle.bg,
+                            color: status.badgeStyle.color,
+                            border: status.badgeStyle.border,
+                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}>
+                            {status.icon === 'active' && <UserCheck size={12} />}
+                            {status.icon === 'placeholder' && <AlertCircle size={12} />}
+                            {status.icon === 'pending' && <Clock size={12} />}
+                            {status.icon === 'expired' && <AlertCircle size={12} />}
+                            {status.icon === 'revoked' && <X size={12} />}
+                            {status.label}
+                          </span>
+                        );
+                      })()}
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
+                      <button
+                        id={`view-guardian-btn-${g.id}`}
+                        type="button"
+                        onClick={() => openGuardianDetail(g.id)}
+                        className="btn-secondary"
+                        style={{
+                          padding: '6px 12px',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        View Profile
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -849,6 +1214,649 @@ function StudentsDirectoryContent() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* DRAWER / MODAL: Guardian Details & Portal Account */}
+      {isGuardianDrawerOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.75)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
+          <div id="guardian-detail-modal" className="glass-panel" style={{ width: '100%', maxWidth: '640px', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1.25rem', maxHeight: '90vh', overflowY: 'auto' }}>
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '1rem' }}>
+              <div>
+                <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
+                  Guardian Profile
+                </h2>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0.25rem 0 0' }}>
+                  Identity, linked wards, portal activation status, and access management.
+                </p>
+              </div>
+              <button
+                id="close-guardian-drawer-btn"
+                type="button"
+                onClick={() => {
+                  setIsGuardianDrawerOpen(false);
+                  setSelectedGuardianDetail(null);
+                  setInviteSuccessData(null);
+                  setInviteError(null);
+                  setIsEditingGuardianProfile(false);
+                  setEditGuardianError(null);
+                  setEditGuardianSuccess(null);
+                }}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
+                title="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Loading */}
+            {loadingGuardianDetail && (
+              <div style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--teal-accent)' }}>
+                <p style={{ fontWeight: 600 }}>Loading guardian record...</p>
+              </div>
+            )}
+
+            {/* Error */}
+            {guardianDrawerError && (
+              <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '8px', padding: '0.85rem', color: '#FCA5A5', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <AlertCircle size={18} />
+                <span>{guardianDrawerError}</span>
+              </div>
+            )}
+
+            {/* Details Content */}
+            {!loadingGuardianDetail && selectedGuardianDetail && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                {/* 1. Identity & Contact */}
+                <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-subtle)', borderRadius: '10px', padding: '1rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--teal-accent)', fontWeight: 700, fontSize: '0.85rem', textTransform: 'uppercase' }}>
+                      <Users size={16} />
+                      <span>Guardian Identity & Contact</span>
+                    </div>
+                    {!isEditingGuardianProfile && (
+                      <button
+                        id="edit-guardian-profile-btn"
+                        type="button"
+                        onClick={() => startEditingGuardian(selectedGuardianDetail)}
+                        style={{
+                          background: 'rgba(20, 184, 166, 0.12)',
+                          border: '1px solid rgba(20, 184, 166, 0.3)',
+                          color: 'var(--teal-accent)',
+                          borderRadius: '6px',
+                          padding: '0.35rem 0.75rem',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <Edit3 size={14} />
+                        <span>Edit Profile</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Feedback Messages */}
+                  {editGuardianSuccess && (
+                    <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '6px', padding: '0.65rem 0.85rem', color: '#6EE7B7', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.85rem' }}>
+                      <CheckCircle2 size={16} />
+                      <span>{editGuardianSuccess}</span>
+                    </div>
+                  )}
+                  {editGuardianError && (
+                    <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '6px', padding: '0.65rem 0.85rem', color: '#FCA5A5', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.85rem' }}>
+                      <AlertCircle size={16} />
+                      <span>{editGuardianError}</span>
+                    </div>
+                  )}
+
+                  {isEditingGuardianProfile ? (
+                    <form onSubmit={handleSaveGuardianProfile} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                        <div>
+                          <label style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
+                            First Name <span style={{ color: '#EF4444' }}>*</span>
+                          </label>
+                          <input
+                            id="edit-guardian-first-name"
+                            type="text"
+                            required
+                            value={editFirstName}
+                            onChange={(e) => setEditFirstName(e.target.value)}
+                            style={{
+                              width: '100%',
+                              background: 'rgba(255, 255, 255, 0.05)',
+                              border: '1px solid var(--border-subtle)',
+                              borderRadius: '6px',
+                              padding: '0.45rem 0.65rem',
+                              color: 'var(--text-primary)',
+                              fontSize: '0.875rem',
+                              outline: 'none'
+                            }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
+                            Last Name <span style={{ color: '#EF4444' }}>*</span>
+                          </label>
+                          <input
+                            id="edit-guardian-last-name"
+                            type="text"
+                            required
+                            value={editLastName}
+                            onChange={(e) => setEditLastName(e.target.value)}
+                            style={{
+                              width: '100%',
+                              background: 'rgba(255, 255, 255, 0.05)',
+                              border: '1px solid var(--border-subtle)',
+                              borderRadius: '6px',
+                              padding: '0.45rem 0.65rem',
+                              color: 'var(--text-primary)',
+                              fontSize: '0.875rem',
+                              outline: 'none'
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                        <div>
+                          <label style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
+                            Contact Email Address
+                          </label>
+                          <input
+                            id="edit-guardian-email"
+                            type="email"
+                            value={editEmail}
+                            onChange={(e) => setEditEmail(e.target.value)}
+                            style={{
+                              width: '100%',
+                              background: 'rgba(255, 255, 255, 0.05)',
+                              border: '1px solid var(--border-subtle)',
+                              borderRadius: '6px',
+                              padding: '0.45rem 0.65rem',
+                              color: 'var(--text-primary)',
+                              fontSize: '0.875rem',
+                              outline: 'none'
+                            }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
+                            Phone Number
+                          </label>
+                          <input
+                            id="edit-guardian-phone"
+                            type="tel"
+                            value={editPhone}
+                            onChange={(e) => setEditPhone(e.target.value)}
+                            style={{
+                              width: '100%',
+                              background: 'rgba(255, 255, 255, 0.05)',
+                              border: '1px solid var(--border-subtle)',
+                              borderRadius: '6px',
+                              padding: '0.45rem 0.65rem',
+                              color: 'var(--text-primary)',
+                              fontSize: '0.875rem',
+                              outline: 'none'
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                        <div>
+                          <label style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
+                            Occupation
+                          </label>
+                          <input
+                            id="edit-guardian-occupation"
+                            type="text"
+                            value={editOccupation}
+                            onChange={(e) => setEditOccupation(e.target.value)}
+                            style={{
+                              width: '100%',
+                              background: 'rgba(255, 255, 255, 0.05)',
+                              border: '1px solid var(--border-subtle)',
+                              borderRadius: '6px',
+                              padding: '0.45rem 0.65rem',
+                              color: 'var(--text-primary)',
+                              fontSize: '0.875rem',
+                              outline: 'none'
+                            }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
+                            Residential Address
+                          </label>
+                          <input
+                            id="edit-guardian-address"
+                            type="text"
+                            value={editAddress}
+                            onChange={(e) => setEditAddress(e.target.value)}
+                            style={{
+                              width: '100%',
+                              background: 'rgba(255, 255, 255, 0.05)',
+                              border: '1px solid var(--border-subtle)',
+                              borderRadius: '6px',
+                              padding: '0.45rem 0.65rem',
+                              color: 'var(--text-primary)',
+                              fontSize: '0.875rem',
+                              outline: 'none'
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Security notice if guardian has an active linked account */}
+                      {selectedGuardianDetail.user && selectedGuardianDetail.user.isActive && (
+                        <div style={{ background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.25)', borderRadius: '6px', padding: '0.75rem', fontSize: '0.8rem', color: '#93C5FD' }}>
+                          <p style={{ margin: '0 0 0.35rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <Shield size={14} />
+                            <span>Confirmed Portal Login Identity: <strong>{selectedGuardianDetail.user.email}</strong></span>
+                          </p>
+                          <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+                            Modifying the contact email above updates administrative school records and guardian communications. To protect account security, updating the confirmed portal login identity requires an independent ownership verification process and is not changed automatically.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Form Actions */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+                        <button
+                          id="cancel-guardian-profile-btn"
+                          type="button"
+                          onClick={cancelEditingGuardian}
+                          disabled={isSavingGuardianProfile}
+                          style={{
+                            background: 'rgba(255, 255, 255, 0.05)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-secondary)',
+                            borderRadius: '6px',
+                            padding: '0.45rem 0.85rem',
+                            fontSize: '0.85rem',
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          id="save-guardian-profile-btn"
+                          type="submit"
+                          disabled={isSavingGuardianProfile}
+                          style={{
+                            background: 'var(--teal-accent)',
+                            border: 'none',
+                            color: '#042F2E',
+                            borderRadius: '6px',
+                            padding: '0.45rem 1rem',
+                            fontSize: '0.85rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.35rem'
+                          }}
+                        >
+                          <Save size={15} />
+                          <span>{isSavingGuardianProfile ? 'Saving...' : 'Save Changes'}</span>
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.875rem' }}>
+                        <div>
+                          <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem' }}>Full Name</span>
+                          <strong style={{ color: 'var(--text-primary)' }}>{selectedGuardianDetail.firstName} {selectedGuardianDetail.lastName}</strong>
+                        </div>
+                        <div>
+                          <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem' }}>Contact Email</span>
+                          <strong style={{ color: 'var(--text-primary)' }}>{selectedGuardianDetail.email || 'N/A'}</strong>
+                        </div>
+                        <div>
+                          <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem' }}>Phone Number</span>
+                          <span style={{ color: 'var(--text-secondary)' }}>{selectedGuardianDetail.phone || 'N/A'}</span>
+                        </div>
+                        <div>
+                          <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem' }}>Occupation</span>
+                          <span style={{ color: 'var(--text-secondary)' }}>{selectedGuardianDetail.occupation || 'N/A'}</span>
+                        </div>
+                      </div>
+                      {selectedGuardianDetail.address && (
+                        <div style={{ marginTop: '0.5rem', fontSize: '0.85rem' }}>
+                          <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem' }}>Residential Address</span>
+                          <span style={{ color: 'var(--text-secondary)' }}>{selectedGuardianDetail.address}</span>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {/* 2. Portal Access & Activation Status */}
+                <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-subtle)', borderRadius: '10px', padding: '1rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--teal-accent)', fontWeight: 700, fontSize: '0.85rem', textTransform: 'uppercase' }}>
+                      <KeyRound size={16} />
+                      <span>Portal Account & Security</span>
+                    </div>
+                    {/* Status Badge */}
+                    {(() => {
+                      const status = getGuardianPortalStatus(selectedGuardianDetail);
+                      return (
+                        <span id="guardian-portal-status-badge" style={{
+                          fontSize: '0.75rem',
+                          padding: '2px 8px',
+                          borderRadius: '12px',
+                          background: status.badgeStyle.bg,
+                          color: status.badgeStyle.color,
+                          border: status.badgeStyle.border,
+                          fontWeight: 600,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}>
+                          {status.icon === 'active' && <UserCheck size={12} />}
+                          {status.icon === 'placeholder' && <AlertCircle size={12} />}
+                          {status.icon === 'pending' && <Clock size={12} />}
+                          {status.icon === 'expired' && <AlertCircle size={12} />}
+                          {status.icon === 'revoked' && <X size={12} />}
+                          {status.label}
+                        </span>
+                      );
+                    })()}
+                  </div>
+
+                  <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    {selectedGuardianDetail.user && selectedGuardianDetail.user.isActive ? (
+                      <div>
+                        <p style={{ margin: 0 }}>This guardian has a confirmed login identity associated with <strong>{selectedGuardianDetail.user.email}</strong>.</p>
+                        {selectedGuardianDetail.email && selectedGuardianDetail.user.email && selectedGuardianDetail.email.toLowerCase() !== selectedGuardianDetail.user.email.toLowerCase() && (
+                          <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', color: '#FCD34D', background: 'rgba(245, 158, 11, 0.08)', padding: '4px 8px', borderRadius: '4px', border: '1px solid rgba(245, 158, 11, 0.2)' }}>
+                            Note: Contact email ({selectedGuardianDetail.email}) differs from confirmed login email ({selectedGuardianDetail.user.email}). Confirmed portal login identity remains active.
+                          </div>
+                        )}
+                        {selectedGuardianDetail.user.lastLoginAt && (
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
+                            Last login: {new Date(selectedGuardianDetail.user.lastLoginAt).toLocaleString()}
+                          </span>
+                        )}
+                      </div>
+                    ) : selectedGuardianDetail.user && !selectedGuardianDetail.user.isActive ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        <p style={{ margin: 0 }}>
+                          This profile is linked to an unactivated synthetic placeholder identity (<strong>{selectedGuardianDetail.user.email}</strong>).
+                          Because this account is inactive, login is disabled and new activation invitations cannot be dispatched until it is detached.
+                        </p>
+                        <p style={{ margin: 0, fontSize: '0.8rem', color: '#9CA3AF' }}>
+                          Unlinking this placeholder will remove the dormant user reference and allow you to issue a fresh, secure portal activation invitation. All 4 linked ward relationships, student records, and class placements remain 100% preserved.
+                        </p>
+
+                        {/* Unlink Action */}
+                        {!isUnlinkConfirmOpen ? (
+                          <div style={{ marginTop: '0.5rem' }}>
+                            <button
+                              id="unlink-guardian-placeholder-btn"
+                              type="button"
+                              onClick={() => { setIsUnlinkConfirmOpen(true); setUnlinkErrorMsg(null); }}
+                              className="btn-secondary"
+                              style={{
+                                padding: '0.5rem 1rem',
+                                fontSize: '0.85rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.5rem',
+                                borderRadius: '6px',
+                                border: '1px solid rgba(239, 68, 68, 0.4)',
+                                color: '#FCA5A5',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              <UserMinus size={15} />
+                              <span>Unlink Inactive Placeholder</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <div id="unlink-confirmation-card" style={{ background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '8px', padding: '1rem', marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#F87171', fontWeight: 700, fontSize: '0.85rem' }}>
+                              <AlertCircle size={16} />
+                              <span>Confirm Unlink Inactive Placeholder</span>
+                            </div>
+                            <p style={{ margin: 0, fontSize: '0.825rem', color: '#E5E7EB', lineHeight: '1.4' }}>
+                              Are you sure you want to unlink inactive user account <strong>{selectedGuardianDetail.user.email}</strong>?
+                              This action removes the dormant user reference so a fresh activation invitation can be issued.
+                              <strong> All linked student relationships, class placements, and attendance records will remain completely intact.</strong>
+                            </p>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                              <button
+                                id="cancel-unlink-guardian-btn"
+                                type="button"
+                                onClick={() => { setIsUnlinkConfirmOpen(false); setUnlinkErrorMsg(null); }}
+                                className="btn-secondary"
+                                style={{ padding: '0.4rem 0.85rem', fontSize: '0.8rem', borderRadius: '6px' }}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                id="confirm-unlink-guardian-btn"
+                                type="button"
+                                disabled={isUnlinking}
+                                onClick={() => handleUnlinkInactivePlaceholder(selectedGuardianDetail.id)}
+                                style={{
+                                  padding: '0.4rem 0.85rem',
+                                  fontSize: '0.8rem',
+                                  borderRadius: '6px',
+                                  background: '#DC2626',
+                                  color: '#FFFFFF',
+                                  border: 'none',
+                                  fontWeight: 600,
+                                  cursor: isUnlinking ? 'not-allowed' : 'pointer',
+                                  opacity: isUnlinking ? 0.7 : 1,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.4rem'
+                                }}
+                              >
+                                {isUnlinking ? 'Unlinking Placeholder...' : 'Confirm & Unlink Placeholder'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div>
+                        <p style={{ margin: 0 }}>
+                          {selectedGuardianDetail.latestInvitation
+                            ? `Invitation sent to ${selectedGuardianDetail.latestInvitation.recipientEmail}. Expires: ${new Date(selectedGuardianDetail.latestInvitation.expiresAt).toLocaleDateString()}.`
+                            : 'This guardian has not yet been invited to the SchoolOS Guardian Portal.'}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Unlink Feedback */}
+                    {unlinkSuccessMsg && (
+                      <div id="unlink-success-banner" style={{ marginTop: '0.5rem', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '8px', padding: '0.75rem', color: '#34D399', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <CheckCircle2 size={16} />
+                        <span>{unlinkSuccessMsg}</span>
+                      </div>
+                    )}
+                    {unlinkErrorMsg && (
+                      <div id="unlink-error-banner" style={{ marginTop: '0.5rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '8px', padding: '0.75rem', color: '#FCA5A5', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <AlertCircle size={16} />
+                        <span>{unlinkErrorMsg}</span>
+                      </div>
+                    )}
+
+                    {/* Action button: Issue Portal Invitation (Available when unlinked) */}
+                    {!selectedGuardianDetail.user && (
+                      <div style={{ marginTop: '0.75rem' }}>
+                        <button
+                          id="issue-guardian-invite-btn"
+                          type="button"
+                          disabled={isIssuingInvite || !selectedGuardianDetail.email}
+                          onClick={() => handleIssuePortalInvitation(selectedGuardianDetail.id)}
+                          className="btn-primary"
+                          style={{
+                            padding: '0.5rem 1rem',
+                            fontSize: '0.85rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            borderRadius: '6px'
+                          }}
+                        >
+                          <Mail size={15} />
+                          <span>
+                            {isIssuingInvite
+                              ? 'Generating Invitation...'
+                              : selectedGuardianDetail.latestInvitation
+                                ? 'Resend Portal Invitation'
+                                : 'Issue Portal Invitation'}
+                          </span>
+                        </button>
+                        {!selectedGuardianDetail.email && (
+                          <span style={{ display: 'block', fontSize: '0.75rem', color: '#F87171', marginTop: '0.35rem' }}>
+                            Guardian must have a valid email address to receive portal invitation.
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Invitation Success Banner */}
+                    {inviteSuccessData && (
+                      <div id="guardian-invite-success-card" style={{ marginTop: '0.75rem', background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', borderRadius: '8px', padding: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#34D399', fontWeight: 600, fontSize: '0.85rem' }}>
+                            <CheckCircle2 size={16} />
+                            <span>Invitation Generated Successfully</span>
+                          </div>
+                          <button
+                            id="close-invite-success-btn"
+                            type="button"
+                            onClick={() => setInviteSuccessData(null)}
+                            style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center' }}
+                            title="Dismiss notification"
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
+                        <p style={{ margin: 0, fontSize: '0.8rem', color: '#D1D5DB' }}>
+                          Secure activation link generated for <strong>{inviteSuccessData.recipientEmail}</strong>:
+                        </p>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(0, 0, 0, 0.35)', padding: '0.5rem 0.65rem', borderRadius: '4px', wordBreak: 'break-all', fontSize: '0.75rem' }}>
+                          <span id="guardian-activation-link-text" style={{ flex: 1, fontFamily: 'monospace', color: '#6EE7B7', userSelect: 'all' }}>
+                            {typeof window !== 'undefined' ? `${window.location.origin}/activate/guardian#token=${inviteSuccessData.invitationToken}` : ''}
+                          </span>
+                          <button
+                            id="copy-invite-link-btn"
+                            type="button"
+                            onClick={() => {
+                              if (typeof window !== 'undefined') {
+                                navigator.clipboard.writeText(`${window.location.origin}/activate/guardian#token=${inviteSuccessData.invitationToken}`);
+                                setCopiedLink(true);
+                                setTimeout(() => setCopiedLink(false), 3000);
+                              }
+                            }}
+                            style={{ background: 'rgba(52, 211, 153, 0.2)', border: '1px solid rgba(52, 211, 153, 0.4)', color: '#34D399', cursor: 'pointer', padding: '4px 8px', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600, flexShrink: 0 }}
+                            title="Copy activation link"
+                          >
+                            <Copy size={13} />
+                            <span>{copiedLink ? 'Copied!' : 'Copy'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Invitation Error Banner */}
+                    {inviteError && (
+                      <div style={{ marginTop: '0.75rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '8px', padding: '0.75rem', color: '#FCA5A5', fontSize: '0.85rem' }}>
+                        {inviteError}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. Linked Children (Wards) */}
+                <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-subtle)', borderRadius: '10px', padding: '1rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', color: 'var(--teal-accent)', fontWeight: 700, fontSize: '0.85rem', textTransform: 'uppercase' }}>
+                    <GraduationCap size={16} />
+                    <span>Linked Wards ({selectedGuardianDetail.students?.length || 0})</span>
+                  </div>
+
+                  {selectedGuardianDetail.students?.length === 0 ? (
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', margin: 0 }}>
+                      No students are currently linked to this guardian record.
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      {selectedGuardianDetail.students.map((sg: any) => {
+                        const enrollment = sg.student?.enrollments?.[0];
+                        return (
+                          <div
+                            key={sg.student.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '0.65rem 0.85rem',
+                              background: 'rgba(255, 255, 255, 0.02)',
+                              border: '1px solid rgba(255, 255, 255, 0.06)',
+                              borderRadius: '8px'
+                            }}
+                          >
+                            <div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                <strong style={{ color: 'var(--text-primary)', fontSize: '0.9rem' }}>
+                                  {sg.student.firstName} {sg.student.lastName}
+                                </strong>
+                                <span style={{ fontSize: '0.75rem', padding: '1px 6px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.15)', color: '#FDE68A', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
+                                  {sg.student.studentNumber}
+                                </span>
+                                <span style={{ fontSize: '0.7rem', padding: '1px 6px', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.15)', color: '#38BDF8' }}>
+                                  {sg.relationship || 'GUARDIAN'}
+                                </span>
+                                {sg.isPrimary && (
+                                  <span style={{ fontSize: '0.7rem', padding: '1px 6px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.15)', color: '#34D399' }}>
+                                    Primary Contact
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                                Class: {enrollment?.class?.name || 'Unassigned'} {enrollment?.classArm ? `— ${enrollment.classArm.name}` : ''}
+                                {enrollment?.campus ? ` (${enrollment.campus.name})` : ''}
+                              </div>
+                            </div>
+
+                            <Link
+                              href={`/dashboard/students/${sg.student.id}?schoolId=${selectedSchoolId}`}
+                              style={{
+                                fontSize: '0.75rem',
+                                color: 'var(--teal-accent)',
+                                textDecoration: 'none',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px'
+                              }}
+                            >
+                              <span>View Student</span>
+                              <ChevronRight size={13} />
+                            </Link>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -42,7 +42,10 @@ import {
   FileText,
   Settings,
   RotateCw,
+  KeyRound,
 } from 'lucide-react';
+import { ExamCredentialsModal } from '@/components/cbt/exam-credentials-modal';
+import { CBTResultsModal } from '@/components/cbt/cbt-results-modal';
 import { CBTSyncStatusPill, CBTSyncStatus } from '@/components/cbt/CBTSyncStatusPill';
 import { CBTSyncModal } from '@/components/cbt/CBTSyncModal';
 import { CBTSyncResultBanner } from '@/components/cbt/CBTSyncResultBanner';
@@ -261,6 +264,8 @@ export default function CBTExamStudioPage() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
   const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
+  const [isCredentialsModalOpen, setIsCredentialsModalOpen] = useState(false);
+  const [isResultsModalOpen, setIsResultsModalOpen] = useState(false);
   const [isSubmittingForm, setIsSubmittingForm] = useState(false);
 
   // Form State
@@ -497,7 +502,7 @@ export default function CBTExamStudioPage() {
       const [yearsRes, subjectsResult, classesRes] = await Promise.all([
         apiFetch(`api/v1/academics/years?schoolId=${currentSchoolId}`).catch(() => ({ data: [] })),
         subjectsFetch,
-        apiFetch(`api/v1/academics/classes?schoolId=${currentSchoolId}`).catch(() => ({ data: [] })),
+        apiFetch(`api/v1/academics/classes?schoolId=${currentSchoolId}&status=ACTIVE`).catch(() => ({ data: [] })),
       ]);
 
       const loadedYears = Array.isArray(yearsRes?.data) ? yearsRes.data : (yearsRes?.data as any)?.items || [];
@@ -2187,19 +2192,48 @@ export default function CBTExamStudioPage() {
                   )}
 
                   {selectedExam.status === 'PUBLISHED' && (
-                    <button
-                      id="close-exam-btn"
-                      onClick={() => setIsCloseModalOpen(true)}
-                      className="btn-secondary"
-                      style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: 'var(--danger-text)', borderColor: 'var(--danger)' }}
-                    >
-                      <Lock size={15} />
-                      <span>Close Exam</span>
-                    </button>
+                    <>
+                      <button
+                        id="exam-results-btn"
+                        onClick={() => setIsResultsModalOpen(true)}
+                        className="btn-secondary"
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: 'var(--gold-glow)', borderColor: 'rgba(217, 119, 6, 0.4)' }}
+                      >
+                        <BarChart3 size={15} />
+                        <span>View Results</span>
+                      </button>
+                      <button
+                        id="exam-credentials-btn"
+                        onClick={() => setIsCredentialsModalOpen(true)}
+                        className="btn-secondary"
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: '#10B981', borderColor: 'rgba(16, 185, 129, 0.4)' }}
+                      >
+                        <KeyRound size={15} />
+                        <span>Credentials &amp; Access</span>
+                      </button>
+                      <button
+                        id="close-exam-btn"
+                        onClick={() => setIsCloseModalOpen(true)}
+                        className="btn-secondary"
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: 'var(--danger-text)', borderColor: 'var(--danger)' }}
+                      >
+                        <Lock size={15} />
+                        <span>Close Exam</span>
+                      </button>
+                    </>
                   )}
 
                   {selectedExam.status === 'CLOSED' && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                      <button
+                        id="exam-results-btn-closed"
+                        onClick={() => setIsResultsModalOpen(true)}
+                        className="btn-secondary"
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: 'var(--gold-glow)', borderColor: 'rgba(217, 119, 6, 0.4)' }}
+                      >
+                        <BarChart3 size={15} />
+                        <span>View Results</span>
+                      </button>
                       <CBTSyncStatusPill
                         status={
                           syncStatus?.status ||
@@ -3802,6 +3836,21 @@ export default function CBTExamStudioPage() {
           isAdmin={isAdmin}
           isSubmitting={isSubmittingSync}
           error={syncModalError}
+        />
+      )}
+      {isCredentialsModalOpen && selectedExam && currentSchoolId && (
+        <ExamCredentialsModal
+          examId={selectedExam.id}
+          examTitle={selectedExam.title}
+          schoolId={currentSchoolId}
+          onClose={() => setIsCredentialsModalOpen(false)}
+        />
+      )}
+      {isResultsModalOpen && selectedExam && currentSchoolId && (
+        <CBTResultsModal
+          examId={selectedExam.id}
+          schoolId={currentSchoolId}
+          onClose={() => setIsResultsModalOpen(false)}
         />
       )}
     </main>

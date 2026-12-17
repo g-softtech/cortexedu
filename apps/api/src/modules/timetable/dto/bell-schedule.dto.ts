@@ -7,12 +7,25 @@ import {
   Min,
   IsUUID,
   Matches,
+  MaxLength,
+  MinLength,
   IsArray,
   ValidateNested,
+  ValidateIf,
   ArrayMinSize,
 } from "class-validator";
 import { Type } from "class-transformer";
 import { PeriodSlotType, DayOfWeek } from "@schoolos/database";
+
+export class CreateTimetableActivityTypeDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(60)
+  name!: string;
+
+  @IsEnum(PeriodSlotType)
+  baseSlotType!: PeriodSlotType;
+}
 
 export class CreatePeriodSlotDto {
   @IsString()
@@ -25,6 +38,11 @@ export class CreatePeriodSlotDto {
   @IsOptional()
   @IsEnum(PeriodSlotType)
   slotType?: PeriodSlotType = PeriodSlotType.LESSON;
+
+  @IsOptional()
+  @ValidateIf((o) => o.activityTypeId !== null && o.activityTypeId !== "")
+  @IsUUID()
+  activityTypeId?: string | null;
 
   @IsOptional()
   @IsEnum(DayOfWeek)

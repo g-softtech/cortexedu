@@ -143,7 +143,9 @@ export default function TeacherRemarksPage() {
       const res = await apiFetch<any>(url);
 
       if (res.success && res.data) {
-        const assignedCohorts: AssignedCohort[] = res.data.assignedCohorts || [];
+        const cohortData: any = (res.data as any)?.data || res.data;
+        const assignedCohorts: AssignedCohort[] =
+          cohortData.cohorts || cohortData.assignedCohorts || (Array.isArray(cohortData) ? cohortData : []);
         setCohorts(assignedCohorts);
 
         if (assignedCohorts.length > 0) {
@@ -185,20 +187,22 @@ export default function TeacherRemarksPage() {
 
     try {
       // A. Fetch Students Roster
-      const armQuery = selectedCohort.classArmId
+      const armParam = selectedCohort.classArmId
         ? `&classArmId=${selectedCohort.classArmId}`
         : '';
-      const rosterUrl = `api/v1/portal/teacher/cohorts/students?schoolId=${activeSchoolId}&classId=${selectedCohort.classId}${armQuery}`;
+      const rosterUrl = `api/v1/portal/teacher/cohorts/${selectedCohort.classId}/roster?schoolId=${activeSchoolId}${armParam}`;
       const rosterRes = await apiFetch<any>(rosterUrl);
 
       if (rosterRes.success && rosterRes.data) {
-        setStudents(rosterRes.data.students || []);
+        const rosterPayload = (rosterRes.data as any)?.data || rosterRes.data;
+        const rawStudents = rosterPayload?.students || (Array.isArray(rosterPayload) ? rosterPayload : []);
+        setStudents(rawStudents);
       }
 
       // B. Fetch Existing Comments
       const yearQuery = activeYear?.id ? `&academicYearId=${activeYear.id}` : '';
       const termQuery = activeTerm?.id ? `&termId=${activeTerm.id}` : '';
-      const commentsUrl = `api/v1/academics/report-cards/comments/cohort?schoolId=${activeSchoolId}&classId=${selectedCohort.classId}${armQuery}${yearQuery}${termQuery}`;
+      const commentsUrl = `api/v1/academics/report-cards/comments/cohort?schoolId=${activeSchoolId}&classId=${selectedCohort.classId}${armParam}${yearQuery}${termQuery}`;
       const commentsRes = await apiFetch<any>(commentsUrl);
 
       if (commentsRes.success && commentsRes.data) {

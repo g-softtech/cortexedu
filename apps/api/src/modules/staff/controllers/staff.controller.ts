@@ -19,6 +19,7 @@ import {
   UpdateStaffStatusDto,
   ReactivateStaffDto,
   LinkStaffUserDto,
+  CreateStaffInvitationDto,
 } from "../dto/staff.dto.js";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { StaffStatus, StaffType } from "@schoolos/database";
@@ -195,6 +196,57 @@ export class StaffController {
     @Query("schoolId") schoolId: string,
   ) {
     const data = await this.staffService.unlinkUserAccount(req.user.sub, schoolId, staffId);
+    return { success: true, data };
+  }
+
+  // -------------------------------------------------------------
+  // 8. STAFF ACCOUNT INVITATION & PROVISIONING
+  // -------------------------------------------------------------
+
+  @Post(":id/invitations")
+  async createInvitation(
+    @Req() req: any,
+    @Param("id") staffId: string,
+    @Query("schoolId") schoolId: string,
+    @Body() dto: CreateStaffInvitationDto,
+  ) {
+    const data = await this.staffService.createStaffInvitation(req.user.sub, schoolId, staffId, dto, {
+      ip: req.ip,
+      userAgent: req.headers?.["user-agent"],
+    });
+    return { success: true, data };
+  }
+
+  @Get(":id/invitations")
+  async getInvitation(
+    @Req() req: any,
+    @Param("id") staffId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.staffService.getStaffInvitation(req.user.sub, schoolId, staffId);
+    return { success: true, data };
+  }
+
+  @Post(":id/invitations/revoke")
+  async revokeInvitation(
+    @Req() req: any,
+    @Param("id") staffId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.staffService.revokeStaffInvitation(req.user.sub, schoolId, staffId);
+    return { success: true, data };
+  }
+
+  @Post(":id/invitations/resend")
+  async resendInvitation(
+    @Req() req: any,
+    @Param("id") staffId: string,
+    @Query("schoolId") schoolId: string,
+  ) {
+    const data = await this.staffService.resendStaffInvitation(req.user.sub, schoolId, staffId, {
+      ip: req.ip,
+      userAgent: req.headers?.["user-agent"],
+    });
     return { success: true, data };
   }
 }

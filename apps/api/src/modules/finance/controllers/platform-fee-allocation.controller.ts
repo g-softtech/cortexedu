@@ -12,9 +12,14 @@ import {
   HttpStatus,
   ForbiddenException,
   BadRequestException,
+  NotFoundException,
 } from "@nestjs/common";
 import { Response } from "express";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
+import {
+  getVerifiedActiveDbUser,
+  verifyDatabasePlatformRole,
+} from "../../common/auth/platform-admin-auth.helper.js";
 import { PlatformFeeAllocationSubledgerService } from "../services/platform-fee-allocation-subledger.service.js";
 import { PlatformFeeFallbackEngineService } from "../services/platform-fee-fallback-engine.service.js";
 import { GeneralLedgerService } from "../services/general-ledger.service.js";
@@ -24,7 +29,7 @@ import { ManualRemittanceService } from "../services/manual-remittance.service.j
 import { PlatformFeeSweeperService } from "../services/platform-fee-sweeper.service.js";
 import { PlatformFeePortalService } from "../services/platform-fee-portal.service.js";
 import { PlatformFeeDocumentService } from "../services/platform-fee-document.service.js";
-import { FinAllocationChannel } from "@schoolos/database";
+import { db, FinAllocationChannel, PlatformRole } from "@schoolos/database";
 import {
   AllocateRecoveryDto,
   BatchAllocateRecoveryDto,
@@ -71,33 +76,56 @@ export class PlatformFeeAllocationController {
   ) {}
 
   /**
-   * Strict server-derived financial access authorization via GeneralLedgerService.
-   * Guarantees anti-IDOR boundary: user cannot access or manipulate a school they are not authorized for.
+   * Strict server-derived financial access authorization backed by PostgreSQL user & school state.
+   * Rejects missing/blank schoolId, non-existent schools, and stale JWT claims after deactivation, suspension, or demotion.
    */
   private async authorizeFinanceAccess(user: any, targetSchoolId?: string) {
     if (!user) throw new ForbiddenException("Authentication required");
     const userId = user.id || user.sub;
     if (!userId) throw new ForbiddenException("Invalid authenticated user context.");
 
-    if (user.platformRole === "SUPER_ADMIN" || user.platformRole === "PLATFORM_OPERATOR") {
+    const dbUser = await getVerifiedActiveDbUser(userId);
+
+    const normalizedSchoolId = (targetSchoolId || "").trim();
+    if (!normalizedSchoolId) {
+      throw new BadRequestException("Target schoolId query parameter is required.");
+    }
+
+    const school = await db.school.findUnique({
+      where: { id: normalizedSchoolId },
+      select: { id: true, tenantId: true },
+    });
+    if (!school) {
+      throw new NotFoundException("School not found.");
+    }
+
+    if (
+      dbUser.platformRole === PlatformRole.SUPER_ADMIN ||
+      dbUser.platformRole === PlatformRole.PLATFORM_OPERATOR
+    ) {
       return {
-        tenantId: user.tenantId || "",
-        schoolId: targetSchoolId || "",
-        userId,
-        role: user.platformRole,
+        tenantId: school.tenantId,
+        schoolId: school.id,
+        userId: dbUser.id,
+        role: dbUser.platformRole,
         isPlatformAdmin: true,
       };
     }
 
-    if (!targetSchoolId) {
-      throw new BadRequestException("Target schoolId query parameter is required.");
-    }
-
-    const auth = await this.glService.authorizeFinanceAccess(userId, targetSchoolId);
+    const auth = await this.glService.authorizeFinanceAccess(dbUser.id, school.id);
     return {
       ...auth,
       isPlatformAdmin: false,
     };
+  }
+
+  private async assertPlatformAdmin(user: any, message: string) {
+    const userId = user?.id || user?.sub;
+    return verifyDatabasePlatformRole(
+      userId,
+      [PlatformRole.SUPER_ADMIN, PlatformRole.PLATFORM_OPERATOR],
+      message
+    );
   }
 
   @Get("liability")
@@ -107,8 +135,8 @@ export class PlatformFeeAllocationController {
     @Query("schoolId") schoolId: string,
     @Query("academicTermId") academicTermId?: string
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
-    return this.subledgerService.getAuthoritativeSchoolLiability(schoolId, academicTermId);
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.subledgerService.getAuthoritativeSchoolLiability(auth.schoolId, academicTermId);
   }
 
   @Get("assessments/:id/allocations")
@@ -118,8 +146,8 @@ export class PlatformFeeAllocationController {
     @Param("id") assessmentId: string,
     @Query("schoolId") schoolId: string
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
-    return this.subledgerService.getAssessmentAllocations(schoolId, assessmentId);
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.subledgerService.getAssessmentAllocations(auth.schoolId, assessmentId);
   }
 
   @Get("allocations")
@@ -132,8 +160,8 @@ export class PlatformFeeAllocationController {
     @Query("channel") channel?: any,
     @Query("status") status?: any
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
-    return this.subledgerService.getSchoolAllocations(schoolId, {
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.subledgerService.getSchoolAllocations(auth.schoolId, {
       limit: limit ? parseInt(limit, 10) : undefined,
       offset: offset ? parseInt(offset, 10) : undefined,
       channel,
@@ -178,7 +206,7 @@ export class PlatformFeeAllocationController {
       }
     }
 
-    return this.subledgerService.allocateRecovery(req.user.id || req.user.sub, schoolId, dto);
+    return this.subledgerService.allocateRecovery(auth.userId, auth.schoolId, dto);
   }
 
   @Post("allocations/batch-allocate")
@@ -209,7 +237,7 @@ export class PlatformFeeAllocationController {
       }
     }
 
-    return this.subledgerService.batchAllocateRecovery(req.user.id || req.user.sub, schoolId, dto);
+    return this.subledgerService.batchAllocateRecovery(auth.userId, auth.schoolId, dto);
   }
 
   @Post("allocations/:id/compensate")
@@ -221,11 +249,11 @@ export class PlatformFeeAllocationController {
     @Query("schoolId") schoolId: string,
     @Body() dto: CompensateAllocationDto
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
     if (!dto.reason || dto.reason.trim().length === 0) {
       throw new BadRequestException("A valid reason is required for compensating entries.");
     }
-    return this.subledgerService.recordCompensatingEntry(req.user.id || req.user.sub, schoolId, allocationId, dto);
+    return this.subledgerService.recordCompensatingEntry(auth.userId, auth.schoolId, allocationId, dto);
   }
 
   @Post("allocations/:id/confirm-settlement")
@@ -250,7 +278,7 @@ export class PlatformFeeAllocationController {
       throw new BadRequestException("providerSettlementRef is required to confirm settlement.");
     }
 
-    return this.subledgerService.confirmSettlement(schoolId, allocationId, providerSettlementRef);
+    return this.subledgerService.confirmSettlement(auth.schoolId, allocationId, providerSettlementRef);
   }
 
   @Get("fallback/eligibility")
@@ -261,9 +289,9 @@ export class PlatformFeeAllocationController {
     @Query("academicTermId") academicTermId?: string,
     @Query("paymentMethodId") paymentMethodId?: string
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
     return this.fallbackEngineService.evaluateSchoolFallbackEligibility({
-      schoolId,
+      schoolId: auth.schoolId,
       academicTermId,
       paymentMethodId,
     });
@@ -276,8 +304,8 @@ export class PlatformFeeAllocationController {
     @Req() req: any,
     @Body() dto: PrepareFallbackAttemptDto
   ) {
-    await this.authorizeFinanceAccess(req.user, dto.schoolId);
-    return this.fallbackEngineService.prepareFallbackAttempt(req.user.id || req.user.sub, dto);
+    const auth = await this.authorizeFinanceAccess(req.user, dto.schoolId);
+    return this.fallbackEngineService.prepareFallbackAttempt(auth.userId, { ...dto, schoolId: auth.schoolId });
   }
 
   @Post("fallback/resolve-attempt")
@@ -302,7 +330,7 @@ export class PlatformFeeAllocationController {
       );
     }
 
-    return this.fallbackEngineService.resolveFallbackAttemptOutcome(req.user.id || req.user.sub, schoolId, dto);
+    return this.fallbackEngineService.resolveFallbackAttemptOutcome(auth.userId, auth.schoolId, dto);
   }
 
   // =========================================================================
@@ -316,8 +344,8 @@ export class PlatformFeeAllocationController {
     @Query("schoolId") schoolId: string,
     @Query() query: QuerySuspenseDto
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
-    return this.suspenseService.getSchoolSuspenseEntries(schoolId, query);
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.suspenseService.getSchoolSuspenseEntries(auth.schoolId, query);
   }
 
   @Get("suspense/summary")
@@ -326,8 +354,8 @@ export class PlatformFeeAllocationController {
     @Req() req: any,
     @Query("schoolId") schoolId: string
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
-    return this.suspenseService.getSchoolSuspenseSummary(schoolId);
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.suspenseService.getSchoolSuspenseSummary(auth.schoolId);
   }
 
   @Post("suspense/:id/refund")
@@ -343,7 +371,7 @@ export class PlatformFeeAllocationController {
     if (!auth.isPlatformAdmin) {
       throw new ForbiddenException("Suspense refund resolution requires Platform Operator or Super Admin role.");
     }
-    return this.suspenseService.resolveSuspenseRefund(req.user.id || req.user.sub, schoolId, suspenseId, dto);
+    return this.suspenseService.resolveSuspenseRefund(auth.userId, auth.schoolId, suspenseId, dto);
   }
 
   @Post("suspense/:id/reallocate")
@@ -359,7 +387,7 @@ export class PlatformFeeAllocationController {
     if (!auth.isPlatformAdmin) {
       throw new ForbiddenException("Suspense reallocation requires Platform Operator or Super Admin role.");
     }
-    return this.suspenseService.resolveSuspenseReallocate(req.user.id || req.user.sub, schoolId, suspenseId, dto);
+    return this.suspenseService.resolveSuspenseReallocate(auth.userId, auth.schoolId, suspenseId, dto);
   }
 
   @Post("suspense/:id/credit")
@@ -375,7 +403,7 @@ export class PlatformFeeAllocationController {
     if (!auth.isPlatformAdmin) {
       throw new ForbiddenException("Suspense credit adjustment requires Platform Operator or Super Admin role.");
     }
-    return this.suspenseService.resolveSuspenseCredit(req.user.id || req.user.sub, schoolId, suspenseId, dto);
+    return this.suspenseService.resolveSuspenseCredit(auth.userId, auth.schoolId, suspenseId, dto);
   }
 
   // =========================================================================
@@ -389,8 +417,8 @@ export class PlatformFeeAllocationController {
     @Query("schoolId") schoolId: string,
     @Query() query: QueryDisputesDto
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
-    return this.disputeService.getDisputes(schoolId, query);
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.disputeService.getDisputes(auth.schoolId, query);
   }
 
   @Post("disputes/open")
@@ -401,8 +429,8 @@ export class PlatformFeeAllocationController {
     @Query("schoolId") schoolId: string,
     @Body() dto: OpenDisputeDto
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
-    return this.disputeService.openDispute(req.user.id || req.user.sub, schoolId, dto);
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.disputeService.openDispute(auth.userId, auth.schoolId, dto);
   }
 
   @Post("disputes/:id/resolve")
@@ -418,7 +446,7 @@ export class PlatformFeeAllocationController {
     if (!auth.isPlatformAdmin) {
       throw new ForbiddenException("Dispute resolution requires Platform Operator or Super Admin role.");
     }
-    return this.disputeService.resolveDispute(req.user.id || req.user.sub, schoolId, disputeId, dto);
+    return this.disputeService.resolveDispute(auth.userId, auth.schoolId, disputeId, dto);
   }
 
   // =========================================================================
@@ -433,8 +461,8 @@ export class PlatformFeeAllocationController {
     @Query("schoolId") schoolId: string,
     @Body() dto: SubmitManualRemittanceClaimDto
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
-    return this.manualRemittanceService.submitClaim(req.user.id || req.user.sub, schoolId, dto);
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.manualRemittanceService.submitClaim(auth.userId, auth.schoolId, dto);
   }
 
   @Get("manual-remittance")
@@ -444,8 +472,8 @@ export class PlatformFeeAllocationController {
     @Query("schoolId") schoolId: string,
     @Query() query: QueryManualRemittancesDto
   ) {
-    await this.authorizeFinanceAccess(req.user, schoolId);
-    return this.manualRemittanceService.getClaims(schoolId, query);
+    const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+    return this.manualRemittanceService.getClaims(auth.schoolId, query);
   }
 
   @Post("manual-remittance/:id/verify")
@@ -461,7 +489,7 @@ export class PlatformFeeAllocationController {
     if (!auth.isPlatformAdmin) {
       throw new ForbiddenException("Manual remittance verification requires Platform Operator or Super Admin role.");
     }
-    return this.manualRemittanceService.verifyAndAllocateClaim(req.user.id || req.user.sub, schoolId, claimId, dto);
+    return this.manualRemittanceService.verifyAndAllocateClaim(auth.userId, auth.schoolId, claimId, dto);
   }
 
   @Post("manual-remittance/:id/reject")
@@ -477,7 +505,7 @@ export class PlatformFeeAllocationController {
     if (!auth.isPlatformAdmin) {
       throw new ForbiddenException("Manual remittance rejection requires Platform Operator or Super Admin role.");
     }
-    return this.manualRemittanceService.rejectClaim(req.user.id || req.user.sub, schoolId, claimId, dto);
+    return this.manualRemittanceService.rejectClaim(auth.userId, auth.schoolId, claimId, dto);
   }
 
   // =========================================================================
@@ -491,11 +519,11 @@ export class PlatformFeeAllocationController {
     @Req() req: any,
     @Body() dto?: RunSweeperDto
   ) {
-    const userId = req.user.id || req.user.sub;
-    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
-      throw new ForbiddenException("Triggering automated reconciliation sweeper requires Platform Operator or Super Admin role.");
-    }
-    return this.sweeperService.runSweeper(userId, dto);
+    const dbUser = await this.assertPlatformAdmin(
+      req.user,
+      "Triggering automated reconciliation sweeper requires Platform Operator or Super Admin role."
+    );
+    return this.sweeperService.runSweeper(dbUser.id, dto);
   }
 
   @Get("reconciliation/exceptions")
@@ -505,14 +533,15 @@ export class PlatformFeeAllocationController {
     @Query("schoolId") schoolId?: string,
     @Query() query?: QueryReconciliationExceptionsDto
   ) {
-    if (schoolId) {
-      await this.authorizeFinanceAccess(req.user, schoolId);
-    } else {
-      if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
-        throw new ForbiddenException("Global exception queries require Platform Operator credentials.");
-      }
+    if (schoolId !== undefined) {
+      const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+      return this.sweeperService.getExceptions(auth.schoolId, query);
     }
-    return this.sweeperService.getExceptions(schoolId, query);
+    await this.assertPlatformAdmin(
+      req.user,
+      "Global exception queries require Platform Operator credentials."
+    );
+    return this.sweeperService.getExceptions(undefined, query);
   }
 
   @Get("reconciliation/summary")
@@ -521,14 +550,15 @@ export class PlatformFeeAllocationController {
     @Req() req: any,
     @Query("schoolId") schoolId?: string
   ) {
-    if (schoolId) {
-      await this.authorizeFinanceAccess(req.user, schoolId);
-    } else {
-      if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
-        throw new ForbiddenException("Global reconciliation summary requires Platform Operator credentials.");
-      }
+    if (schoolId !== undefined) {
+      const auth = await this.authorizeFinanceAccess(req.user, schoolId);
+      return this.sweeperService.getOperationalReconciliationSummary(auth.schoolId);
     }
-    return this.sweeperService.getOperationalReconciliationSummary(schoolId);
+    await this.assertPlatformAdmin(
+      req.user,
+      "Global reconciliation summary requires Platform Operator credentials."
+    );
+    return this.sweeperService.getOperationalReconciliationSummary(undefined);
   }
 
   @Post("reconciliation/exceptions/:id/resolve")
@@ -539,13 +569,14 @@ export class PlatformFeeAllocationController {
     @Param("id") exceptionId: string,
     @Body() body: { actionTaken: string }
   ) {
-    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
-      throw new ForbiddenException("Resolving reconciliation exceptions requires Platform Operator credentials.");
-    }
+    const dbUser = await this.assertPlatformAdmin(
+      req.user,
+      "Resolving reconciliation exceptions requires Platform Operator credentials."
+    );
     if (!body.actionTaken || body.actionTaken.trim().length === 0) {
       throw new BadRequestException("actionTaken note is required to resolve exception.");
     }
-    return this.sweeperService.resolveException(req.user.id || req.user.sub, exceptionId, body.actionTaken);
+    return this.sweeperService.resolveException(dbUser.id, exceptionId, body.actionTaken);
   }
 
   // =========================================================================
@@ -563,9 +594,10 @@ export class PlatformFeeAllocationController {
     @Req() req: any,
     @Query() query: QueryPlatformOverviewDto
   ) {
-    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
-      throw new ForbiddenException("Access denied: Platform-wide overview is restricted to Platform Operators.");
-    }
+    await this.assertPlatformAdmin(
+      req.user,
+      "Access denied: Platform-wide overview is restricted to Platform Operators."
+    );
     return this.portalService.getPlatformWideOverview(query.academicTermId);
   }
 
@@ -580,10 +612,111 @@ export class PlatformFeeAllocationController {
     @Req() req: any,
     @Query() query: QueryPlatformSchoolsDirectoryDto
   ) {
-    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
-      throw new ForbiddenException("Access denied: Multi-school directory is restricted to Platform Operators.");
-    }
+    await this.assertPlatformAdmin(
+      req.user,
+      "Access denied: Multi-school directory is restricted to Platform Operators."
+    );
     return this.portalService.getPlatformSchoolsDirectory(query);
+  }
+
+  /**
+   * Dedicated PII-free Platform-Wide Queues (Allocations, Suspense, Disputes, Manual Remittances)
+   * Restricted to active, unsuspended PLATFORM_OPERATOR and SUPER_ADMIN in database.
+   */
+  @Get("platform/allocations")
+  @UseGuards(JwtAuthGuard)
+  async getPlatformWideAllocations(
+    @Req() req: any,
+    @Query("schoolId") schoolId?: string,
+    @Query("channel") channel?: any,
+    @Query("status") status?: any,
+    @Query("limit") limit?: string,
+    @Query("offset") offset?: string
+  ) {
+    await this.assertPlatformAdmin(
+      req.user,
+      "Access denied: Platform-wide recovery queue is restricted to Platform Operators."
+    );
+    return this.portalService.getPlatformWideAllocations({
+      schoolId,
+      channel,
+      status,
+      limit: limit ? parseInt(limit, 10) : undefined,
+      offset: offset ? parseInt(offset, 10) : undefined,
+    });
+  }
+
+  @Get("platform/suspense")
+  @UseGuards(JwtAuthGuard)
+  async getPlatformWideSuspense(
+    @Req() req: any,
+    @Query("schoolId") schoolId?: string,
+    @Query() query?: QuerySuspenseDto
+  ) {
+    await this.assertPlatformAdmin(
+      req.user,
+      "Access denied: Platform-wide suspense queue is restricted to Platform Operators."
+    );
+    return this.portalService.getPlatformWideSuspenseEntries({
+      schoolId,
+      status: query?.status,
+      reason: query?.reason,
+      academicTermId: query?.academicTermId,
+      limit: query?.limit ? parseInt(query.limit, 10) : undefined,
+      offset: query?.offset ? parseInt(query.offset, 10) : undefined,
+    });
+  }
+
+  @Get("platform/suspense/summary")
+  @UseGuards(JwtAuthGuard)
+  async getPlatformWideSuspenseSummary(
+    @Req() req: any,
+    @Query("schoolId") schoolId?: string
+  ) {
+    await this.assertPlatformAdmin(
+      req.user,
+      "Access denied: Platform-wide suspense summary is restricted to Platform Operators."
+    );
+    return this.portalService.getPlatformWideSuspenseSummary(schoolId);
+  }
+
+  @Get("platform/disputes")
+  @UseGuards(JwtAuthGuard)
+  async getPlatformWideDisputes(
+    @Req() req: any,
+    @Query("schoolId") schoolId?: string,
+    @Query() query?: QueryDisputesDto
+  ) {
+    await this.assertPlatformAdmin(
+      req.user,
+      "Access denied: Platform-wide disputes queue is restricted to Platform Operators."
+    );
+    return this.portalService.getPlatformWideDisputes({
+      schoolId,
+      status: query?.status,
+      disputeType: query?.disputeType,
+      limit: query?.limit ? parseInt(query.limit, 10) : undefined,
+      offset: query?.offset ? parseInt(query.offset, 10) : undefined,
+    });
+  }
+
+  @Get("platform/manual-remittance")
+  @UseGuards(JwtAuthGuard)
+  async getPlatformWideManualRemittances(
+    @Req() req: any,
+    @Query("schoolId") schoolId?: string,
+    @Query() query?: QueryManualRemittancesDto
+  ) {
+    await this.assertPlatformAdmin(
+      req.user,
+      "Access denied: Platform-wide remittance claims queue is restricted to Platform Operators."
+    );
+    return this.portalService.getPlatformWideManualRemittances({
+      schoolId,
+      status: query?.status,
+      limit: query?.limit ? parseInt(query.limit, 10) : undefined,
+      offset: query?.offset ? parseInt(query.offset, 10) : undefined,
+    });
   }
 
   /**
@@ -640,9 +773,10 @@ export class PlatformFeeAllocationController {
     @Req() req: any,
     @Query("academicTermId") academicTermId?: string
   ) {
-    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
-      throw new ForbiddenException("Access denied: Platform-wide report is restricted to Platform Operators.");
-    }
+    await this.assertPlatformAdmin(
+      req.user,
+      "Access denied: Platform-wide report is restricted to Platform Operators."
+    );
     return this.portalService.getPlatformWideOverview(academicTermId);
   }
 
@@ -714,11 +848,10 @@ export class PlatformFeeAllocationController {
     @Res() res: Response,
     @Query("academicTermId") academicTermId?: string
   ) {
-    if (req.user.platformRole !== "SUPER_ADMIN" && req.user.platformRole !== "PLATFORM_OPERATOR") {
-      throw new ForbiddenException(
-        "Access denied: Platform-wide audit report PDF is restricted to Platform Operators."
-      );
-    }
+    await this.assertPlatformAdmin(
+      req.user,
+      "Access denied: Platform-wide audit report PDF is restricted to Platform Operators."
+    );
     const result = await this.documentService.generatePlatformReconciliationReportPdf(
       academicTermId
     );

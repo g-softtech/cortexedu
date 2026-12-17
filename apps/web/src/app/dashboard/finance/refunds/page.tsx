@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
+import { ReadOnlyGuard } from '@/components/read-only-guard';
 import { apiFetch } from '@/lib/api-client';
 import { InitiateRefundModal } from '@/components/finance/InitiateRefundModal';
 import { RefundReviewModal, RefundData } from '@/components/finance/RefundReviewModal';
@@ -205,6 +206,7 @@ export default function FinanceRefundsPage() {
           >
             Invoices Workspace
           </button>
+          <ReadOnlyGuard>
           <button
             onClick={() => setIsInitiateModalOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm"
@@ -212,6 +214,7 @@ export default function FinanceRefundsPage() {
             <Plus className="h-4 w-4" />
             Initiate Refund
           </button>
+          </ReadOnlyGuard>
         </div>
       </div>
 
@@ -326,18 +329,21 @@ export default function FinanceRefundsPage() {
                       {formatDate(refund.createdAt)}
                     </td>
                     <td className="px-4 py-3">
-                      {refund.student ? (
-                        <div>
-                          <div className="font-medium text-foreground">
-                            {refund.student.firstName} {refund.student.lastName}
+                      {(() => {
+                        const student = refund.student || refund.payment?.student;
+                        return student ? (
+                          <div>
+                            <div className="font-medium text-foreground">
+                              {student.firstName} {student.lastName}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground font-mono">
+                              {student.studentNumber}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-muted-foreground font-mono">
-                            {refund.student.studentNumber}
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground italic">General Account</span>
-                      )}
+                        ) : (
+                          <span className="text-muted-foreground italic">General Account</span>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {refund.campus?.name || 'All Campuses'}

@@ -23,6 +23,7 @@ import { SequenceService } from "./sequence.service.js";
 import { PaymentGatewayService } from "./payment-gateway.service.js";
 import { FinanceNotificationsService } from "./finance-notifications.service.js";
 import { FinancePdfEngineService } from "./finance-pdf-engine.service.js";
+import { extractWalletTopupInfo, classifyReceipt } from "./payments.service.js";
 import {
   QueryGuardianInvoicesDto,
   GuardianSpendWalletDto,
@@ -299,7 +300,79 @@ export class GuardianFinanceService {
         notes: tx.notes,
         createdAt: tx.createdAt,
       })),
+      refunds: await this.fetchScopedDisbursedRefunds(
+        auth.tenantId,
+        schoolId,
+        auth.linkedStudentIds
+      ),
     };
+  }
+
+  private async fetchScopedDisbursedRefunds(
+    tenantId: string,
+    schoolId: string,
+    studentIds: string[]
+  ) {
+    if (!studentIds.length) return [];
+    const rows = await db.finRefund.findMany({
+      where: {
+        tenantId,
+        schoolId,
+        status: "DISBURSED",
+        payment: {
+          studentId: { in: studentIds },
+        },
+      },
+      include: {
+        payment: {
+          select: {
+            paymentNumber: true,
+            student: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                studentNumber: true,
+              },
+            },
+          },
+        },
+        invoice: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+          },
+        },
+      },
+      orderBy: [{ disbursedAt: "desc" }, { createdAt: "desc" }],
+      take: 50,
+    });
+
+    return rows.map((r: any) => ({
+      id: r.id,
+      refundNumber: r.refundNumber,
+      refundDate: r.disbursedAt || r.createdAt,
+      amount: Number(r.amount),
+      currency: r.currency || "NGN",
+      channel: r.disbursementChannel || "Bank Transfer",
+      payoutReference: r.disbursementReference || "—",
+      reason: r.reason || "Refund",
+      paymentNumber: r.payment?.paymentNumber || null,
+      invoiceNumber: r.invoice?.invoiceNumber || null,
+      student: r.payment?.student || null,
+    }));
+  }
+
+  /**
+   * Disbursed Refunds Filtered Strictly to Guardian's Linked Wards
+   */
+  async getRefunds(userId: string, schoolId: string) {
+    const auth = await this.authorizeGuardian(userId, schoolId);
+    return this.fetchScopedDisbursedRefunds(
+      auth.tenantId,
+      schoolId,
+      auth.linkedStudentIds
+    );
   }
 
   /**
@@ -343,7 +416,14 @@ export class GuardianFinanceService {
           items: true,
           allocations: {
             include: {
-              payment: true,
+              payment: {
+                include: {
+                  receipts: {
+                    select: { id: true, receiptNumber: true },
+                    take: 1,
+                  },
+                },
+              },
             },
           },
         },
@@ -375,13 +455,20 @@ export class GuardianFinanceService {
           unitAmount: Number(it.unitAmount),
           totalAmount: Number(it.subtotalAmount),
         })),
-        payments: inv.allocations.map((a) => ({
-          paymentId: a.payment.id,
-          paymentNumber: a.payment.paymentNumber,
-          allocatedAmount: Number(a.allocatedAmount),
-          channel: a.payment.channel,
-          paymentDate: a.payment.paymentDate,
-        })),
+        payments: inv.allocations.map((a) => {
+          const isConfirmed = a.payment.settlementStatus === FinPaymentSettlementStatus.CONFIRMED;
+          const linkedReceipt = isConfirmed ? a.payment.receipts?.[0] || null : null;
+          return {
+            paymentId: a.payment.id,
+            paymentNumber: a.payment.paymentNumber,
+            allocatedAmount: Number(a.allocatedAmount),
+            channel: a.payment.channel,
+            paymentDate: a.payment.paymentDate,
+            settlementStatus: a.payment.settlementStatus,
+            receiptId: linkedReceipt?.id || null,
+            receiptNumber: linkedReceipt?.receiptNumber || null,
+          };
+        }),
       })),
       meta: {
         total,
@@ -546,6 +633,18 @@ export class GuardianFinanceService {
       db.finWalletTransaction.count({ where: whereClause }),
       db.finWalletTransaction.findMany({
         where: whereClause,
+        include: {
+          payment: {
+            select: {
+              id: true,
+              settlementStatus: true,
+              receipts: {
+                select: { id: true, receiptNumber: true },
+                take: 1,
+              },
+            },
+          },
+        },
         orderBy: { createdAt: "desc" },
         skip,
         take: limit,
@@ -553,20 +652,29 @@ export class GuardianFinanceService {
     ]);
 
     return {
-      data: txs.map((tx) => ({
-        id: tx.id,
-        transactionNumber: tx.transactionNumber,
-        type: tx.type,
-        direction: tx.direction,
-        status: tx.status,
-        amount: Number(tx.amount),
-        balanceBefore: Number(tx.balanceBefore),
-        balanceAfter: Number(tx.balanceAfter),
-        channel: tx.channel,
-        reference: tx.reference,
-        notes: tx.notes,
-        createdAt: tx.createdAt,
-      })),
+      data: txs.map((tx) => {
+        const linkedReceipt =
+          tx.status === FinWalletTransactionStatus.COMPLETED &&
+          tx.payment?.settlementStatus === FinPaymentSettlementStatus.CONFIRMED
+            ? tx.payment.receipts?.[0] || null
+            : null;
+        return {
+          id: tx.id,
+          transactionNumber: tx.transactionNumber,
+          type: tx.type,
+          direction: tx.direction,
+          status: tx.status,
+          amount: Number(tx.amount),
+          balanceBefore: Number(tx.balanceBefore),
+          balanceAfter: Number(tx.balanceAfter),
+          channel: tx.channel,
+          reference: tx.reference,
+          notes: tx.notes,
+          receiptId: linkedReceipt?.id || null,
+          receiptNumber: linkedReceipt?.receiptNumber || null,
+          createdAt: tx.createdAt,
+        };
+      }),
       meta: {
         total,
         page,
@@ -1188,9 +1296,25 @@ export class GuardianFinanceService {
         payment: {
           include: {
             student: true,
+            walletTransactions: {
+              where: {
+                type: FinWalletTransactionType.CREDIT_TOPUP,
+                status: FinWalletTransactionStatus.COMPLETED,
+              },
+              include: {
+                wallet: {
+                  select: { id: true, walletNumber: true },
+                },
+              },
+            },
             allocations: {
               include: {
-                invoice: true,
+                invoice: {
+                  include: {
+                    term: true,
+                    items: true,
+                  },
+                },
               },
             },
           },
@@ -1208,6 +1332,36 @@ export class GuardianFinanceService {
       );
     }
 
+    return this.formatGuardianReceiptDetails(receipt);
+  }
+
+  public formatGuardianReceiptDetails(receipt: any) {
+    if (receipt.payment?.settlementStatus !== FinPaymentSettlementStatus.CONFIRMED) {
+      throw new BadRequestException(
+        "Official receipt is only available for confirmed, settled payments."
+      );
+    }
+
+    const allocations = (receipt.payment.allocations || []).map((a: any) => ({
+      allocationId: a.id,
+      invoiceId: a.invoice.id,
+      invoiceNumber: a.invoice.invoiceNumber,
+      amountApplied: Number(a.allocatedAmount),
+      invoiceTotal: Number(a.invoice.totalAmount || 0),
+      invoicePaidAmount: Number(a.invoice.paidAmount || 0),
+      invoiceBalanceRemaining: Number(a.invoice.balanceRemaining || 0),
+      invoiceStatus: a.invoice.status,
+      termName: a.invoice.term?.name,
+      items: (a.invoice.items || []).map((item: any) => ({
+        description: item.description || item.name,
+        feeType: item.category || item.feeType,
+        amount: Number(item.subtotalAmount || item.unitAmount || item.amount || 0),
+      })),
+    }));
+
+    const walletTopup = extractWalletTopupInfo(receipt.payment);
+    const receiptCategory = classifyReceipt(allocations, walletTopup);
+
     return {
       id: receipt.id,
       receiptNumber: receipt.receiptNumber,
@@ -1215,19 +1369,40 @@ export class GuardianFinanceService {
       totalAmount: Number(receipt.totalAmount),
       currency: receipt.currency,
       payerName: receipt.payerName,
+      payerRelationship: receipt.payment.payerRelationship,
+      payerPhone: receipt.payment.payerPhone,
+      payerEmail: receipt.payment.payerEmail,
+      channel: receipt.payment.channel,
+      transactionReference: receipt.payment.transactionReference,
       notes: receipt.notes,
+      receiptCategory,
+      walletTopup,
+      unappliedAmount: Number(receipt.payment.unallocatedAmount || 0),
+      allocations,
+      student: receipt.payment.student
+        ? {
+            id: receipt.payment.student.id,
+            admissionNumber: receipt.payment.student.studentNumber,
+            firstName: receipt.payment.student.firstName,
+            lastName: receipt.payment.student.lastName,
+          }
+        : null,
       payment: {
         id: receipt.payment.id,
         paymentNumber: receipt.payment.paymentNumber,
         channel: receipt.payment.channel,
         amount: Number(receipt.payment.amount),
+        allocatedAmount: Number(receipt.payment.allocatedAmount || 0),
+        unallocatedAmount: Number(receipt.payment.unallocatedAmount || 0),
         paymentDate: receipt.payment.paymentDate,
+        settlementStatus: receipt.payment.settlementStatus,
         studentName: `${receipt.payment.student.firstName} ${receipt.payment.student.lastName}`,
         studentNumber: receipt.payment.student.studentNumber,
-        invoices: receipt.payment.allocations.map((a) => ({
-          invoiceId: a.invoice.id,
-          invoiceNumber: a.invoice.invoiceNumber,
-          allocatedAmount: Number(a.allocatedAmount),
+        invoices: allocations.map((a: any) => ({
+          invoiceId: a.invoiceId,
+          invoiceNumber: a.invoiceNumber,
+          allocatedAmount: a.amountApplied,
+          invoiceBalanceRemaining: a.invoiceBalanceRemaining,
         })),
       },
     };
@@ -1262,11 +1437,6 @@ export class GuardianFinanceService {
     return this.pdfEngine.generateReceiptPdf({
       ...details,
       school: school || { name: 'Springfield Academy', code: 'SCH-SPF' },
-      allocations: details.payment?.invoices?.map((inv: any) => ({
-        invoiceNumber: inv.invoiceNumber,
-        amountApplied: inv.allocatedAmount,
-        invoiceBalanceRemaining: 0,
-      })) || [],
     });
   }
 

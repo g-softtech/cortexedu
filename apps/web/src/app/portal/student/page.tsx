@@ -50,7 +50,7 @@ interface StudentDashboardData {
   } | null;
   attendanceSummary?: {
     totalSessions: number;
-    attendancePercentage: number;
+    attendancePercentage: number | null;
   } | null;
   academicsSummary?: {
     publishedResultsCount: number;
@@ -114,8 +114,11 @@ export default function StudentDashboardPage() {
             Welcome back, <span className="teal-gradient-text">{student?.firstName || 'Student'}</span>
           </h1>
           <p>
-            {activeContext?.activeSchool?.name || 'SchoolOS'} •{' '}
-            {activeTerm ? `${activeTerm.academicYear.name} (${activeTerm.name})` : 'Active Term'} •{' '}
+            {activeContext?.activeSchool?.name || 'SchoolOS'} &bull;{' '}
+            {activeTerm
+              ? `${typeof activeTerm.academicYear === 'string' ? activeTerm.academicYear : activeTerm.academicYear?.name || 'Active Session'} (${activeTerm.name})`
+              : 'Active Term'}{' '}
+            &bull;{' '}
             {student?.enrollment?.class?.name ? `${student.enrollment.class.name}${student.enrollment.classArm ? ` (${student.enrollment.classArm.name})` : ''}` : 'Enrolled Student'}
           </p>
         </div>
@@ -144,9 +147,9 @@ export default function StudentDashboardPage() {
             </div>
             <div className="metric-card-body">
               <div className="metric-value">
-                {dashboardData?.attendanceSummary?.attendancePercentage !== undefined
+                {dashboardData?.attendanceSummary && dashboardData.attendanceSummary.totalSessions > 0 && dashboardData.attendanceSummary.attendancePercentage !== null && dashboardData.attendanceSummary.attendancePercentage !== undefined
                   ? `${dashboardData.attendanceSummary.attendancePercentage}%`
-                  : '100%'}
+                  : 'N/A'}
               </div>
               <div className="metric-subtext">
                 <span>
@@ -306,6 +309,19 @@ export default function StudentDashboardPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <Laptop size={16} className="text-teal" />
                 <span>My Subjects & CBT Exam History</span>
+              </div>
+              <ArrowRight size={14} />
+            </Link>
+
+            <Link
+              href="/portal/student/timetable"
+              id="student-link-timetable"
+              className="btn-secondary"
+              style={{ justifyContent: 'space-between', textDecoration: 'none' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Clock size={16} className="text-teal" />
+                <span>My Class Timetable & Schedule</span>
               </div>
               <ArrowRight size={14} />
             </Link>

@@ -6,11 +6,12 @@ import {
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import * as argon2 from "argon2";
-import { PlatformRole, AuditAction } from "@schoolos/database";
+import { PlatformRole, AuditAction, db } from "@schoolos/database";
 import { UserRepository } from "../repositories/user.repository.js";
 import { TenantRepository } from "../repositories/tenant.repository.js";
 import { AuditRepository } from "../repositories/audit.repository.js";
 import { LoginDto, SelectWorkspaceDto } from "../dto/auth.dto.js";
+import { extractRolesForSchool, isTenantAdminAssignment } from "../../common/auth/role-resolution.helper.js";
 
 @Injectable()
 export class AuthService {
@@ -22,7 +23,10 @@ export class AuthService {
   ) {}
 
   async login(dto: LoginDto, meta?: { ip?: string; userAgent?: string }) {
-    const normalizedEmail = dto.email.toLowerCase().trim();
+    let normalizedEmail = dto.email.toLowerCase().trim();
+    if (!normalizedEmail.includes("@")) {
+      normalizedEmail = `${normalizedEmail.replace(/[^a-z0-9]/g, "_")}@student.portal.internal`;
+    }
     const user = await this.userRepo.findByEmail(normalizedEmail);
 
     if (!user) {
@@ -54,11 +58,15 @@ export class AuthService {
       throw new UnauthorizedException("Account is deactivated or suspended. Please contact your administrator.");
     }
 
-    // Verify password via Argon2id
+    // Verify password via Argon2id (exact verification)
     let isPasswordValid = false;
     try {
       if (user.passwordHash) {
         isPasswordValid = await argon2.verify(user.passwordHash, dto.password);
+        if (!isPasswordValid && user.email.endsWith("@student.portal.internal")) {
+          const legacyPepper = process.env.PIN_PEPPER || "schoolos-student-slip-pepper-default-32chars";
+          isPasswordValid = await argon2.verify(user.passwordHash, dto.password + legacyPepper);
+        }
       }
     } catch (err) {
       isPasswordValid = false;
@@ -75,6 +83,34 @@ export class AuthService {
         metadata: { reason: "Invalid password" },
       });
       throw new UnauthorizedException("Invalid email or password");
+    }
+
+    // Enforce Step 4.4 student access governance (Parental Hold / Suspension / Deprovisioning) on login
+    const linkedStudent = await db.student.findFirst({
+      where: { userId: user.id },
+      select: { id: true, tenantId: true, schoolId: true },
+    });
+    if (linkedStudent) {
+      const accessRecord = await db.studentPortalAccess.findUnique({
+        where: {
+          tenantId_schoolId_studentId: {
+            tenantId: linkedStudent.tenantId,
+            schoolId: linkedStudent.schoolId,
+            studentId: linkedStudent.id,
+          },
+        },
+      });
+      if (accessRecord) {
+        if (accessRecord.isParentHold || accessRecord.status === "PARENT_HOLD") {
+          throw new ForbiddenException("Student portal access is currently paused by a guardian (Parental Hold).");
+        }
+        if (accessRecord.isSuspended || accessRecord.status === "SUSPENDED") {
+          throw new ForbiddenException("Student portal access has been suspended by school administration.");
+        }
+        if (accessRecord.status === "DEPROVISIONED") {
+          throw new ForbiddenException("Student portal account has been deprovisioned by school administration.");
+        }
+      }
     }
 
     // Reset failed attempts & update last login
@@ -127,7 +163,7 @@ export class AuthService {
         platformRole: PlatformRole.SUPER_ADMIN,
         portalType: "SUPER_ADMIN",
         accessLevel: "PLATFORM_SUPER_ADMIN",
-        redirectUrl: "/dashboard",
+        redirectUrl: "/dashboard/platform",
       };
     }
 
@@ -136,28 +172,85 @@ export class AuthService {
     const schoolAccesses = await this.tenantRepo.getUserSchoolAccess(user.id);
 
     const primaryMembership = memberships[0];
-    const roles = primaryMembership?.roleAssignments.map(ra => ra.role.code) || [];
+    const primarySchoolAccess = primaryMembership
+      ? schoolAccesses.find((sa) => sa.tenantId === primaryMembership.tenantId) ?? schoolAccesses[0]
+      : schoolAccesses[0];
+    const roles = primaryMembership
+      ? extractRolesForSchool(
+          primaryMembership.roleAssignments,
+          primarySchoolAccess?.tenantId === primaryMembership.tenantId ? primarySchoolAccess.schoolId : "",
+          primaryMembership.tenantId
+        )
+      : [];
+
+    // Look up any linked student record for this user account
+    const linkedStudent = await db.student.findFirst({
+      where: { userId: user.id },
+      select: { id: true, studentNumber: true, firstName: true, lastName: true },
+    });
 
     // Determine primary access context
     const hasTenantAdmin = roles.includes("TENANT_ADMIN");
-    const primarySchoolAccess = schoolAccesses[0];
+    const hasSchoolAdmin = roles.includes("SCHOOL_ADMIN");
+    const hasCampusAdmin = roles.includes("CAMPUS_ADMIN");
+    const hasTeacher = roles.includes("TEACHER");
+    const hasGuardian = roles.includes("GUARDIAN");
+    const hasStudent = roles.includes("STUDENT") || !!linkedStudent;
 
     let accessLevel = "CAMPUS_SPECIFIC";
     let portalType = "CAMPUS_USER";
+    let redirectUrl = "/dashboard";
 
     if (hasTenantAdmin) {
       accessLevel = "ORGANIZATION_WIDE";
       portalType = "TENANT_ADMIN";
+      redirectUrl = "/dashboard";
+    } else if (hasSchoolAdmin) {
+      accessLevel = "SCHOOL_WIDE";
+      portalType = "SCHOOL_ADMIN";
+      redirectUrl = "/dashboard";
+    } else if (hasCampusAdmin) {
+      accessLevel = "CAMPUS_SPECIFIC";
+      portalType = "CAMPUS_ADMIN";
+      redirectUrl = "/dashboard";
+    } else if (hasTeacher) {
+      accessLevel = "CAMPUS_SPECIFIC";
+      portalType = "TEACHER";
+      redirectUrl = "/portal/teacher";
+    } else if (hasGuardian) {
+      accessLevel = "SCHOOL_WIDE";
+      portalType = "GUARDIAN";
+      redirectUrl = "/portal/guardian";
+    } else if (hasStudent) {
+      accessLevel = "SCHOOL_WIDE";
+      portalType = "STUDENT";
+      redirectUrl = "/portal/student";
     } else if (primarySchoolAccess && primarySchoolAccess.campusId === null) {
       accessLevel = "SCHOOL_WIDE";
       portalType = "SCHOOL_ADMIN";
+      redirectUrl = "/dashboard";
+    }
+
+    // Resolve profile-specific name if linked to a Guardian or Student
+    let firstName = user.firstName;
+    let lastName = user.lastName;
+    const linkedGuardian = await db.guardian.findFirst({
+      where: { userId: user.id },
+      select: { firstName: true, lastName: true },
+    });
+    if (linkedGuardian) {
+      if (linkedGuardian.firstName) firstName = linkedGuardian.firstName;
+      if (linkedGuardian.lastName) lastName = linkedGuardian.lastName;
+    } else if (linkedStudent) {
+      if (linkedStudent.firstName) firstName = linkedStudent.firstName;
+      if (linkedStudent.lastName) lastName = linkedStudent.lastName;
     }
 
     return {
       userId: user.id,
       email: user.email,
-      firstName: user.firstName,
-      lastName: user.lastName,
+      firstName,
+      lastName,
       platformRole: user.platformRole,
       portalType,
       accessLevel,
@@ -167,8 +260,9 @@ export class AuthService {
       schoolName: primarySchoolAccess?.school?.name || null,
       campusId: primarySchoolAccess?.campusId || null,
       campusName: primarySchoolAccess?.campus?.name || null,
+      campusCode: primarySchoolAccess?.campus?.code || null,
       roles,
-      redirectUrl: "/dashboard",
+      redirectUrl,
     };
   }
 
@@ -224,8 +318,16 @@ export class AuthService {
     const schoolAccesses = await this.tenantRepo.getUserSchoolAccess(user.id);
 
     for (const m of memberships) {
-      const roles = m.roleAssignments.map(ra => ra.role.code);
-      const isTenantAdmin = roles.includes("TENANT_ADMIN");
+      const isTenantAdmin = isTenantAdminAssignment(m.roleAssignments);
+      const roles = isTenantAdmin
+        ? ["TENANT_ADMIN"]
+        : Array.from(
+            new Set(
+              schoolAccesses
+                .filter((sa) => sa.tenantId === m.tenantId)
+                .flatMap((sa) => extractRolesForSchool(m.roleAssignments, sa.schoolId, m.tenantId))
+            )
+          );
 
       if (isTenantAdmin) {
         // Organization-Wide Access: Can access all schools and campuses in this tenant
@@ -354,8 +456,12 @@ export class AuthService {
       throw new BadRequestException("Organization does not exist");
     }
 
-    const roles = membership?.roleAssignments.map(ra => ra.role.code) || [];
-    const isTenantAdmin = user.platformRole === PlatformRole.SUPER_ADMIN || roles.includes("TENANT_ADMIN");
+    const roles = dto.schoolId
+      ? extractRolesForSchool(membership?.roleAssignments, dto.schoolId, dto.tenantId)
+      : isTenantAdminAssignment(membership?.roleAssignments)
+      ? ["TENANT_ADMIN"]
+      : [];
+    const isTenantAdmin = user.platformRole === PlatformRole.SUPER_ADMIN || isTenantAdminAssignment(membership?.roleAssignments);
 
     let resolvedSchool: any = null;
     let resolvedCampus: any = null;

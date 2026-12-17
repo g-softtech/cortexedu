@@ -14,8 +14,11 @@ import {
   AttendanceAuditAction,
 } from "@schoolos/database";
 import { AttendanceRepository } from "../repositories/attendance.repository.js";
+import { assertActiveClassAndArmScope } from "../../common/validation/academic-scope.validator.js";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
 import { AttendanceRosterService } from "./attendance-roster.service.js";
 import { AttendanceAnalyticsService } from "./attendance-analytics.service.js";
+import { SupportAccessService } from "../../common/auth/support-access.service.js";
 import {
   QueryAttendanceRegistersDto,
   GetEligibleStudentsQueryDto,
@@ -45,6 +48,7 @@ export class AttendanceService {
     private readonly repo: AttendanceRepository,
     private readonly rosterService: AttendanceRosterService,
     private readonly analyticsService: AttendanceAnalyticsService,
+    private readonly supportAccessService: SupportAccessService,
   ) {}
 
   /**
@@ -78,8 +82,12 @@ export class AttendanceService {
       throw new NotFoundException("School not found.");
     }
 
-    // 1. Platform Super Admin
+    // 1. Platform Super Admin (requires active Support Access session)
     if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      await this.supportAccessService.assertSupportReadAccess(userId, schoolId, {
+        resource: "attendance",
+        sensitive: true,
+      });
       return {
         tenantId: school.tenantId,
         schoolId,
@@ -98,7 +106,7 @@ export class AttendanceService {
       throw new ForbiddenException("User does not belong to this organization.");
     }
 
-    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    const roleCodes = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
 
     if (roleCodes.includes("TENANT_ADMIN")) {
       return {
@@ -267,7 +275,7 @@ export class AttendanceService {
       throw new ForbiddenException("User does not belong to this organization.");
     }
 
-    const roleCodes = membership.roleAssignments.map((ra) => ra.role.code);
+    const roleCodes = extractRolesForSchool(membership.roleAssignments, schoolId, school.tenantId);
 
     // Admin
     if (roleCodes.includes("TENANT_ADMIN") || roleCodes.includes("SCHOOL_ADMIN")) {
@@ -553,6 +561,13 @@ export class AttendanceService {
             });
           }
         } else {
+          await assertActiveClassAndArmScope({
+            tenantId: auth.tenantId,
+            schoolId: auth.schoolId,
+            classId: dto.classId,
+            classArmId: dto.classArmId,
+            tx,
+          });
           isNewRegister = true;
           // Create new register (triggers Stage 1 check_attendance_register_overlap trigger and advisory lock)
           register = await tx.attendanceRegister.create({

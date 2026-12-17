@@ -5,6 +5,8 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { db, PlatformRole } from "@schoolos/database";
+import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
+import { SupportAccessService } from "../../common/auth/support-access.service.js";
 
 export interface GradebookAuthContext {
   tenantId: string;
@@ -16,16 +18,13 @@ export interface GradebookAuthContext {
 
 @Injectable()
 export class GradebookAuthService {
+  constructor(private readonly supportAccessService: SupportAccessService) {}
   /**
    * Authorize caller access to target school and derive tenant context.
    * Enforces SUPER_ADMIN, TENANT_ADMIN, and SCHOOL_ADMIN.
    * Denies TEACHER and unprivileged roles from modifying administrative gradebook configurations.
    */
-  async authorizeAdminAccess(userId: string, schoolId: string): Promise<GradebookAuthContext> {
-    if (!schoolId) {
-      throw new BadRequestException("schoolId parameter is required");
-    }
-
+  async authorizeAdminAccess(userId: string, targetSchoolId?: string): Promise<GradebookAuthContext> {
     const user = await db.user.findUnique({
       where: { id: userId },
       include: {
@@ -50,13 +49,36 @@ export class GradebookAuthService {
       throw new ForbiddenException("Authenticated identity not found or suspended");
     }
 
-    const school = await db.school.findUnique({ where: { id: schoolId } });
+    let schoolId = targetSchoolId;
+    if (!schoolId) {
+      const activeAccess = user.schoolAccess.find((a) => a.status === "ACTIVE");
+      if (activeAccess?.schoolId) {
+        schoolId = activeAccess.schoolId;
+      } else if (user.tenantMemberships[0]?.tenantId) {
+        const firstSchool = await db.school.findFirst({
+          where: { tenantId: user.tenantMemberships[0].tenantId },
+        });
+        if (firstSchool) {
+          schoolId = firstSchool.id;
+        }
+      }
+    }
+
+    if (!schoolId) {
+      throw new BadRequestException("schoolId parameter is required");
+    }
+
+    const school = await db.school.findUnique({ where: { id: schoolId }, include: { tenant: true } });
     if (!school) {
       throw new NotFoundException("School not found");
     }
 
-    // Platform Super Admin
+    // Platform Super Admin (requires active Support Access session)
     if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      await this.supportAccessService.assertSupportReadAccess(userId, school.id, {
+        resource: "gradebook",
+        sensitive: true,
+      });
       return {
         tenantId: school.tenantId,
         schoolId: school.id,
@@ -72,7 +94,7 @@ export class GradebookAuthService {
       throw new ForbiddenException("User does not belong to the organization owning this school");
     }
 
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const roles = extractRolesForSchool(membership.roleAssignments, school.id, school.tenantId);
 
     // Tenant Admin
     if (roles.includes("TENANT_ADMIN")) {
@@ -109,11 +131,7 @@ export class GradebookAuthService {
    * Authorize caller read access to target school's gradebook components.
    * Allows SUPER_ADMIN, TENANT_ADMIN, SCHOOL_ADMIN, and active TEACHERs belonging to the school.
    */
-  async authorizeReadAccess(userId: string, schoolId: string): Promise<GradebookAuthContext> {
-    if (!schoolId) {
-      throw new BadRequestException("schoolId parameter is required");
-    }
-
+  async authorizeReadAccess(userId: string, targetSchoolId?: string): Promise<GradebookAuthContext> {
     const user = await db.user.findUnique({
       where: { id: userId },
       include: {
@@ -138,13 +156,36 @@ export class GradebookAuthService {
       throw new ForbiddenException("Authenticated identity not found or suspended");
     }
 
-    const school = await db.school.findUnique({ where: { id: schoolId } });
+    let schoolId = targetSchoolId;
+    if (!schoolId) {
+      const activeAccess = user.schoolAccess.find((a) => a.status === "ACTIVE");
+      if (activeAccess?.schoolId) {
+        schoolId = activeAccess.schoolId;
+      } else if (user.tenantMemberships[0]?.tenantId) {
+        const firstSchool = await db.school.findFirst({
+          where: { tenantId: user.tenantMemberships[0].tenantId },
+        });
+        if (firstSchool) {
+          schoolId = firstSchool.id;
+        }
+      }
+    }
+
+    if (!schoolId) {
+      throw new BadRequestException("schoolId parameter is required");
+    }
+
+    const school = await db.school.findUnique({ where: { id: schoolId }, include: { tenant: true } });
     if (!school) {
       throw new NotFoundException("School not found");
     }
 
-    // Platform Super Admin
+    // Platform Super Admin (requires active Support Access session)
     if (user.platformRole === PlatformRole.SUPER_ADMIN) {
+      await this.supportAccessService.assertSupportReadAccess(userId, school.id, {
+        resource: "gradebook",
+        sensitive: true,
+      });
       return {
         tenantId: school.tenantId,
         schoolId: school.id,
@@ -160,7 +201,7 @@ export class GradebookAuthService {
       throw new ForbiddenException("User does not belong to the organization owning this school");
     }
 
-    const roles = membership.roleAssignments.map((ra) => ra.role.code);
+    const roles = extractRolesForSchool(membership.roleAssignments, school.id, school.tenantId);
 
     // Tenant Admin
     if (roles.includes("TENANT_ADMIN")) {

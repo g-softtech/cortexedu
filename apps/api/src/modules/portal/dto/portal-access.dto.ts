@@ -3,12 +3,18 @@ import {
   IsNotEmpty,
   IsOptional,
   IsBoolean,
+  IsEnum,
+  IsInt,
   IsDateString,
   Matches,
   registerDecorator,
   ValidationOptions,
   ValidationArguments,
 } from "class-validator";
+import {
+  StudentAccessApprovalPolicy,
+  StudentEligibilityMode,
+} from "./student-access-governance.dto.js";
 
 /**
  * Validates that a string is strictly in YYYY-MM-DD format AND represents a real
@@ -117,6 +123,34 @@ export class WardFinanceQueryDto {
   schoolId?: string;
 }
 
+export class WardTimetableQueryDto {
+  @IsString()
+  @IsOptional()
+  schoolId?: string;
+
+  @IsString()
+  @IsOptional()
+  termId?: string;
+
+  @IsString()
+  @IsOptional()
+  academicTermId?: string;
+}
+
+export class StudentTimetableQueryDto {
+  @IsString()
+  @IsOptional()
+  schoolId?: string;
+
+  @IsString()
+  @IsOptional()
+  termId?: string;
+
+  @IsString()
+  @IsOptional()
+  academicTermId?: string;
+}
+
 export class StudentAttendanceQueryDto {
   @IsString()
   @IsOptional()
@@ -193,6 +227,31 @@ export class UpdatePortalSchoolConfigDto {
   @IsBoolean()
   @IsOptional()
   allowStudentReportCardView?: boolean;
+
+  // Step 4.4 Governance Policy Fields
+  @IsBoolean()
+  @IsOptional()
+  allowGuardianManagedAccess?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  allowStudentSelfServiceAccess?: boolean;
+
+  @IsEnum(StudentAccessApprovalPolicy)
+  @IsOptional()
+  approvalPolicy?: StudentAccessApprovalPolicy;
+
+  @IsEnum(StudentEligibilityMode)
+  @IsOptional()
+  studentEligibilityMode?: StudentEligibilityMode;
+
+  @IsInt()
+  @IsOptional()
+  minimumClassDisplayOrder?: number | null;
+
+  @IsBoolean()
+  @IsOptional()
+  requireGuardianEmailForIndependent?: boolean;
 }
 
 export class TeacherDashboardQueryDto {

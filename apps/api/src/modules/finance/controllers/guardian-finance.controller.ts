@@ -41,6 +41,15 @@ export class GuardianFinanceController {
     return { success: true, data };
   }
 
+  @Get("refunds")
+  async getRefunds(@Req() req: any, @Query("schoolId") schoolId: string) {
+    const data = await this.guardianFinanceService.getRefunds(
+      this.getUserId(req),
+      schoolId
+    );
+    return { success: true, data };
+  }
+
   @Get("invoices")
   async getInvoices(@Req() req: any, @Query() query: QueryGuardianInvoicesDto) {
     const result = await this.guardianFinanceService.getInvoices(

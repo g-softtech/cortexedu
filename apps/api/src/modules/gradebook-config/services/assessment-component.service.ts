@@ -75,6 +75,9 @@ export class AssessmentComponentService {
     if (!year) throw new BadRequestException("Academic year not found in this school.");
     if (!term) throw new BadRequestException("Academic term not found or does not belong to specified year.");
     if (!cls) throw new BadRequestException("Class grade level not found in this school.");
+    if (cls.status !== "ACTIVE") {
+      throw new BadRequestException(`Class '${cls.name}' is ${cls.status} and cannot be used for new assessment components.`);
+    }
     if (!subject) throw new BadRequestException("Subject not found in this school.");
 
     if (scope.classArmId) {
@@ -83,6 +86,9 @@ export class AssessmentComponentService {
       });
       if (!arm) {
         throw new BadRequestException("Class arm not found or does not belong to the specified class.");
+      }
+      if (arm.status !== "ACTIVE") {
+        throw new BadRequestException(`Class arm '${arm.name}' is ${arm.status} and cannot be used for new assessment components.`);
       }
     }
   }

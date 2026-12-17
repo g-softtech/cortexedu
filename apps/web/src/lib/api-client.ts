@@ -5,6 +5,108 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3005";
 // Token is destroyed automatically when the browser tab is closed.
 const SESSION_TOKEN_KEY = "schoolos_session_token";
 let inMemoryAccessToken: string | null = null;
+let isRedirectingToLogin = false;
+
+export function sanitizeReturnTo(rawPath?: string | null): string | null {
+  if (!rawPath) return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return null;
+  }
+  const pathOnly = trimmed.split("?")[0].split("#")[0];
+  if (
+    pathOnly === "/login" ||
+    pathOnly.startsWith("/activate/") ||
+    pathOnly.startsWith("/cbt/")
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function shouldHandleUnauthorizedRedirect(
+  endpoint: string,
+  currentPathname?: string | null,
+  hadToken?: boolean
+): boolean {
+  if (!hadToken) return false;
+
+  const cleanEndpoint = endpoint.replace(/^\//, "").split("?")[0].toLowerCase();
+  if (
+    cleanEndpoint.startsWith("api/v1/auth/login") ||
+    cleanEndpoint.startsWith("api/v1/auth/logout") ||
+    cleanEndpoint.startsWith("api/v1/auth/activate") ||
+    cleanEndpoint.startsWith("api/v1/cbt/access") ||
+    cleanEndpoint.startsWith("api/v1/cbt/student")
+  ) {
+    return false;
+  }
+
+  if (currentPathname) {
+    if (
+      currentPathname === "/login" ||
+      currentPathname.startsWith("/activate/") ||
+      currentPathname.startsWith("/cbt/")
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export function buildLoginRedirectUrl(currentFullPath?: string | null): string {
+  const safeReturnTo = sanitizeReturnTo(currentFullPath);
+  return safeReturnTo
+    ? `/login?expired=1&returnTo=${encodeURIComponent(safeReturnTo)}`
+    : "/login?expired=1";
+}
+
+export function handleUnauthorizedResponse(
+  endpoint: string,
+  hadToken: boolean,
+  deps?: {
+    pathname?: string | null;
+    fullPath?: string | null;
+    clearToken?: () => void;
+    redirect?: (url: string) => void;
+  }
+): boolean {
+  const pathname =
+    deps?.pathname ??
+    (typeof window !== "undefined" ? window.location.pathname : null);
+  const fullPath =
+    deps?.fullPath ??
+    (typeof window !== "undefined"
+      ? `${window.location.pathname}${window.location.search}`
+      : null);
+
+  if (!shouldHandleUnauthorizedRedirect(endpoint, pathname, hadToken)) {
+    return false;
+  }
+
+  if (deps?.clearToken) {
+    deps.clearToken();
+  } else {
+    setAccessToken(null);
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.removeItem("schoolos_user");
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }
+
+  const targetUrl = buildLoginRedirectUrl(fullPath);
+  if (deps?.redirect) {
+    deps.redirect(targetUrl);
+  } else if (typeof window !== "undefined" && !isRedirectingToLogin) {
+    isRedirectingToLogin = true;
+    window.location.assign(targetUrl);
+  }
+  return true;
+}
 
 export function setAccessToken(token: string | null) {
   inMemoryAccessToken = token;
@@ -75,6 +177,9 @@ export async function apiFetch<T = any>(
   const body = await res.json().catch(() => null);
 
   if (!res.ok) {
+    if (res.status === 401) {
+      handleUnauthorizedResponse(endpoint, !!token);
+    }
     const errorMsg = body?.message || `Request failed with status ${res.status}`;
     const err: any = new Error(Array.isArray(errorMsg) ? errorMsg.join(", ") : errorMsg);
     err.statusCode = res.status;
@@ -83,4 +188,78 @@ export async function apiFetch<T = any>(
   }
 
   return body;
+}
+
+export function buildInvoicePdfEndpoint(invoiceId: string, schoolId?: string | null): string {
+  const cleanId = invoiceId?.trim();
+  const cleanSchoolId = schoolId?.trim();
+  if (!cleanId) {
+    throw new Error("Invoice ID is required to download PDF.");
+  }
+  if (!cleanSchoolId) {
+    throw new Error("School context is required to download invoice PDF.");
+  }
+  return `api/v1/finance/invoices/${cleanId}/pdf?schoolId=${encodeURIComponent(cleanSchoolId)}`;
+}
+
+export async function fetchAuthenticatedPdfBlob(
+  endpoint: string,
+  deps?: {
+    getToken?: () => string | null;
+    fetchImpl?: typeof fetch;
+    apiBaseUrl?: string;
+    pathname?: string | null;
+    fullPath?: string | null;
+    clearToken?: () => void;
+    redirect?: (url: string) => void;
+  }
+): Promise<Blob> {
+  const token = (deps?.getToken ?? getAccessToken)();
+  if (!token) {
+    throw new Error("Authentication session not found. Please sign in again.");
+  }
+
+  const baseUrl = (deps?.apiBaseUrl ?? API_BASE_URL).replace(/\/$/, "");
+  const cleanEndpoint = endpoint.replace(/^\//, "");
+  const url = `${baseUrl}/${cleanEndpoint}`;
+
+  const fetchImpl = deps?.fetchImpl ?? fetch;
+  const res = await fetchImpl(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (!res.ok) {
+    if (res.status === 401) {
+      handleUnauthorizedResponse(endpoint, !!token, {
+        pathname: deps?.pathname,
+        fullPath: deps?.fullPath,
+        clearToken: deps?.clearToken,
+        redirect: deps?.redirect,
+      });
+    }
+    const body = await res.json().catch(() => null);
+    const rawMsg = body?.message;
+    const safeMsg = Array.isArray(rawMsg)
+      ? rawMsg.join(", ")
+      : typeof rawMsg === "string" && rawMsg.trim()
+        ? rawMsg.trim()
+        : `Failed to generate PDF (HTTP ${res.status}).`;
+    throw new Error(safeMsg);
+  }
+
+  return res.blob();
+}
+
+export async function downloadAuthenticatedPdf(endpoint: string, filename: string): Promise<void> {
+  const blob = await fetchAuthenticatedPdfBlob(endpoint);
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  window.URL.revokeObjectURL(url);
+  document.body.removeChild(a);
 }

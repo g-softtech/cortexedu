@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, sanitizeReturnTo } from '@/lib/api-client';
 import { Shield, Lock, Mail, Eye, EyeOff, ArrowRight, Loader2, AlertCircle, Sparkles } from 'lucide-react';
 
 interface DevTestAccount {
@@ -22,11 +22,23 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [returnTo, setReturnTo] = useState<string | null>(null);
   const [testAccounts, setTestAccounts] = useState<DevTestAccount[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
 
   const { login } = useAuth();
   const router = useRouter();
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('expired') === '1') {
+        setSessionExpired(true);
+      }
+      setReturnTo(sanitizeReturnTo(params.get('returnTo')));
+    }
+  }, []);
 
   // Load verified test accounts in development only
   useEffect(() => {
@@ -71,14 +83,20 @@ export default function LoginPage() {
     setIsLoading(true);
 
     try {
+      const rawInput = email.trim();
+      const loginEmail = rawInput.includes('@')
+        ? rawInput
+        : `${rawInput.toLowerCase().replace(/[^a-z0-9]/g, '_')}@student.portal.internal`;
+
       const res = await apiFetch<{ accessToken: string; user: any }>('api/v1/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: loginEmail, password }),
       });
 
       if (res.data?.accessToken) {
         const identity = await login(res.data.accessToken);
-        router.push(identity.redirectUrl || '/dashboard');
+        const safeReturn = sanitizeReturnTo(returnTo);
+        router.push(safeReturn || identity.redirectUrl || '/dashboard');
       } else {
         setError('Login failed: Authentication token missing');
       }
@@ -132,6 +150,27 @@ export default function LoginPage() {
             </p>
           </div>
         </div>
+
+        {/* Session Expired Notice */}
+        {sessionExpired && !error && (
+          <div
+            role="status"
+            style={{
+              padding: '0.75rem 1rem',
+              borderRadius: '10px',
+              background: 'rgba(245, 158, 11, 0.14)',
+              border: '1px solid rgba(245, 158, 11, 0.45)',
+              color: '#FCD34D',
+              fontSize: '0.84rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.55rem',
+            }}
+          >
+            <AlertCircle size={16} />
+            <span>Your session expired. Please sign in again to continue.</span>
+          </div>
+        )}
 
         {/* Development-Only Test Accounts Selector */}
         {process.env.NODE_ENV !== 'production' && testAccounts.length > 0 && (
@@ -231,16 +270,16 @@ export default function LoginPage() {
         <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
           <div>
             <label style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Work Email Address
+              Work Email Address or Student ID
             </label>
             <div className="input-container">
               <Mail size={18} className="input-icon" />
               <input
                 id="login-email-input"
-                type="email"
+                type="text"
                 required
                 className="input-field"
-                placeholder="name@schoolos.test"
+                placeholder="name@schoolos.test or SOAT/2026/0002"
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
@@ -300,6 +339,33 @@ export default function LoginPage() {
             )}
           </button>
         </form>
+
+        <div style={{ textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+          Have a Student Activation Slip?{' '}
+          <a
+            href="/activate/student"
+            style={{ color: '#F59E0B', fontWeight: 600, textDecoration: 'underline' }}
+          >
+            Activate Account
+          </a>
+        </div>
+
+        <div style={{ textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+          Onboarding a new school?{' '}
+          <a
+            href="/apply"
+            style={{ color: 'var(--teal-glow, #2DD4BF)', fontWeight: 600, textDecoration: 'underline' }}
+          >
+            Apply for SchoolOS
+          </a>
+          {' • '}
+          <a
+            href="/apply/status"
+            style={{ color: 'var(--text-secondary)', fontWeight: 500, textDecoration: 'underline' }}
+          >
+            Track Application
+          </a>
+        </div>
 
         <div style={{ textAlign: 'center', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
           SchoolOS v2 Greenfield Platform &bull; Enterprise Multi-Campus Edition &bull; Port 3005

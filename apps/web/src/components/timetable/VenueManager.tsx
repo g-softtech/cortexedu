@@ -56,6 +56,7 @@ export function VenueManager({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   // Filtered venues
@@ -79,7 +80,7 @@ export function VenueManager({
     setFormCapacity('40');
     setFormStatus('AVAILABLE');
     setFormCampusId(campuses[0]?.id || '');
-    setError(null);
+    setModalError(null);
     setIsModalOpen(true);
   };
 
@@ -91,25 +92,25 @@ export function VenueManager({
     setFormCapacity(v.capacity ? String(v.capacity) : '');
     setFormStatus(v.status);
     setFormCampusId(v.campusId || campuses[0]?.id || '');
-    setError(null);
+    setModalError(null);
     setIsModalOpen(true);
   };
 
   const handleSaveVenue = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim()) {
-      setError('Venue name is required.');
+      setModalError('Venue name is required.');
       return;
     }
 
     const capacityNum = formCapacity ? parseInt(formCapacity, 10) : undefined;
     if (capacityNum !== undefined && (isNaN(capacityNum) || capacityNum < 1)) {
-      setError('Capacity must be a positive integer.');
+      setModalError('Capacity must be a positive integer.');
       return;
     }
 
     setSubmitting(true);
-    setError(null);
+    setModalError(null);
 
     try {
       if (editingVenue) {
@@ -124,7 +125,7 @@ export function VenueManager({
       } else {
         const effectiveCampusId = formCampusId || campuses[0]?.id;
         if (!effectiveCampusId) {
-          setError('A campus is required to create a venue.');
+          setModalError('A campus is required to create a venue.');
           setSubmitting(false);
           return;
         }
@@ -143,7 +144,7 @@ export function VenueManager({
       onRefresh();
       setTimeout(() => setMessage(null), 3500);
     } catch (err: any) {
-      setError(err.message || 'Failed to save venue.');
+      setModalError(err.message || 'Failed to save venue.');
     } finally {
       setSubmitting(false);
     }
@@ -415,6 +416,27 @@ export function VenueManager({
                 <X size={18} />
               </button>
             </div>
+
+            {modalError && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: '1rem',
+                  padding: '0.7rem 0.9rem',
+                  borderRadius: '10px',
+                  background: 'rgba(239, 68, 68, 0.16)',
+                  border: '1px solid #EF4444',
+                  color: '#FCA5A5',
+                  fontSize: '0.82rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}
+              >
+                <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                <span>{modalError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleSaveVenue} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>

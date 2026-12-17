@@ -971,4 +971,503 @@ export class WalletsService {
     const auth = await this.glService.authorizeFinanceAccess(userId, schoolId);
     return this.walletsRepo.findEligibleGuardians(auth.tenantId, auth.schoolId, search);
   }
+
+  /**
+   * Narrow additive extension: Settle a Point-of-Sale / Direct Marketplace purchase from Family Wallet
+   * Accepts caller's Prisma transaction client for atomic multi-entity orchestration.
+   * Debits GL 2050 (Family Wallet Stored-Value Liability) and Credits GL 4090 (Earned Point-of-Sale / Direct Revenue).
+   */
+  async spendWalletForPosSale(
+    userId: string,
+    walletId: string,
+    params: {
+      tenantId: string;
+      schoolId: string;
+      amount: number;
+      orderNumber: string;
+      studentId?: string | null;
+      notes?: string | null;
+      idempotencyKey?: string | null;
+    },
+    tx: Prisma.TransactionClient
+  ): Promise<{ transaction: any; balanceAfter: number }> {
+    const { tenantId, schoolId, amount, orderNumber, studentId, notes, idempotencyKey } = params;
+
+    if (amount <= 0) {
+      throw new BadRequestException("POS spend amount must be strictly greater than zero.");
+    }
+
+    // 1. Idempotency Check
+    if (idempotencyKey) {
+      const existing = await tx.finWalletTransaction.findFirst({
+        where: { schoolId, idempotencyKey },
+      });
+      if (existing) {
+        return {
+          transaction: existing,
+          balanceAfter: Number(existing.balanceAfter),
+        };
+      }
+    }
+
+    // 2. Acquire Wallet Row Lock
+    const [walletRow] = await tx.$queryRaw<Array<{ id: string; status: FinWalletStatus; balance: string; guardianId: string }>>`
+      SELECT id, status, balance, "guardianId" FROM "fin_family_wallets"
+      WHERE id = ${walletId} AND "tenantId" = ${tenantId} AND "schoolId" = ${schoolId}
+      FOR UPDATE;
+    `;
+    if (!walletRow) {
+      throw new NotFoundException("Family wallet not found.");
+    }
+
+    if (walletRow.status !== FinWalletStatus.ACTIVE) {
+      throw new BadRequestException(`Cannot spend from wallet in ${walletRow.status} status.`);
+    }
+
+    const currentBalance = Number(walletRow.balance);
+    if (currentBalance < amount) {
+      throw new BadRequestException(
+        `Insufficient wallet balance. Available: ₦${currentBalance.toLocaleString()}, requested: ₦${amount.toLocaleString()}.`
+      );
+    }
+
+    // 3. Ensure Accounts & Open Period
+    const walletLiabilityAcct = await this.ensureWalletLiabilityAccount(tenantId, schoolId, tx);
+
+    let posRevenueAcct = await tx.finAccount.findFirst({
+      where: { tenantId, schoolId, code: "4090" },
+    });
+    if (!posRevenueAcct) {
+      posRevenueAcct = await tx.finAccount.create({
+        data: {
+          tenantId,
+          schoolId,
+          code: "4090",
+          name: "Earned Point-of-Sale / Direct Revenue",
+          category: FinAccountCategory.REVENUE,
+          normalBalance: FinNormalBalance.CREDIT,
+          description: "Immediate sales revenue (uniforms, textbooks delivered at purchase).",
+          isSystem: true,
+        },
+      });
+    }
+
+    const openPeriod = await tx.finAccountingPeriod.findFirst({
+      where: { tenantId, schoolId, status: FinAccountingPeriodStatus.OPEN },
+      orderBy: { startDate: "desc" },
+    });
+    if (!openPeriod) {
+      throw new BadRequestException("No active OPEN accounting period found for GL posting.");
+    }
+
+    const currentYear = new Date().getFullYear();
+
+    // 4. Post Balanced GL Journal Entry
+    // Debit: 2050 (Family Wallet Stored-Value Liability)
+    // Credit: 4090 (Earned Point-of-Sale / Direct Revenue)
+    const entryNumber = await this.sequenceService.nextSequenceNumber(
+      tenantId,
+      schoolId,
+      "JRN",
+      currentYear,
+      tx
+    );
+
+    const journalEntry = await tx.finJournalEntry.create({
+      data: {
+        tenantId,
+        schoolId,
+        periodId: openPeriod.id,
+        entryNumber,
+        entryDate: new Date(),
+        sourceType: FinJournalSourceType.WALLET_TRANSACTION,
+        description: `Marketplace Purchase POS Settlement [Order: ${orderNumber}]`,
+        postedByUserId: userId,
+        isPosted: true,
+        postedAt: new Date(),
+        lines: {
+          create: [
+            {
+              tenantId,
+              schoolId,
+              accountId: walletLiabilityAcct.id,
+              debit: amount,
+              credit: 0,
+              description: `Debit Wallet Liability for Marketplace Order ${orderNumber}`,
+            },
+            {
+              tenantId,
+              schoolId,
+              accountId: posRevenueAcct.id,
+              debit: 0,
+              credit: amount,
+              description: `Credit POS Revenue for Marketplace Order ${orderNumber}`,
+            },
+          ],
+        },
+      },
+    });
+
+    // 5. Deduct Wallet Balance
+    const balanceBefore = currentBalance;
+    const balanceAfter = Number((balanceBefore - amount).toFixed(2));
+
+    await tx.finFamilyWallet.update({
+      where: { id: walletId },
+      data: { balance: balanceAfter },
+    });
+
+    // 6. Record Immutable Wallet Transaction
+    const transactionNumber = await this.sequenceService.nextSequenceNumber(
+      tenantId,
+      schoolId,
+      "WTX",
+      currentYear,
+      tx
+    );
+
+    const walletTx = await tx.finWalletTransaction.create({
+      data: {
+        tenantId,
+        schoolId,
+        walletId,
+        transactionNumber,
+        type: FinWalletTransactionType.DEBIT_INVOICE_PAYMENT,
+        direction: FinWalletTransactionDirection.DEBIT,
+        status: FinWalletTransactionStatus.COMPLETED,
+        amount,
+        balanceBefore,
+        balanceAfter,
+        channel: FinPaymentChannel.WALLET,
+        studentId: studentId || null,
+        journalEntryId: journalEntry.id,
+        idempotencyKey: idempotencyKey || null,
+        notes: notes || `Marketplace Purchase: Order #${orderNumber}`,
+        initiatedById: userId,
+        verifiedById: userId,
+      },
+    });
+
+    return {
+      transaction: walletTx,
+      balanceAfter,
+    };
+  }
+
+  /**
+   * Additive method for Marketplace Stage 3 Compliance Remediation (Remediation A).
+   * Credits a guardian's existing Family Wallet upon Marketplace order cancellation/refund.
+   * Debits GL 4090 (Earned Point-of-Sale / Direct Revenue) and Credits GL 2050 (Family Wallet Stored-Value Liability).
+   */
+  async refundPosSaleToWallet(
+    userId: string,
+    walletId: string,
+    params: {
+      tenantId: string;
+      schoolId: string;
+      guardianId: string;
+      amount: number;
+      orderNumber: string;
+      reason?: string | null;
+      idempotencyKey?: string | null;
+    },
+    tx: Prisma.TransactionClient
+  ): Promise<{ transaction: any; balanceAfter: number }> {
+    const { tenantId, schoolId, guardianId, amount, orderNumber, reason, idempotencyKey } = params;
+
+    if (amount <= 0) {
+      throw new BadRequestException("POS refund amount must be strictly greater than zero.");
+    }
+
+    // 1. Idempotency Check
+    if (idempotencyKey) {
+      const existing = await tx.finWalletTransaction.findFirst({
+        where: { schoolId, idempotencyKey },
+      });
+      if (existing) {
+        return {
+          transaction: existing,
+          balanceAfter: Number(existing.balanceAfter),
+        };
+      }
+    }
+
+    // 2. Acquire Wallet Row Lock & Validate Custody
+    const [walletRow] = await tx.$queryRaw<Array<{ id: string; status: FinWalletStatus; balance: string; guardianId: string }>>`
+      SELECT id, status, balance, "guardianId" FROM "fin_family_wallets"
+      WHERE id = ${walletId} AND "tenantId" = ${tenantId} AND "schoolId" = ${schoolId}
+      FOR UPDATE;
+    `;
+    if (!walletRow) {
+      throw new NotFoundException("Family wallet not found for refund.");
+    }
+
+    if (walletRow.guardianId !== guardianId) {
+      throw new BadRequestException("Wallet does not belong to the order guardian.");
+    }
+
+    if (walletRow.status === FinWalletStatus.CLOSED) {
+      throw new BadRequestException("Cannot refund to a CLOSED family wallet.");
+    }
+
+    // 3. Ensure Accounts & Open Period
+    const walletLiabilityAcct = await this.ensureWalletLiabilityAccount(tenantId, schoolId, tx);
+
+    let posRevenueAcct = await tx.finAccount.findFirst({
+      where: { tenantId, schoolId, code: "4090" },
+    });
+    if (!posRevenueAcct) {
+      posRevenueAcct = await tx.finAccount.create({
+        data: {
+          tenantId,
+          schoolId,
+          code: "4090",
+          name: "Earned Point-of-Sale / Direct Revenue",
+          category: FinAccountCategory.REVENUE,
+          normalBalance: FinNormalBalance.CREDIT,
+          description: "Immediate sales revenue (uniforms, textbooks delivered at purchase).",
+          isSystem: true,
+        },
+      });
+    }
+
+    const openPeriod = await tx.finAccountingPeriod.findFirst({
+      where: { tenantId, schoolId, status: FinAccountingPeriodStatus.OPEN },
+      orderBy: { startDate: "desc" },
+    });
+    if (!openPeriod) {
+      throw new BadRequestException("No active OPEN accounting period found for GL posting.");
+    }
+
+    const currentYear = new Date().getFullYear();
+
+    // 4. Post Balanced GL Journal Entry
+    // Reversal of POS revenue:
+    // Debit: 4090 (Earned Point-of-Sale / Direct Revenue)
+    // Credit: 2050 (Family Wallet Stored-Value Liability)
+    const entryNumber = await this.sequenceService.nextSequenceNumber(
+      tenantId,
+      schoolId,
+      "JRN",
+      currentYear,
+      tx
+    );
+
+    const journalEntry = await tx.finJournalEntry.create({
+      data: {
+        tenantId,
+        schoolId,
+        periodId: openPeriod.id,
+        entryNumber,
+        entryDate: new Date(),
+        sourceType: FinJournalSourceType.WALLET_TRANSACTION,
+        description: `Marketplace Purchase POS Cancellation Refund [Order: ${orderNumber}]`,
+        postedByUserId: userId,
+        isPosted: true,
+        postedAt: new Date(),
+        lines: {
+          create: [
+            {
+              tenantId,
+              schoolId,
+              accountId: posRevenueAcct.id,
+              debit: amount,
+              credit: 0,
+              description: `Debit POS Revenue for Marketplace Order ${orderNumber} cancellation refund`,
+            },
+            {
+              tenantId,
+              schoolId,
+              accountId: walletLiabilityAcct.id,
+              debit: 0,
+              credit: amount,
+              description: `Credit Wallet Liability for Marketplace Order ${orderNumber} cancellation refund`,
+            },
+          ],
+        },
+      },
+    });
+
+    // 5. Increment Wallet Balance
+    const balanceBefore = Number(walletRow.balance);
+    const balanceAfter = Number((balanceBefore + amount).toFixed(2));
+
+    await tx.finFamilyWallet.update({
+      where: { id: walletId },
+      data: { balance: balanceAfter },
+    });
+
+    // 6. Record Immutable Wallet Transaction
+    const transactionNumber = await this.sequenceService.nextSequenceNumber(
+      tenantId,
+      schoolId,
+      "WTX",
+      currentYear,
+      tx
+    );
+
+    const walletTx = await tx.finWalletTransaction.create({
+      data: {
+        tenantId,
+        schoolId,
+        walletId,
+        transactionNumber,
+        type: FinWalletTransactionType.REVERSAL,
+        direction: FinWalletTransactionDirection.CREDIT,
+        status: FinWalletTransactionStatus.COMPLETED,
+        amount,
+        balanceBefore,
+        balanceAfter,
+        channel: FinPaymentChannel.WALLET,
+        journalEntryId: journalEntry.id,
+        idempotencyKey: idempotencyKey || null,
+        notes: reason ? `${reason} [Order: ${orderNumber}]` : `Marketplace Refund: Order #${orderNumber}`,
+        initiatedById: userId,
+        verifiedById: userId,
+      },
+    });
+
+    return {
+      transaction: walletTx,
+      balanceAfter,
+    };
+  }
+
+  /**
+   * Record POS Refund Payable (Additive Finance Service Method for Marketplace Stage 3).
+   * Used when a paid Marketplace order is cancelled but the guardian has no Family Wallet (or wallet is CLOSED).
+   * Debits GL 4090 (Earned Point-of-Sale / Direct Revenue) and Credits GL 2040 (Refund Payable / Pending Disbursal).
+   * Does NOT mutate any family wallet balance.
+   */
+  async recordPosRefundPayable(
+    userId: string,
+    params: {
+      tenantId: string;
+      schoolId: string;
+      guardianId: string;
+      amount: number;
+      orderNumber: string;
+      reason?: string | null;
+      idempotencyKey?: string | null;
+    },
+    tx: Prisma.TransactionClient
+  ): Promise<{ journalEntry: any; entryNumber: string }> {
+    const { tenantId, schoolId, guardianId, amount, orderNumber, reason, idempotencyKey } = params;
+
+    if (amount <= 0) {
+      throw new BadRequestException("POS refund payable amount must be strictly greater than zero.");
+    }
+
+    // 1. Idempotency Check on Journal Entry
+    if (idempotencyKey) {
+      const existing = await tx.finJournalEntry.findFirst({
+        where: { schoolId, idempotencyKey },
+        include: { lines: true },
+      });
+      if (existing) {
+        return {
+          journalEntry: existing,
+          entryNumber: existing.entryNumber,
+        };
+      }
+    }
+
+    // 2. Ensure Chart of Accounts & Open Accounting Period
+    let posRevenueAcct = await tx.finAccount.findFirst({
+      where: { tenantId, schoolId, code: "4090" },
+    });
+    if (!posRevenueAcct) {
+      posRevenueAcct = await tx.finAccount.create({
+        data: {
+          tenantId,
+          schoolId,
+          code: "4090",
+          name: "Earned Point-of-Sale / Direct Revenue",
+          category: FinAccountCategory.REVENUE,
+          normalBalance: FinNormalBalance.CREDIT,
+          description: "Immediate sales revenue (uniforms, textbooks delivered at purchase).",
+          isSystem: true,
+        },
+      });
+    }
+
+    let refundPayableAcct = await tx.finAccount.findFirst({
+      where: { tenantId, schoolId, code: "2040" },
+    });
+    if (!refundPayableAcct) {
+      refundPayableAcct = await tx.finAccount.create({
+        data: {
+          tenantId,
+          schoolId,
+          code: "2040",
+          name: "Refund Payable / Pending Disbursal",
+          category: FinAccountCategory.LIABILITY,
+          normalBalance: FinNormalBalance.CREDIT,
+          description: "Approved refunds queued for bank transfer or cash disbursement.",
+          isSystem: true,
+        },
+      });
+    }
+
+    const openPeriod = await tx.finAccountingPeriod.findFirst({
+      where: { tenantId, schoolId, status: FinAccountingPeriodStatus.OPEN },
+      orderBy: { startDate: "desc" },
+    });
+    if (!openPeriod) {
+      throw new BadRequestException("No active OPEN accounting period found for GL posting.");
+    }
+
+    const currentYear = new Date().getFullYear();
+
+    // 3. Next Monotonic JRN Sequence
+    const entryNumber = await this.sequenceService.nextSequenceNumber(
+      tenantId,
+      schoolId,
+      "JRN",
+      currentYear,
+      tx
+    );
+
+    // 4. Post Balanced Double-Entry Journal:
+    // Debit: 4090 (Earned Point-of-Sale / Direct Revenue) - reverses recognized revenue
+    // Credit: 2040 (Refund Payable / Pending Disbursal) - establishes payable liability
+    const journalEntry = await tx.finJournalEntry.create({
+      data: {
+        tenantId,
+        schoolId,
+        periodId: openPeriod.id,
+        entryNumber,
+        sourceType: FinJournalSourceType.PAYMENT,
+        description: `Marketplace Order #${orderNumber} Cancellation Refund Payable (Guardian: ${guardianId})`,
+        postedByUserId: userId,
+        idempotencyKey: idempotencyKey || null,
+        isPosted: true,
+        lines: {
+          create: [
+            {
+              tenantId,
+              schoolId,
+              accountId: posRevenueAcct.id,
+              debit: amount,
+              credit: 0,
+              description: `Debit POS Revenue for cancelled order ${orderNumber} (Pending Disbursal)`,
+            },
+            {
+              tenantId,
+              schoolId,
+              accountId: refundPayableAcct.id,
+              debit: 0,
+              credit: amount,
+              description: `Credit Refund Payable for cancelled order ${orderNumber} (Guardian: ${guardianId})`,
+            },
+          ],
+        },
+      },
+    });
+
+    return {
+      journalEntry,
+      entryNumber: journalEntry.entryNumber,
+    };
+  }
 }

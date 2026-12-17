@@ -20,10 +20,12 @@ import {
   WardAttendanceQueryDto,
   WardResultsQueryDto,
   WardFinanceQueryDto,
+  WardTimetableQueryDto,
   StudentAttendanceQueryDto,
   StudentResultsQueryDto,
   StudentFinanceQueryDto,
   StudentLearningQueryDto,
+  StudentTimetableQueryDto,
   UpdatePortalSchoolConfigDto,
   TeacherDashboardQueryDto,
   TeacherCohortsQueryDto,
@@ -129,6 +131,20 @@ export class PortalAccessController {
     };
   }
 
+  @Get("guardian/wards/:wardId/timetable")
+  async getWardTimetable(
+    @Req() req: any,
+    @Param("wardId") wardId: string,
+    @Query() query: WardTimetableQueryDto
+  ) {
+    const userId = req.user.sub || req.user.id;
+    const data = await this.portalAccessService.getWardTimetable(userId, wardId, query);
+    return {
+      success: true,
+      data,
+    };
+  }
+
   // ---------------------------------------------------------------------------
   // STUDENT PORTAL ENDPOINTS
   // ---------------------------------------------------------------------------
@@ -193,6 +209,16 @@ export class PortalAccessController {
     };
   }
 
+  @Get("student/timetable")
+  async getStudentTimetable(@Req() req: any, @Query() query: StudentTimetableQueryDto) {
+    const userId = req.user.sub || req.user.id;
+    const data = await this.portalAccessService.getStudentTimetable(userId, query);
+    return {
+      success: true,
+      data,
+    };
+  }
+
   // ---------------------------------------------------------------------------
   // TEACHER PORTAL ENDPOINTS
   // ---------------------------------------------------------------------------
@@ -211,6 +237,20 @@ export class PortalAccessController {
   async getTeacherCohorts(@Req() req: any, @Query() query: TeacherCohortsQueryDto) {
     const userId = req.user.sub || req.user.id;
     const data = await this.portalAccessService.getTeacherCohorts(userId, query.schoolId, query.date);
+    return {
+      success: true,
+      data,
+    };
+  }
+
+  @Get("teacher/timetable")
+  async getTeacherTimetable(@Req() req: any, @Query() query: StudentTimetableQueryDto) {
+    const userId = req.user.sub || req.user.id;
+    const data = await this.portalAccessService.getTeacherTimetable(
+      userId,
+      query.schoolId,
+      query.termId || query.academicTermId
+    );
     return {
       success: true,
       data,

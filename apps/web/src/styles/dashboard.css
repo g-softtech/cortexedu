@@ -1,0 +1,515 @@
+/* ==========================================================================
+   SchoolOS v2 — Enterprise SaaS Dashboard Stylesheet
+   Color Tokens & Dynamic Theme Engine:
+   Dark Theme (Obsidian & Navy) / Light Theme (SaaS Slate & Clean White)
+   ========================================================================== */
+
+:root {
+  --dash-bg: #07101C;
+  --dash-header-bg: #0A192E;
+  --dash-sidebar-bg: #0A192E;
+  --dash-card-bg: #0A192E;
+  --dash-card-hover: #0E2038;
+  --dash-surface: #0E2038;
+  --dash-border: rgba(255, 255, 255, 0.08);
+  --dash-border-hover: rgba(255, 255, 255, 0.15);
+  --dash-text: #F8FAFC;
+  --dash-text-muted: #94A3B8;
+  --dash-text-subtle: #64748B;
+  --dash-input-bg: rgba(255, 255, 255, 0.05);
+  --dash-input-border: rgba(255, 255, 255, 0.12);
+  --dash-popover-bg: #0A192E;
+  --dash-popover-border: rgba(255, 255, 255, 0.12);
+  --dash-popover-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+  --dash-gold: #D2AD36;
+  --dash-emerald: #039771;
+  --dash-track-bg: rgba(255, 255, 255, 0.06);
+}
+
+[data-theme="light"] {
+  --dash-bg: #F8FAFC;
+  --dash-header-bg: #FFFFFF;
+  --dash-sidebar-bg: #FFFFFF;
+  --dash-card-bg: #FFFFFF;
+  --dash-card-hover: #F8FAFC;
+  --dash-surface: #F1F5F9;
+  --dash-border: #E2E8F0;
+  --dash-border-hover: #CBD5E1;
+  --dash-text: #0F172A;
+  --dash-text-muted: #475569;
+  --dash-text-subtle: #64748B;
+  --dash-input-bg: #F1F5F9;
+  --dash-input-border: #CBD5E1;
+  --dash-popover-bg: #FFFFFF;
+  --dash-popover-border: #E2E8F0;
+  --dash-popover-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.06);
+  --dash-gold: #B45309;
+  --dash-emerald: #047857;
+  --dash-track-bg: #E2E8F0;
+}
+
+/* Ensure the floating absolute theme toggle from RootLayout never overlaps dashboard */
+body:has(.dash-shell) .theme-header {
+  display: none !important;
+}
+
+.dash-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 100vh;
+  overflow: hidden;
+  background-color: var(--dash-bg);
+  color: var(--dash-text);
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* ---------------- Top Context Header ---------------- */
+.dash-header {
+  height: 64px;
+  background-color: var(--dash-header-bg);
+  border-bottom: 1px solid var(--dash-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1.5rem;
+  flex-shrink: 0;
+  z-index: 40;
+  position: relative;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.dash-header-left {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.dash-header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  position: relative;
+}
+
+.dash-icon-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--dash-text-muted);
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+}
+
+.dash-icon-btn:hover {
+  background: var(--dash-input-bg);
+  color: var(--dash-text);
+}
+
+.dash-icon-btn.active {
+  background: var(--dash-input-bg);
+  color: var(--dash-gold);
+}
+
+/* Responsive Menu & Header Elements */
+.dash-mobile-menu-btn {
+  display: none !important;
+}
+
+.dash-admin-details {
+  display: block;
+  text-align: left;
+  user-select: none;
+}
+
+.dash-session-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--dash-border);
+}
+
+.dash-campus-select {
+  background: var(--dash-input-bg);
+  border: 1px solid var(--dash-input-border);
+  color: var(--dash-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.5rem;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.dash-campus-select:focus {
+  border-color: #D2AD36;
+}
+
+.dash-session-badge {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #34D399;
+  background: rgba(3, 151, 113, 0.15);
+  border: 1px solid rgba(3, 151, 113, 0.3);
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.375rem;
+}
+
+[data-theme="light"] .dash-session-badge {
+  color: #047857;
+  background: rgba(3, 151, 113, 0.1);
+  border-color: rgba(3, 151, 113, 0.25);
+}
+
+/* ---------------- Layout Body & Independent Scrolling Sidebar ---------------- */
+.dash-body {
+  display: flex;
+  flex: 1;
+  height: calc(100vh - 64px);
+  overflow: hidden;
+}
+
+.dash-sidebar {
+  width: 260px;
+  background-color: var(--dash-sidebar-bg);
+  border-right: 1px solid var(--dash-border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  height: 100%;
+  overflow: hidden;
+  transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.dash-sidebar.collapsed {
+  width: 68px;
+}
+
+/* Desktop Sidebar Header (Hidden on Mobile) */
+.dash-sidebar-desktop-header {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--dash-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+/* Mobile Sidebar Header with Close [X] (Hidden on Desktop) */
+.dash-sidebar-mobile-header {
+  display: none !important;
+}
+
+.dash-mobile-backdrop {
+  display: none !important;
+}
+
+.dash-sidebar-nav {
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.dash-sidebar-footer {
+  padding: 0.75rem;
+  border-top: 1px solid var(--dash-border);
+  background: var(--dash-surface);
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+/* ---------------- Collapsible Category Accordion ---------------- */
+.sidebar-category {
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-category-header {
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--dash-text-subtle);
+  margin-bottom: 0.25rem;
+  border-radius: 0.375rem;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.sidebar-category-header:hover {
+  color: var(--dash-text);
+  background: var(--dash-input-bg);
+}
+
+.category-chevron {
+  transition: transform 0.2s ease;
+  color: var(--dash-text-subtle);
+}
+
+.sidebar-category-header:hover .category-chevron {
+  color: var(--dash-text);
+}
+
+.category-collapsed .category-chevron {
+  transform: rotate(-90deg);
+}
+
+.category-collapsed .category-items {
+  display: none !important;
+}
+
+.dash-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.dash-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--dash-text-muted);
+  text-decoration: none;
+  transition: all 0.15s ease;
+  border: 1px solid transparent;
+}
+
+.dash-nav-link:hover {
+  background: var(--dash-input-bg);
+  color: var(--dash-text);
+}
+
+.dash-nav-link.active {
+  background: rgba(3, 151, 113, 0.15);
+  color: #34D399;
+  border-color: rgba(3, 151, 113, 0.3);
+  font-weight: 600;
+}
+
+[data-theme="light"] .dash-nav-link.active {
+  background: rgba(3, 151, 113, 0.1);
+  color: #047857;
+  border-color: rgba(3, 151, 113, 0.25);
+}
+
+.dash-nav-badge {
+  margin-left: auto;
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.125rem 0.4rem;
+  border-radius: 9999px;
+  background: var(--dash-input-bg);
+  color: var(--dash-text-muted);
+}
+
+.dash-nav-badge.gold {
+  background: rgba(210, 173, 54, 0.2);
+  color: #D2AD36;
+}
+
+[data-theme="light"] .dash-nav-badge.gold {
+  background: rgba(217, 119, 6, 0.15);
+  color: #B45309;
+}
+
+.dash-nav-badge.amber {
+  background: rgba(245, 158, 11, 0.2);
+  color: #FCD34D;
+}
+
+[data-theme="light"] .dash-nav-badge.amber {
+  background: rgba(245, 158, 11, 0.15);
+  color: #B45309;
+}
+
+/* ---------------- Main Content Workspace ---------------- */
+.dash-content {
+  flex: 1;
+  height: 100%;
+  overflow-y: auto;
+  padding: 1.5rem;
+  background-color: var(--dash-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  transition: background-color 0.2s ease;
+}
+
+/* ---------------- Custom Scrollbar ---------------- */
+.dash-sidebar-nav::-webkit-scrollbar,
+.dash-content::-webkit-scrollbar {
+  width: 5px;
+}
+
+.dash-sidebar-nav::-webkit-scrollbar-track,
+.dash-content::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.1);
+}
+
+.dash-sidebar-nav::-webkit-scrollbar-thumb,
+.dash-content::-webkit-scrollbar-thumb {
+  background: var(--dash-border-hover);
+  border-radius: 4px;
+}
+
+.dash-sidebar-nav::-webkit-scrollbar-thumb:hover,
+.dash-content::-webkit-scrollbar-thumb:hover {
+  background: var(--dash-text-subtle);
+}
+
+/* ---------------- Metric & Glass Panels ---------------- */
+.dash-card {
+  background-color: var(--dash-card-bg);
+  border: 1px solid var(--dash-border);
+  border-radius: 1rem;
+  padding: 1.25rem;
+  transition: border-color 0.2s ease, transform 0.15s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.dash-card:hover {
+  border-color: var(--dash-border-hover);
+}
+
+[data-theme="light"] .dash-card {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.dash-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1rem;
+}
+
+.dash-split-grid {
+  display: grid;
+  grid-template-columns: 7fr 5fr;
+  gap: 1.25rem;
+}
+
+@media (max-width: 1024px) {
+  .dash-split-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .dash-mobile-menu-btn {
+    display: inline-flex !important;
+  }
+
+  .dash-mobile-backdrop {
+    display: block !important;
+  }
+
+  .dash-sidebar-mobile-header {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem;
+    border-bottom: 1px solid var(--dash-border);
+  }
+
+  .dash-sidebar-desktop-header {
+    display: none !important;
+  }
+
+  .dash-admin-details {
+    display: none !important;
+  }
+
+  .dash-session-indicator {
+    display: none !important;
+  }
+
+  .dash-sidebar {
+    position: fixed;
+    top: 64px;
+    bottom: 0;
+    left: 0;
+    z-index: 50;
+    transform: translateX(-100%);
+  }
+  .dash-sidebar.mobile-open {
+    transform: translateX(0);
+  }
+  .dash-content {
+    padding: 1rem;
+  }
+}
+
+/* ---------------- Popover Dropdowns (Profile & Notifications) ---------------- */
+.dash-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  background-color: var(--dash-popover-bg);
+  border: 1px solid var(--dash-popover-border);
+  box-shadow: var(--dash-popover-shadow);
+  border-radius: 0.875rem;
+  z-index: 100;
+  overflow: hidden;
+  animation: dashPopIn 0.15s ease-out;
+}
+
+@keyframes dashPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.dash-popover-header {
+  padding: 0.875rem 1rem;
+  border-bottom: 1px solid var(--dash-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dash-popover-item {
+  padding: 0.625rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--dash-text);
+  text-decoration: none;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  width: 100%;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.dash-popover-item:hover {
+  background: var(--dash-input-bg);
+}
+
+.dash-popover-divider {
+  height: 1px;
+  background-color: var(--dash-border);
+  margin: 0.35rem 0;
+}

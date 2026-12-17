@@ -863,10 +863,14 @@ export class PlatformFeeAllocationSubledgerService {
    * Get paginated school allocation ledger entries.
    */
   async getSchoolAllocations(schoolId: string, query?: { limit?: number; offset?: number; channel?: FinAllocationChannel; status?: FinAllocationStatus }) {
+    const normalizedSchoolId = (schoolId || "").trim();
+    if (!normalizedSchoolId) {
+      throw new BadRequestException("schoolId is required to query school allocations.");
+    }
     const limit = query?.limit ? Math.min(100, Math.max(1, query.limit)) : 50;
     const offset = query?.offset ? Math.max(0, query.offset) : 0;
 
-    const where: Prisma.FinPlatformFeeAllocationWhereInput = { schoolId };
+    const where: Prisma.FinPlatformFeeAllocationWhereInput = { schoolId: normalizedSchoolId };
     if (query?.channel) where.channel = query.channel;
     if (query?.status) where.status = query.status;
 

@@ -39,12 +39,13 @@ try {
   process.exit(1);
 }
 
-// 1.1 Database name validation (Exact allowlist: strictly permit ONLY schoolos_v2_test)
+// 1.1 Database name validation (Exact allowlist: strictly permit ONLY schoolos_v2_test or schoolos_v2_staging)
 const targetDb = parsedUrl.pathname.replace(/^\//, '');
+const allowedDbs = ['schoolos_v2_test', 'schoolos_v2_staging'];
 const expectedDb = process.env.EXPECTED_DB_NAME || 'schoolos_v2_test';
-if (targetDb !== 'schoolos_v2_test' || expectedDb !== 'schoolos_v2_test') {
+if (!allowedDbs.includes(targetDb) || targetDb !== expectedDb) {
   console.error(`\n[CRITICAL SAFETY GATE] Refusing to verify permissions against database '${targetDb}'.`);
-  console.error('Verification is strictly allowlisted to target database "schoolos_v2_test".');
+  console.error('Verification is strictly allowlisted to target databases "schoolos_v2_test" and "schoolos_v2_staging".');
   console.error('Frozen development database and all other databases are non-verifiable.\n');
   process.exit(1);
 }

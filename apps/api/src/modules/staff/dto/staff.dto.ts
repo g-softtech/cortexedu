@@ -197,3 +197,31 @@ export class LinkStaffUserDto {
   @IsNotEmpty({ message: "userId is required" })
   userId!: string;
 }
+
+export class CreateStaffInvitationDto {
+  @IsEmail({}, { message: "nominatedEmail must be a valid email address" })
+  @IsNotEmpty({ message: "nominatedEmail is required" })
+  nominatedEmail!: string;
+
+  @IsString({ message: "roleCode must be a string" })
+  @IsNotEmpty({ message: "roleCode is required" })
+  roleCode!: string;
+}
+
+export class VerifyStaffInvitationDto {
+  @IsString({ message: "token must be a string" })
+  @IsNotEmpty({ message: "token is required" })
+  token!: string;
+}
+
+export class ActivateStaffInvitationDto {
+  @IsString({ message: "token must be a string" })
+  @IsNotEmpty({ message: "token is required" })
+  token!: string;
+
+  @IsString({ message: "password must be a string" })
+  @IsNotEmpty({ message: "password is required" })
+  @MinLength(8, { message: "Password must be at least 8 characters long" })
+  password!: string;
+}
+

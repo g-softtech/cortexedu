@@ -23,6 +23,9 @@ import {
   Search,
   Award,
   FileText,
+  ChevronRight,
+  AlertTriangle,
+  Check,
 } from 'lucide-react';
 
 interface AssignedSubject {
@@ -108,9 +111,36 @@ interface TeacherDashboardData {
   assignedCohorts: AssignedCohort[];
 }
 
+interface TeacherTimetableEntry {
+  id: string;
+  dayOfWeek: number;
+  startMinute: number;
+  endMinute: number;
+  classId: string | null;
+  className: string | null;
+  classArmId: string | null;
+  classArmName: string | null;
+  subjectId: string | null;
+  subjectName: string | null;
+  subjectCode: string | null;
+  venueName: string | null;
+  periodName: string | null;
+  activityName: string | null;
+}
+
+function formatMinute(minute: number): string {
+  const hours = Math.floor(minute / 60);
+  const mins = minute % 60;
+  const period = hours >= 12 ? 'PM' : 'AM';
+  const displayHours = hours % 12 === 0 ? 12 : hours % 12;
+  return `${displayHours}:${mins.toString().padStart(2, '0')} ${period}`;
+}
+
 export default function TeacherDashboardPage() {
-  const { activeContext, activeRole } = usePortal();
+  const { activeContext } = usePortal();
   const [data, setData] = useState<TeacherDashboardData | null>(null);
+  const [todayEntries, setTodayEntries] = useState<TeacherTimetableEntry[]>([]);
+  const [isTimetablePublished, setIsTimetablePublished] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -124,12 +154,31 @@ export default function TeacherDashboardPage() {
       const url = activeSchoolId
         ? `api/v1/portal/teacher/dashboard?schoolId=${activeSchoolId}`
         : 'api/v1/portal/teacher/dashboard';
-      const res = await apiFetch<TeacherDashboardData>(url);
+      const ttUrl = activeSchoolId
+        ? `api/v1/portal/teacher/timetable?schoolId=${activeSchoolId}`
+        : 'api/v1/portal/teacher/timetable';
+
+      const [res, ttRes] = await Promise.all([
+        apiFetch<TeacherDashboardData>(url),
+        apiFetch<{ isPublished: boolean; entries: TeacherTimetableEntry[] }>(ttUrl).catch(() => null),
+      ]);
 
       if (res.success && res.data) {
         setData(res.data);
       } else {
         setError(res.message || 'Failed to retrieve teacher dashboard data');
+      }
+
+      if (ttRes && ttRes.success && ttRes.data) {
+        setIsTimetablePublished(Boolean(ttRes.data.isPublished));
+        const jsDay = new Date().getDay();
+        const isoDay = jsDay === 0 ? 7 : jsDay;
+        const filtered = (ttRes.data.entries || [])
+          .filter((e) => e.dayOfWeek === isoDay)
+          .sort((a, b) => a.startMinute - b.startMinute);
+        setTodayEntries(filtered);
+      } else {
+        setTodayEntries([]);
       }
     } catch (err: any) {
       setError(err.message || 'Error connecting to teacher portal services');
@@ -160,23 +209,39 @@ export default function TeacherDashboardPage() {
     );
   }, [data?.assignedCohorts, searchQuery]);
 
+  // Format dynamic date
+  const todayFormatted = useMemo(() => {
+    return new Date().toLocaleDateString('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  }, []);
+
+  const todayWeekday = useMemo(() => {
+    return new Date().toLocaleDateString('en-GB', { weekday: 'long' });
+  }, []);
+
   // Loading skeleton
   if (isLoading) {
     return (
       <div className="portal-page-container" id="teacher-dashboard-loading">
-        <div className="portal-header-section">
-          <div className="header-skeleton-title skeleton-box" style={{ width: '280px', height: '32px' }} />
-          <div className="header-skeleton-sub skeleton-box" style={{ width: '180px', height: '20px', marginTop: '8px' }} />
-        </div>
-
-        <div className="portal-metrics-grid" style={{ marginTop: '1.5rem' }}>
+        <div className="welcome-hero skeleton-box" style={{ height: '170px' }} />
+        <div className="kpi-grid">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="metric-card skeleton-box" style={{ height: '140px' }} />
+            <div key={i} className="kpi-card skeleton-box" style={{ height: '106px' }} />
           ))}
         </div>
-
-        <div className="portal-content-section" style={{ marginTop: '2rem' }}>
-          <div className="skeleton-box" style={{ height: '260px', borderRadius: '12px' }} />
+        <div className="workspace-cols">
+          <div className="left-col">
+            <div className="dash-card skeleton-box" style={{ height: '220px' }} />
+            <div className="dash-card skeleton-box" style={{ height: '220px' }} />
+          </div>
+          <div className="right-col">
+            <div className="dash-card skeleton-box" style={{ height: '140px' }} />
+            <div className="dash-card skeleton-box" style={{ height: '280px' }} />
+          </div>
         </div>
       </div>
     );
@@ -186,7 +251,7 @@ export default function TeacherDashboardPage() {
   if (error || !data) {
     return (
       <div className="portal-page-container" id="teacher-dashboard-error">
-        <div className="portal-error-card">
+        <div className="portal-error-card glass-panel" style={{ margin: '3rem auto' }}>
           <AlertCircle size={40} className="text-danger" />
           <h2 className="error-title">Unable to Load Teacher Dashboard</h2>
           <p className="error-description">
@@ -206,428 +271,657 @@ export default function TeacherDashboardPage() {
   }
 
   const { teacher, school, academicSession, metrics, assignedCohorts } = data;
+  const teacherInitials = `${teacher.firstName?.[0] || 'T'}${teacher.lastName?.[0] || 'F'}`;
+  const pendingAttendanceCount = metrics.rollCallStatus.status === 'PENDING' ? 1 : 0;
+  const pendingGradebookCount = metrics.gradebookWorkload.draftCount + metrics.gradebookWorkload.unstartedCount;
+  const totalPendingWorkload = pendingAttendanceCount + pendingGradebookCount;
+
+  const pendingActionLink = pendingAttendanceCount > 0 ? '/portal/teacher/attendance' : '/portal/teacher/gradebook';
+  const pendingActionLabel = pendingAttendanceCount > 0 ? 'Finalize register →' : 'Enter gradebook marks →';
+  const pendingActionDescription =
+    pendingAttendanceCount > 0
+      ? 'You have pending morning roll-call registers awaiting completion today.'
+      : 'You have unsubmitted continuous assessment marks awaiting gradebook entry.';
 
   return (
     <div className="portal-page-container" id="teacher-dashboard-page">
-      {/* 1. Header Profile & Session Overview */}
-      <div className="portal-header-section" id="teacher-profile-summary">
-        <div className="header-titles">
-          <div className="portal-eyebrow">
-            <span className="eyebrow-badge">
-              <BookOpen size={12} className="text-gold" />
-              Teacher Workspace
-            </span>
-            {school && (
-              <span className="school-pill hide-mobile">
-                <Building size={12} />
-                {school.name}
-              </span>
-            )}
-            {academicSession?.academicYear && (
-              <span className="session-pill hide-mobile">
-                <Calendar size={12} />
-                {academicSession.academicYear.name}
-                {academicSession.term ? ` • ${academicSession.term.name}` : ''}
-              </span>
-            )}
-          </div>
-          <h1 className="portal-page-title">
-            Welcome back, {teacher.firstName} {teacher.lastName}
-          </h1>
-          <p className="portal-page-subtitle">
-            Staff ID: <strong className="text-gold">{teacher.staffNumber}</strong> • {teacher.designation || 'Academic Staff'}
-            {teacher.primaryCampus && ` • ${teacher.primaryCampus.name}`}
-          </p>
-        </div>
-
-        <div className="header-actions">
-          <button
-            onClick={fetchDashboard}
-            className="portal-refresh-btn"
-            title="Refresh dashboard metrics"
-            id="btn-refresh-teacher-dashboard"
-          >
-            <RefreshCw size={16} />
-            <span className="hide-mobile">Refresh</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2. Four Authoritative Operational KPI Cards */}
-      <div className="portal-metrics-grid" style={{ marginTop: '1.5rem' }}>
-        {/* KPI Card 1: Assigned Class Cohorts */}
-        <div className="metric-card gold" id="kpi-assigned-cohorts">
-          <div className="metric-card-header">
-            <span className="metric-label">Assigned Cohorts</span>
-            <div className="metric-icon-box">
-              <Users size={20} className="text-gold" />
+      {/* 1. Institutional Welcome Hero Banner */}
+      <section className="welcome-hero" id="teacher-welcome-banner">
+        <div className="welcome-top">
+          <div className="welcome-left">
+            <div className="faculty-seal-large" aria-label="Faculty monogram seal">
+              {teacherInitials}
+            </div>
+            <div className="welcome-heading-group">
+              <div className="welcome-eyebrow">
+                <BookOpen size={12} />
+                <span>
+                  {school ? `${school.name.toUpperCase()} FACULTY WORKSPACE` : 'FACULTY WORKSPACE'} • {todayFormatted.toUpperCase()}
+                </span>
+              </div>
+              <h1 className="welcome-title">
+                Welcome back, {teacher.firstName} {teacher.lastName}
+              </h1>
+              <div className="welcome-pills">
+                <span className="chip chip-gold">
+                  <Award size={11} />
+                  {teacher.designation || 'Faculty Member'}
+                </span>
+                {teacher.primaryCampus && (
+                  <span className="chip chip-teal">
+                    <Building size={11} />
+                    {teacher.primaryCampus.name} ({teacher.primaryCampus.code})
+                  </span>
+                )}
+                <span className="chip chip-slate">
+                  ID: {teacher.staffNumber}
+                </span>
+                {academicSession?.academicYear && (
+                  <span className="chip chip-slate">
+                    <Calendar size={11} />
+                    {academicSession.academicYear.name}
+                    {academicSession.term ? ` • ${academicSession.term.name}` : ''}
+                  </span>
+                )}
+                <span className="chip chip-teal">
+                  <ShieldCheck size={11} />
+                  Campus Isolated
+                </span>
+              </div>
             </div>
           </div>
-          <div className="metric-card-body">
-            <span className="metric-value">{metrics.assignedCohortsCount}</span>
-            <span className="metric-subtext">
-              Distinct class arms under instructional assignment
-            </span>
+
+          <div className="welcome-actions">
+            <Link
+              href={`/portal/teacher/attendance${data.metrics.rollCallStatus.date ? `?date=${data.metrics.rollCallStatus.date}` : ''}`}
+              className="btn-gold"
+              id="hero-action-roll-call"
+            >
+              <CalendarCheck2 size={14} />
+              <span>Daily Roll Call</span>
+            </Link>
+            <Link
+              href="/portal/teacher/gradebook"
+              className="btn-surface"
+              id="hero-action-gradebook"
+            >
+              <FileSpreadsheet size={14} />
+              <span>Continuous Assessment</span>
+            </Link>
+            <button
+              onClick={fetchDashboard}
+              className="btn-icon-subtle"
+              title="Refresh dashboard metrics"
+              id="btn-refresh-teacher-dashboard"
+            >
+              <RefreshCw size={14} />
+            </button>
           </div>
         </div>
+      </section>
 
-        {/* KPI Card 2: Today's Roll-Call Status */}
-        <div
-          className={`metric-card ${
-            metrics.rollCallStatus.status === 'COMPLETED'
-              ? 'emerald'
-              : metrics.rollCallStatus.status === 'PARTIAL'
-              ? 'gold'
-              : 'teal'
-          }`}
-          id="kpi-roll-call"
-        >
-          <div className="metric-card-header">
-            <span className="metric-label">Today's Roll Call</span>
-            <div className="metric-icon-box">
-              <CalendarCheck2
-                size={20}
-                className={
-                  metrics.rollCallStatus.status === 'COMPLETED'
-                    ? 'text-emerald'
-                    : 'text-gold'
-                }
-              />
+      {/* 2. Four Operational KPI Cards */}
+      <section className="kpi-grid" id="teacher-kpi-grid">
+        {/* KPI 1: Assigned Class Cohorts */}
+        <div className="kpi-card" id="kpi-assigned-cohorts">
+          <div className="kpi-header">
+            <span>Assigned Cohorts</span>
+            <div className="kpi-icon-box gold">
+              <Users size={16} />
             </div>
           </div>
-          <div className="metric-card-body">
-            <span className="metric-value">
-              {metrics.rollCallStatus.status === 'COMPLETED'
-                ? 'Finalized'
-                : metrics.rollCallStatus.status === 'PARTIAL'
-                ? `${metrics.rollCallStatus.finalizedCount}/${metrics.rollCallStatus.totalCohorts}`
-                : metrics.rollCallStatus.status === 'NO_COHORTS'
-                ? '0 Cohorts'
-                : 'Pending'}
-            </span>
-            <span className="metric-subtext">
-              {metrics.rollCallStatus.status === 'NO_COHORTS'
+          <div>
+            <div className="kpi-value-row">
+              <span className="kpi-value">{metrics.assignedCohortsCount}</span>
+              <span className="kpi-unit">class arms</span>
+            </div>
+            <div className="kpi-subtext">
+              {metrics.assignedCohortsCount === 0
                 ? 'No active cohort registers scheduled'
-                : `${metrics.rollCallStatus.finalizedCount} of ${metrics.rollCallStatus.totalCohorts} registers finalized today`}
-            </span>
+                : 'Distinct class arms under instructional assignment'}
+            </div>
           </div>
         </div>
 
-        {/* KPI Card 3: Gradebook Submission Workload */}
-        <div className="metric-card teal" id="kpi-gradebook-workload">
-          <div className="metric-card-header">
-            <span className="metric-label">Gradebook Workload</span>
-            <div className="metric-icon-box">
-              <FileSpreadsheet size={20} className="text-teal" />
+        {/* KPI 2: Students Under Instruction */}
+        <div className="kpi-card" id="kpi-enrolled-students">
+          <div className="kpi-header">
+            <span>Students Under Instruction</span>
+            <div className="kpi-icon-box teal">
+              <GraduationCap size={16} />
             </div>
           </div>
-          <div className="metric-card-body">
-            <span className="metric-value">
-              {metrics.gradebookWorkload.approvedCount}/
-              {metrics.gradebookWorkload.totalWorkload}
-            </span>
-            <span className="metric-subtext">
+          <div>
+            <div className="kpi-value-row">
+              <span className="kpi-value">{metrics.enrolledStudentsCount}</span>
+              <span className="kpi-unit">enrolled pupils</span>
+            </div>
+            <div className="kpi-subtext">
+              Across assigned {teacher.primaryCampus?.name || 'Valley Crest'} cohorts
+            </div>
+          </div>
+        </div>
+
+        {/* KPI 3: Today's Roll-Call Attendance */}
+        <div className="kpi-card" id="kpi-roll-call">
+          <div className="kpi-header">
+            <span>Today's Attendance</span>
+            <div className="kpi-icon-box slate">
+              <CalendarCheck2 size={16} />
+            </div>
+          </div>
+          <div>
+            <div className="kpi-value-row">
+              <span className="kpi-value">
+                {metrics.rollCallStatus.status === 'COMPLETED'
+                  ? 'Finalized'
+                  : metrics.rollCallStatus.status === 'PARTIAL'
+                  ? `${metrics.rollCallStatus.finalizedCount}/${metrics.rollCallStatus.totalCohorts}`
+                  : metrics.rollCallStatus.status === 'NO_COHORTS'
+                  ? '0 Cohorts'
+                  : 'Pending'}
+              </span>
+              {metrics.rollCallStatus.status === 'NO_COHORTS' && (
+                <span className="chip chip-slate" style={{ fontSize: '10px', padding: '1px 6px' }}>
+                  UNSCHEDULED
+                </span>
+              )}
+            </div>
+            <div className="kpi-subtext">
+              {metrics.rollCallStatus.status === 'NO_COHORTS'
+                ? 'No attendance registers due today'
+                : `${metrics.rollCallStatus.finalizedCount} of ${metrics.rollCallStatus.totalCohorts} registers finalized today`}
+            </div>
+          </div>
+        </div>
+
+        {/* KPI 4: Continuous Assessment Gradebooks */}
+        <div className="kpi-card" id="kpi-gradebook-workload">
+          <div className="kpi-header">
+            <span>Continuous Assessment</span>
+            <div className="kpi-icon-box teal">
+              <FileSpreadsheet size={16} />
+            </div>
+          </div>
+          <div>
+            <div className="kpi-value-row">
+              <span className="kpi-value">
+                {metrics.gradebookWorkload.approvedCount}/{metrics.gradebookWorkload.totalWorkload}
+              </span>
+              <span className="kpi-unit">approved</span>
+            </div>
+            <div className="kpi-subtext">
               {metrics.gradebookWorkload.totalWorkload === 0
                 ? 'No gradebook allocations active'
                 : `${metrics.gradebookWorkload.approvedCount} approved • ${metrics.gradebookWorkload.submittedCount} submitted • ${metrics.gradebookWorkload.draftCount} draft`}
-            </span>
+            </div>
           </div>
         </div>
+      </section>
 
-        {/* KPI Card 4: Enrolled Students Under Instruction */}
-        <div className="metric-card gold" id="kpi-enrolled-students">
-          <div className="metric-card-header">
-            <span className="metric-label">Students Under Instruction</span>
-            <div className="metric-icon-box">
-              <GraduationCap size={20} className="text-gold" />
-            </div>
-          </div>
-          <div className="metric-card-body">
-            <span className="metric-value">{metrics.enrolledStudentsCount}</span>
-            <span className="metric-subtext">
-              Distinct active enrolled students across your cohorts
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Quick Actions */}
-      <div className="portal-section-card" style={{ marginTop: '1.75rem' }} id="teacher-quick-actions">
-        <div className="section-header">
-          <div>
-            <h2 className="section-title">Academic & Classroom Workspaces</h2>
-            <p className="section-subtitle">
-              Quick navigation to teaching workspaces — daily attendance, gradebook matrix, and student rosters
-            </p>
-          </div>
-        </div>
-
-        <div className="quick-actions-grid">
-          <Link
-            href={`/portal/teacher/attendance${data?.metrics?.rollCallStatus?.date ? `?date=${data.metrics.rollCallStatus.date}` : ''}`}
-            className="quick-action-card"
-            id="quick-action-attendance"
-          >
-            <div className="action-icon-box gold">
-              <CalendarCheck2 size={20} />
-            </div>
-            <div className="action-details">
-              <h3 className="action-title">Daily Roll Call</h3>
-              <p className="action-desc">
-                Mark student roll call, save drafts, and finalize class registers
-              </p>
-            </div>
-            <ArrowRight size={16} className="action-arrow" />
-          </Link>
-
-          <Link
-            href="/portal/teacher/gradebook"
-            className="quick-action-card"
-            id="quick-action-gradebook"
-          >
-            <div className="action-icon-box teal">
-              <FileSpreadsheet size={20} />
-            </div>
-            <div className="action-details">
-              <h3 className="action-title">Continuous Assessment</h3>
-              <p className="action-desc">
-                Enter component scores, save drafts, and submit authoritative gradebooks
-              </p>
-            </div>
-            <ArrowRight size={16} className="action-arrow" />
-          </Link>
-
-          <Link
-            href="/portal/teacher/remarks"
-            className="quick-action-card"
-            id="quick-action-remarks"
-          >
-            <div className="action-icon-box gold">
-              <FileText size={20} />
-            </div>
-            <div className="action-details">
-              <h3 className="action-title">Report Card Remarks</h3>
-              <p className="action-desc">
-                Evaluate student performance, generate AI/grading drafts, and submit remarks
-              </p>
-            </div>
-            <ArrowRight size={16} className="action-arrow" />
-          </Link>
-
-          <Link
-            href="/portal/teacher/cbt"
-            className="quick-action-card"
-            id="quick-action-cbt"
-          >
-            <div className="action-icon-box teal">
-              <Laptop size={20} />
-            </div>
-            <div className="action-details">
-              <h3 className="action-title">CBT Assessment Studio</h3>
-              <p className="action-desc">
-                Author online assessments, sync question banks, and dispatch for approval
-              </p>
-            </div>
-            <ArrowRight size={16} className="action-arrow" />
-          </Link>
-
-          <Link
-            href="/portal/teacher/classes"
-            className="quick-action-card"
-            id="quick-action-cohorts"
-          >
-            <div className="action-icon-box gold">
-              <Users size={20} />
-            </div>
-            <div className="action-details">
-              <h3 className="action-title">Classes & Cohorts</h3>
-              <p className="action-desc">
-                Explore assigned class arms and authoritative active student rosters
-              </p>
-            </div>
-            <ArrowRight size={16} className="action-arrow" />
-          </Link>
-        </div>
-      </div>
-
-      {/* 4. Assigned Class Cohorts & Subjects Overview */}
-      <div className="portal-section-card" style={{ marginTop: '1.75rem' }} id="assigned-cohorts-section">
-        <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-          <div>
-            <h2 className="section-title">Teaching Assignments & Cohort Allocations</h2>
-            <p className="section-subtitle">
-              Overview of class arms, enrolled pupil counts, and subject instructional roles
-            </p>
-          </div>
-
-          {assignedCohorts.length > 0 && (
-            <div className="search-input-wrapper" style={{ position: 'relative', minWidth: '220px' }}>
-              <Search size={14} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--text-secondary)' }} />
-              <input
-                type="text"
-                placeholder="Filter cohorts or subjects..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="portal-input"
-                style={{ paddingLeft: '32px', fontSize: '0.85rem' }}
-                id="input-filter-cohorts"
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Empty Assignment State */}
-        {assignedCohorts.length === 0 ? (
-          <div className="empty-state-card" id="empty-assignment-card" style={{ textAlign: 'center', padding: '3rem 1.5rem' }}>
-            <div className="empty-state-icon" style={{ display: 'inline-flex', padding: '1rem', borderRadius: '50%', background: 'rgba(245, 158, 11, 0.1)', color: 'var(--gold-glow)', marginBottom: '1rem' }}>
-              <BookOpen size={36} />
-            </div>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-              No Active Teaching Cohorts Assigned
-            </h3>
-            <p style={{ maxWidth: '480px', margin: '0 auto 1.5rem', color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: 1.5 }}>
-              You do not currently have any active subject or class arm teaching allocations in this school. When the administration assigns your instructional timetable, your cohorts will appear here automatically.
-            </p>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem', borderRadius: '8px', background: 'rgba(255, 255, 255, 0.04)', border: '1px solid var(--border-subtle)', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              <ShieldCheck size={14} className="text-emerald" />
-              <span>Identity Verified: Staff ID {teacher.staffNumber}</span>
-            </div>
-          </div>
-        ) : filteredCohorts.length === 0 ? (
-          <div className="empty-state-card" style={{ textAlign: 'center', padding: '2rem 1rem' }}>
-            <p style={{ color: 'var(--text-secondary)' }}>No cohorts match your search query "{searchQuery}".</p>
-          </div>
-        ) : (
-          <div className="cohorts-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
-            {filteredCohorts.map((cohort) => {
-              const cardId = `cohort-card-${cohort.classId}-${cohort.classArmId || 'all'}`;
-              return (
-                <div
-                  key={cohort.cohortKey}
-                  className="cohort-card"
-                  id={cardId}
-                  style={{
-                    background: 'var(--bg-card)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '12px',
-                    padding: '1.25rem',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '1rem',
-                  }}
+      {/* 3. Two-Column Workspace Layout */}
+      <div className="workspace-cols" id="teacher-workspace-columns">
+        {/* Left Column: Today's Schedule & Cohort Allocations */}
+        <div className="left-col">
+          {/* Section: Today's Teaching Schedule */}
+          <section className="dash-card" id="section-teaching-schedule">
+            <div className="card-header-bar">
+              <div className="card-header-title-group">
+                <div className="card-header-icon gold">
+                  <Clock size={16} />
+                </div>
+                <div>
+                  <h2 className="card-header-heading">Today's Teaching Schedule</h2>
+                  <p className="card-header-sub">
+                    Periods, subjects, room allocations, and live roll-call triggers
+                  </p>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span className="chip chip-slate">{todayWeekday}</span>
+                <Link
+                  href="/portal/teacher/timetable"
+                  className="chip chip-teal"
+                  style={{ textDecoration: 'none' }}
                 >
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
-                      <div>
-                        <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0 }}>
-                          {cohort.className}
-                          {cohort.classArmName && (
-                            <span style={{ color: 'var(--gold-glow)', marginLeft: '0.35rem' }}>
-                              ({cohort.classArmName})
-                            </span>
-                          )}
-                        </h3>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                          {cohort.campusName || 'Main Campus'} • {cohort.enrolledStudents} Enrolled Students
+                  Full Timetable &rarr;
+                </Link>
+              </div>
+            </div>
+
+            {todayEntries.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                {todayEntries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '1rem',
+                      padding: '0.85rem 1rem',
+                      borderRadius: '10px',
+                      background: 'rgba(15, 39, 68, 0.55)',
+                      border: '1px solid rgba(148, 163, 184, 0.16)',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-primary)' }}>
+                          {entry.subjectName || entry.activityName || entry.periodName || 'Teaching Period'}
                         </span>
-                      </div>
-
-                      {/* Today's roll call status badge */}
-                      <span
-                        className={`status-pill ${
-                          cohort.todayAttendance.isFinalized
-                            ? 'success'
-                            : cohort.todayAttendance.isRecorded
-                            ? 'warning'
-                            : ''
-                        }`}
-                        style={{ fontSize: '0.7rem' }}
-                      >
-                        {cohort.todayAttendance.isFinalized ? (
-                          <>
-                            <CheckCircle2 size={12} />
-                            Finalized
-                          </>
-                        ) : cohort.todayAttendance.isRecorded ? (
-                          <>
-                            <Clock size={12} />
-                            Draft Saved
-                          </>
-                        ) : (
-                          'Roll Call Due'
+                        <span className="chip chip-gold">
+                          {entry.className}
+                          {entry.classArmName ? ` (${entry.classArmName})` : ''}
+                        </span>
+                        {entry.activityName && (
+                          <span className="chip chip-teal">{entry.activityName}</span>
                         )}
-                      </span>
+                      </div>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        {entry.periodName || 'Period'}
+                        {entry.venueName ? ` • ${entry.venueName}` : ''}
+                      </div>
                     </div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#5EEAD4', whiteSpace: 'nowrap' }}>
+                      {formatMinute(entry.startMinute)} – {formatMinute(entry.endMinute)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              /* Empty state when no timetable periods scheduled */
+              <div className="empty-state-box" id="empty-schedule-box">
+                <div className="empty-icon-circle gold">
+                  <Calendar size={22} />
+                </div>
+                <h3 className="empty-title">No Teaching Periods Scheduled for Today</h3>
+                <p className="empty-desc">
+                  {isTimetablePublished
+                    ? `No teaching periods are assigned to your profile for ${todayWeekday} in the published timetable.`
+                    : `The ${teacher.primaryCampus?.name || 'campus'} master timetable has not allocated teaching periods to your profile for ${todayWeekday}. Scheduled periods and roll-call registers will appear here automatically once published.`}
+                </p>
+                <div className="empty-meta-row">
+                  <span className="chip chip-teal">
+                    <Check size={11} />
+                    Timetable Engine Active: 40-Period Weekly Curriculum Grid
+                  </span>
+                </div>
+              </div>
+            )}
+          </section>
 
-                    {/* Subjects taught in this cohort */}
-                    <div style={{ marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      {cohort.subjects.map((subj) => (
+          {/* Section: Assigned Class Cohorts */}
+          <section className="dash-card" id="section-assigned-cohorts">
+            <div className="card-header-bar">
+              <div className="card-header-title-group">
+                <div className="card-header-icon teal">
+                  <BookOpen size={16} />
+                </div>
+                <div>
+                  <h2 className="card-header-heading">Assigned Class Cohorts</h2>
+                  <p className="card-header-sub">
+                    Class arms, subject instructional responsibilities, and roll-call status
+                  </p>
+                </div>
+              </div>
+
+              {assignedCohorts.length > 0 && (
+                <div style={{ position: 'relative', minWidth: '220px' }}>
+                  <Search
+                    size={14}
+                    style={{
+                      position: 'absolute',
+                      left: '10px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Filter cohorts or subjects..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="portal-input"
+                    style={{ paddingLeft: '32px', fontSize: '0.825rem', height: '34px' }}
+                    id="input-filter-cohorts"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Cohorts empty state or list */}
+            {assignedCohorts.length === 0 ? (
+              <div className="empty-state-box" id="empty-cohorts-box">
+                <div className="empty-icon-circle teal">
+                  <BookOpen size={22} />
+                </div>
+                <h3 className="empty-title">No Active Teaching Cohorts Assigned</h3>
+                <p className="empty-desc">
+                  Your teacher account is active and verified for {teacher.primaryCampus?.name || 'Valley Crest Campus'}. Teaching cohorts, class arm registers, and student rosters will appear here once timetable schedules are published.
+                </p>
+                <div className="empty-meta-row">
+                  <span className="chip chip-slate">
+                    <ShieldCheck size={12} className="text-emerald" />
+                    Identity Verified: Staff ID {teacher.staffNumber}
+                  </span>
+                  {teacher.primaryCampus && (
+                    <span className="chip chip-teal">
+                      Campus Boundary: {teacher.primaryCampus.code}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : filteredCohorts.length === 0 ? (
+              <div className="empty-state-box">
+                <p style={{ color: 'var(--text-secondary)' }}>
+                  No cohorts match your search query "{searchQuery}".
+                </p>
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
+                  gap: '1rem',
+                }}
+              >
+                {filteredCohorts.map((cohort) => {
+                  const cardId = `cohort-card-${cohort.classId}-${cohort.classArmId || 'all'}`;
+                  return (
+                    <div
+                      key={cohort.cohortKey}
+                      id={cardId}
+                      style={{
+                        background: '#0E2038',
+                        border: '1px solid rgba(255, 255, 255, 0.08)',
+                        borderRadius: '12px',
+                        padding: '1.15rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: '0.85rem',
+                      }}
+                    >
+                      <div>
                         <div
-                          key={subj.assignmentId}
                           style={{
                             display: 'flex',
-                            alignItems: 'center',
                             justifyContent: 'space-between',
-                            padding: '0.5rem 0.75rem',
-                            borderRadius: '8px',
-                            background: 'rgba(255, 255, 255, 0.02)',
-                            border: '1px solid var(--border-subtle)',
-                            fontSize: '0.8rem',
+                            alignItems: 'flex-start',
+                            marginBottom: '0.5rem',
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <Award size={14} className="text-gold" />
-                            <div>
-                              <strong style={{ display: 'block' }}>{subj.subjectName}</strong>
-                              <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
-                                {subj.subjectCode} • {subj.role === 'PRIMARY' ? 'Primary Teacher' : subj.role}
-                              </span>
-                            </div>
+                          <div>
+                            <h3 style={{ fontSize: '0.95rem', fontWeight: 800, margin: 0, color: '#F8FAFC' }}>
+                              {cohort.className}
+                              {cohort.classArmName && (
+                                <span style={{ color: '#D2AD36', marginLeft: '0.35rem' }}>
+                                  ({cohort.classArmName})
+                                </span>
+                              )}
+                            </h3>
+                            <span style={{ fontSize: '0.725rem', color: '#64748B' }}>
+                              {cohort.campusName || 'Main Campus'} • {cohort.enrolledStudents} Enrolled
+                            </span>
                           </div>
 
                           <span
-                            className={`status-pill ${
-                              subj.gradebookStatus === 'APPROVED'
-                                ? 'success'
-                                : subj.gradebookStatus === 'SUBMITTED'
-                                ? 'warning'
-                                : subj.gradebookStatus === 'DRAFT'
-                                ? 'gold'
-                                : ''
+                            className={`chip ${
+                              cohort.todayAttendance.isFinalized
+                                ? 'chip-teal'
+                                : cohort.todayAttendance.isRecorded
+                                ? 'chip-amber'
+                                : 'chip-slate'
                             }`}
-                            style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem' }}
+                            style={{ fontSize: '10px' }}
                           >
-                            {subj.gradebookStatus === 'APPROVED'
-                              ? 'Approved'
-                              : subj.gradebookStatus === 'SUBMITTED'
-                              ? 'Submitted'
-                              : subj.gradebookStatus === 'DRAFT'
-                              ? 'Draft'
-                              : 'Gradebook Open'}
+                            {cohort.todayAttendance.isFinalized ? (
+                              <>
+                                <CheckCircle2 size={10} />
+                                Finalized
+                              </>
+                            ) : cohort.todayAttendance.isRecorded ? (
+                              <>
+                                <Clock size={10} />
+                                Draft Saved
+                              </>
+                            ) : (
+                              'Roll Call Due'
+                            )}
                           </span>
                         </div>
-                      ))}
-                    </div>
-                  </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem', fontSize: '0.75rem' }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>
-                      {cohort.subjects.length} {cohort.subjects.length === 1 ? 'Subject' : 'Subjects'} Assigned
-                    </span>
-                    <Link
-                      href="/portal/teacher/gradebook"
-                      style={{ color: 'var(--gold-glow)', textDecoration: 'none', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
-                    >
-                      <span>Open Gradebook</span>
-                      <ArrowRight size={12} />
-                    </Link>
+                        {/* Subjects taught */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.5rem' }}>
+                          {cohort.subjects.map((subj) => (
+                            <div
+                              key={subj.assignmentId}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '0.45rem 0.65rem',
+                                borderRadius: '8px',
+                                background: 'rgba(255, 255, 255, 0.03)',
+                                border: '1px solid rgba(255, 255, 255, 0.05)',
+                                fontSize: '0.75rem',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                                <Award size={13} style={{ color: '#D2AD36' }} />
+                                <div>
+                                  <strong style={{ color: '#F8FAFC' }}>{subj.subjectName}</strong>
+                                  <span style={{ fontSize: '0.675rem', color: '#64748B', display: 'block' }}>
+                                    {subj.subjectCode} • {subj.role === 'PRIMARY' ? 'Primary Teacher' : subj.role}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <span
+                                className={`chip ${
+                                  subj.gradebookStatus === 'APPROVED'
+                                    ? 'chip-teal'
+                                    : subj.gradebookStatus === 'SUBMITTED'
+                                    ? 'chip-amber'
+                                    : 'chip-slate'
+                                }`}
+                                style={{ fontSize: '9.5px', padding: '1px 6px' }}
+                              >
+                                {subj.gradebookStatus}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+                          paddingTop: '0.65rem',
+                          fontSize: '0.725rem',
+                        }}
+                      >
+                        <span style={{ color: '#64748B' }}>
+                          {cohort.subjects.length} {cohort.subjects.length === 1 ? 'Subject' : 'Subjects'}
+                        </span>
+                        <Link
+                          href="/portal/teacher/gradebook"
+                          style={{
+                            color: '#D2AD36',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                          }}
+                        >
+                          <span>Gradebook</span>
+                          <ArrowRight size={11} />
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Column: Priority Action Queue & Workspaces Quick Matrix */}
+        <div className="right-col">
+          {/* Priority Action Queue */}
+          <section className="dash-card" id="section-action-queue">
+            <div className="card-header-bar">
+              <div className="card-header-title-group">
+                <div className="card-header-icon" style={{ backgroundColor: 'rgba(225, 29, 72, 0.14)', color: '#E11D48' }}>
+                  <AlertTriangle size={16} />
+                </div>
+                <div>
+                  <h2 className="card-header-heading">Priority Action Queue</h2>
+                  <p className="card-header-sub">Action items requiring instructional attention</p>
+                </div>
+              </div>
+              <span className={`chip ${totalPendingWorkload > 0 ? 'chip-amber' : 'chip-teal'}`}>
+                {totalPendingWorkload > 0 ? `${totalPendingWorkload} pending` : '0 pending'}
+              </span>
+            </div>
+
+            {totalPendingWorkload === 0 ? (
+              <div className="notice-card" id="notice-queue-clean">
+                <div style={{ textAlign: 'center', padding: '0.75rem 0.25rem' }}>
+                  <div
+                    style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '50%',
+                      background: 'rgba(3, 151, 113, 0.14)',
+                      color: '#039771',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: '0.5rem',
+                    }}
+                  >
+                    <CheckCircle2 size={18} />
+                  </div>
+                  <h4 style={{ fontSize: '0.85rem', fontWeight: 800, color: '#F8FAFC', marginBottom: '0.2rem' }}>
+                    Instructional Duties Current
+                  </h4>
+                  <p style={{ fontSize: '0.725rem', color: '#94A3B8', lineHeight: 1.4 }}>
+                    No overdue roll-call registers or pending assessment submissions.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="notice-card" id="notice-queue-pending">
+                <div className="notice-header">
+                  <span>Pending Instructional Tasks</span>
+                  <span className="chip chip-amber">{totalPendingWorkload} Tasks</span>
+                </div>
+                <div className="notice-body">
+                  {pendingActionDescription}
+                </div>
+                <div className="notice-footer">
+                  <span>Action required</span>
+                  <Link href={pendingActionLink} style={{ color: '#D2AD36', fontWeight: 700 }}>
+                    {pendingActionLabel}
+                  </Link>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Instructional Workspaces */}
+          <section className="dash-card" id="section-workspaces-matrix">
+            <div className="card-header-bar">
+              <div className="card-header-title-group">
+                <div className="card-header-icon gold">
+                  <Laptop size={16} />
+                </div>
+                <div>
+                  <h2 className="card-header-heading">Instructional Workspaces</h2>
+                  <p className="card-header-sub">Direct access to core teaching tools</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="workspace-tile-list">
+              <Link
+                href={`/portal/teacher/attendance${data.metrics.rollCallStatus.date ? `?date=${data.metrics.rollCallStatus.date}` : ''}`}
+                className="workspace-tile"
+                id="tile-attendance"
+              >
+                <div className="tile-left">
+                  <div className="tile-icon gold">
+                    <CalendarCheck2 size={16} />
+                  </div>
+                  <div>
+                    <h3 className="tile-title">Daily Roll Call</h3>
+                    <p className="tile-desc">Class registers & morning attendance</p>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
+                <ChevronRight size={14} style={{ color: '#64748B' }} />
+              </Link>
+
+              <Link href="/portal/teacher/gradebook" className="workspace-tile" id="tile-gradebook">
+                <div className="tile-left">
+                  <div className="tile-icon teal">
+                    <FileSpreadsheet size={16} />
+                  </div>
+                  <div>
+                    <h3 className="tile-title">Continuous Assessment</h3>
+                    <p className="tile-desc">Component marks & gradebook drafts</p>
+                  </div>
+                </div>
+                <ChevronRight size={14} style={{ color: '#64748B' }} />
+              </Link>
+
+              <Link href="/portal/teacher/cbt" className="workspace-tile" id="tile-cbt">
+                <div className="tile-left">
+                  <div className="tile-icon gold">
+                    <Laptop size={16} />
+                  </div>
+                  <div>
+                    <h3 className="tile-title">CBT Assessment Studio</h3>
+                    <p className="tile-desc">Online tests & question bank authoring</p>
+                  </div>
+                </div>
+                <ChevronRight size={14} style={{ color: '#64748B' }} />
+              </Link>
+
+              <Link href="/portal/teacher/remarks" className="workspace-tile" id="tile-remarks">
+                <div className="tile-left">
+                  <div className="tile-icon teal">
+                    <FileText size={16} />
+                  </div>
+                  <div>
+                    <h3 className="tile-title">Report Card Remarks</h3>
+                    <p className="tile-desc">Evaluations & teacher remarks</p>
+                  </div>
+                </div>
+                <ChevronRight size={14} style={{ color: '#64748B' }} />
+              </Link>
+
+              <Link href="/portal/teacher/classes" className="workspace-tile" id="tile-classes">
+                <div className="tile-left">
+                  <div className="tile-icon gold">
+                    <Users size={16} />
+                  </div>
+                  <div>
+                    <h3 className="tile-title">Classes & Cohorts</h3>
+                    <p className="tile-desc">Active rosters & student profiles</p>
+                  </div>
+                </div>
+                <ChevronRight size={14} style={{ color: '#64748B' }} />
+              </Link>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );

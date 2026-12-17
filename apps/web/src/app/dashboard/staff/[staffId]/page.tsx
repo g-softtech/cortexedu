@@ -1,10 +1,21 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth, TenantWorkspace } from '@/context/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import {
+  OPERATIONAL_STAFF_ACCESS_ROLES,
+  formatStaffCategoryLabel,
+  getOperationalRoleOption,
+  recommendOperationalRoleForStaff,
+  validateStaffInviteForm,
+} from '@/components/staff/staff-activation-roles';
+import {
+  shouldAutoOpenEditModal,
+  executeStaffProfileUpdate,
+} from '@/components/staff/staff-edit-modal-helpers';
 import {
   Briefcase,
   Users,
@@ -53,7 +64,8 @@ interface StaffDetail {
   tenantId: string;
   schoolId: string;
   primaryCampusId: string;
-  userId: string | null;
+  userId?: string | null;
+  hasLinkedAccount?: boolean;
   staffNumber: string;
   firstName: string;
   lastName: string;
@@ -84,11 +96,7 @@ interface StaffDetail {
   };
   campusAllocations: CampusAllocation[];
   user?: {
-    id: string;
-    email: string;
-    firstName: string;
-    lastName: string;
-    platformRole: string;
+    isActive?: boolean;
   } | null;
 }
 
@@ -115,6 +123,15 @@ interface StatusHistoryItem {
   } | null;
 }
 
+interface StaffInvitation {
+  id: string;
+  recipientEmail: string;
+  status: 'PENDING' | 'ACCEPTED' | 'EXPIRED' | 'REVOKED';
+  expiresAt: string;
+  createdAt: string;
+  acceptedAt?: string | null;
+}
+
 function StaffDetailContent() {
   const params = useParams();
   const searchParams = useSearchParams();
@@ -135,6 +152,24 @@ function StaffDetailContent() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
+
+  // Staff Invitation states
+  const [invitation, setInvitation] = useState<StaffInvitation | null>(null);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [isInviteSuccessOpen, setIsInviteSuccessOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState('');
+  const [inviteRoleConfirmed, setInviteRoleConfirmed] = useState(false);
+  const [createdInviteRole, setCreatedInviteRole] = useState('');
+  const [createdInviteUrl, setCreatedInviteUrl] = useState('');
+  const [createdExpiresAt, setCreatedExpiresAt] = useState('');
+  const [createdInviteDeliveryStatus, setCreatedInviteDeliveryStatus] = useState<'SENT' | 'FAILED' | 'MANUAL_ONLY' | ''>('');
+  const [createdInviteDeliveryProvider, setCreatedInviteDeliveryProvider] = useState('');
+  const [createdInviteDeliveryFailureReason, setCreatedInviteDeliveryFailureReason] = useState<string | null>(null);
+  const [createdInviteRecipientEmail, setCreatedInviteRecipientEmail] = useState('');
+  const [isSubmittingInvite, setIsSubmittingInvite] = useState(false);
+  const [isRevokingInvite, setIsRevokingInvite] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // Modals
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -219,10 +254,17 @@ function StaffDetailContent() {
     }
   }, [querySchoolId, activeWorkspace, availableSchools]);
 
-  // Auto-open edit modal if requested via ?edit=true
+  // Auto-open edit or invite modal if requested via query param
   const queryEdit = searchParams.get('edit');
+  const queryInvite = searchParams.get('invite');
+  const hasAutoOpenedEditRef = useRef(false);
   useEffect(() => {
-    if ((queryEdit === 'true' || queryEdit === '1') && staff) {
+    if (queryEdit !== 'true' && queryEdit !== '1') {
+      hasAutoOpenedEditRef.current = false;
+    }
+
+    if (shouldAutoOpenEditModal(queryEdit, Boolean(staff), hasAutoOpenedEditRef.current) && staff) {
+      hasAutoOpenedEditRef.current = true;
       setModalError(null);
       setEditEmail(staff.email || '');
       setEditPhone(staff.phone || '');
@@ -230,8 +272,18 @@ function StaffDetailContent() {
       setEditDesignation(staff.designation || '');
       setEditDepartmentId(staff.departmentId || '');
       setIsEditModalOpen(true);
+    } else if ((queryInvite === 'true' || queryInvite === '1') && staff && (!(staff.hasLinkedAccount ?? Boolean(staff.userId)) || staff.user?.isActive !== true)) {
+      setModalError(null);
+      const isSynthetic =
+        (Boolean(staff.hasLinkedAccount ?? staff.userId) && staff.user?.isActive !== true) ||
+        Boolean(staff.email?.endsWith('@staging.greenfield.test'));
+      setInviteEmail(isSynthetic ? '' : (staff.email || ''));
+      const rec = recommendOperationalRoleForStaff(staff);
+      setInviteRole(rec.recommendedRole ?? '');
+      setInviteRoleConfirmed(false);
+      setIsInviteModalOpen(true);
     }
-  }, [queryEdit, staff]);
+  }, [queryEdit, queryInvite, staff]);
 
   // Load campuses
   const loadCampuses = useCallback(async (schId: string) => {
@@ -268,9 +320,10 @@ function StaffDetailContent() {
     setError(null);
 
     try {
-      const [profileRes, historyRes] = await Promise.all([
+      const [profileRes, historyRes, inviteRes] = await Promise.all([
         apiFetch<StaffDetail>(`api/v1/staff/${staffId}?schoolId=${schoolId}`),
         apiFetch<StatusHistoryItem[]>(`api/v1/staff/${staffId}/history?schoolId=${schoolId}`),
+        apiFetch<StaffInvitation | null>(`api/v1/staff/${staffId}/invitations?schoolId=${schoolId}`).catch(() => ({ data: null })),
       ]);
 
       if (profileRes.data) {
@@ -285,6 +338,12 @@ function StaffDetailContent() {
 
       if (historyRes.data) {
         setHistory(historyRes.data);
+      }
+
+      if (inviteRes?.data) {
+        setInvitation(inviteRes.data);
+      } else {
+        setInvitation(null);
       }
     } catch (err: any) {
       setError(err.message || "Failed to load staff profile details");
@@ -332,47 +391,27 @@ function StaffDetailContent() {
   // Handle Edit Profile
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
-    setIsSubmitting(true);
-    setModalError(null);
-
-    try {
-      const payload: any = {
-        designation: editDesignation.trim() ? editDesignation.trim() : null,
-        departmentId: editDepartmentId.trim() ? editDepartmentId.trim() : null,
-      };
-
-      if (editEmail.trim()) {
-        payload.email = editEmail.trim().toLowerCase();
-      }
-      if (editPhone.trim()) {
-        payload.phone = editPhone.trim();
-      } else {
-        payload.phone = null;
-      }
-      if (editMiddleName.trim()) {
-        payload.middleName = editMiddleName.trim();
-      } else {
-        payload.middleName = null;
-      }
-
-      const res = await apiFetch<StaffDetail>(`api/v1/staff/${staffId}?schoolId=${schoolId}`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      });
-
-      if (res.data) {
-        setStaff(res.data);
-        setMessage("Staff profile updated successfully");
-        setIsEditModalOpen(false);
-        // Reload from database to confirm and display persisted values
-        await fetchStaffDetails();
-      }
-    } catch (err: any) {
-      setModalError(err.message || "Failed to update profile");
-    } finally {
-      setIsSubmitting(false);
-    }
+    await executeStaffProfileUpdate<StaffDetail>({
+      isSubmitting,
+      setIsSubmitting,
+      setModalError,
+      setStaff,
+      setMessage,
+      setIsEditModalOpen,
+      fields: {
+        email: editEmail,
+        phone: editPhone,
+        middleName: editMiddleName,
+        designation: editDesignation,
+        departmentId: editDepartmentId,
+      },
+      patchProfile: (payload) =>
+        apiFetch<StaffDetail>(`api/v1/staff/${staffId}?schoolId=${schoolId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }),
+      refreshProfile: fetchStaffDetails,
+    });
   };
 
   // Handle Status Change with OCC Precondition (expectedStatus)
@@ -624,6 +663,146 @@ function StaffDetailContent() {
       setError(err.message || "Failed to unlink user account");
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // Staff Account Invitation Handlers
+  const handleOpenInviteModal = () => {
+    setModalError(null);
+    const isSynthetic =
+      (Boolean(staff?.hasLinkedAccount ?? staff?.userId) && staff?.user?.isActive !== true) ||
+      Boolean(staff?.email?.endsWith('@staging.greenfield.test'));
+    setInviteEmail(isSynthetic ? '' : (staff?.email || ''));
+    const rec = recommendOperationalRoleForStaff(staff);
+    setInviteRole(rec.recommendedRole ?? '');
+    setInviteRoleConfirmed(false);
+    setIsInviteModalOpen(true);
+  };
+
+  const handleCreateInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmittingInvite || !staff || !schoolId) return;
+
+    const validation = validateStaffInviteForm({
+      nominatedEmail: inviteEmail,
+      selectedRole: inviteRole,
+      roleConfirmed: inviteRoleConfirmed,
+    });
+    if (!validation.valid || !validation.roleCode) {
+      setModalError(validation.error || 'Invalid invitation parameters.');
+      return;
+    }
+
+    setCreatedInviteDeliveryStatus('');
+    setCreatedInviteDeliveryProvider('');
+    setCreatedInviteDeliveryFailureReason(null);
+    setCreatedInviteRecipientEmail('');
+    setIsSubmittingInvite(true);
+    setModalError(null);
+
+    try {
+      const res = await apiFetch<{
+        invitationId: string;
+        recipientEmail: string;
+        roleCode?: string;
+        expiresAt: string;
+        activationToken: string;
+        deliveryStatus?: 'SENT' | 'FAILED' | 'MANUAL_ONLY';
+        deliveryProvider?: string;
+        deliveryFailureReason?: string | null;
+      }>(`api/v1/staff/${staff.id}/invitations?schoolId=${schoolId}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          nominatedEmail: inviteEmail.trim().toLowerCase(),
+          roleCode: validation.roleCode,
+        }),
+      });
+
+      if (res?.data?.activationToken) {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3002';
+        setCreatedInviteUrl(`${origin}/activate/staff#token=${res.data.activationToken}`);
+        setCreatedInviteRole(res.data.roleCode || validation.roleCode);
+        setCreatedExpiresAt(res.data.expiresAt);
+        setCreatedInviteDeliveryStatus(res.data.deliveryStatus || 'MANUAL_ONLY');
+        setCreatedInviteDeliveryProvider(res.data.deliveryProvider || '');
+        setCreatedInviteDeliveryFailureReason(res.data.deliveryFailureReason || null);
+        setCreatedInviteRecipientEmail(res.data.recipientEmail || inviteEmail.trim().toLowerCase());
+        setIsInviteModalOpen(false);
+        setIsInviteSuccessOpen(true);
+        fetchStaffDetails();
+      }
+    } catch (err: any) {
+      setModalError(err.message || 'Failed to generate staff invitation');
+    } finally {
+      setIsSubmittingInvite(false);
+    }
+  };
+
+  const handleRevokeInvite = async () => {
+    if (isRevokingInvite || !staff || !schoolId) return;
+    if (!confirm('Are you sure you want to revoke this pending invitation?')) return;
+    setIsRevokingInvite(true);
+    try {
+      await apiFetch(`api/v1/staff/${staff.id}/invitations/revoke?schoolId=${schoolId}`, {
+        method: 'POST',
+      });
+      setMessage('Staff invitation revoked');
+      fetchStaffDetails();
+    } catch (err: any) {
+      setError(err.message || 'Failed to revoke invitation');
+    } finally {
+      setIsRevokingInvite(false);
+    }
+  };
+
+  const handleResendInvite = async () => {
+    if (isSubmittingInvite || !staff || !schoolId) return;
+    setCreatedInviteDeliveryStatus('');
+    setCreatedInviteDeliveryProvider('');
+    setCreatedInviteDeliveryFailureReason(null);
+    setCreatedInviteRecipientEmail('');
+    setIsSubmittingInvite(true);
+    try {
+      const res = await apiFetch<{
+        invitationId: string;
+        recipientEmail: string;
+        roleCode?: string;
+        expiresAt: string;
+        activationToken: string;
+        deliveryStatus?: 'SENT' | 'FAILED' | 'MANUAL_ONLY';
+        deliveryProvider?: string;
+        deliveryFailureReason?: string | null;
+      }>(`api/v1/staff/${staff.id}/invitations/resend?schoolId=${schoolId}`, {
+        method: 'POST',
+      });
+
+      if (res?.data?.activationToken) {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3002';
+        setCreatedInviteUrl(`${origin}/activate/staff#token=${res.data.activationToken}`);
+        if (res.data.roleCode) setCreatedInviteRole(res.data.roleCode);
+        setCreatedExpiresAt(res.data.expiresAt);
+        setCreatedInviteDeliveryStatus(res.data.deliveryStatus || 'MANUAL_ONLY');
+        setCreatedInviteDeliveryProvider(res.data.deliveryProvider || '');
+        setCreatedInviteDeliveryFailureReason(res.data.deliveryFailureReason || null);
+        setCreatedInviteRecipientEmail(res.data.recipientEmail || '');
+        setIsInviteSuccessOpen(true);
+        fetchStaffDetails();
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to resend invitation');
+    } finally {
+      setIsSubmittingInvite(false);
+    }
+  };
+
+  const handleCopyInviteUrl = async () => {
+    if (!createdInviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(createdInviteUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      // fallback
     }
   };
 
@@ -1095,7 +1274,7 @@ function StaffDetailContent() {
               <Link2 size={18} color="var(--gold-glow)" />
               <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Linked User Account</h3>
             </div>
-            {staff.userId ? (
+            {Boolean(staff.hasLinkedAccount ?? staff.userId) && staff.user?.isActive === true ? (
               <button
                 id="unlink-user-btn"
                 onClick={() => setIsUnlinkConfirmOpen(true)}
@@ -1106,22 +1285,43 @@ function StaffDetailContent() {
                 <span>Unlink Account</span>
               </button>
             ) : (
-              <button
-                id="link-user-btn"
-                onClick={() => {
-                  setModalError(null);
-                  setIsLinkUserModalOpen(true);
-                }}
-                className="btn-secondary"
-                style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem', color: 'var(--gold-glow)', borderColor: 'var(--gold-glow)' }}
-              >
-                <Link2 size={13} />
-                <span>Link User</span>
-              </button>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  id="invite-staff-btn"
+                  onClick={handleOpenInviteModal}
+                  className="btn-primary"
+                  style={{
+                    fontSize: '0.75rem',
+                    padding: '0.35rem 0.75rem',
+                    background: 'linear-gradient(135deg, #4F46E5 0%, #06B6D4 100%)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    border: 'none',
+                    fontWeight: 700,
+                    color: '#FFFFFF'
+                  }}
+                >
+                  <Mail size={13} />
+                  <span>Send Activation Invitation</span>
+                </button>
+                <button
+                  id="link-user-btn"
+                  onClick={() => {
+                    setModalError(null);
+                    setIsLinkUserModalOpen(true);
+                  }}
+                  className="btn-secondary"
+                  style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem', color: 'var(--gold-glow)', borderColor: 'var(--gold-glow)' }}
+                >
+                  <Link2 size={13} />
+                  <span>Link Existing</span>
+                </button>
+              </div>
             )}
           </div>
 
-          {staff.userId && staff.user ? (
+          {Boolean(staff.hasLinkedAccount ?? staff.userId) && staff.user?.isActive === true ? (
             <div style={{
               padding: '1rem',
               borderRadius: '8px',
@@ -1132,25 +1332,110 @@ function StaffDetailContent() {
               gap: '0.5rem',
               fontSize: '0.85rem'
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <CheckCircle2 size={16} color="var(--gold-glow)" />
-                <strong>{staff.user.firstName} {staff.user.lastName}</strong>
-                <span style={{ fontSize: '0.72rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.2)', color: '#FDE68A' }}>
-                  {staff.user.platformRole}
+                <strong>{staff.firstName} {staff.lastName}</strong>
+                <span style={{ fontSize: '0.72rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.16)', color: 'var(--emerald-primary)', fontWeight: 600 }}>
+                  Portal Login Linked • Active Account
                 </span>
               </div>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
-                Email: {staff.user.email}
+              {staff.email && (
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+                  Staff Email: {staff.email}
+                </p>
+              )}
+            </div>
+          ) : invitation && invitation.status === 'PENDING' ? (
+            <div style={{
+              padding: '1rem',
+              borderRadius: '8px',
+              background: 'rgba(245, 158, 11, 0.08)',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.75rem',
+              fontSize: '0.85rem'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Clock size={16} color="var(--gold-glow)" />
+                  <strong style={{ color: 'var(--gold-glow)' }}>Activation Invitation Pending</strong>
+                  <span style={{
+                    fontSize: '0.7rem',
+                    padding: '2px 6px',
+                    borderRadius: '4px',
+                    background: 'rgba(245, 158, 11, 0.2)',
+                    color: '#FDE68A',
+                    fontWeight: 700
+                  }}>
+                    PENDING
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button
+                    id="resend-invite-btn"
+                    onClick={handleResendInvite}
+                    disabled={isSubmittingInvite}
+                    className="btn-secondary"
+                    style={{ fontSize: '0.72rem', padding: '0.25rem 0.5rem' }}
+                  >
+                    Resend
+                  </button>
+                  <button
+                    id="revoke-invite-btn"
+                    onClick={handleRevokeInvite}
+                    disabled={isRevokingInvite}
+                    className="btn-secondary"
+                    style={{ fontSize: '0.72rem', padding: '0.25rem 0.5rem', color: 'var(--danger-text)', borderColor: 'var(--danger)' }}
+                  >
+                    Revoke
+                  </button>
+                </div>
+              </div>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: 0 }}>
+                Sent to: <strong>{invitation.recipientEmail}</strong> • Expires: {new Date(invitation.expiresAt).toLocaleString()}
               </p>
-              <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontFamily: 'monospace' }}>
-                User ID: {staff.userId}
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', margin: 0 }}>
+                Staff member must complete self-activation via the unique activation link to establish their password and activate portal login.
+              </p>
+            </div>
+          ) : Boolean(staff.hasLinkedAccount ?? staff.userId) ? (
+            <div style={{
+              padding: '1rem',
+              borderRadius: '8px',
+              background: 'rgba(245, 158, 11, 0.08)',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.6rem',
+              fontSize: '0.85rem'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <AlertTriangle size={16} color="var(--gold-glow)" />
+                <strong style={{ color: 'var(--gold-glow)' }}>Inactive Account Linked</strong>
+                <span style={{
+                  fontSize: '0.7rem',
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  background: 'rgba(245, 158, 11, 0.2)',
+                  color: '#FDE68A',
+                  fontWeight: 700
+                }}>
+                  INACTIVE
+                </span>
+              </div>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: 0 }}>
+                This profile is associated with an inactive placeholder record. The baseline account is intentionally preserved.
+              </p>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.75rem', margin: 0 }}>
+                To provision an active login for this staff member, click &ldquo;Send Activation Invitation&rdquo; with an accessible work email. A fresh identity will be activated without modifying the synthetic record.
               </p>
             </div>
           ) : (
             <div style={{ padding: '1rem 0', color: 'var(--text-muted)', fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <p>No platform user login bound to this staff profile.</p>
               <p style={{ fontSize: '0.75rem' }}>
-                Linking a user enables authentication and dashboard portal access. Target user must be an active, non-suspended account belonging to this organization with authorized school access.
+                Issue a secure activation invitation so the staff member can establish their own password and activate portal access for their assigned operational role on this campus.
               </p>
             </div>
           )}
@@ -1292,7 +1577,7 @@ function StaffDetailContent() {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
-                <button type="button" onClick={() => setIsEditModalOpen(false)} className="btn-secondary" style={{ width: 'auto' }}>Cancel</button>
+                <button type="button" onClick={() => { setModalError(null); setIsEditModalOpen(false); }} className="btn-secondary" style={{ width: 'auto' }}>Cancel</button>
                 <button id="save-edit-profile-btn" type="submit" disabled={isSubmitting} className="btn-primary" style={{ width: 'auto' }}>
                   {isSubmitting ? 'Saving...' : 'Save Changes'}
                 </button>
@@ -1550,6 +1835,321 @@ function StaffDetailContent() {
               <button type="button" onClick={() => setIsUnlinkConfirmOpen(false)} className="btn-secondary" style={{ width: 'auto' }}>Cancel</button>
               <button id="confirm-unlink-btn" onClick={handleUnlinkUser} disabled={isSubmitting} className="btn-primary" style={{ width: 'auto', background: 'var(--danger)' }}>
                 {isSubmitting ? 'Unlinking...' : 'Confirm Unlink'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Send Activation Invitation Modal */}
+      {isInviteModalOpen && staff && (
+        <div className="modal-overlay">
+          <div className="glass-panel modal-dialog" style={{ maxWidth: '500px' }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Send Staff Activation Invitation</h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+              Generates a secure, 72-hour activation link for <strong>{staff.firstName} {staff.lastName}</strong>. The staff member establishes their password via self-service activation.
+            </p>
+
+            {modalError && (
+              <div style={{ padding: '0.6rem 0.8rem', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#FCA5A5', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <AlertCircle size={15} />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateInvite} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Nominated Work Email *</label>
+                <input
+                  id="invite-email-input"
+                  required
+                  type="email"
+                  placeholder="e.g. lead0005.faculty@greenfield.test"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  style={{ width: '100%', padding: '0.6rem', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '8px', color: 'var(--text-primary)', marginTop: '0.25rem' }}
+                />
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
+                  Must be an unallocated email. Synthetic placeholder accounts are strictly preserved.
+                </span>
+              </div>
+
+              <div style={{
+                padding: '0.75rem',
+                borderRadius: '8px',
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--border-subtle)',
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '0.65rem',
+              }}>
+                <div>
+                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Staff Category</span>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {formatStaffCategoryLabel(staff.staffType)}
+                  </div>
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Staff Designation</span>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {staff.designation || 'Not specified'}
+                  </div>
+                </div>
+                <div style={{ gridColumn: '1 / -1', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  Staff designation is an HR title only and does not automatically grant system permissions.
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="invite-role-select" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                  System Access Role *
+                </label>
+                {(() => {
+                  const rec = recommendOperationalRoleForStaff(staff);
+                  const selectedMeta = getOperationalRoleOption(inviteRole);
+                  return (
+                    <>
+                      <select
+                        id="invite-role-select"
+                        required
+                        value={inviteRole}
+                        onChange={(e) => {
+                          setInviteRole(e.target.value);
+                          setInviteRoleConfirmed(false);
+                        }}
+                        style={{
+                          width: '100%',
+                          padding: '0.6rem',
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border-subtle)',
+                          borderRadius: '8px',
+                          color: 'var(--text-primary)',
+                          fontSize: '0.85rem',
+                          marginTop: '0.25rem',
+                        }}
+                      >
+                        <option value="">-- Select operational access role --</option>
+                        {OPERATIONAL_STAFF_ACCESS_ROLES.map((roleOpt) => (
+                          <option key={roleOpt.code} value={roleOpt.code}>
+                            {roleOpt.label} ({roleOpt.description}) [{roleOpt.code}]
+                          </option>
+                        ))}
+                      </select>
+
+                      <div style={{
+                        marginTop: '0.45rem',
+                        padding: '0.55rem 0.7rem',
+                        borderRadius: '6px',
+                        fontSize: '0.75rem',
+                        lineHeight: 1.4,
+                        background: rec.hasDedicatedRole ? 'rgba(99, 102, 241, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+                        border: rec.hasDedicatedRole ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid rgba(245, 158, 11, 0.3)',
+                        color: rec.hasDedicatedRole ? '#C7D2FE' : '#FDE68A',
+                      }}>
+                        {rec.reason}
+                      </div>
+
+                      <label
+                        htmlFor="invite-role-confirm-checkbox"
+                        style={{
+                          marginTop: '0.55rem',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '0.5rem',
+                          fontSize: '0.78rem',
+                          color: 'var(--text-secondary)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          id="invite-role-confirm-checkbox"
+                          type="checkbox"
+                          checked={inviteRoleConfirmed}
+                          onChange={(e) => setInviteRoleConfirmed(e.target.checked)}
+                          style={{ marginTop: '0.15rem' }}
+                        />
+                        <span>
+                          I confirm assigning{' '}
+                          <strong>
+                            {selectedMeta ? `${selectedMeta.label} (${selectedMeta.code})` : 'the selected operational access role'}
+                          </strong>{' '}
+                          to <strong>{staff.firstName} {staff.lastName}</strong>.
+                        </span>
+                      </label>
+                    </>
+                  );
+                })()}
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Campus Scope</label>
+                <div style={{
+                  padding: '0.6rem',
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginTop: '0.25rem'
+                }}>
+                  <span>{staff.primaryCampus?.name || 'Primary Campus'} ({staff.primaryCampus?.code || '—'})</span>
+                  <span style={{ fontSize: '0.7rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(20, 184, 166, 0.2)', color: '#5EEAD4', fontWeight: 700 }}>CAMPUS SCOPED</span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
+                <button type="button" onClick={() => setIsInviteModalOpen(false)} className="btn-secondary" style={{ width: 'auto' }}>Cancel</button>
+                <button
+                  id="submit-create-invite-btn"
+                  type="submit"
+                  disabled={isSubmittingInvite}
+                  className="btn-primary"
+                  style={{ width: 'auto', background: 'linear-gradient(135deg, #4F46E5 0%, #06B6D4 100%)', border: 'none' }}
+                >
+                  {isSubmittingInvite ? 'Generating...' : 'Generate Activation Link'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* One-Time Copy Card Modal */}
+      {isInviteSuccessOpen && (
+        <div className="modal-overlay">
+          <div className="glass-panel modal-dialog" style={{ maxWidth: '560px' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                color: createdInviteDeliveryStatus === 'FAILED' ? '#F87171' : '#34D399',
+                marginBottom: '0.5rem',
+              }}
+            >
+              <CheckCircle2 size={24} />
+              <h3
+                style={{
+                  fontSize: '1.25rem',
+                  fontWeight: 800,
+                  margin: 0,
+                  color: createdInviteDeliveryStatus === 'FAILED' ? '#F87171' : '#34D399',
+                }}
+              >
+                {createdInviteDeliveryStatus === 'SENT'
+                  ? 'Staff Invitation Email Sent'
+                  : createdInviteDeliveryStatus === 'FAILED'
+                    ? 'Email Delivery Failed'
+                    : 'Activation Link Generated — Manual Delivery Required'}
+              </h3>
+            </div>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: 1.5 }}>
+              {createdInviteDeliveryStatus === 'SENT' ? (
+                <>
+                  An invitation email has been sent to{' '}
+                  <strong>{createdInviteRecipientEmail || 'the staff member'}</strong> for{' '}
+                  <strong>{getOperationalRoleOption(createdInviteRole)?.label || createdInviteRole || 'Staff'}</strong>{' '}
+                  (<span style={{ fontFamily: 'monospace' }}>{createdInviteRole || '—'}</span>).
+                </>
+              ) : createdInviteDeliveryStatus === 'FAILED' ? (
+                <>
+                  Automatic email delivery to{' '}
+                  <strong>{createdInviteRecipientEmail || 'the staff member'}</strong> failed
+                  {createdInviteDeliveryFailureReason ? `: ${createdInviteDeliveryFailureReason}` : '.'}{' '}
+                  Use the manual activation link below to deliver it directly.
+                </>
+              ) : (
+                <>
+                  Automatic email delivery is not configured. Deliver this single-use, 72-hour activation link to{' '}
+                  <strong>{createdInviteRecipientEmail || 'the staff member'}</strong> for{' '}
+                  <strong>{getOperationalRoleOption(createdInviteRole)?.label || createdInviteRole || 'Staff'}</strong>{' '}
+                  (<span style={{ fontFamily: 'monospace' }}>{createdInviteRole || '—'}</span>).
+                </>
+              )}
+            </p>
+
+            <div style={{
+              background: 'rgba(0, 0, 0, 0.4)',
+              border: '1px solid rgba(255, 255, 255, 0.15)',
+              borderRadius: '8px',
+              padding: '0.85rem',
+              marginTop: '0.75rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.5rem'
+            }}>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                {createdInviteDeliveryStatus === 'SENT'
+                  ? 'STAFF ACTIVATION URL (BACKUP / ONE-TIME COPY)'
+                  : 'STAFF ACTIVATION URL (ONE-TIME COPY)'}
+              </span>
+              <div style={{
+                background: 'rgba(255, 255, 255, 0.05)',
+                padding: '0.6rem 0.8rem',
+                borderRadius: '6px',
+                fontFamily: 'monospace',
+                fontSize: '0.8rem',
+                wordBreak: 'break-all',
+                color: '#A5B4FC',
+                border: '1px solid rgba(99, 102, 241, 0.3)'
+              }}>
+                {createdInviteUrl}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.25rem' }}>
+                <button
+                  id="copy-activation-link-btn"
+                  type="button"
+                  onClick={handleCopyInviteUrl}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    padding: '0.45rem 0.9rem',
+                    borderRadius: '6px',
+                    background: copiedLink ? '#059669' : '#4F46E5',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    fontWeight: 600,
+                    fontSize: '0.8rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Check size={14} />
+                  <span>{copiedLink ? 'Copied to Clipboard!' : 'Copy Activation Link'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div style={{
+              marginTop: '1rem',
+              padding: '0.65rem 0.85rem',
+              borderRadius: '6px',
+              background: 'rgba(245, 158, 11, 0.1)',
+              border: '1px solid rgba(245, 158, 11, 0.25)',
+              color: '#FDE68A',
+              fontSize: '0.78rem',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '0.5rem'
+            }}>
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span>
+                <strong>Security Notice:</strong> The raw token is stored in the URL fragment (#token=...) and is not logged by servers. It will not be shown again once you close this dialog.
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
+              <button
+                id="close-copy-card-btn"
+                type="button"
+                onClick={() => setIsInviteSuccessOpen(false)}
+                className="btn-primary"
+                style={{ width: 'auto', padding: '0.5rem 1.25rem' }}
+              >
+                Done
               </button>
             </div>
           </div>

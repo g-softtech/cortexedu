@@ -40,6 +40,7 @@ interface StudentScoreRow {
   totalScore: number | null;
   letterGrade: string | null;
   remark: string | null;
+  expectedVersion?: number;
 }
 
 interface GradebookMatrixData {
@@ -290,11 +291,11 @@ export default function TeacherGradebookPage() {
   const hasValidationErrors = Object.keys(validationErrors).length > 0;
 
   // 3. Save Draft
-  const handleSaveDraft = async () => {
-    if (!activeSchoolId || !matrixData) return;
+  const handleSaveDraft = async (): Promise<boolean> => {
+    if (!activeSchoolId || !matrixData) return false;
     if (hasValidationErrors) {
       setErrorMsg('Please correct the highlighted score errors before saving.');
-      return;
+      return false;
     }
 
     setIsSavingDraft(true);
@@ -308,6 +309,7 @@ export default function TeacherGradebookPage() {
         score: number | null;
         isAbsent: boolean;
         isExempt: boolean;
+        expectedVersion: number;
       }> = [];
 
       for (const row of matrixData.rows) {
@@ -322,6 +324,7 @@ export default function TeacherGradebookPage() {
             score: parsed,
             isAbsent: false,
             isExempt: false,
+            expectedVersion: row.expectedVersion ?? 1,
           });
         }
       }
@@ -344,11 +347,14 @@ export default function TeacherGradebookPage() {
       if (res.success) {
         setSuccessMsg('Gradebook score draft saved successfully.');
         await fetchMatrix();
+        return true;
       } else {
         setErrorMsg(res.message || 'Failed to save gradebook draft.');
+        return false;
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Error occurred while saving gradebook draft.');
+      return false;
     } finally {
       setIsSavingDraft(false);
     }
@@ -372,7 +378,10 @@ export default function TeacherGradebookPage() {
 
     try {
       // First save draft to persist latest inputs
-      await handleSaveDraft();
+      const savedOk = await handleSaveDraft();
+      if (!savedOk) {
+        return;
+      }
 
       const payload = {
         schoolId: activeSchoolId,
@@ -730,6 +739,16 @@ export default function TeacherGradebookPage() {
           <div style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
             <Users size={32} style={{ opacity: 0.3, margin: '0 auto 0.5rem' }} />
             <p>No active enrolled students found for this cohort and subject.</p>
+          </div>
+        ) : !matrixData.components || matrixData.components.length === 0 ? (
+          <div style={{ padding: '3rem 1.5rem', textAlign: 'center', color: 'var(--text-secondary)', background: 'rgba(255, 255, 255, 0.02)', borderRadius: '8px', border: '1px dashed var(--border-subtle)' }}>
+            <BookOpen size={36} style={{ opacity: 0.5, margin: '0 auto 0.75rem', color: '#D2AD36' }} />
+            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#F8FAFC', marginBottom: '0.4rem' }}>
+              No Assessment Components Configured
+            </h3>
+            <p style={{ maxWidth: '540px', margin: '0 auto', fontSize: '0.825rem', lineHeight: 1.5, color: '#94A3B8' }}>
+              The school administration has not yet established assessment structure components (such as Continuous Assessment, Classwork, or Exams) for this academic term and subject. Score input fields will activate automatically once components are created in <strong>Gradebook Configuration</strong>.
+            </p>
           </div>
         ) : (
           <div className="portal-table-container">

@@ -120,6 +120,9 @@ export class HomeworkRepository {
       where: { id: params.classId, tenantId: params.tenantId, schoolId: params.schoolId },
     });
     if (!cls) return { valid: false, error: "Class not found in this school" };
+    if (cls.status !== "ACTIVE") {
+      return { valid: false, error: `Class '${cls.name}' is ${cls.status} and cannot be assigned new homework` };
+    }
 
     if (params.classArmId) {
       const arm = await db.classArm.findFirst({
@@ -131,6 +134,9 @@ export class HomeworkRepository {
         },
       });
       if (!arm) return { valid: false, error: "Class arm does not belong to the selected class or school" };
+      if (arm.status !== "ACTIVE") {
+        return { valid: false, error: `Class arm '${arm.name}' is ${arm.status} and cannot be assigned new homework` };
+      }
     }
 
     return { valid: true };

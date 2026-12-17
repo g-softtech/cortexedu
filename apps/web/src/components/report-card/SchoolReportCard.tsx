@@ -415,6 +415,45 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
 
       {/* SUBJECTS & SCORES TABLE */}
       <div style={{ marginBottom: '1.5rem', overflowX: 'auto' }}>
+        {(() => {
+          const hasOtherComps = subjects.some((s) =>
+            s.components.some(
+              (c) => c.category !== 'CONTINUOUS_ASSESSMENT' && c.category !== 'PAPER_EXAMINATION'
+            )
+          );
+          const renderComponentCell = (comps: ReportCardAssessmentItem[]) =>
+            comps.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                {comps.map((c) => (
+                  <span key={c.componentId} style={{ fontSize: '0.75rem' }}>
+                    {c.isAbsent ? (
+                      <span style={{ color: '#DC2626', fontWeight: 600 }}>ABS</span>
+                    ) : c.isExempt ? (
+                      <span style={{ color: '#D97706', fontWeight: 600 }}>EXM</span>
+                    ) : (
+                      <span>{c.score !== null ? c.score : '-'} / {c.maxScore}</span>
+                    )}
+                    <span
+                      style={{
+                        fontSize: '0.65rem',
+                        marginLeft: '0.25rem',
+                        padding: '0.05rem 0.25rem',
+                        borderRadius: '0.2rem',
+                        backgroundColor: c.deliveryMethod === 'CBT' ? '#EEF2FF' : '#F1F5F9',
+                        color: c.deliveryMethod === 'CBT' ? '#4F46E5' : '#475569',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {c.deliveryMethod}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span style={{ color: '#94A3B8' }}>-</span>
+            );
+
+          return (
         <table
           style={{
             width: '100%',
@@ -432,6 +471,11 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
               <th style={{ padding: '0.6rem 0.5rem', border: '1px solid #CBD5E1', textAlign: 'center' }}>
                 Examination
               </th>
+              {hasOtherComps && (
+                <th style={{ padding: '0.6rem 0.5rem', border: '1px solid #CBD5E1', textAlign: 'center' }}>
+                  CBT Examination
+                </th>
+              )}
               <th style={{ padding: '0.6rem 0.5rem', border: '1px solid #CBD5E1', textAlign: 'center' }}>
                 Total (100)
               </th>
@@ -448,7 +492,7 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
           <tbody>
             {subjects.length === 0 ? (
               <tr>
-                <td colSpan={branding.showRank ? 8 : 7} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748B' }}>
+                <td colSpan={(branding.showRank ? 8 : 7) + (hasOtherComps ? 1 : 0)} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748B' }}>
                   No published subject records found for this academic term.
                 </td>
               </tr>
@@ -473,71 +517,20 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
 
                     {/* CA Column */}
                     <td style={{ padding: '0.4rem 0.5rem', border: '1px solid #CBD5E1', textAlign: 'center' }}>
-                      {caComps.length > 0 ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-                          {caComps.map((c) => (
-                            <span key={c.componentId} style={{ fontSize: '0.75rem' }}>
-                              {c.isAbsent ? (
-                                <span style={{ color: '#DC2626', fontWeight: 600 }}>ABS</span>
-                              ) : c.isExempt ? (
-                                <span style={{ color: '#D97706', fontWeight: 600 }}>EXM</span>
-                              ) : (
-                                <span>{c.score !== null ? c.score : '-'} / {c.maxScore}</span>
-                              )}
-                              <span
-                                style={{
-                                  fontSize: '0.65rem',
-                                  marginLeft: '0.25rem',
-                                  padding: '0.05rem 0.25rem',
-                                  borderRadius: '0.2rem',
-                                  backgroundColor: c.deliveryMethod === 'CBT' ? '#EEF2FF' : '#F1F5F9',
-                                  color: c.deliveryMethod === 'CBT' ? '#4F46E5' : '#475569',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {c.deliveryMethod}
-                              </span>
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span style={{ color: '#94A3B8' }}>-</span>
-                      )}
+                      {renderComponentCell(caComps)}
                     </td>
 
                     {/* Examination Column */}
                     <td style={{ padding: '0.4rem 0.5rem', border: '1px solid #CBD5E1', textAlign: 'center' }}>
-                      {examComps.length > 0 ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-                          {examComps.map((c) => (
-                            <span key={c.componentId} style={{ fontSize: '0.75rem' }}>
-                              {c.isAbsent ? (
-                                <span style={{ color: '#DC2626', fontWeight: 600 }}>ABS</span>
-                              ) : c.isExempt ? (
-                                <span style={{ color: '#D97706', fontWeight: 600 }}>EXM</span>
-                              ) : (
-                                <span>{c.score !== null ? c.score : '-'} / {c.maxScore}</span>
-                              )}
-                              <span
-                                style={{
-                                  fontSize: '0.65rem',
-                                  marginLeft: '0.25rem',
-                                  padding: '0.05rem 0.25rem',
-                                  borderRadius: '0.2rem',
-                                  backgroundColor: c.deliveryMethod === 'CBT' ? '#EEF2FF' : '#F1F5F9',
-                                  color: c.deliveryMethod === 'CBT' ? '#4F46E5' : '#475569',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {c.deliveryMethod}
-                              </span>
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span style={{ color: '#94A3B8' }}>-</span>
-                      )}
+                      {renderComponentCell(examComps)}
                     </td>
+
+                    {/* CBT / Other Examination Column */}
+                    {hasOtherComps && (
+                      <td style={{ padding: '0.4rem 0.5rem', border: '1px solid #CBD5E1', textAlign: 'center' }}>
+                        {renderComponentCell(otherComps)}
+                      </td>
+                    )}
 
                     {/* Total Score */}
                     <td
@@ -592,6 +585,8 @@ export const SchoolReportCard: React.FC<SchoolReportCardProps> = ({
             )}
           </tbody>
         </table>
+          );
+        })()}
       </div>
 
       {/* SUMMARY, ATTENDANCE & GRADING SCALE GRID */}

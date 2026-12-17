@@ -13,6 +13,11 @@ const HEX_COLOR_REGEX = /^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/;
 export class UpdateSchoolBrandingDto {
   @IsOptional()
   @IsString()
+  @MaxLength(120)
+  schoolName?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(500)
   logoUrl?: string | null;
 

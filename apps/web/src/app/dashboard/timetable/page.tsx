@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, TenantWorkspace } from '@/context/auth-context';
+import { ReadOnlyGuard } from '@/components/read-only-guard';
 import { apiFetch } from '@/lib/api-client';
 import {
   Calendar,
@@ -109,7 +110,7 @@ export default function TimetableDashboardPage() {
       try {
         const [yearsRes, classesRes, subjectsRes, staffRes, campusesRes] = await Promise.all([
           apiFetch(`/api/v1/academics/years?schoolId=${selectedSchoolId}`),
-          apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}`),
+          apiFetch(`/api/v1/academics/classes?schoolId=${selectedSchoolId}&status=ACTIVE`),
           apiFetch(`/api/v1/subjects?schoolId=${selectedSchoolId}&status=ACTIVE&limit=100`),
           apiFetch(`/api/v1/staff?schoolId=${selectedSchoolId}&status=ACTIVE&limit=100`),
           apiFetch(`/api/v1/academics/campuses?schoolId=${selectedSchoolId}`),

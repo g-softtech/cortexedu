@@ -60,6 +60,7 @@ export class TimetableRepository {
       code?: string;
       type?: VenueType;
       capacity?: number;
+      status?: VenueStatus;
       campusId: string;
     }
   ) {
@@ -72,7 +73,7 @@ export class TimetableRepository {
         code: data.code,
         type: data.type || VenueType.CLASSROOM,
         capacity: data.capacity,
-        status: VenueStatus.AVAILABLE,
+        status: data.status || VenueStatus.AVAILABLE,
       },
     });
   }
@@ -137,6 +138,98 @@ export class TimetableRepository {
   }
 
   // ---------------------------------------------------------------------------
+  // SCHOOL TIMETABLE ACTIVITY TYPES
+  // ---------------------------------------------------------------------------
+  async createActivityType(
+    tenantId: string,
+    schoolId: string,
+    data: { name: string; baseSlotType: PeriodSlotType }
+  ) {
+    return db.timetableActivityType.create({
+      data: {
+        tenantId,
+        schoolId,
+        name: data.name,
+        baseSlotType: data.baseSlotType,
+        isActive: true,
+      },
+    });
+  }
+
+  async findActivityTypes(
+    tenantId: string,
+    schoolId: string,
+    includeInactive = false
+  ) {
+    return db.timetableActivityType.findMany({
+      where: {
+        tenantId,
+        schoolId,
+        ...(includeInactive ? {} : { isActive: true }),
+      },
+      orderBy: [{ name: "asc" }],
+    });
+  }
+
+  async findActivityTypesByIds(
+    tenantId: string,
+    schoolId: string,
+    ids: string[]
+  ) {
+    if (ids.length === 0) return [];
+    return db.timetableActivityType.findMany({
+      where: {
+        tenantId,
+        schoolId,
+        id: { in: ids },
+      },
+    });
+  }
+
+  async findActivityTypeByName(
+    tenantId: string,
+    schoolId: string,
+    name: string
+  ) {
+    return db.timetableActivityType.findFirst({
+      where: {
+        tenantId,
+        schoolId,
+        name: { equals: name, mode: "insensitive" },
+      },
+    });
+  }
+
+  async reactivateActivityType(
+    tenantId: string,
+    schoolId: string,
+    id: string,
+    data: { name: string; baseSlotType: PeriodSlotType }
+  ) {
+    return db.timetableActivityType.update({
+      where: {
+        tenantId_schoolId_id: { tenantId, schoolId, id },
+      },
+      data: {
+        name: data.name,
+        baseSlotType: data.baseSlotType,
+        isActive: true,
+      },
+    });
+  }
+
+  async deactivateActivityType(
+    tenantId: string,
+    schoolId: string,
+    id: string
+  ) {
+    return db.timetableActivityType.updateMany({
+      where: { tenantId, schoolId, id },
+      data: { isActive: false },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
   // BELL SCHEDULES & SLOTS
   // ---------------------------------------------------------------------------
   async createBellSchedule(
@@ -152,6 +245,7 @@ export class TimetableRepository {
         name: string;
         periodOrder: number;
         slotType?: PeriodSlotType;
+        activityTypeId?: string | null;
         dayOfWeek?: DayOfWeek;
         startTime: string;
         endTime: string;
@@ -194,6 +288,7 @@ export class TimetableRepository {
             name: s.name,
             periodOrder: s.periodOrder,
             slotType: s.slotType || PeriodSlotType.LESSON,
+            activityTypeId: s.activityTypeId ?? null,
             dayOfWeek: s.dayOfWeek,
             startTime: s.startTime,
             endTime: s.endTime,
@@ -206,7 +301,14 @@ export class TimetableRepository {
       return tx.bellSchedule.findUnique({
         where: { id: bell.id },
         include: {
-          periodSlots: { orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }] },
+          periodSlots: {
+          include: {
+            activityType: {
+              select: { id: true, name: true, baseSlotType: true, isActive: true },
+            },
+          },
+          orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }],
+        },
           campus: true,
           academicYear: true,
         },
@@ -227,7 +329,14 @@ export class TimetableRepository {
       where,
       include: {
         campus: { select: { id: true, name: true } },
-        periodSlots: { orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }] },
+        periodSlots: {
+          include: {
+            activityType: {
+              select: { id: true, name: true, baseSlotType: true, isActive: true },
+            },
+          },
+          orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }],
+        },
         _count: { select: { schedules: true } },
       },
       orderBy: { name: "asc" },
@@ -240,7 +349,15 @@ export class TimetableRepository {
       include: {
         academicYear: true,
         campus: true,
-        periodSlots: { orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }] },
+        periodSlots: {
+          include: {
+            activityType: {
+              select: { id: true, name: true, baseSlotType: true, isActive: true },
+            },
+          },
+          orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }],
+        },
+        _count: { select: { schedules: true } },
       },
     });
   }
@@ -257,6 +374,7 @@ export class TimetableRepository {
         name: string;
         periodOrder: number;
         slotType?: PeriodSlotType;
+        activityTypeId?: string | null;
         dayOfWeek?: DayOfWeek;
         startTime: string;
         endTime: string;
@@ -304,6 +422,7 @@ export class TimetableRepository {
             name: s.name,
             periodOrder: s.periodOrder,
             slotType: s.slotType || PeriodSlotType.LESSON,
+            activityTypeId: s.activityTypeId ?? null,
             dayOfWeek: s.dayOfWeek,
             startTime: s.startTime,
             endTime: s.endTime,
@@ -316,10 +435,27 @@ export class TimetableRepository {
       return tx.bellSchedule.findFirst({
         where: { id, tenantId, schoolId },
         include: {
-          periodSlots: { orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }] },
+          periodSlots: {
+          include: {
+            activityType: {
+              select: { id: true, name: true, baseSlotType: true, isActive: true },
+            },
+          },
+          orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }],
+        },
           campus: true,
         },
       });
+    });
+  }
+
+  async countEntriesByBellSchedule(tenantId: string, schoolId: string, bellScheduleId: string) {
+    return db.timetableAllocationEntry.count({
+      where: {
+        tenantId,
+        schoolId,
+        periodSlot: { bellScheduleId },
+      },
     });
   }
 
@@ -389,7 +525,14 @@ export class TimetableRepository {
         campus: { select: { id: true, name: true, code: true } },
         bellSchedule: {
           include: {
-            periodSlots: { orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }] },
+            periodSlots: {
+          include: {
+            activityType: {
+              select: { id: true, name: true, baseSlotType: true, isActive: true },
+            },
+          },
+          orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }],
+        },
           },
         },
         _count: { select: { entries: true } },
@@ -407,7 +550,14 @@ export class TimetableRepository {
         campus: true,
         bellSchedule: {
           include: {
-            periodSlots: { orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }] },
+            periodSlots: {
+          include: {
+            activityType: {
+              select: { id: true, name: true, baseSlotType: true, isActive: true },
+            },
+          },
+          orderBy: [{ dayOfWeek: "asc" }, { periodOrder: "asc" }],
+        },
           },
         },
         _count: { select: { entries: true } },
@@ -431,10 +581,38 @@ export class TimetableRepository {
     });
   }
 
-  async deleteSchedule(tenantId: string, schoolId: string, id: string) {
-    return db.timetableSchedule.deleteMany({
-      where: { id, tenantId, schoolId, status: TimetableScheduleStatus.DRAFT },
-    });
+  async deleteSchedule(
+    tenantId: string,
+    schoolId: string,
+    id: string,
+    dbClient: typeof db = db
+  ) {
+    try {
+      await dbClient.$queryRawUnsafe(
+        `SELECT public.fn_delete_draft_timetable_schedule($1, $2, $3)::text AS res`,
+        tenantId,
+        schoolId,
+        id
+      );
+      return { count: 1, blockedByCascade: false };
+    } catch (procErr: any) {
+      const msg = procErr?.message || "";
+      // Fall back to direct delete if the stored procedure is not yet installed
+      if (msg.includes("42883") || msg.includes("does not exist")) {
+        try {
+          const res = await dbClient.timetableSchedule.deleteMany({
+            where: { id, tenantId, schoolId, status: TimetableScheduleStatus.DRAFT },
+          });
+          return { ...res, blockedByCascade: false };
+        } catch (err: any) {
+          if (err?.message?.includes("P0002") || err?.message?.includes("Parent timetable schedule")) {
+            return { count: 0, blockedByCascade: true };
+          }
+          throw err;
+        }
+      }
+      throw procErr;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -485,7 +663,16 @@ export class TimetableRepository {
         subject: { select: { id: true, name: true, code: true } },
         teacher: { select: { id: true, firstName: true, lastName: true } },
         venue: { select: { id: true, name: true } },
-        periodSlot: { select: { id: true, name: true, periodOrder: true, slotType: true } },
+        periodSlot: {
+          select: {
+            id: true,
+            name: true,
+            periodOrder: true,
+            slotType: true,
+            activityTypeId: true,
+            activityType: { select: { id: true, name: true, baseSlotType: true } },
+          },
+        },
       },
     });
   }
@@ -565,7 +752,16 @@ export class TimetableRepository {
         subject: { select: { id: true, name: true, code: true } },
         teacher: { select: { id: true, firstName: true, lastName: true, staffNumber: true } },
         venue: { select: { id: true, name: true, code: true, capacity: true } },
-        periodSlot: { select: { id: true, name: true, periodOrder: true, slotType: true } },
+        periodSlot: {
+          select: {
+            id: true,
+            name: true,
+            periodOrder: true,
+            slotType: true,
+            activityTypeId: true,
+            activityType: { select: { id: true, name: true, baseSlotType: true } },
+          },
+        },
       },
       orderBy: [{ dayOfWeek: "asc" }, { startMinute: "asc" }],
     });
@@ -608,12 +804,13 @@ export class TimetableRepository {
 
   async deleteEntry(tenantId: string, schoolId: string, id: string) {
     try {
-      return await db.timetableAllocationEntry.deleteMany({
+      const res = await db.timetableAllocationEntry.deleteMany({
         where: { id, tenantId, schoolId },
       });
+      return { ...res, blockedByPermission: false };
     } catch (err: any) {
       if (err.message?.includes('42501') || err.message?.includes('permission denied')) {
-        return { count: 0 };
+        return { count: 0, blockedByPermission: true };
       }
       throw err;
     }
@@ -621,12 +818,13 @@ export class TimetableRepository {
 
   async deleteEntriesBySchedule(tenantId: string, schoolId: string, scheduleId: string) {
     try {
-      return await db.timetableAllocationEntry.deleteMany({
+      const res = await db.timetableAllocationEntry.deleteMany({
         where: { scheduleId, tenantId, schoolId },
       });
+      return { ...res, blockedByPermission: false };
     } catch (err: any) {
       if (err.message?.includes('42501') || err.message?.includes('permission denied')) {
-        return { count: 0 };
+        return { count: 0, blockedByPermission: true };
       }
       throw err;
     }
@@ -644,6 +842,7 @@ export class TimetableRepository {
     const where: Prisma.ClassWhereInput = {
       tenantId,
       schoolId,
+      status: "ACTIVE",
     };
     if (classIds && classIds.length > 0) {
       where.id = { in: classIds };
@@ -652,7 +851,7 @@ export class TimetableRepository {
     return db.class.findMany({
       where,
       include: {
-        arms: { orderBy: { name: "asc" } },
+        arms: { where: { status: "ACTIVE" }, orderBy: { name: "asc" } },
         subjectOfferings: {
           where: {
             academicYearId,
@@ -765,7 +964,6 @@ export class TimetableRepository {
         teacher: true,
         venue: true,
         periodSlot: true,
-        schedule: true,
       },
       orderBy: [{ dayOfWeek: "asc" }, { startMinute: "asc" }],
     });

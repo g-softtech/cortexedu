@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
   Logger,
+  Optional,
 } from "@nestjs/common";
 import * as fs from "fs";
 import * as path from "path";
@@ -38,7 +39,7 @@ export class StorageService {
   private readonly bucketName: string;
   private readonly s3Client: S3Client | null;
 
-  constructor(s3ClientOverride?: S3Client) {
+  constructor(@Optional() s3ClientOverride?: S3Client) {
     const env = (process.env.NODE_ENV || "development").toLowerCase();
     this.useR2 =
       env === "production" ||

@@ -10,7 +10,6 @@ import { IdentityModule } from "../identity/identity.module.js";
 import { STORAGE_PROVIDER_TOKEN } from "./constants/website.constants.js";
 import { createStorageProvider } from "./providers/storage.provider.factory.js";
 import { R2StorageProvider } from "./providers/r2-storage.provider.js";
-import { LocalStorageProvider } from "./providers/local-storage.provider.js";
 
 // Stage 3B Repositories & Services
 import { WebsiteRepository } from "./repositories/website.repository.js";
@@ -56,10 +55,6 @@ import { WebsiteEnquiriesController } from "./controllers/website-enquiries.cont
       useFactory: () => createStorageProvider(),
     },
     {
-      provide: LocalStorageProvider,
-      useFactory: () => new LocalStorageProvider(),
-    },
-    {
       provide: R2StorageProvider,
       useFactory: () => new R2StorageProvider(),
     },
@@ -79,7 +74,6 @@ import { WebsiteEnquiriesController } from "./controllers/website-enquiries.cont
   exports: [
     STORAGE_PROVIDER_TOKEN,
     R2StorageProvider,
-    LocalStorageProvider,
     WebsiteRepository,
     WebsiteAuthService,
     WebsiteAuditService,

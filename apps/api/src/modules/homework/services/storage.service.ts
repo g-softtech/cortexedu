@@ -8,6 +8,12 @@ import {
 import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+} from "@aws-sdk/client-s3";
 
 export interface FileValidationResult {
   valid: boolean;
@@ -28,12 +34,48 @@ export interface StoredFileMetadata {
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
   private readonly storageRoot: string;
+  private readonly useR2: boolean;
+  private readonly bucketName: string;
+  private readonly s3Client: S3Client | null;
 
-  constructor() {
+  constructor(s3ClientOverride?: S3Client) {
+    const env = (process.env.NODE_ENV || "development").toLowerCase();
+    this.useR2 =
+      env === "production" ||
+      env === "staging" ||
+      process.env.VERCEL === "1" ||
+      Boolean(s3ClientOverride);
+
     this.storageRoot =
       process.env.STORAGE_LOCAL_DIR ||
       path.resolve(process.cwd(), "uploads", "homework_secure_storage");
-    this.ensureDirectory(this.storageRoot);
+
+    if (this.useR2) {
+      const accountId = (process.env.R2_ACCOUNT_ID || "").trim();
+      const accessKeyId = (process.env.R2_ACCESS_KEY_ID || "").trim();
+      const secretAccessKey = (process.env.R2_SECRET_ACCESS_KEY || "").trim();
+      this.bucketName = (process.env.R2_BUCKET_NAME || "").trim();
+
+      if (!s3ClientOverride && (!accountId || !accessKeyId || !secretAccessKey || !this.bucketName)) {
+        throw new Error(
+          "FATAL STARTUP ERROR: Cloudflare R2 configuration incomplete for Homework StorageService."
+        );
+      }
+
+      this.s3Client =
+        s3ClientOverride ||
+        new S3Client({
+          region: "auto",
+          endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+          credentials: { accessKeyId, secretAccessKey },
+          forcePathStyle: true,
+        });
+      this.logger.log(`Homework StorageService initialized in private R2 mode (bucket: ${this.bucketName || "mock"})`);
+    } else {
+      this.bucketName = "";
+      this.s3Client = null;
+      this.ensureDirectory(this.storageRoot);
+    }
   }
 
   private ensureDirectory(dirPath: string) {
@@ -264,21 +306,6 @@ export class StorageService {
     const uniquePrefix = crypto.randomUUID();
     const safeStorageFileName = `${uniquePrefix}_${cleanName}`;
 
-    // Tenant and school isolated storage directory
-    const relativeDir = path.join("tenants", tenantId, "schools", schoolId, contextType.toLowerCase());
-    const absoluteDir = path.resolve(this.storageRoot, relativeDir);
-
-    const resolvedRoot = path.resolve(this.storageRoot);
-    const rootPrefix = resolvedRoot.endsWith(path.sep) ? resolvedRoot : resolvedRoot + path.sep;
-    if (!absoluteDir.startsWith(rootPrefix) && absoluteDir !== resolvedRoot) {
-      throw new ForbiddenException("Invalid storage path: Path traversal detected.");
-    }
-
-    this.ensureDirectory(absoluteDir);
-
-    const absoluteFilePath = path.resolve(absoluteDir, safeStorageFileName);
-    fs.writeFileSync(absoluteFilePath, buffer);
-
     const storageKey = path.posix.join(
       "tenants",
       tenantId,
@@ -287,6 +314,32 @@ export class StorageService {
       contextType.toLowerCase(),
       safeStorageFileName
     );
+
+    if (this.useR2 && this.s3Client) {
+      await this.s3Client.send(
+        new PutObjectCommand({
+          Bucket: this.bucketName,
+          Key: storageKey,
+          Body: buffer,
+          ContentType: validation.detectedMime,
+        })
+      );
+    } else {
+      // Tenant and school isolated storage directory
+      const relativeDir = path.join("tenants", tenantId, "schools", schoolId, contextType.toLowerCase());
+      const absoluteDir = path.resolve(this.storageRoot, relativeDir);
+
+      const resolvedRoot = path.resolve(this.storageRoot);
+      const rootPrefix = resolvedRoot.endsWith(path.sep) ? resolvedRoot : resolvedRoot + path.sep;
+      if (!absoluteDir.startsWith(rootPrefix) && absoluteDir !== resolvedRoot) {
+        throw new ForbiddenException("Invalid storage path: Path traversal detected.");
+      }
+
+      this.ensureDirectory(absoluteDir);
+
+      const absoluteFilePath = path.resolve(absoluteDir, safeStorageFileName);
+      fs.writeFileSync(absoluteFilePath, buffer);
+    }
 
     return {
       storageKey,
@@ -302,6 +355,35 @@ export class StorageService {
    * Retrieve file buffer safely by storageKey with path traversal and symlink protection.
    */
   async getBinaryFile(storageKey: string): Promise<{ buffer: Buffer; exists: boolean }> {
+    if (!storageKey || storageKey.includes("..") || storageKey.startsWith("/")) {
+      throw new ForbiddenException("Invalid storage key: Path traversal detected.");
+    }
+
+    if (this.useR2 && this.s3Client) {
+      try {
+        const res = await this.s3Client.send(
+          new GetObjectCommand({
+            Bucket: this.bucketName,
+            Key: storageKey,
+          })
+        );
+        if (!res.Body) {
+          return { buffer: Buffer.alloc(0), exists: false };
+        }
+        const bytes = await res.Body.transformToByteArray();
+        return { buffer: Buffer.from(bytes), exists: true };
+      } catch (err: any) {
+        if (
+          err?.name === "NoSuchKey" ||
+          err?.name === "NotFound" ||
+          err?.$metadata?.httpStatusCode === 404
+        ) {
+          return { buffer: Buffer.alloc(0), exists: false };
+        }
+        throw err;
+      }
+    }
+
     const absolutePath = this.validateStoragePath(storageKey);
 
     if (!fs.existsSync(absolutePath)) {
@@ -324,6 +406,25 @@ export class StorageService {
    * Safely delete file from storage with path traversal and symlink protection.
    */
   async deleteBinaryFile(storageKey: string): Promise<boolean> {
+    if (!storageKey || storageKey.includes("..") || storageKey.startsWith("/")) {
+      return false;
+    }
+
+    if (this.useR2 && this.s3Client) {
+      try {
+        await this.s3Client.send(
+          new DeleteObjectCommand({
+            Bucket: this.bucketName,
+            Key: storageKey,
+          })
+        );
+        return true;
+      } catch (err: any) {
+        this.logger.warn(`Failed to delete R2 storage file ${storageKey}: ${err.message}`);
+        return false;
+      }
+    }
+
     try {
       const absolutePath = this.validateStoragePath(storageKey);
 

@@ -109,7 +109,7 @@ export function DashboardHeader({
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
           <Link href={headerCtx.brandHref} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', textDecoration: 'none' }}>
             <span style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--dash-text)', letterSpacing: '-0.02em' }}>
-              School<span style={{ color: '#D2AD36' }}>OS</span>
+              Cortex<span style={{ color: '#D2AD36' }}>Edu</span>
             </span>
           </Link>
           <span style={{ color: 'var(--dash-text-subtle)', fontSize: '0.85rem' }}>/</span>

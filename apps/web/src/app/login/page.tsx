@@ -143,7 +143,7 @@ export default function LoginPage() {
 
           <div>
             <h1 style={{ fontSize: '1.85rem', fontWeight: 800, marginBottom: '0.25rem' }}>
-              School<span className="gold-gradient-text">OS</span>
+              Cortex<span className="gold-gradient-text">Edu</span>
             </h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
               Enterprise Tenancy &bull; School &bull; Campus Authentication

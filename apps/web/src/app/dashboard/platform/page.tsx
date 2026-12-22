@@ -140,7 +140,7 @@ export default function PlatformOverviewPage() {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '50vh' }}>
         <p style={{ color: 'var(--dash-text-muted)', fontSize: '0.9rem' }}>
-          Loading SchoolOS Platform Administration...
+          Loading CortexEdu Platform Administration...
         </p>
       </div>
     );
@@ -154,7 +154,7 @@ export default function PlatformOverviewPage() {
           <h1 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Platform Administrator Access Required</h1>
         </div>
         <p style={{ color: 'var(--dash-text-muted)', fontSize: '0.88rem', margin: 0 }}>
-          Only SchoolOS Platform Super Administrators and Platform Operators may access platform-wide governance views.
+          Only CortexEdu Platform Super Administrators and Platform Operators may access platform-wide governance views.
         </p>
       </div>
     );
@@ -185,7 +185,7 @@ export default function PlatformOverviewPage() {
       >
         <div>
           <h1 style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--dash-text)', display: 'flex', alignItems: 'center', gap: '0.6rem', margin: 0 }}>
-            SchoolOS Platform Overview
+            CortexEdu Platform Overview
             <span
               style={{
                 fontSize: '0.7rem',

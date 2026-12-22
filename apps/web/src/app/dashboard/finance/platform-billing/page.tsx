@@ -114,19 +114,41 @@ export default function PlatformBillingPortalPage() {
   const [remittanceVerifyNotes, setRemittanceVerifyNotes] = useState('');
   const [remitRejectReason, setRemitRejectReason] = useState('');
   const [remittanceModalError, setRemittanceModalError] = useState<string | null>(null);
+  const [academicYears, setAcademicYears] = useState<any[]>([]);
+  const [selectedAcademicYearId, setSelectedAcademicYearId] = useState<string>('');
+  const [selectedAcademicTermId, setSelectedAcademicTermId] = useState<string>('');
+
+  useEffect(() => {
+    if (!isPlatformAdmin) return;
+    apiFetch<any>('/api/v1/academics/years')
+      .then((res) => {
+        const years = res?.data || res || [];
+        if (Array.isArray(years)) {
+          setAcademicYears(years);
+        }
+      })
+      .catch(() => {
+        // Keep All-Time available even if academic years cannot be loaded
+      });
+  }, [isPlatformAdmin]);
 
   const fetchPlatformData = useCallback(() => {
     if (!isPlatformAdmin) return;
     setLoading(true);
+    const termQuery = selectedAcademicTermId
+      ? `academicTermId=${encodeURIComponent(selectedAcademicTermId)}`
+      : selectedAcademicYearId
+        ? `academicYearId=${encodeURIComponent(selectedAcademicYearId)}`
+        : '';
 
     Promise.all([
-      apiFetch<any>('/api/v1/finance/platform-billing/platform/overview'),
-      apiFetch<any>(`/api/v1/finance/platform-billing/platform/schools?searchQuery=${schoolsSearch}&status=${schoolsStatusFilter}&limit=100`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/platform/allocations?limit=100${schoolId ? `&schoolId=${encodeURIComponent(schoolId)}` : ''}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/platform/suspense${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/overview${termQuery ? `?${termQuery}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/schools?searchQuery=${schoolsSearch}&status=${schoolsStatusFilter}&limit=100${termQuery ? `&${termQuery}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/allocations?limit=100${schoolId ? `&schoolId=${encodeURIComponent(schoolId)}` : ''}${termQuery ? `&${termQuery}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/suspense${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}${termQuery ? `&${termQuery}` : ''}` : termQuery ? `?${termQuery}` : ''}`),
       apiFetch<any>(`/api/v1/finance/platform-billing/platform/suspense/summary${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/platform/disputes${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
-      apiFetch<any>(`/api/v1/finance/platform-billing/platform/manual-remittance${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/disputes${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}${termQuery ? `&${termQuery}` : ''}` : termQuery ? `?${termQuery}` : ''}`),
+      apiFetch<any>(`/api/v1/finance/platform-billing/platform/manual-remittance${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}${termQuery ? `&${termQuery}` : ''}` : termQuery ? `?${termQuery}` : ''}`),
       apiFetch<any>(`/api/v1/finance/platform-billing/reconciliation/exceptions${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
       apiFetch<any>(`/api/v1/finance/platform-billing/reconciliation/summary${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ''}`),
     ])
@@ -160,7 +182,7 @@ export default function PlatformBillingPortalPage() {
       .finally(() => {
         setLoading(false);
       });
-  }, [isPlatformAdmin, schoolId, schoolsSearch, schoolsStatusFilter]);
+  }, [isPlatformAdmin, schoolId, schoolsSearch, schoolsStatusFilter, selectedAcademicYearId, selectedAcademicTermId]);
 
   useEffect(() => {
     fetchPlatformData();
@@ -420,8 +442,55 @@ export default function PlatformBillingPortalPage() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
               <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#F8FAFC' }}>
-                SchoolOS Platform Financial Portal
+                CortexEdu Platform Billing
               </h1>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <select
+                  aria-label="Academic Session"
+                  value={selectedAcademicYearId}
+                  onChange={(e) => {
+                    setSelectedAcademicYearId(e.target.value);
+                    setSelectedAcademicTermId('');
+                  }}
+                  style={{
+                    fontSize: '0.78rem',
+                    padding: '4px 8px',
+                    borderRadius: '6px',
+                    background: 'rgba(15, 23, 42, 0.85)',
+                    color: '#F8FAFC',
+                    border: '1px solid rgba(255,255,255,0.2)',
+                  }}
+                >
+                  <option value="">All Sessions (All-Time)</option>
+                  {academicYears.map((yr: any) => (
+                    <option key={yr.id} value={yr.id}>
+                      {yr.name}
+                    </option>
+                  ))}
+                </select>
+                {selectedAcademicYearId && (
+                  <select
+                    aria-label="Academic Term"
+                    value={selectedAcademicTermId}
+                    onChange={(e) => setSelectedAcademicTermId(e.target.value)}
+                    style={{
+                      fontSize: '0.78rem',
+                      padding: '4px 8px',
+                      borderRadius: '6px',
+                      background: 'rgba(15, 23, 42, 0.85)',
+                      color: '#F8FAFC',
+                      border: '1px solid rgba(255,255,255,0.2)',
+                    }}
+                  >
+                    <option value="">All Terms in Session</option>
+                    {(academicYears.find((y: any) => y.id === selectedAcademicYearId)?.terms || []).map((t: any) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
               <span
                 style={{
                   fontSize: '0.75rem',
@@ -651,7 +720,7 @@ export default function PlatformBillingPortalPage() {
 
             <div className="glass-panel" style={{ padding: '1.25rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Reconciliation Exceptions</span>
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Reconciliation Exceptions (School-Wide / All-Time)</span>
                 <Activity size={18} color="#EC4899" />
               </div>
               <h4 style={{ fontSize: '1.4rem', fontWeight: 700, marginTop: '0.5rem', color: '#FBCFE8' }}>

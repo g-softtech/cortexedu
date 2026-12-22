@@ -279,7 +279,7 @@ export default function LoginPage() {
                 type="text"
                 required
                 className="input-field"
-                placeholder="name@schoolos.test or SOAT/2026/0002"
+                placeholder="name@cortexedu.com or SOAT/2026/0002"
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
@@ -333,7 +333,7 @@ export default function LoginPage() {
               </>
             ) : (
               <>
-                <span>Sign In to SchoolOS</span>
+                <span>Sign In to CortexEdu</span>
                 <ArrowRight size={18} />
               </>
             )}
@@ -356,7 +356,7 @@ export default function LoginPage() {
             href="/apply"
             style={{ color: 'var(--teal-glow, #2DD4BF)', fontWeight: 600, textDecoration: 'underline' }}
           >
-            Apply for SchoolOS
+            Apply for CortexEdu
           </a>
           {' • '}
           <a
@@ -368,7 +368,7 @@ export default function LoginPage() {
         </div>
 
         <div style={{ textAlign: 'center', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-          SchoolOS v2 Greenfield Platform &bull; Enterprise Multi-Campus Edition &bull; Port 3005
+          CortexEdu Enterprise Multi-Campus Platform &bull; Enterprise Edition
         </div>
       </div>
     </main>

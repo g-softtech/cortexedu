@@ -598,7 +598,7 @@ export class PlatformFeeAllocationController {
       req.user,
       "Access denied: Platform-wide overview is restricted to Platform Operators."
     );
-    return this.portalService.getPlatformWideOverview(query.academicTermId);
+    return this.portalService.getPlatformWideOverview(query.academicTermId, query.academicYearId);
   }
 
   /**
@@ -630,6 +630,8 @@ export class PlatformFeeAllocationController {
     @Query("schoolId") schoolId?: string,
     @Query("channel") channel?: any,
     @Query("status") status?: any,
+    @Query("academicTermId") academicTermId?: string,
+    @Query("academicYearId") academicYearId?: string,
     @Query("limit") limit?: string,
     @Query("offset") offset?: string
   ) {
@@ -641,9 +643,11 @@ export class PlatformFeeAllocationController {
       schoolId,
       channel,
       status,
+      academicTermId,
+      academicYearId,
       limit: limit ? parseInt(limit, 10) : undefined,
       offset: offset ? parseInt(offset, 10) : undefined,
-    });
+    } as any);
   }
 
   @Get("platform/suspense")
@@ -662,6 +666,7 @@ export class PlatformFeeAllocationController {
       status: query?.status,
       reason: query?.reason,
       academicTermId: query?.academicTermId,
+      academicYearId: (query as any)?.academicYearId,
       limit: query?.limit ? parseInt(query.limit, 10) : undefined,
       offset: query?.offset ? parseInt(query.offset, 10) : undefined,
     });
@@ -695,6 +700,8 @@ export class PlatformFeeAllocationController {
       schoolId,
       status: query?.status,
       disputeType: query?.disputeType,
+      academicTermId: (query as any)?.academicTermId,
+      academicYearId: (query as any)?.academicYearId,
       limit: query?.limit ? parseInt(query.limit, 10) : undefined,
       offset: query?.offset ? parseInt(query.offset, 10) : undefined,
     });
@@ -714,6 +721,8 @@ export class PlatformFeeAllocationController {
     return this.portalService.getPlatformWideManualRemittances({
       schoolId,
       status: query?.status,
+      academicTermId: (query as any)?.academicTermId,
+      academicYearId: (query as any)?.academicYearId,
       limit: query?.limit ? parseInt(query.limit, 10) : undefined,
       offset: query?.offset ? parseInt(query.offset, 10) : undefined,
     });

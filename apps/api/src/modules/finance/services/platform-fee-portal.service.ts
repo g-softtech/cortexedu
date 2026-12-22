@@ -85,11 +85,42 @@ export class PlatformFeePortalService {
     private readonly subledgerService: PlatformFeeAllocationSubledgerService
   ) {}
 
+  async resolveTermIdsForPeriod(
+    academicYearId?: string,
+    academicTermId?: string
+  ): Promise<string[] | undefined> {
+    if (academicTermId) {
+      if (academicYearId) {
+        const term = await db.academicTerm.findFirst({
+          where: { id: academicTermId, academicYearId },
+          select: { id: true },
+        });
+        if (!term) {
+          throw new BadRequestException(
+            "Selected academicTermId does not belong to the specified academicYearId."
+          );
+        }
+      }
+      return [academicTermId];
+    }
+    if (academicYearId) {
+      const terms = await db.academicTerm.findMany({
+        where: { academicYearId },
+        select: { id: true },
+      });
+      return terms.map((t: { id: string }) => t.id);
+    }
+    return undefined;
+  }
+
   /**
    * Platform-Wide Financial Overview
    * Restricted strictly to PLATFORM_OPERATOR and SUPER_ADMIN.
    */
-  async getPlatformWideOverview(academicTermId?: string): Promise<PlatformWideOverviewResult> {
+  async getPlatformWideOverview(
+    academicTermId?: string,
+    academicYearId?: string
+  ): Promise<PlatformWideOverviewResult> {
     const whereAssessment: Prisma.FinPlatformFeeAssessmentWhereInput = {};
     const whereAllocation: Prisma.FinPlatformFeeAllocationWhereInput = {};
     const whereSuspense: Prisma.FinPlatformFeeSuspenseEntryWhereInput = {
@@ -100,12 +131,14 @@ export class PlatformFeePortalService {
     };
     const whereRemittance: Prisma.FinManualRemittanceClaimWhereInput = {};
 
-    if (academicTermId) {
-      whereAssessment.academicTermId = academicTermId;
-      whereAllocation.academicTermId = academicTermId;
-      whereSuspense.academicTermId = academicTermId;
-      whereDispute.assessment = { academicTermId };
-      whereRemittance.academicTermId = academicTermId;
+    const termIds = await this.resolveTermIdsForPeriod(academicYearId, academicTermId);
+    if (termIds !== undefined) {
+      const termFilter = termIds.length === 1 ? termIds[0] : { in: termIds };
+      whereAssessment.academicTermId = termFilter;
+      whereAllocation.academicTermId = termFilter;
+      whereSuspense.academicTermId = termFilter;
+      whereDispute.assessment = { academicTermId: termFilter };
+      whereRemittance.academicTermId = termFilter;
     }
 
     const [
@@ -393,8 +426,9 @@ export class PlatformFeePortalService {
     const offset = Math.max(0, Number(query.offset) || 0);
 
     const where: Prisma.FinPlatformFeeAssessmentWhereInput = { schoolId };
-    if (query.academicTermId) {
-      where.academicTermId = query.academicTermId;
+    const dirTermIds = await this.resolveTermIdsForPeriod(query.academicYearId, query.academicTermId);
+    if (dirTermIds !== undefined) {
+      where.academicTermId = dirTermIds.length === 1 ? dirTermIds[0] : { in: dirTermIds };
     }
     if (query.status) {
       where.status = query.status as FinPlatformFeeStatus;
@@ -816,6 +850,7 @@ export class PlatformFeePortalService {
     status?: FinSuspenseStatus;
     reason?: any;
     academicTermId?: string;
+    academicYearId?: string;
     limit?: number;
     offset?: number;
   }) {
@@ -826,7 +861,13 @@ export class PlatformFeePortalService {
     if (query?.schoolId?.trim()) where.schoolId = query.schoolId.trim();
     if (query?.status) where.status = query.status;
     if (query?.reason) where.reason = query.reason;
-    if (query?.academicTermId?.trim()) where.academicTermId = query.academicTermId.trim();
+    const suspTermIds = await this.resolveTermIdsForPeriod(
+      query?.academicYearId?.trim(),
+      query?.academicTermId?.trim()
+    );
+    if (suspTermIds !== undefined) {
+      where.academicTermId = suspTermIds.length === 1 ? suspTermIds[0] : { in: suspTermIds };
+    }
 
     const [total, entries] = await Promise.all([
       db.finPlatformFeeSuspenseEntry.count({ where }),
@@ -912,6 +953,8 @@ export class PlatformFeePortalService {
     schoolId?: string;
     status?: FinDisputeStatus;
     disputeType?: any;
+    academicTermId?: string;
+    academicYearId?: string;
     limit?: number;
     offset?: number;
   }) {
@@ -922,6 +965,15 @@ export class PlatformFeePortalService {
     if (query?.schoolId?.trim()) where.schoolId = query.schoolId.trim();
     if (query?.status) where.status = query.status;
     if (query?.disputeType) where.disputeType = query.disputeType;
+    const dispTermIds = await this.resolveTermIdsForPeriod(
+      query?.academicYearId?.trim(),
+      query?.academicTermId?.trim()
+    );
+    if (dispTermIds !== undefined) {
+      where.assessment = {
+        academicTermId: dispTermIds.length === 1 ? dispTermIds[0] : { in: dispTermIds },
+      };
+    }
 
     const [total, disputes] = await Promise.all([
       db.finPlatformFeeDispute.count({ where }),
@@ -958,6 +1010,8 @@ export class PlatformFeePortalService {
   async getPlatformWideManualRemittances(query?: {
     schoolId?: string;
     status?: FinManualRemittanceStatus;
+    academicTermId?: string;
+    academicYearId?: string;
     limit?: number;
     offset?: number;
   }) {
@@ -967,6 +1021,13 @@ export class PlatformFeePortalService {
     const where: Prisma.FinManualRemittanceClaimWhereInput = {};
     if (query?.schoolId?.trim()) where.schoolId = query.schoolId.trim();
     if (query?.status) where.status = query.status;
+    const remTermIds = await this.resolveTermIdsForPeriod(
+      query?.academicYearId?.trim(),
+      query?.academicTermId?.trim()
+    );
+    if (remTermIds !== undefined) {
+      where.academicTermId = remTermIds.length === 1 ? remTermIds[0] : { in: remTermIds };
+    }
 
     const [total, claims] = await Promise.all([
       db.finManualRemittanceClaim.count({ where }),

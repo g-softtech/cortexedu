@@ -247,7 +247,7 @@ export default function PlatformSchoolsPage() {
           <h1 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Platform Super Admin Required</h1>
         </div>
         <p style={{ color: 'var(--text-secondary)', margin: 0, fontSize: '0.9rem' }}>
-          Only Platform Super Administrators can access SchoolOS platform school provisioning and tenant management.
+          Only Platform Super Administrators can access CortexEdu platform school provisioning and tenant management.
         </p>
       </div>
     );

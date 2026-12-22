@@ -413,7 +413,7 @@ export function DashboardHeader({
 
                 <div style={{ marginTop: '0.75rem', paddingTop: '0.5rem', borderTop: '1px solid var(--dash-border)', fontSize: '0.7rem', color: 'var(--dash-text-muted)' }}>
                   {headerCtx.isPlatformMode ? (
-                    <div>Workspace: <strong style={{ color: 'var(--dash-text)' }}>SchoolOS Platform Administration</strong></div>
+                    <div>Workspace: <strong style={{ color: 'var(--dash-text)' }}>CortexEdu Platform Administration</strong></div>
                   ) : (
                     <>
                       <div>Institution: <strong style={{ color: 'var(--dash-text)' }}>{institutionName}</strong></div>

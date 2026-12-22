@@ -246,6 +246,10 @@ export class QueryPlatformOverviewDto {
   @IsUUID()
   @IsOptional()
   academicTermId?: string;
+
+  @IsUUID()
+  @IsOptional()
+  academicYearId?: string;
 }
 
 export class QueryPlatformSchoolsDirectoryDto {
@@ -261,6 +265,10 @@ export class QueryPlatformSchoolsDirectoryDto {
   @IsOptional()
   academicTermId?: string;
 
+  @IsUUID()
+  @IsOptional()
+  academicYearId?: string;
+
   @IsOptional()
   limit?: string | number;
 
@@ -272,6 +280,10 @@ export class QuerySchoolAssessmentsDto {
   @IsUUID()
   @IsOptional()
   schoolId?: string;
+
+  @IsUUID()
+  @IsOptional()
+  academicYearId?: string;
 
   @IsUUID()
   @IsOptional()

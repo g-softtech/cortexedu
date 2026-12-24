@@ -298,7 +298,7 @@ export default function PlatformSchoolsPage() {
             </h1>
           </div>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0.25rem 0 0' }}>
-            Atomically provision new school tenants, primary campuses, default roles, and initial School Administrator invitations.
+            Manage organizations, provision schools and primary campuses, and administer initial School Administrator invitations.
           </p>
         </div>
 
@@ -431,135 +431,189 @@ export default function PlatformSchoolsPage() {
         </div>
       )}
 
-      <div className="glass-panel" style={{ padding: '1.25rem', overflowX: 'auto' }}>
+      <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         {loading ? (
           <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-            Loading provisioned schools...
+            Loading provisioned organizations and schools...
+          </div>
+        ) : schools.length === 0 ? (
+          <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+            No organizations or schools provisioned yet.
           </div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-secondary)' }}>
-                <th style={{ padding: '0.65rem 0.5rem' }}>School & Tenant</th>
-                <th style={{ padding: '0.65rem 0.5rem' }}>Primary Campus</th>
-                <th style={{ padding: '0.65rem 0.5rem' }}>Initial School Admin</th>
-                <th style={{ padding: '0.65rem 0.5rem' }}>Activation</th>
-                <th style={{ padding: '0.65rem 0.5rem' }}>Delivery</th>
-                <th style={{ padding: '0.65rem 0.5rem' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {schools.map((row) => (
-                <tr key={row.school.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                  <td style={{ padding: '0.75rem 0.5rem' }}>
-                    <div style={{ fontWeight: 700 }}>{row.school.name}</div>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                      {row.school.code} • {row.tenant.name} ({row.tenant.slug})
+          Array.from(
+            schools.reduce((map, row) => {
+              const existing = map.get(row.tenant.id);
+              if (existing) {
+                existing.schools.push(row);
+              } else {
+                map.set(row.tenant.id, { tenant: row.tenant, schools: [row] });
+              }
+              return map;
+            }, new Map<string, { tenant: PlatformSchoolSummary['tenant']; schools: PlatformSchoolSummary[] }>())
+          ).map(([tenantId, org]) => (
+            <div
+              key={tenantId}
+              className="glass-card"
+              style={{
+                padding: '1rem 1.25rem',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.85rem',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  paddingBottom: '0.75rem',
+                  borderBottom: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontSize: '1rem', fontWeight: 700 }}>{org.tenant.name}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                      Slug: <code>{org.tenant.slug}</code>
                     </div>
-                  </td>
-                  <td style={{ padding: '0.75rem 0.5rem' }}>
-                    {row.primaryCampus ? (
-                      <span>
-                        {row.primaryCampus.name} ({row.primaryCampus.code})
-                      </span>
-                    ) : (
-                      <span style={{ color: 'var(--text-secondary)' }}>—</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '0.75rem 0.5rem' }}>
-                    {row.initialAdmin ? (
-                      <div>
-                        <div style={{ fontWeight: 600 }}>
-                          {row.initialAdmin.firstName} {row.initialAdmin.lastName}
-                        </div>
-                        <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                          {row.initialAdmin.email}
-                        </div>
-                      </div>
-                    ) : (
-                      <span style={{ color: 'var(--text-secondary)' }}>Seeded / Legacy</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '0.75rem 0.5rem' }}>
-                    {row.initialAdmin?.isActive ? (
-                      <span className="chip chip-teal">ACTIVE</span>
-                    ) : row.invitation ? (
-                      <span className="chip chip-gold">{row.invitation.status}</span>
-                    ) : (
-                      <span className="chip chip-slate">—</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '0.75rem 0.5rem' }}>
-                    {row.invitation ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem' }}>
-                          <Mail size={12} />
-                          {row.invitation.deliveryStatus} ({row.invitation.deliveryAttempts})
-                        </span>
-                        {row.invitation.lastDeliveryError && (
-                          <span style={{ fontSize: '0.72rem', color: '#FCA5A5' }}>
-                            {row.invitation.lastDeliveryError}
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <span style={{ color: 'var(--text-secondary)' }}>—</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '0.75rem 0.5rem' }}>
-                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRenameTenantTarget(row.tenant);
-                          setRenameTenantName(row.tenant.name);
-                          setRenameError(null);
-                        }}
-                        className="btn-secondary"
-                        style={{ width: 'auto', padding: '0.35rem 0.7rem', fontSize: '0.76rem' }}
-                      >
-                        Rename Org
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAddSchoolTenantTarget(row.tenant);
-                          setAddSchoolIdempotencyKey(generateUuid());
-                          setAddSchoolError(null);
-                        }}
-                        className="btn-secondary"
-                        style={{ width: 'auto', padding: '0.35rem 0.7rem', fontSize: '0.76rem' }}
-                      >
-                        + Add School
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSupportTarget({ id: row.school.id, name: row.school.name, code: row.school.code });
-                          setSupportReason('');
-                          setSupportError('');
-                        }}
-                        className="btn-secondary"
-                        style={{ width: 'auto', padding: '0.35rem 0.7rem', fontSize: '0.76rem' }}
-                      >
-                        Support Access
-                      </button>
-                      {row.invitation && !row.initialAdmin?.isActive && (
-                        <button
-                          onClick={() => handleResend(row.school.id)}
-                          className="btn-secondary"
-                          style={{ width: 'auto', padding: '0.35rem 0.7rem', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
-                        >
-                          <Send size={12} />
-                          <span>Resend</span>
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </div>
+                  <span className="chip chip-slate">
+                    {org.schools.length} {org.schools.length === 1 ? 'school' : 'schools'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenameTenantTarget(org.tenant);
+                      setRenameTenantName(org.tenant.name);
+                      setRenameError(null);
+                    }}
+                    className="btn-secondary"
+                    style={{ width: 'auto', padding: '0.4rem 0.8rem', fontSize: '0.78rem' }}
+                  >
+                    Rename Org
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddSchoolTenantTarget(org.tenant);
+                      setAddSchoolIdempotencyKey(generateUuid());
+                      setAddSchoolError(null);
+                    }}
+                    className="btn-secondary"
+                    style={{ width: 'auto', padding: '0.4rem 0.8rem', fontSize: '0.78rem' }}
+                  >
+                    + Add School
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-secondary)' }}>
+                      <th style={{ padding: '0.5rem' }}>School</th>
+                      <th style={{ padding: '0.5rem' }}>Primary Campus</th>
+                      <th style={{ padding: '0.5rem' }}>Initial School Admin</th>
+                      <th style={{ padding: '0.5rem' }}>Activation</th>
+                      <th style={{ padding: '0.5rem' }}>Delivery</th>
+                      <th style={{ padding: '0.5rem' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {org.schools.map((row) => (
+                      <tr key={row.school.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                        <td style={{ padding: '0.65rem 0.5rem' }}>
+                          <div style={{ fontWeight: 700 }}>{row.school.name}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Code: {row.school.code}</div>
+                        </td>
+                        <td style={{ padding: '0.65rem 0.5rem' }}>
+                          {row.primaryCampus ? (
+                            <span>
+                              {row.primaryCampus.name} ({row.primaryCampus.code})
+                            </span>
+                          ) : (
+                            <span style={{ color: 'var(--text-secondary)' }}>—</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.5rem' }}>
+                          {row.initialAdmin ? (
+                            <div>
+                              <div style={{ fontWeight: 600 }}>
+                                {row.initialAdmin.firstName} {row.initialAdmin.lastName}
+                              </div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                {row.initialAdmin.email}
+                              </div>
+                            </div>
+                          ) : (
+                            <span style={{ color: 'var(--text-secondary)' }}>Seeded / Legacy</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.5rem' }}>
+                          {row.initialAdmin?.isActive ? (
+                            <span className="chip chip-teal">ACTIVE</span>
+                          ) : row.invitation ? (
+                            <span className="chip chip-gold">{row.invitation.status}</span>
+                          ) : (
+                            <span className="chip chip-slate">—</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.5rem' }}>
+                          {row.invitation ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem' }}>
+                                <Mail size={12} />
+                                {row.invitation.deliveryStatus} ({row.invitation.deliveryAttempts})
+                              </span>
+                              {row.invitation.lastDeliveryError && (
+                                <span style={{ fontSize: '0.72rem', color: '#FCA5A5' }}>
+                                  {row.invitation.lastDeliveryError}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span style={{ color: 'var(--text-secondary)' }}>—</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '0.65rem 0.5rem' }}>
+                          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSupportTarget({ id: row.school.id, name: row.school.name, code: row.school.code });
+                                setSupportReason('');
+                                setSupportError('');
+                              }}
+                              className="btn-secondary"
+                              style={{ width: 'auto', padding: '0.35rem 0.7rem', fontSize: '0.76rem' }}
+                            >
+                              Support Access
+                            </button>
+                            {row.invitation && !row.initialAdmin?.isActive && (
+                              <button
+                                onClick={() => handleResend(row.school.id)}
+                                className="btn-secondary"
+                                style={{ width: 'auto', padding: '0.35rem 0.7rem', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                              >
+                                <Send size={12} />
+                                <span>Resend</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))
         )}
       </div>
 

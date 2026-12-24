@@ -92,3 +92,63 @@ export class ActivateSchoolAdminInvitationDto {
   @MaxLength(128)
   password!: string;
 }
+
+export class RenameTenantDto {
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(2)
+  @MaxLength(120)
+  tenantName!: string;
+}
+
+export class ProvisionSchoolInTenantDto {
+  @IsOptional()
+  @IsUUID("4", { message: "idempotencyKey must be a valid UUID v4." })
+  idempotencyKey?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(2)
+  @MaxLength(120)
+  schoolName!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(2)
+  @MaxLength(24)
+  @Matches(/^[A-Za-z0-9_-]+$/, {
+    message: "schoolCode must be alphanumeric with optional hyphens or underscores.",
+  })
+  schoolCode!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(2)
+  @MaxLength(120)
+  primaryCampusName!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(2)
+  @MaxLength(24)
+  @Matches(/^[A-Za-z0-9_-]+$/, {
+    message: "primaryCampusCode must be alphanumeric with optional hyphens or underscores.",
+  })
+  primaryCampusCode!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(1)
+  @MaxLength(80)
+  adminFirstName!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(1)
+  @MaxLength(80)
+  adminLastName!: string;
+
+  @IsEmail()
+  @IsNotEmpty()
+  adminEmail!: string;
+}

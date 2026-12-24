@@ -25,6 +25,8 @@ import { TransactionalEmailService } from "../../common/email/transactional-emai
 import {
   ActivateSchoolAdminInvitationDto,
   ProvisionSchoolDto,
+  ProvisionSchoolInTenantDto,
+  RenameTenantDto,
   VerifySchoolAdminInvitationDto,
 } from "../dto/platform-schools.dto.js";
 
@@ -1014,5 +1016,340 @@ export class PlatformSchoolsService {
         tenantId: invitation.tenantId,
       };
     });
+  }
+
+  async renameTenant(
+    superAdminUserId: string,
+    tenantId: string,
+    dto: RenameTenantDto,
+    meta?: { ip?: string; userAgent?: string }
+  ) {
+    const actor = await this.assertSuperAdmin(superAdminUserId);
+    const tenantName = dto.tenantName.trim();
+    if (tenantName.length < 2) {
+      throw new BadRequestException("Organization name must be at least 2 characters.");
+    }
+
+    const existing = await db.tenant.findUnique({
+      where: { id: tenantId },
+      select: { id: true, name: true, slug: true, status: true },
+    });
+    if (!existing) {
+      throw new NotFoundException("Organization (Tenant) not found.");
+    }
+
+    const updated = await db.$transaction(async (tx) => {
+      const tenant = await tx.tenant.update({
+        where: { id: tenantId },
+        data: { name: tenantName },
+        select: { id: true, name: true, slug: true, status: true, updatedAt: true },
+      });
+
+      await tx.securityAuditLog.create({
+        data: {
+          tenantId: tenant.id,
+          userId: actor.id,
+          action: AuditAction.SCHOOL_PROVISIONED,
+          resource: `platform.tenant.${tenant.id}.rename`,
+          ipAddress: meta?.ip,
+          userAgent: meta?.userAgent,
+          metadata: {
+            previousName: existing.name,
+            newName: tenant.name,
+          },
+        },
+      });
+
+      return tenant;
+    });
+
+    return updated;
+  }
+
+  async provisionSchoolInTenant(
+    superAdminUserId: string,
+    tenantId: string,
+    dto: ProvisionSchoolInTenantDto,
+    meta?: { ip?: string; userAgent?: string }
+  ) {
+    const actor = await this.assertSuperAdmin(superAdminUserId);
+    const idempotencyKey = dto.idempotencyKey?.trim();
+    const schoolName = dto.schoolName.trim();
+    const schoolCode = dto.schoolCode.trim().toUpperCase();
+    const primaryCampusName = dto.primaryCampusName.trim();
+    const primaryCampusCode = dto.primaryCampusCode.trim().toUpperCase();
+    const adminFirstName = dto.adminFirstName.trim();
+    const adminLastName = dto.adminLastName.trim();
+    const adminEmail = dto.adminEmail.trim().toLowerCase();
+    const requestHash = crypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify({
+          tenantId,
+          schoolName,
+          schoolCode,
+          primaryCampusName,
+          primaryCampusCode,
+          adminEmail,
+          adminFirstName,
+          adminLastName,
+        })
+      )
+      .digest("hex");
+
+    const buildReplayResult = async (existingSchoolId: string) => {
+      const [tenant, school, campus] = await Promise.all([
+        db.tenant.findUnique({ where: { id: tenantId } }),
+        db.school.findUnique({ where: { id: existingSchoolId } }),
+        db.campus.findFirst({ where: { tenantId, schoolId: existingSchoolId } }),
+      ]);
+      if (tenant && school) {
+        return {
+          alreadyProvisioned: true,
+          tenant,
+          school,
+          campus: campus || null,
+          adminEmail,
+          invitationSent: false,
+        };
+      }
+      return null;
+    };
+
+    if (idempotencyKey) {
+      const existingRecord = await db.platformProvisioningRequest.findUnique({
+        where: { idempotencyKey },
+      });
+      if (existingRecord?.status === PlatformProvisioningStatus.COMPLETED && existingRecord.schoolId) {
+        if (existingRecord.requestHash && existingRecord.requestHash !== requestHash) {
+          throw new ConflictException("Idempotency key has already been used with a different provisioning payload.");
+        }
+        const replay = await buildReplayResult(existingRecord.schoolId);
+        if (replay) {
+          return replay;
+        }
+      }
+    }
+
+    const { rawToken, tokenHash } = this.generateActivationToken();
+    const expiresAt = new Date(Date.now() + INVITATION_TTL_HOURS * 60 * 60 * 1000);
+
+    let result;
+    try {
+      result = await db.$transaction(async (tx) => {
+      const tenant = await tx.tenant.findUnique({
+        where: { id: tenantId },
+        select: { id: true, name: true, slug: true, status: true },
+      });
+      if (!tenant) {
+        throw new NotFoundException("Organization (Tenant) not found.");
+      }
+      if (tenant.status !== TenantStatus.ACTIVE) {
+        throw new ConflictException(`Organization '${tenant.name}' is not active.`);
+      }
+
+      const existingSchool = await tx.school.findUnique({
+        where: { tenantId_code: { tenantId: tenant.id, code: schoolCode } },
+        select: { id: true },
+      });
+      if (existingSchool) {
+        throw new ConflictException(`School code '${schoolCode}' already exists in this organization.`);
+      }
+
+      const existingUser = await tx.user.findUnique({
+        where: { email: adminEmail },
+        select: { id: true, email: true, passwordHash: true, isActive: true, isSuspended: true },
+      });
+      if (existingUser && existingUser.isSuspended) {
+        throw new ConflictException("The proposed administrator's global account is suspended and cannot be appointed.");
+      }
+      if (existingUser && !existingUser.isActive && Boolean(existingUser.passwordHash)) {
+        throw new ConflictException("The proposed administrator's global account is disabled and cannot be appointed.");
+      }
+
+      const school = await tx.school.create({
+        data: {
+          tenantId: tenant.id,
+          name: schoolName,
+          code: schoolCode,
+          status: SchoolStatus.ACTIVE,
+        },
+      });
+
+      const campus = await tx.campus.create({
+        data: {
+          tenantId: tenant.id,
+          schoolId: school.id,
+          name: primaryCampusName,
+          code: primaryCampusCode,
+          status: SchoolStatus.ACTIVE,
+        },
+      });
+
+      // Reuse existing SCHOOL_ADMIN role in this tenant, or create if absent
+      let schoolAdminRole = await tx.role.findUnique({
+        where: { tenantId_code: { tenantId: tenant.id, code: "SCHOOL_ADMIN" } },
+        select: { id: true },
+      });
+      if (!schoolAdminRole) {
+        schoolAdminRole = await tx.role.create({
+          data: {
+            tenantId: tenant.id,
+            code: "SCHOOL_ADMIN",
+            name: "School Administrator",
+            description: "Full administrative governance for the provisioned school.",
+            isSystem: true,
+          },
+          select: { id: true },
+        });
+      }
+
+      const adminUser = existingUser
+        ? existingUser
+        : await tx.user.create({
+            data: {
+              email: adminEmail,
+              passwordHash: "",
+              firstName: adminFirstName,
+              lastName: adminLastName,
+              platformRole: PlatformRole.USER,
+              isActive: false,
+              isSuspended: false,
+            },
+            select: { id: true, email: true, passwordHash: true, isActive: true, isSuspended: true },
+          });
+
+      // Reuse existing TenantMembership if the user already belongs to this tenant
+      let membership = await tx.tenantMembership.findUnique({
+        where: { tenantId_userId: { tenantId: tenant.id, userId: adminUser.id } },
+        select: { id: true, status: true },
+      });
+      if (!membership) {
+        membership = await tx.tenantMembership.create({
+          data: {
+            tenantId: tenant.id,
+            userId: adminUser.id,
+            status: MembershipStatus.INVITED,
+          },
+          select: { id: true, status: true },
+        });
+      }
+
+      await assignMemberRole({
+        membershipId: membership.id,
+        roleId: schoolAdminRole.id,
+        roleCode: "SCHOOL_ADMIN",
+        schoolId: school.id,
+        tx,
+      });
+
+      await tx.userSchoolAccess.create({
+        data: {
+          userId: adminUser.id,
+          tenantId: tenant.id,
+          schoolId: school.id,
+        },
+      });
+
+      const needsActivation = membership.status !== MembershipStatus.ACTIVE;
+      let invitation: { id: string } | null = null;
+      if (needsActivation) {
+        invitation = await tx.portalInvitation.create({
+          data: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            targetType: PortalTargetType.SCHOOL_ADMIN,
+            targetRecordId: adminUser.id,
+            recipientEmail: adminEmail,
+            tokenHash,
+            status: InvitationStatus.PENDING,
+            deliveryStatus: InvitationDeliveryStatus.PENDING,
+            expiresAt,
+            createdByUserId: actor.id,
+          },
+          select: { id: true },
+        });
+      }
+
+      await tx.securityAuditLog.create({
+        data: {
+          tenantId: tenant.id,
+          userId: actor.id,
+          action: AuditAction.SCHOOL_PROVISIONED,
+          resource: `platform.school.${school.id}`,
+          ipAddress: meta?.ip,
+          userAgent: meta?.userAgent,
+          metadata: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            schoolCode,
+            campusId: campus.id,
+            adminUserId: adminUser.id,
+            adminEmail,
+            reusedTenant: true,
+            ...(idempotencyKey ? { idempotencyKey } : {}),
+          },
+        },
+      });
+
+      if (idempotencyKey) {
+        await tx.platformProvisioningRequest.upsert({
+          where: { idempotencyKey },
+          create: {
+            idempotencyKey,
+            requestHash,
+            tenantId: tenant.id,
+            schoolId: school.id,
+            status: PlatformProvisioningStatus.COMPLETED,
+            createdByUserId: actor.id,
+          },
+          update: {
+            tenantId: tenant.id,
+            schoolId: school.id,
+            status: PlatformProvisioningStatus.COMPLETED,
+          },
+        });
+      }
+
+      return { tenant, school, campus, adminUser, invitation };
+    });
+    } catch (err: any) {
+      if (idempotencyKey && err?.code === "P2002") {
+        const existingRecord = await db.platformProvisioningRequest.findUnique({
+          where: { idempotencyKey },
+        });
+        if (existingRecord?.status === PlatformProvisioningStatus.COMPLETED && existingRecord.schoolId) {
+          if (existingRecord.requestHash && existingRecord.requestHash !== requestHash) {
+            throw new ConflictException("Idempotency key has already been used with a different provisioning payload.");
+          }
+          const replay = await buildReplayResult(existingRecord.schoolId);
+          if (replay) {
+            return replay;
+          }
+        }
+      }
+      throw err;
+    }
+
+    if (result.invitation) {
+      await this.deliverSchoolAdminInvitation(
+        result.invitation.id,
+        result.tenant.id,
+        actor.id,
+        adminEmail,
+        schoolName,
+        `${adminFirstName} ${adminLastName}`,
+        rawToken,
+        meta
+      );
+    }
+
+    return {
+      tenant: result.tenant,
+      school: result.school,
+      campus: result.campus,
+      adminEmail,
+      invitationSent: Boolean(result.invitation),
+    };
   }
 }

@@ -7,6 +7,7 @@ import {
   HttpException,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Req,
   Res,
@@ -18,6 +19,8 @@ import { PlatformSchoolsService } from "../services/platform-schools.service.js"
 import {
   ActivateSchoolAdminInvitationDto,
   ProvisionSchoolDto,
+  ProvisionSchoolInTenantDto,
+  RenameTenantDto,
   VerifySchoolAdminInvitationDto,
 } from "../dto/platform-schools.dto.js";
 
@@ -68,6 +71,40 @@ export class PlatformSchoolsController {
   async provisionSchool(@Req() req: any, @Body() dto: ProvisionSchoolDto) {
     const userId = req.user?.sub || req.user?.id;
     const data = await this.service.provisionSchool(userId, dto, {
+      ip: req.ip || req.connection?.remoteAddress,
+      userAgent: req.headers?.["user-agent"],
+    });
+    return { success: true, data };
+  }
+
+  @Patch("tenants/:tenantId")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async renameTenant(
+    @Req() req: any,
+    @Param("tenantId") tenantId: string,
+    @Body() dto: RenameTenantDto
+  ) {
+    const userId = req.user?.sub || req.user?.id;
+    const data = await this.service.renameTenant(userId, tenantId, dto, {
+      ip: req.ip || req.connection?.remoteAddress,
+      userAgent: req.headers?.["user-agent"],
+    });
+    return { success: true, data };
+  }
+
+  @Post("tenants/:tenantId/schools")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(201)
+  @Header("Cache-Control", "no-store")
+  async provisionSchoolInTenant(
+    @Req() req: any,
+    @Param("tenantId") tenantId: string,
+    @Body() dto: ProvisionSchoolInTenantDto
+  ) {
+    const userId = req.user?.sub || req.user?.id;
+    const data = await this.service.provisionSchoolInTenant(userId, tenantId, dto, {
       ip: req.ip || req.connection?.remoteAddress,
       userAgent: req.headers?.["user-agent"],
     });

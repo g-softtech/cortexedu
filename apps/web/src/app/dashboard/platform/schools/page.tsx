@@ -83,6 +83,30 @@ export default function PlatformSchoolsPage() {
   const [schools, setSchools] = useState<PlatformSchoolSummary[]>([]);
   const [activeTab, setActiveTab] = useState<'schools' | 'applications'>('schools');
   const [loading, setLoading] = useState(true);
+
+  const [renameTenantTarget, setRenameTenantTarget] = useState<{ id: string; name: string; slug: string } | null>(null);
+  const [renameTenantName, setRenameTenantName] = useState('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [renameSubmitting, setRenameSubmitting] = useState(false);
+
+  const [addSchoolTenantTarget, setAddSchoolTenantTarget] = useState<{ id: string; name: string; slug: string } | null>(null);
+  const [addSchoolForm, setAddSchoolForm] = useState({
+    schoolName: '',
+    schoolCode: '',
+    primaryCampusName: 'Main Campus',
+    primaryCampusCode: 'MAIN',
+    adminFirstName: '',
+    adminLastName: '',
+    adminEmail: '',
+  });
+  const [addSchoolError, setAddSchoolError] = useState<string | null>(null);
+  const [addSchoolSubmitting, setAddSchoolSubmitting] = useState(false);
+  const [addSchoolIdempotencyKey, setAddSchoolIdempotencyKey] = useState('');
+
+  const updateAddSchoolForm = (patch: Partial<typeof addSchoolForm>) => {
+    setAddSchoolForm((prev) => ({ ...prev, ...patch }));
+    setAddSchoolIdempotencyKey(generateUuid());
+  };
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [oneTimeLink, setOneTimeLink] = useState<{ schoolName: string; url: string; expiresAt: string } | null>(null);
@@ -487,6 +511,30 @@ export default function PlatformSchoolsPage() {
                       <button
                         type="button"
                         onClick={() => {
+                          setRenameTenantTarget(row.tenant);
+                          setRenameTenantName(row.tenant.name);
+                          setRenameError(null);
+                        }}
+                        className="btn-secondary"
+                        style={{ width: 'auto', padding: '0.35rem 0.7rem', fontSize: '0.76rem' }}
+                      >
+                        Rename Org
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddSchoolTenantTarget(row.tenant);
+                          setAddSchoolIdempotencyKey(generateUuid());
+                          setAddSchoolError(null);
+                        }}
+                        className="btn-secondary"
+                        style={{ width: 'auto', padding: '0.35rem 0.7rem', fontSize: '0.76rem' }}
+                      >
+                        + Add School
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
                           setSupportTarget({ id: row.school.id, name: row.school.name, code: row.school.code });
                           setSupportReason('');
                           setSupportError('');
@@ -745,6 +793,186 @@ export default function PlatformSchoolsPage() {
                 {supportLoading ? 'Starting...' : 'Confirm & Start Support Session'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {renameTenantTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.75)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            zIndex: 60,
+          }}
+        >
+          <div className="glass-card" style={{ width: '100%', maxWidth: '460px', padding: '1.5rem' }}>
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, margin: '0 0 0.5rem 0' }}>Rename Organization</h2>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+              Organization slug: <strong>{renameTenantTarget.slug}</strong>
+            </p>
+            {renameError && (
+              <div style={{ padding: '0.7rem', borderRadius: '8px', background: 'rgba(239,68,68,0.14)', color: '#FCA5A5', marginBottom: '0.85rem', fontSize: '0.82rem' }}>
+                {renameError}
+              </div>
+            )}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setRenameError(null);
+                setRenameSubmitting(true);
+                try {
+                  const res = await apiFetch(`api/v1/platform/schools/tenants/${renameTenantTarget.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ tenantName: renameTenantName.trim() }),
+                  });
+                  if (!res.success) {
+                    setRenameError(res.message || 'Failed to rename organization.');
+                    return;
+                  }
+                  setSuccessMsg(`Renamed organization to ${renameTenantName.trim()}.`);
+                  setRenameTenantTarget(null);
+                  await loadSchools();
+                } catch (err: any) {
+                  setRenameError(err.message || 'Failed to rename organization.');
+                } finally {
+                  setRenameSubmitting(false);
+                }
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}
+            >
+              <div>
+                <label className="label">Organization Name</label>
+                <input
+                  className="input-field"
+                  value={renameTenantName}
+                  onChange={(e) => setRenameTenantName(e.target.value)}
+                  required
+                  minLength={2}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button type="button" className="btn-secondary" onClick={() => setRenameTenantTarget(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary" disabled={renameSubmitting}>
+                  {renameSubmitting ? 'Saving...' : 'Save Name'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {addSchoolTenantTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.75)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            zIndex: 60,
+          }}
+        >
+          <div className="glass-card" style={{ width: '100%', maxWidth: '540px', padding: '1.5rem' }}>
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, margin: '0 0 0.5rem 0' }}>
+              Add School to {addSchoolTenantTarget.name}
+            </h2>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+              Provisions a new School and Campus under organization <strong>{addSchoolTenantTarget.slug}</strong>.
+            </p>
+            {addSchoolError && (
+              <div style={{ padding: '0.7rem', borderRadius: '8px', background: 'rgba(239,68,68,0.14)', color: '#FCA5A5', marginBottom: '0.85rem', fontSize: '0.82rem' }}>
+                {addSchoolError}
+              </div>
+            )}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setAddSchoolError(null);
+                setAddSchoolSubmitting(true);
+                try {
+                  const res = await apiFetch(`api/v1/platform/schools/tenants/${addSchoolTenantTarget.id}/schools`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      ...addSchoolForm,
+                      idempotencyKey: addSchoolIdempotencyKey || generateUuid(),
+                    }),
+                  });
+                  if (!res.success) {
+                    setAddSchoolError(res.message || 'Failed to add school.');
+                    return;
+                  }
+                  setSuccessMsg(`Added ${addSchoolForm.schoolName} to ${addSchoolTenantTarget.name}.`);
+                  setAddSchoolTenantTarget(null);
+                  setAddSchoolForm({
+                    schoolName: '',
+                    schoolCode: '',
+                    primaryCampusName: 'Main Campus',
+                    primaryCampusCode: 'MAIN',
+                    adminFirstName: '',
+                    adminLastName: '',
+                    adminEmail: '',
+                  });
+                  await loadSchools();
+                } catch (err: any) {
+                  setAddSchoolError(err.message || 'Failed to add school.');
+                } finally {
+                  setAddSchoolSubmitting(false);
+                }
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label className="label">School Name</label>
+                  <input className="input-field" value={addSchoolForm.schoolName} onChange={(e) => updateAddSchoolForm({ schoolName: e.target.value })} required />
+                </div>
+                <div>
+                  <label className="label">School Code</label>
+                  <input className="input-field" value={addSchoolForm.schoolCode} onChange={(e) => updateAddSchoolForm({ schoolCode: e.target.value })} required />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label className="label">Primary Campus Name</label>
+                  <input className="input-field" value={addSchoolForm.primaryCampusName} onChange={(e) => updateAddSchoolForm({ primaryCampusName: e.target.value })} required />
+                </div>
+                <div>
+                  <label className="label">Primary Campus Code</label>
+                  <input className="input-field" value={addSchoolForm.primaryCampusCode} onChange={(e) => updateAddSchoolForm({ primaryCampusCode: e.target.value })} required />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label className="label">Admin First Name</label>
+                  <input className="input-field" value={addSchoolForm.adminFirstName} onChange={(e) => updateAddSchoolForm({ adminFirstName: e.target.value })} required />
+                </div>
+                <div>
+                  <label className="label">Admin Last Name</label>
+                  <input className="input-field" value={addSchoolForm.adminLastName} onChange={(e) => updateAddSchoolForm({ adminLastName: e.target.value })} required />
+                </div>
+              </div>
+              <div>
+                <label className="label">Admin Email</label>
+                <input type="email" className="input-field" value={addSchoolForm.adminEmail} onChange={(e) => updateAddSchoolForm({ adminEmail: e.target.value })} required />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.25rem' }}>
+                <button type="button" className="btn-secondary" onClick={() => setAddSchoolTenantTarget(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary" disabled={addSchoolSubmitting}>
+                  {addSchoolSubmitting ? 'Adding...' : 'Add School'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

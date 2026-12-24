@@ -1,3 +1,4 @@
+import { Transform } from "class-transformer";
 import {
   IsEmail,
   IsNotEmpty,
@@ -35,6 +36,7 @@ export class ProvisionSchoolDto {
   @MaxLength(120)
   schoolName!: string;
 
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MinLength(2)
@@ -50,6 +52,7 @@ export class ProvisionSchoolDto {
   @MaxLength(120)
   primaryCampusName!: string;
 
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MinLength(2)
@@ -112,6 +115,7 @@ export class ProvisionSchoolInTenantDto {
   @MaxLength(120)
   schoolName!: string;
 
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MinLength(2)
@@ -127,6 +131,7 @@ export class ProvisionSchoolInTenantDto {
   @MaxLength(120)
   primaryCampusName!: string;
 
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MinLength(2)

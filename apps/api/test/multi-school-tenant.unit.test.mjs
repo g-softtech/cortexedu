@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { plainToInstance } from "class-transformer";
+import { validateSync } from "class-validator";
 import { db } from "@schoolos/database";
+import { ProvisionSchoolInTenantDto } from "../dist/modules/platform-schools/dto/platform-schools.dto.js";
 import { PlatformSchoolsService } from "../dist/modules/platform-schools/services/platform-schools.service.js";
 
 function createService(emailCalls = []) {
@@ -307,4 +310,23 @@ test("provisionSchoolInTenant honors idempotencyKey replay with campus, rejects 
     db.campus.findFirst = origFindCampus;
     db.$transaction = origTx;
   }
+});
+
+test("ProvisionSchoolInTenantDto trims schoolCode & primaryCampusCode and rejects invalid characters", () => {
+  const valid = plainToInstance(ProvisionSchoolInTenantDto, {
+    ...baseDto,
+    schoolCode: "  ORK1-SEC  ",
+    primaryCampusCode: " ORK1-SEC-MAIN ",
+  });
+  assert.equal(valid.schoolCode, "ORK1-SEC");
+  assert.equal(valid.primaryCampusCode, "ORK1-SEC-MAIN");
+  assert.equal(validateSync(valid).length, 0);
+
+  const invalid = plainToInstance(ProvisionSchoolInTenantDto, {
+    ...baseDto,
+    schoolCode: "ORK1 SEC!",
+    primaryCampusCode: "ORK1–SEC–MAIN",
+  });
+  const errors = validateSync(invalid);
+  assert.equal(errors.length, 2);
 });

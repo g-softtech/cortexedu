@@ -88,7 +88,7 @@ export class EmailAdapter implements ChannelAdapter {
             personalizations: [{ to: [{ email: recipient }] }],
             from: {
             email: process.env.SENDER_FROM_EMAIL || process.env.EMAIL_FROM || 'notifications@schoolos.ng',
-            name: process.env.SENDER_FROM_NAME || 'SchoolOS',
+            name: process.env.RESEND_FROM_NAME || process.env.SENDER_FROM_NAME || 'CortexEdu',
           },
             subject,
             content: [{ type: 'text/html', value: body }],

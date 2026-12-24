@@ -614,13 +614,13 @@ export class PlatformSchoolsService {
     let lastDeliveryError: string | null = null;
 
     try {
-      const textBody = `Hello ${adminName},\n\nYour school workspace (${schoolName}) has been provisioned on SchoolOS.\n\nActivate your School Administrator account within ${INVITATION_TTL_HOURS} hours:\n${activationUrl}\n`;
-      const htmlBody = `<p>Hello ${adminName},</p><p>Your school workspace (<strong>${schoolName}</strong>) has been provisioned on SchoolOS.</p><p>Activate your School Administrator account within ${INVITATION_TTL_HOURS} hours:</p><p><a href="${activationUrl}">Activate School Administrator Account</a></p>`;
+      const textBody = `Hello ${adminName},\n\nYour school workspace (${schoolName}) has been provisioned on CortexEdu.\n\nActivate your School Administrator account within ${INVITATION_TTL_HOURS} hours:\n${activationUrl}\n`;
+      const htmlBody = `<p>Hello ${adminName},</p><p>Your school workspace (<strong>${schoolName}</strong>) has been provisioned on CortexEdu.</p><p>Activate your School Administrator account within ${INVITATION_TTL_HOURS} hours:</p><p><a href="${activationUrl}">Activate School Administrator Account</a></p>`;
 
       const result = await this.transactionalEmail.send({
         recipient: recipientEmail,
         recipientName: adminName,
-        subject: `Activate your SchoolOS Administrator Account for ${schoolName}`,
+        subject: `Activate your CortexEdu Administrator Account for ${schoolName}`,
         text: textBody,
         html: htmlBody,
       });

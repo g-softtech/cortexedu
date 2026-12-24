@@ -35,7 +35,7 @@ export class NotificationTemplates {
     channel: FinNotificationChannel,
     ctx: TemplateContext
   ): RenderedNotification {
-    const school = ctx.schoolName || 'SchoolOS Academy';
+    const school = ctx.schoolName || 'CortexEdu Academy';
     const guardian = ctx.guardianName || 'Parent/Guardian';
     const ward = ctx.studentName ? `${ctx.studentName}${ctx.studentNumber ? ` (${ctx.studentNumber})` : ''}` : 'your ward';
     const formattedAmount = fmt(ctx.amount, ctx.currency ? (ctx.currency === 'NGN' ? '₦' : ctx.currency) : '₦');
@@ -101,7 +101,7 @@ export class NotificationTemplates {
         return {
           subject: `${school} — Family Wallet Top-Up Confirmation (${formattedAmount})`,
           title,
-          body: `Dear ${guardian},\n\nWe confirm a successful top-up of ${formattedAmount} to your Family Stored-Value Wallet (${ctx.walletNumber || ''}).\n\n- Amount Credited: ${formattedAmount}\n- Updated Wallet Balance: ${formattedBalance || formattedAmount}\n- Reference: ${ref}\n\nYour credits are safely preserved under SchoolOS Stored-Value protections and can be applied toward school fees at your convenience:\n${portalUrl}\n\nThank you,\n${school}`,
+          body: `Dear ${guardian},\n\nWe confirm a successful top-up of ${formattedAmount} to your Family Stored-Value Wallet (${ctx.walletNumber || ''}).\n\n- Amount Credited: ${formattedAmount}\n- Updated Wallet Balance: ${formattedBalance || formattedAmount}\n- Reference: ${ref}\n\nYour credits are safely preserved under CortexEdu Stored-Value protections and can be applied toward school fees at your convenience:\n${portalUrl}\n\nThank you,\n${school}`,
         };
       }
 

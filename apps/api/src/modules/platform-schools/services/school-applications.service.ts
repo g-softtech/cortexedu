@@ -336,7 +336,7 @@ export class SchoolApplicationsService {
       const res = await this.transactionalEmail.send({
         recipient: applicantEmail,
         recipientName: `${applicantFirstName} ${applicantLastName}`,
-        subject: `SchoolOS Application Received (${created.applicationNumber})`,
+        subject: `CortexEdu Application Received (${created.applicationNumber})`,
         text: `Hello ${applicantFirstName},\n\nWe have received the onboarding application for ${created.schoolName} (Reference: ${created.applicationNumber}).\n\nTrack your application status using your private link:\n${statusUrl}\n`,
         html: `<p>Hello ${applicantFirstName},</p><p>We have received the onboarding application for <strong>${created.schoolName}</strong> (Reference: <strong>${created.applicationNumber}</strong>).</p><p><a href="${statusUrl}">Track Application Status</a></p>`,
       });
@@ -678,7 +678,7 @@ export class SchoolApplicationsService {
         recipient: updated.applicantEmail,
         recipientName: `${updated.applicantFirstName} ${updated.applicantLastName}`,
         subject: `Additional Information Requested (${updated.applicationNumber})`,
-        text: `Hello ${updated.applicantFirstName},\n\nWe need additional information for your SchoolOS application (${updated.applicationNumber} — ${updated.schoolName}):\n\n${updated.reviewerPrompt}\n\nRespond securely here:\n${statusUrl}\n`,
+        text: `Hello ${updated.applicantFirstName},\n\nWe need additional information for your CortexEdu application (${updated.applicationNumber} — ${updated.schoolName}):\n\n${updated.reviewerPrompt}\n\nRespond securely here:\n${statusUrl}\n`,
         html: `<p>Hello ${updated.applicantFirstName},</p><p>Additional information is requested for <strong>${updated.schoolName}</strong> (${updated.applicationNumber}):</p><blockquote>${updated.reviewerPrompt}</blockquote><p><a href="${statusUrl}">Submit Response</a></p>`,
       });
       deliveryStatus = InvitationDeliveryStatus[res.deliveryStatus];
@@ -766,7 +766,7 @@ export class SchoolApplicationsService {
       const res = await this.transactionalEmail.send({
         recipient: result.applicantEmail,
         recipientName: `${result.applicantFirstName} ${result.applicantLastName}`,
-        subject: `Your SchoolOS Application Tracking Link (${result.applicationNumber})`,
+        subject: `Your CortexEdu Application Tracking Link (${result.applicationNumber})`,
         text: `Hello ${result.applicantFirstName},\n\nHere is your updated tracking link for ${result.schoolName} (${result.applicationNumber}):\n${statusUrl}\n`,
         html: `<p>Hello ${result.applicantFirstName},</p><p>Here is your updated tracking link for <strong>${result.schoolName}</strong> (${result.applicationNumber}):</p><p><a href="${statusUrl}">Track Application Status</a></p>`,
       });
@@ -855,7 +855,7 @@ export class SchoolApplicationsService {
       const res = await this.transactionalEmail.send({
         recipient: updated.applicantEmail,
         recipientName: `${updated.applicantFirstName} ${updated.applicantLastName}`,
-        subject: `SchoolOS Application Update (${updated.applicationNumber})`,
+        subject: `CortexEdu Application Update (${updated.applicationNumber})`,
         text: `Hello ${updated.applicantFirstName},\n\nYour onboarding application for ${updated.schoolName} (${updated.applicationNumber}) was not approved.\n\nReason: ${label}${detail}\n`,
       });
       outcomeDeliveryStatus = InvitationDeliveryStatus[res.deliveryStatus];
@@ -1119,7 +1119,7 @@ export class SchoolApplicationsService {
       const res = await this.transactionalEmail.send({
         recipient: app.applicantEmail,
         recipientName: `${app.applicantFirstName} ${app.applicantLastName}`,
-        subject: `SchoolOS Application Approved (${app.applicationNumber})`,
+        subject: `CortexEdu Application Approved (${app.applicationNumber})`,
         text: `Hello ${app.applicantFirstName},\n\nCongratulations! The onboarding application for ${app.schoolName} (${app.applicationNumber}) has been approved.\n\nAn administrator activation invitation has been issued for the designated initial School Administrator.\n`,
       });
       outcomeDeliveryStatus = InvitationDeliveryStatus[res.deliveryStatus];

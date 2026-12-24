@@ -483,7 +483,7 @@ export default function DashboardPage() {
 
           <div style={{ marginTop: '0.625rem', paddingTop: '0.5rem', borderTop: '1px solid var(--dash-border)', display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: 'var(--dash-text-subtle)' }}>
             <span>Security Status:</span>
-            <span style={{ color: '#34D399', fontWeight: 600 }}>Staging Enforced</span>
+            <span style={{ color: '#34D399', fontWeight: 600 }}>Production Enforced</span>
           </div>
         </div>
       </div>

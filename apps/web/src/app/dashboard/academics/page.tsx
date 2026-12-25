@@ -3159,7 +3159,7 @@ export default function AcademicsPage() {
                 <span>Institutional Governance & Contact Scope</span>
               </div>
               <p style={{ color: 'var(--text-secondary)', margin: 0 }}>
-                This campus operates under the centralized charter of <strong>Greenfield Academy</strong>. Institutional contact records and campus premises are governed under central school administration:
+                This campus operates under the centralized charter of <strong>{availableSchools.find((s) => s.id === selectedSchoolId)?.name || activeWorkspace?.schoolName || 'this school'}</strong>. Institutional contact records and campus premises are governed under central school administration:
               </p>
               <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', marginTop: '0.25rem', color: 'var(--text-primary)', fontSize: '0.8rem' }}>
                 <div>

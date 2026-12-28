@@ -1663,7 +1663,217 @@ function StudentDetailContent() {
           </div>
         </div>
       )}
+      {student && <StudentPathwayPanel student={student} schoolId={schoolId || ''} />}
     </main>
+  );
+}
+
+function StudentPathwayPanel({ student, schoolId }: { student: any; schoolId: string }) {
+  const activeEnrollment = (student?.enrollments || []).find((e: any) => e.status === 'ACTIVE') || student?.enrollments?.[0] || null;
+  const [groups, setGroups] = useState<Array<{ id: string; name: string; code: string; status: string }>>([]);
+  const [history, setHistory] = useState<any[]>([]);
+  const [electives, setElectives] = useState<any[]>([]);
+  const [selections, setSelections] = useState<any[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
+  const [transferReason, setTransferReason] = useState<string>('');
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const loadPathwayData = useCallback(async () => {
+    if (!schoolId || !activeEnrollment?.id) return;
+    try {
+      const [grpRes, histRes, offRes, selRes] = await Promise.all([
+        apiFetch<any[]>(`api/v1/class-curriculum/subject-groups?schoolId=${encodeURIComponent(schoolId)}`),
+        apiFetch<any[]>(`api/v1/students/pathways/enrollments/${encodeURIComponent(activeEnrollment.id)}/history?schoolId=${encodeURIComponent(schoolId)}`),
+        apiFetch<any>(
+          `api/v1/class-curriculum/offerings?schoolId=${encodeURIComponent(schoolId)}&academicYearId=${encodeURIComponent(activeEnrollment.academicYearId)}&classId=${encodeURIComponent(activeEnrollment.classId)}&offeringType=ELECTIVE&status=ACTIVE`
+        ),
+        apiFetch<any[]>(`api/v1/students/pathways/enrollments/${encodeURIComponent(activeEnrollment.id)}/electives?schoolId=${encodeURIComponent(schoolId)}`),
+      ]);
+      if (grpRes.success && Array.isArray(grpRes.data)) {
+        setGroups(grpRes.data.filter((g) => g.status === 'ACTIVE'));
+      }
+      if (histRes.success && Array.isArray(histRes.data)) {
+        setHistory(histRes.data);
+      }
+      if (selRes.success && Array.isArray(selRes.data)) {
+        setSelections(selRes.data);
+      }
+      const rawOfferings = Array.isArray(offRes.data) ? offRes.data : offRes.data?.items || [];
+      setElectives(
+        rawOfferings.filter(
+          (o: any) => !o.subjectGroupId || o.subjectGroupId === activeEnrollment.subjectGroupId
+        )
+      );
+    } catch {
+      // ignore load errors
+    }
+  }, [schoolId, activeEnrollment?.id, activeEnrollment?.academicYearId, activeEnrollment?.classId, activeEnrollment?.subjectGroupId]);
+
+  useEffect(() => {
+    loadPathwayData();
+  }, [loadPathwayData]);
+
+  if (!activeEnrollment) return null;
+
+  const currentGroup = groups.find((g) => g.id === activeEnrollment.subjectGroupId);
+
+  const handleAssignPathway = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await apiFetch(
+        `api/v1/students/pathways/enrollments/${encodeURIComponent(activeEnrollment.id)}/assign`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            schoolId,
+            subjectGroupId: selectedGroupId || null,
+            reason: transferReason.trim() || undefined,
+          }),
+        }
+      );
+      if (!res.success) {
+        setMsg({ type: 'error', text: res.message || 'Failed to update academic pathway.' });
+        return;
+      }
+      activeEnrollment.subjectGroupId = selectedGroupId || null;
+      setShowTransferModal(false);
+      setTransferReason('');
+      setMsg({ type: 'success', text: 'Academic pathway updated.' });
+      await loadPathwayData();
+    } catch (err: any) {
+      setMsg({ type: 'error', text: err?.message || 'Failed to update academic pathway.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleElectiveAction = async (offeringId: string, action: 'select' | 'drop') => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const path =
+        action === 'select'
+          ? `api/v1/students/pathways/enrollments/${encodeURIComponent(activeEnrollment.id)}/electives`
+          : `api/v1/students/pathways/enrollments/${encodeURIComponent(activeEnrollment.id)}/electives/drop`;
+      const res = await apiFetch(path, {
+        method: 'POST',
+        body: JSON.stringify({ schoolId, classSubjectOfferingId: offeringId }),
+      });
+      if (!res.success) {
+        setMsg({ type: 'error', text: res.message || `Failed to ${action} elective.` });
+        return;
+      }
+      setMsg({ type: 'success', text: action === 'select' ? 'Elective selected.' : 'Elective dropped.' });
+      await loadPathwayData();
+    } catch (err: any) {
+      setMsg({ type: 'error', text: err?.message || `Failed to ${action} elective.` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="glass-panel" style={{ padding: '1.25rem', marginTop: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div>
+          <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>Academic Pathway & Electives</h3>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+            Current Pathway: <strong>{currentGroup ? `${currentGroup.name} (${currentGroup.code})` : 'General Curriculum'}</strong>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => {
+            setSelectedGroupId(activeEnrollment.subjectGroupId || '');
+            setShowTransferModal(true);
+          }}
+          style={{ width: 'auto', padding: '0.4rem 0.85rem', fontSize: '0.8rem' }}
+        >
+          Change Academic Pathway
+        </button>
+      </div>
+
+      {msg && (
+        <div style={{ fontSize: '0.82rem', color: msg.type === 'error' ? '#FCA5A5' : '#6EE7B7' }}>
+          {msg.text}
+        </div>
+      )}
+
+      <div>
+        <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: '0.4rem' }}>Eligible Elective Offerings</div>
+        {electives.length === 0 ? (
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>No eligible elective offerings for this class and pathway.</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+            {electives.map((o: any) => {
+              const activeSel = selections.find((s: any) => s.classSubjectOfferingId === o.id && s.status === 'ACTIVE');
+              const droppedSel = !activeSel && selections.find((s: any) => s.classSubjectOfferingId === o.id && s.status === 'DROPPED');
+              return (
+                <div key={o.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <span style={{ fontSize: '0.82rem' }}>{o.subject?.name || o.subjectId}</span>
+                    {activeSel && <span className="chip chip-teal">ACTIVE</span>}
+                    {droppedSel && <span className="chip chip-slate">DROPPED</span>}
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    {!activeSel ? (
+                      <button type="button" className="btn-secondary" disabled={busy} onClick={() => handleElectiveAction(o.id, 'select')} style={{ width: 'auto', padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}>
+                        Select
+                      </button>
+                    ) : (
+                      <button type="button" className="btn-secondary" disabled={busy} onClick={() => handleElectiveAction(o.id, 'drop')} style={{ width: 'auto', padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}>
+                        Drop
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: '0.4rem' }}>Pathway History</div>
+        {history.length === 0 ? (
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>No pathway transfer history recorded.</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            {history.map((h: any) => (
+              <div key={h.id} style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                {new Date(h.effectiveFrom).toLocaleDateString()} — {h.previousSubjectGroupId || 'General'} → {h.subjectGroupId || 'General'} {h.reason ? `(${h.reason})` : ''}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {showTransferModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(2,6,23,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: '1rem' }}>
+          <div className="glass-card" style={{ width: '100%', maxWidth: '440px', padding: '1.25rem' }}>
+            <h4 style={{ margin: '0 0 0.75rem 0', fontSize: '1rem', fontWeight: 700 }}>Change Academic Pathway</h4>
+            <form onSubmit={handleAssignPathway} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <select className="select-field" value={selectedGroupId} onChange={(e) => setSelectedGroupId(e.target.value)}>
+                <option value="">General Curriculum (No Pathway)</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name} ({g.code})</option>
+                ))}
+              </select>
+              <input className="input-field" placeholder="Reason for pathway change" value={transferReason} onChange={(e) => setTransferReason(e.target.value)} />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button type="button" className="btn-secondary" onClick={() => setShowTransferModal(false)}>Cancel</button>
+                <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving...' : 'Confirm Change'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

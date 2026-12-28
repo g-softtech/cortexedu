@@ -36,6 +36,7 @@ import {
   DAYS_OF_WEEK,
   SLOT_TYPE_LABELS,
 } from './timetable-types';
+import { apiFetch } from '@/lib/api-client';
 import { timetableApi } from './timetable-api';
 
 interface TimetableGridEditorProps {
@@ -79,6 +80,36 @@ export function TimetableGridEditor({
 
   // Form Fields
   const [formSubjectId, setFormSubjectId] = useState('');
+  const [formOfferingId, setFormOfferingId] = useState('');
+  const [classOfferings, setClassOfferings] = useState<any[]>([]);
+  const [offeringsLoading, setOfferingsLoading] = useState(false);
+
+  useEffect(() => {
+    setFormOfferingId('');
+    if (!schoolId || !selectedSchedule?.academicYearId || !selectedClassId) {
+      setClassOfferings([]);
+      return;
+    }
+    let cancelled = false;
+    setOfferingsLoading(true);
+    apiFetch<any>(
+      `api/v1/class-curriculum/offerings?schoolId=${encodeURIComponent(schoolId)}&academicYearId=${encodeURIComponent(selectedSchedule.academicYearId)}&classId=${encodeURIComponent(selectedClassId)}&status=ACTIVE`
+    )
+      .then((res: any) => {
+        if (cancelled) return;
+        const list = Array.isArray(res.data) ? res.data : res.data?.items || [];
+        setClassOfferings(list);
+      })
+      .catch(() => {
+        if (!cancelled) setClassOfferings([]);
+      })
+      .finally(() => {
+        if (!cancelled) setOfferingsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [schoolId, selectedSchedule?.academicYearId, selectedClassId]);
   const [formTeacherId, setFormTeacherId] = useState('');
   const [formVenueId, setFormVenueId] = useState('');
   const [formArmId, setFormArmId] = useState('');
@@ -174,6 +205,7 @@ export function TimetableGridEditor({
       setTargetSlot(slot);
       setTargetDay(day);
       setFormSubjectId(existing.subjectId);
+      setFormOfferingId((existing as any).classSubjectOfferingId || '');
       setFormTeacherId(existing.staffProfileId || '');
       setFormVenueId(existing.venueId || '');
       setFormArmId(existing.classArmId || '');
@@ -184,6 +216,7 @@ export function TimetableGridEditor({
       setEditingEntry(null);
       setTargetSlot(slot);
       setTargetDay(day);
+      setFormOfferingId('');
       setFormSubjectId(subjects.length > 0 ? subjects[0].id : '');
       setFormTeacherId(staffMembers.length > 0 ? staffMembers[0].id : '');
       setFormVenueId(venues.length > 0 ? venues[0].id : '');
@@ -211,24 +244,31 @@ export function TimetableGridEditor({
         // Update existing entry
         await timetableApi.updateEntry(schoolId, selectedSchedule.id, editingEntry.id, {
           subjectId: formSubjectId,
+          classSubjectOfferingId: formOfferingId || undefined,
           staffProfileId: formTeacherId || null,
           venueId: formVenueId || null,
           classArmId: formArmId || null,
-        });
+        } as any);
         setSuccessMsg('Allocation updated successfully.');
       } else {
+        if (!formOfferingId) {
+          setFormError('Please select a Subject Offering.');
+          setFormSubmitting(false);
+          return;
+        }
         // Create new entry
         await timetableApi.createEntry(schoolId, selectedSchedule.id, {
           classId: selectedClassId,
           classArmId: formArmId || null,
           subjectId: formSubjectId,
+          classSubjectOfferingId: formOfferingId,
           staffProfileId: formTeacherId || null,
           venueId: formVenueId || null,
           periodSlotId: targetSlot.id,
           dayOfWeek: targetDay,
           startTime: targetSlot.startTime,
           endTime: targetSlot.endTime,
-        });
+        } as any);
         setSuccessMsg('Lesson allocation added.');
       }
       setIsModalOpen(false);
@@ -863,9 +903,14 @@ export function TimetableGridEditor({
                 </label>
                 <select
                   data-testid="modal-subject-select"
-                  value={formSubjectId}
-                  onChange={(e) => setFormSubjectId(e.target.value)}
-                  required
+                  value={formOfferingId}
+                  onChange={(e) => {
+                    const oid = e.target.value;
+                    setFormOfferingId(oid);
+                    const matched = classOfferings.find((o) => o.id === oid);
+                    if (matched?.subjectId) setFormSubjectId(matched.subjectId);
+                  }}
+                  required={!editingEntry}
                   style={{
                     width: '100%',
                     marginTop: '0.35rem',

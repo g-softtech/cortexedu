@@ -212,6 +212,74 @@ function ClassCurriculumContent() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [subjectGroups, setSubjectGroups] = useState<SubjectGroupItem[]>([]);
+  const [pathwayConfigClassId, setPathwayConfigClassId] = useState<string>('');
+  const [requiresPathway, setRequiresPathway] = useState<boolean>(false);
+  const [pathwayConfigLoading, setPathwayConfigLoading] = useState<boolean>(false);
+  const [pathwayConfigSaving, setPathwayConfigSaving] = useState<boolean>(false);
+  const [pathwayConfigMsg, setPathwayConfigMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!pathwayConfigClassId && classes.length > 0) {
+      setPathwayConfigClassId(classes[0].id);
+    }
+  }, [classes, pathwayConfigClassId]);
+
+  useEffect(() => {
+    if (!selectedSchoolId || !selectedYearId || !pathwayConfigClassId) return;
+    let cancelled = false;
+    setPathwayConfigLoading(true);
+    setPathwayConfigMsg(null);
+    apiFetch<{ requiresPathway?: boolean }>(
+      `api/v1/students/pathways/class-config?schoolId=${encodeURIComponent(selectedSchoolId)}&academicYearId=${encodeURIComponent(selectedYearId)}&classId=${encodeURIComponent(pathwayConfigClassId)}`
+    )
+      .then((res) => {
+        if (!cancelled && res.success && res.data) {
+          setRequiresPathway(Boolean(res.data.requiresPathway));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setPathwayConfigLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedSchoolId, selectedYearId, pathwayConfigClassId]);
+
+  const handleToggleClassPathway = async (nextValue: boolean) => {
+    if (!selectedSchoolId || !selectedYearId || !pathwayConfigClassId) return;
+    const activeGroups = subjectGroups.filter((g) => g.status === 'ACTIVE');
+    if (nextValue && activeGroups.length === 0) {
+      setPathwayConfigMsg({ type: 'error', text: 'Create at least one active Subject Group (Pathway) before requiring pathways.' });
+      return;
+    }
+    setPathwayConfigSaving(true);
+    setPathwayConfigMsg(null);
+    try {
+      const res = await apiFetch<{ requiresPathway: boolean }>('api/v1/students/pathways/class-config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          schoolId: selectedSchoolId,
+          academicYearId: selectedYearId,
+          classId: pathwayConfigClassId,
+          requiresPathway: nextValue,
+        }),
+      });
+      if (!res.success) {
+        setPathwayConfigMsg({ type: 'error', text: res.message || 'Failed to update pathway configuration.' });
+        return;
+      }
+      setRequiresPathway(Boolean(res.data?.requiresPathway));
+      setPathwayConfigMsg({
+        type: 'success',
+        text: `Pathway requirement ${nextValue ? 'enabled' : 'disabled'} for the selected session and class.`,
+      });
+    } catch (err: any) {
+      setPathwayConfigMsg({ type: 'error', text: err?.message || 'Failed to update pathway configuration.' });
+    } finally {
+      setPathwayConfigSaving(false);
+    }
+  };
 
   // Offerings State
   const [offerings, setOfferings] = useState<ClassSubjectOfferingItem[]>([]);
@@ -929,6 +997,67 @@ function ClassCurriculumContent() {
       {/* ------------------------------------------------------------- */}
       {/* 2. MODE NAVIGATION TABS */}
       {/* ------------------------------------------------------------- */}
+      {activeTab === 'offerings' && selectedYearId && classes.length > 0 && (
+        <div
+          className="glass-panel"
+          style={{
+            padding: '1rem 1.25rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.75rem',
+            border: '1px solid var(--border-subtle)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div>
+              <div style={{ fontSize: '0.92rem', fontWeight: 700 }}>Class Pathway Configuration (Session-Scoped)</div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                Active pathways: {subjectGroups.filter((g) => g.status === 'ACTIVE').map((g) => `${g.name} (${g.code})`).join(', ') || 'None'}
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <select
+                className="input-field"
+                style={{ width: 'auto', minWidth: '160px' }}
+                value={pathwayConfigClassId}
+                onChange={(e) => setPathwayConfigClassId(e.target.value)}
+                aria-label="Pathway Configuration Class"
+              >
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.code})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={requiresPathway ? 'btn-primary' : 'btn-secondary'}
+                disabled={pathwayConfigLoading || pathwayConfigSaving}
+                onClick={() => handleToggleClassPathway(!requiresPathway)}
+                style={{ width: 'auto', padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}
+              >
+                {pathwayConfigLoading
+                  ? 'Loading...'
+                  : pathwayConfigSaving
+                    ? 'Saving...'
+                    : requiresPathway
+                      ? 'Pathway Required: ON'
+                      : 'Pathway Required: OFF'}
+              </button>
+            </div>
+          </div>
+          {pathwayConfigMsg && (
+            <div
+              style={{
+                fontSize: '0.8rem',
+                color: pathwayConfigMsg.type === 'error' ? '#FCA5A5' : '#6EE7B7',
+              }}
+            >
+              {pathwayConfigMsg.text}
+            </div>
+          )}
+        </div>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
         <div style={{ display: 'flex', background: 'rgba(0, 0, 0, 0.3)', padding: '4px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
           <button

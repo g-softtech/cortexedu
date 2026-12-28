@@ -207,6 +207,10 @@ export class CreateEnrollmentDto {
   @IsString()
   @IsOptional()
   notes?: string;
+
+  @IsUUID(undefined, { message: "Academic Pathway ID must be a valid UUID" })
+  @IsOptional()
+  subjectGroupId?: string | null;
 }
 
 export class TransferEnrollmentDto {
@@ -225,6 +229,10 @@ export class TransferEnrollmentDto {
   @IsString()
   @IsNotEmpty({ message: "Destination Campus ID is required" })
   destinationCampusId!: string;
+
+  @IsUUID(undefined, { message: "Academic Pathway ID must be a valid UUID" })
+  @IsOptional()
+  subjectGroupId?: string | null;
 
   @IsDateString()
   @IsOptional()
@@ -247,4 +255,8 @@ export class WithdrawEnrollmentDto {
   @IsString()
   @IsOptional()
   notes?: string;
+
+  @IsUUID(undefined, { message: "Academic Pathway ID must be a valid UUID" })
+  @IsOptional()
+  subjectGroupId?: string | null;
 }

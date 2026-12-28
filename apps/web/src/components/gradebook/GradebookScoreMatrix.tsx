@@ -64,6 +64,7 @@ export interface StudentRow {
   enrollmentId?: string;
   studentNumber?: string;
   admissionNumber?: string;
+  subjectGroup?: { id: string; name: string; code: string } | null;
   firstName: string;
   lastName: string;
   middleName?: string | null;
@@ -1630,6 +1631,20 @@ export function GradebookScoreMatrix({
                       </div>
                       <div style={{ fontSize: '0.72rem', color: '#94A3B8', marginTop: '2px' }}>
                         {sNumber}
+                      </div>
+                      <div style={{ marginTop: '3px' }}>
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            fontSize: '0.65rem',
+                            padding: '0.1rem 0.4rem',
+                            borderRadius: '4px',
+                            background: 'rgba(148, 163, 184, 0.14)',
+                            color: '#CBD5E1',
+                          }}
+                        >
+                          {student.subjectGroup?.name || 'General Curriculum'}
+                        </span>
                       </div>
                     </td>
 

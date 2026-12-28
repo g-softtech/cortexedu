@@ -208,6 +208,44 @@ function StudentsDirectoryContent() {
   const [formYearId, setFormYearId] = useState('');
   const [formClassId, setFormClassId] = useState('');
   const [formArmId, setFormArmId] = useState('');
+  const [formSubjectGroupId, setFormSubjectGroupId] = useState('');
+  const [formRequiresPathway, setFormRequiresPathway] = useState(false);
+  const [pathwayGroups, setPathwayGroups] = useState<Array<{ id: string; name: string; code: string; status: string }>>([]);
+  const [pathwayConfigLoading, setPathwayConfigLoading] = useState(false);
+
+  useEffect(() => {
+    setFormSubjectGroupId('');
+    if (!selectedSchoolId || !formYearId || !formClassId) {
+      setFormRequiresPathway(false);
+      return;
+    }
+    let cancelled = false;
+    setPathwayConfigLoading(true);
+    Promise.all([
+      apiFetch<{ requiresPathway?: boolean }>(
+        `api/v1/students/pathways/class-config?schoolId=${encodeURIComponent(selectedSchoolId)}&academicYearId=${encodeURIComponent(formYearId)}&classId=${encodeURIComponent(formClassId)}`
+      ),
+      apiFetch<Array<{ id: string; name: string; code: string; status: string }>>(
+        `api/v1/class-curriculum/subject-groups?schoolId=${encodeURIComponent(selectedSchoolId)}`
+      ),
+    ])
+      .then(([cfgRes, grpRes]) => {
+        if (cancelled) return;
+        setFormRequiresPathway(Boolean(cfgRes.success && cfgRes.data?.requiresPathway));
+        if (grpRes.success && Array.isArray(grpRes.data)) {
+          setPathwayGroups(grpRes.data.filter((g) => g.status === 'ACTIVE'));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setFormRequiresPathway(false);
+      })
+      .finally(() => {
+        if (!cancelled) setPathwayConfigLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedSchoolId, formYearId, formClassId]);
 
   // Guardian Form
   const [guardianFirstName, setGuardianFirstName] = useState('');
@@ -544,6 +582,7 @@ function StudentsDirectoryContent() {
           currentCampusId: formCampusId || undefined,
           enrollmentAcademicYearId: formClassId ? (formYearId || undefined) : undefined,
           enrollmentClassId: formClassId || undefined,
+          subjectGroupId: formSubjectGroupId || undefined,
           enrollmentClassArmId: formArmId || undefined,
         }),
       });
@@ -1141,6 +1180,29 @@ function StudentsDirectoryContent() {
                       <option value="">-- Unassigned Arm --</option>
                       {classes.find(c => c.id === formClassId)?.arms?.map((a: any) => (
                         <option key={a.id} value={a.id}>{a.name} ({a.campus ? a.campus.name : 'All Campuses'})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {formClassId && formRequiresPathway && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                      Academic Pathway <span style={{ color: '#F87171' }}>*</span>
+                    </label>
+                    <select
+                      id="input-student-pathway"
+                      className="select-field"
+                      value={formSubjectGroupId}
+                      onChange={e => setFormSubjectGroupId(e.target.value)}
+                      required
+                      disabled={pathwayConfigLoading}
+                      style={{ width: '100%' }}
+                    >
+                      <option value="">{pathwayConfigLoading ? 'Loading pathways...' : '-- Select Academic Pathway --'}</option>
+                      {pathwayGroups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name} ({g.code})
+                        </option>
                       ))}
                     </select>
                   </div>

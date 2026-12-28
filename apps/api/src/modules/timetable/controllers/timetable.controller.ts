@@ -7,6 +7,7 @@ import {
   Body,
   Param,
   Query,
+  Req,
   Headers,
   BadRequestException,
 } from "@nestjs/common";
@@ -382,6 +383,7 @@ export class TimetableController {
   // ---------------------------------------------------------------------------
   @Get("view/class/:classId")
   async getClassTimetable(
+    @Req() req: any,
     @Headers() headers: Record<string, string | undefined>,
     @Query("schoolId") querySchoolId: string | undefined,
     @Query("termId") queryTermId: string | undefined,
@@ -392,7 +394,8 @@ export class TimetableController {
     const { userId, schoolId } = this.extractAuth(headers, querySchoolId);
     const termId = queryTermId || queryAcademicTermId;
     if (!termId) throw new BadRequestException("termId query parameter required.");
-    return this.service.getClassTimetable(userId, schoolId, termId, classId, armId);
+    const authenticatedStudentId = req?.user?.studentId;
+    return this.service.getClassTimetable(userId, schoolId, termId, classId, armId, authenticatedStudentId);
   }
 
   @Get("view/teacher/:staffProfileId")

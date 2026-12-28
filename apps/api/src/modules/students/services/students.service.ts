@@ -751,7 +751,71 @@ export class StudentsService {
       );
     }
 
-    return this.studentsRepo.createEnrollment(auth.tenantId, schoolId, studentId, dto);
+    await this.validatePathwayForEnrollment(
+      auth.tenantId,
+      schoolId,
+      dto.academicYearId,
+      dto.classId,
+      dto.subjectGroupId ?? null
+    );
+
+    const created = await this.studentsRepo.createEnrollment(auth.tenantId, schoolId, studentId, dto);
+    if (dto.subjectGroupId) {
+      await db.$transaction(async (tx: any) => {
+        await tx.studentEnrollment.update({
+          where: { id: created.id },
+          data: { subjectGroupId: dto.subjectGroupId },
+        });
+        await tx.studentPathwayHistory.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId,
+            studentId,
+            enrollmentId: created.id,
+            subjectGroupId: dto.subjectGroupId,
+            previousSubjectGroupId: null,
+            reason: "Initial enrollment pathway assignment",
+            assignedByUserId: userId,
+          },
+        });
+      });
+    }
+    return created;
+  }
+
+  private async validatePathwayForEnrollment(
+    tenantId: string,
+    schoolId: string,
+    academicYearId: string,
+    classId: string,
+    subjectGroupId: string | null
+  ) {
+    const config = await (db as any).classPathwayConfig.findUnique({
+      where: {
+        tenantId_schoolId_academicYearId_classId: {
+          tenantId,
+          schoolId,
+          academicYearId,
+          classId,
+        },
+      },
+      select: { requiresPathway: true },
+    });
+    if (config?.requiresPathway && !subjectGroupId) {
+      throw new BadRequestException("Academic pathway is required for this class and academic session.");
+    }
+    if (subjectGroupId) {
+      const group = await db.subjectGroup.findFirst({
+        where: { id: subjectGroupId, tenantId, schoolId },
+        select: { id: true, status: true },
+      });
+      if (!group) {
+        throw new BadRequestException("Specified academic pathway does not belong to this school.");
+      }
+      if (group.status !== "ACTIVE") {
+        throw new BadRequestException("Specified academic pathway is not active.");
+      }
+    }
   }
 
   async transferEnrollment(userId: string, schoolId: string, studentId: string, dto: TransferEnrollmentDto) {
@@ -837,7 +901,15 @@ export class StudentsService {
       throw new BadRequestException("Cannot transfer student to identical class, arm, and campus");
     }
 
-    return this.studentsRepo.transferEnrollment(auth.tenantId, schoolId, studentId, active.id, {
+    await this.validatePathwayForEnrollment(
+      auth.tenantId,
+      schoolId,
+      targetYearId,
+      dto.destinationClassId,
+      dto.subjectGroupId ?? null
+    );
+
+    const transferred = await this.studentsRepo.transferEnrollment(auth.tenantId, schoolId, studentId, active.id, {
       academicYearId: targetYearId,
       destinationClassId: dto.destinationClassId,
       destinationClassArmId: dto.destinationClassArmId,
@@ -845,6 +917,30 @@ export class StudentsService {
       transferDate: dto.transferDate,
       reason: dto.reason,
     });
+
+    const newEnrollmentId = (transferred as any)?.newEnrollment?.id ?? (transferred as any)?.id;
+    if (dto.subjectGroupId && newEnrollmentId) {
+      await db.$transaction(async (tx: any) => {
+        await tx.studentEnrollment.update({
+          where: { id: newEnrollmentId },
+          data: { subjectGroupId: dto.subjectGroupId },
+        });
+        await tx.studentPathwayHistory.create({
+          data: {
+            tenantId: auth.tenantId,
+            schoolId,
+            studentId,
+            enrollmentId: newEnrollmentId,
+            subjectGroupId: dto.subjectGroupId,
+            previousSubjectGroupId: (active as any).subjectGroupId ?? null,
+            reason: dto.reason?.trim() || "Class transfer pathway assignment",
+            assignedByUserId: userId,
+          },
+        });
+      });
+    }
+
+    return transferred;
   }
 
   async withdrawEnrollment(userId: string, schoolId: string, studentId: string, dto: WithdrawEnrollmentDto) {

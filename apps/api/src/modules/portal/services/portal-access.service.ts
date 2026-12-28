@@ -6,6 +6,7 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { extractRolesForSchool } from "../../common/auth/role-resolution.helper.js";
+import { isStudentEligibleForOffering } from "../../common/auth/pathway-eligibility.helper.js";
 import {
   db,
   PlatformRole,
@@ -1694,16 +1695,32 @@ export class PortalAccessService {
       };
     }
 
-    // Fetch class subject offerings
-    const subjectOfferings = await db.classSubjectOffering.findMany({
-      where: {
-        classId: activeEnrollment.classId,
-        schoolId: student.schoolId,
-      },
-      include: {
-        subject: true,
-      },
-    });
+    // Fetch class subject offerings and active elective selections
+    const [rawSubjectOfferings, activeSelections] = await Promise.all([
+      db.classSubjectOffering.findMany({
+        where: {
+          classId: activeEnrollment.classId,
+          schoolId: student.schoolId,
+          academicYearId: activeEnrollment.academicYearId,
+          status: "ACTIVE",
+        },
+        include: {
+          subject: true,
+        },
+      }),
+      db.studentSubjectSelection.findMany({
+        where: {
+          enrollmentId: activeEnrollment.id,
+          status: "ACTIVE",
+        },
+        select: { classSubjectOfferingId: true },
+      }),
+    ]);
+
+    const activeSelectionIds = new Set(activeSelections.map((s) => s.classSubjectOfferingId));
+    const subjectOfferings = rawSubjectOfferings.filter((offering) =>
+      isStudentEligibleForOffering(activeEnrollment, offering, activeSelectionIds)
+    );
 
     // Fetch student's CBT examination attempts
     const cbtAttempts = await db.cBTAttempt.findMany({

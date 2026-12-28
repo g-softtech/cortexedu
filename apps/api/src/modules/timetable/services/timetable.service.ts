@@ -1,5 +1,7 @@
+import { TimetablePathwayService } from "./timetable-pathway.service.js";
 import {
   Injectable,
+  Optional,
   NotFoundException,
   ForbiddenException,
   BadRequestException,
@@ -109,7 +111,8 @@ export class TimetableService {
     private readonly repo: TimetableRepository,
     private readonly conflictDetector: ConflictDetectorService,
     private readonly generator: TimetableGeneratorService,
-    private readonly supportAccessService: SupportAccessService
+    private readonly supportAccessService: SupportAccessService,
+    private readonly pathwayService: TimetablePathwayService
   ) { }
 
   // ---------------------------------------------------------------------------
@@ -499,6 +502,28 @@ export class TimetableService {
       classArmId: dto.classArmId,
     });
 
+    const offering = await this.pathwayService.validateOfferingForAllocation({
+      tenantId: auth.tenantId,
+      schoolId,
+      academicYearId: schedule.academicYearId,
+      classId: dto.classId,
+      classArmId: dto.classArmId ?? null,
+      subjectId: dto.subjectId,
+      classSubjectOfferingId: (dto as any).classSubjectOfferingId,
+    });
+    const slotCheck = this.pathwayService.hasSlotConflict((schedule as any).entries || [], {
+      classId: dto.classId,
+      classArmId: dto.classArmId ?? null,
+      dayOfWeek: dto.dayOfWeek,
+      periodSlotId: dto.periodSlotId,
+      staffProfileId: dto.staffProfileId ?? null,
+      venueId: dto.venueId ?? null,
+      subjectGroupId: offering.subjectGroupId ?? null,
+    });
+    if (slotCheck.conflict) {
+      throw new ConflictException(`Timetable slot conflict: ${slotCheck.reason}`);
+    }
+
     return this.repo.createEntry(auth.tenantId, schoolId, {
       ...dto,
       scheduleId,
@@ -599,6 +624,37 @@ export class TimetableService {
         classId: dto.classId ?? entry.classId,
         classArmId: dto.classArmId !== undefined ? dto.classArmId : entry.classArmId,
       });
+    }
+
+    let resolvedSubjectGroupId: string | null = (entry as any).classSubjectOffering?.subjectGroupId ?? null;
+    if ((dto as any).classSubjectOfferingId !== undefined || entry.classSubjectOfferingId) {
+      const validatedOffering = await this.pathwayService.validateOfferingForAllocation({
+        tenantId: auth.tenantId,
+        schoolId,
+        academicYearId: schedule.academicYearId,
+        classId: dto.classId ?? entry.classId,
+        classArmId: dto.classArmId !== undefined ? dto.classArmId : entry.classArmId,
+        subjectId: dto.subjectId ?? entry.subjectId,
+        classSubjectOfferingId:
+          (dto as any).classSubjectOfferingId !== undefined
+            ? (dto as any).classSubjectOfferingId
+            : entry.classSubjectOfferingId,
+      });
+      resolvedSubjectGroupId = validatedOffering.subjectGroupId ?? null;
+    }
+
+    const otherEntries = ((schedule as any).entries || []).filter((e: any) => e.id !== entryId);
+    const updateSlotCheck = this.pathwayService.hasSlotConflict(otherEntries, {
+      classId: dto.classId ?? entry.classId,
+      classArmId: dto.classArmId !== undefined ? dto.classArmId : entry.classArmId,
+      dayOfWeek: dto.dayOfWeek ?? entry.dayOfWeek,
+      periodSlotId: dto.periodSlotId ?? entry.periodSlotId,
+      staffProfileId: dto.staffProfileId !== undefined ? dto.staffProfileId : entry.staffProfileId,
+      venueId: dto.venueId !== undefined ? dto.venueId : entry.venueId,
+      subjectGroupId: resolvedSubjectGroupId,
+    });
+    if (updateSlotCheck.conflict) {
+      throw new ConflictException(`Timetable slot conflict: ${updateSlotCheck.reason}`);
     }
 
     const updateData: any = { ...dto };
@@ -773,15 +829,35 @@ export class TimetableService {
     schoolId: string,
     academicTermId: string,
     classId: string,
-    classArmId?: string
+    classArmId?: string,
+    studentId?: string
   ) {
     const auth = await this.authorizeUser(userId, schoolId);
-    return this.repo.findPublishedEntriesByClass(
+    const entries = await this.repo.findPublishedEntriesByClass(
       auth.tenantId,
       schoolId,
       academicTermId,
       classId,
       classArmId
+    );
+    if (!studentId) {
+      return entries;
+    }
+    const enrollment = await db.studentEnrollment.findFirst({
+      where: { tenantId: auth.tenantId, schoolId, studentId, classId, status: "ACTIVE" },
+      select: { id: true, classId: true, classArmId: true, subjectGroupId: true },
+    });
+    if (!enrollment) {
+      return [];
+    }
+    const selections = await db.studentSubjectSelection.findMany({
+      where: { enrollmentId: enrollment.id, status: "ACTIVE" },
+      select: { classSubjectOfferingId: true },
+    });
+    return this.pathwayService.filterStudentTimetableEntries(
+      enrollment,
+      entries as any,
+      new Set(selections.map((s) => s.classSubjectOfferingId))
     );
   }
 

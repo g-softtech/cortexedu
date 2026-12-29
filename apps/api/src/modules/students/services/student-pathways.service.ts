@@ -17,13 +17,26 @@ export class StudentPathwaysService {
     requireWrite = false
   ) {
     const userId = actor?.userId;
-    const tenantId = actor?.tenantId;
-    if (!userId || !tenantId) {
-      throw new ForbiddenException("Authenticated tenant context is required.");
+    if (!userId) {
+      throw new ForbiddenException("Authenticated user context is required.");
     }
     if (!schoolId) {
       throw new BadRequestException("schoolId is required.");
     }
+
+    const school = await db.school.findUnique({
+      where: { id: schoolId },
+      select: { id: true, tenantId: true },
+    });
+    if (!school) {
+      throw new NotFoundException("School not found.");
+    }
+
+    if (actor?.tenantId && actor.tenantId !== school.tenantId) {
+      throw new ForbiddenException("Authenticated tenant does not match target school.");
+    }
+    const tenantId = actor?.tenantId || school.tenantId;
+
     if (actor.platformRole === "SUPER_ADMIN") {
       return { userId, tenantId, schoolId };
     }

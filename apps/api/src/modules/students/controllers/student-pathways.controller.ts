@@ -23,8 +23,8 @@ export class StudentPathwaysController {
     @Query("classId") classId: string
   ) {
     const actor = this.getActor(req);
-    await this.service.assertAuthorizedSchoolAccess(actor, schoolId, false);
-    const data = await this.service.getClassPathwayConfig(actor.tenantId, schoolId, academicYearId, classId);
+    const auth = await this.service.assertAuthorizedSchoolAccess(actor, schoolId, false);
+    const data = await this.service.getClassPathwayConfig(auth.tenantId, schoolId, academicYearId, classId);
     return { success: true, data };
   }
 
@@ -34,9 +34,9 @@ export class StudentPathwaysController {
     @Body() body: { schoolId: string; academicYearId: string; classId: string; requiresPathway: boolean }
   ) {
     const actor = this.getActor(req);
-    await this.service.assertAuthorizedSchoolAccess(actor, body.schoolId, true);
+    const auth = await this.service.assertAuthorizedSchoolAccess(actor, body.schoolId, true);
     const data = await this.service.upsertClassPathwayConfig(
-      actor.tenantId,
+      auth.tenantId,
       body.schoolId,
       body.academicYearId,
       body.classId,
@@ -52,9 +52,9 @@ export class StudentPathwaysController {
     @Body() body: { schoolId: string; subjectGroupId: string | null; reason?: string }
   ) {
     const actor = this.getActor(req);
-    await this.service.assertAuthorizedSchoolAccess(actor, body.schoolId, true);
+    const auth = await this.service.assertAuthorizedSchoolAccess(actor, body.schoolId, true);
     const data = await this.service.assignOrTransferPathway(
-      actor.tenantId,
+      auth.tenantId,
       body.schoolId,
       enrollmentId,
       body.subjectGroupId ?? null,
@@ -71,8 +71,8 @@ export class StudentPathwaysController {
     @Query("schoolId") schoolId: string
   ) {
     const actor = this.getActor(req);
-    await this.service.assertAuthorizedSchoolAccess(actor, schoolId, false);
-    const data = await this.service.getPathwayHistory(actor.tenantId, schoolId, enrollmentId);
+    const auth = await this.service.assertAuthorizedSchoolAccess(actor, schoolId, false);
+    const data = await this.service.getPathwayHistory(auth.tenantId, schoolId, enrollmentId);
     return { success: true, data };
   }
 
@@ -83,8 +83,8 @@ export class StudentPathwaysController {
     @Query("schoolId") schoolId: string
   ) {
     const actor = this.getActor(req);
-    await this.service.assertAuthorizedSchoolAccess(actor, schoolId, false);
-    const data = await this.service.getEnrollmentElectives(actor.tenantId, schoolId, enrollmentId);
+    const auth = await this.service.assertAuthorizedSchoolAccess(actor, schoolId, false);
+    const data = await this.service.getEnrollmentElectives(auth.tenantId, schoolId, enrollmentId);
     return { success: true, data };
   }
 
@@ -95,9 +95,9 @@ export class StudentPathwaysController {
     @Body() body: { schoolId: string; classSubjectOfferingId: string }
   ) {
     const actor = this.getActor(req);
-    await this.service.assertAuthorizedSchoolAccess(actor, body.schoolId, true);
+    const auth = await this.service.assertAuthorizedSchoolAccess(actor, body.schoolId, true);
     const data = await this.service.selectElective(
-      actor.tenantId,
+      auth.tenantId,
       body.schoolId,
       enrollmentId,
       body.classSubjectOfferingId,
@@ -113,9 +113,9 @@ export class StudentPathwaysController {
     @Body() body: { schoolId: string; classSubjectOfferingId: string }
   ) {
     const actor = this.getActor(req);
-    await this.service.assertAuthorizedSchoolAccess(actor, body.schoolId, true);
+    const auth = await this.service.assertAuthorizedSchoolAccess(actor, body.schoolId, true);
     const data = await this.service.dropElective(
-      actor.tenantId,
+      auth.tenantId,
       body.schoolId,
       enrollmentId,
       body.classSubjectOfferingId

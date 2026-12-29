@@ -103,10 +103,12 @@ test("selectElective rejects COMPULSORY offerings and cross-pathway offerings", 
 
 
 test("assertAuthorizedSchoolAccess rejects cross-school access and non-admin write attempts, and allows SCHOOL_ADMIN", async () => {
+  const origSchool = db.school.findUnique;
   const origAccess = db.userSchoolAccess.findFirst;
   const origMembership = db.tenantMembership.findUnique;
 
   try {
+    db.school.findUnique = async ({ where }) => ({ id: where?.id, tenantId: "t-1" });
     const svc = new StudentPathwaysService();
 
     // 1. Cross-school access rejected
@@ -135,6 +137,7 @@ test("assertAuthorizedSchoolAccess rejects cross-school access and non-admin wri
     const ok = await svc.assertAuthorizedSchoolAccess({ userId: "u-1", tenantId: "t-1", platformRole: "USER" }, "s-1", true);
     assert.equal(ok.schoolId, "s-1");
   } finally {
+    db.school.findUnique = origSchool;
     db.userSchoolAccess.findFirst = origAccess;
     db.tenantMembership.findUnique = origMembership;
   }
@@ -244,5 +247,46 @@ test("getEnrollmentElectives returns ACTIVE and DROPPED records and rejects cros
   } finally {
     db.studentEnrollment.findFirst = origFindEnr;
     db.studentSubjectSelection.findMany = origFindSel;
+  }
+});
+
+test("assertAuthorizedSchoolAccess resolves tenantId for SUPER_ADMIN without JWT tenantId and enforces tenant/school isolation", async () => {
+  const origSchool = db.school.findUnique;
+  const origAccess = db.userSchoolAccess.findFirst;
+  const origMembership = db.tenantMembership.findUnique;
+  const svc = new StudentPathwaysService();
+
+  try {
+    db.school.findUnique = async ({ where }) => (where?.id === "s-1" ? { id: "s-1", tenantId: "t-1" } : null);
+    db.userSchoolAccess.findFirst = async () => null;
+    db.tenantMembership.findUnique = async () => null;
+
+    // Missing userId or schoolId rejected
+    await assert.rejects(() => svc.assertAuthorizedSchoolAccess({}, "s-1"), (err) => err?.status === 403);
+    await assert.rejects(() => svc.assertAuthorizedSchoolAccess({ userId: "u-1" }, ""), (err) => err?.status === 400);
+
+    // SUPER_ADMIN with no JWT tenantId succeeds and resolves school's tenantId
+    const saAuth = await svc.assertAuthorizedSchoolAccess({ userId: "sa-1", platformRole: "SUPER_ADMIN" }, "s-1");
+    assert.deepEqual(saAuth, { userId: "sa-1", tenantId: "t-1", schoolId: "s-1" });
+
+    // SUPER_ADMIN with mismatched JWT tenantId is rejected
+    await assert.rejects(
+      () => svc.assertAuthorizedSchoolAccess({ userId: "sa-1", tenantId: "t-other", platformRole: "SUPER_ADMIN" }, "s-1"),
+      (err) => err?.status === 403
+    );
+
+    // Regular user without school access or cross-tenant is rejected
+    await assert.rejects(
+      () => svc.assertAuthorizedSchoolAccess({ userId: "u-1", tenantId: "t-1" }, "s-1"),
+      (err) => err?.status === 403
+    );
+    await assert.rejects(
+      () => svc.assertAuthorizedSchoolAccess({ userId: "u-1", tenantId: "t-other" }, "s-1"),
+      (err) => err?.status === 403
+    );
+  } finally {
+    db.school.findUnique = origSchool;
+    db.userSchoolAccess.findFirst = origAccess;
+    db.tenantMembership.findUnique = origMembership;
   }
 });

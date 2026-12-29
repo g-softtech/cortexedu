@@ -1906,7 +1906,6 @@ model ClassSubjectOffering {
   academicYearId         String
   classId                String
   classArmId             String?
-  classSubjectOfferingId String? // null = class-wide offering
   subjectId              String
   subjectGroupId         String? // optional curriculum category (SubjectGroup)
   offeringType           OfferingType   @default(COMPULSORY)

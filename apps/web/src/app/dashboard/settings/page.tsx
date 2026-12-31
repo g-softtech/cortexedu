@@ -325,7 +325,7 @@ export default function SchoolSettingsPage() {
             }}
           >
             <Lock size={13} />
-            <span>Staging Isolation Active</span>
+            <span>School Isolation Active</span>
           </div>
         </div>
       </div>

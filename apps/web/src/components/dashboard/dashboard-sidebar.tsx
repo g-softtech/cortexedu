@@ -258,7 +258,7 @@ export function DashboardSidebar({
                   }}
                 />
                 <span style={{ fontSize: '0.7rem', color: '#94A3B8', fontWeight: 500, whiteSpace: 'nowrap' }}>
-                  {sidebarMode.isPlatformMode ? 'Platform Root Active' : 'Staging Isolation Active'}
+                  {sidebarMode.isPlatformMode ? 'Platform Root Active' : 'School Isolation Active'}
                 </span>
               </div>
               <span style={{ fontSize: '0.65rem', fontFamily: 'monospace', color: '#64748B' }}>

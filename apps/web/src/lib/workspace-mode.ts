@@ -320,6 +320,7 @@ export function getDashboardSidebarModeSections(
     {
       title: 'Admissions & Website',
       items: [
+        { label: 'Student Admissions', href: '/dashboard/admissions', iconKey: 'GraduationCap' },
         {
           label: 'Admissions Enquiries',
           href: '/dashboard/website/enquiries',

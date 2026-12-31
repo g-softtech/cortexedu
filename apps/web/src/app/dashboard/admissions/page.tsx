@@ -56,6 +56,16 @@ export default function AdmissionsDashboardPage() {
   const [editCycleSubmitting, setEditCycleSubmitting] = useState(false);
   const [editCycleError, setEditCycleError] = useState("");
 
+  // Edit Published Form Modal State
+  const [editingForm, setEditingForm] = useState<any>(null);
+  const [editFormTitle, setEditFormTitle] = useState("");
+  const [editFormDescription, setEditFormDescription] = useState("");
+  const [editFormClassId, setEditFormClassId] = useState("");
+  const [editFormStages, setEditFormStages] = useState<WorkflowStageInput[]>([]);
+  const [editFormFields, setEditFormFields] = useState<FormFieldInput[]>([]);
+  const [editFormSubmitting, setEditFormSubmitting] = useState(false);
+  const [editFormError, setEditFormError] = useState("");
+
   // Publish Form Modal State
   const [showFormModal, setShowFormModal] = useState(false);
   const [formCycleId, setFormCycleId] = useState("");
@@ -236,6 +246,87 @@ export default function AdmissionsDashboardPage() {
     setTimeout(() => setCopiedToken(""), 2500);
   };
 
+  const openEditForm = (f: any) => {
+    setEditFormError("");
+    setEditingForm(f);
+    setEditFormTitle(f.title || "");
+    setEditFormDescription(f.description || "");
+    setEditFormClassId(f.targetClassId || "");
+    setEditFormStages(Array.isArray(f.workflowStages) ? f.workflowStages.map((s: any) => ({ ...s, required: Boolean(s.required) })) : []);
+    setEditFormFields(
+      Array.isArray(f.fieldsSchema)
+        ? f.fieldsSchema.map((fld: any) => ({
+            ...fld,
+            required: Boolean(fld.required),
+            optionsText: Array.isArray(fld.options) ? fld.options.join(", ") : "",
+          }))
+        : []
+    );
+  };
+
+  const handleUpdateForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!schoolId || !editingForm) return;
+    setEditFormError("");
+    if (!editFormTitle.trim() || editFormStages.length === 0) {
+      setEditFormError("Form title and at least one workflow stage are required.");
+      return;
+    }
+    setEditFormSubmitting(true);
+    try {
+      const fieldsSchema = editFormFields
+        .filter((f) => f.key.trim() && f.label.trim())
+        .map((f) => ({
+          key: f.key.trim(),
+          label: f.label.trim(),
+          type: f.type,
+          required: f.required,
+          ...(f.type === "SELECT" && f.optionsText
+            ? { options: f.optionsText.split(",").map((s) => s.trim()).filter(Boolean) }
+            : {}),
+        }));
+      await apiFetch(`api/v1/admissions/forms/${editingForm.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          schoolId,
+          title: editFormTitle.trim(),
+          description: editFormDescription.trim(),
+          ...((editingForm._count?.applications || 0) === 0 && editFormClassId ? { targetClassId: editFormClassId } : {}),
+          fieldsSchema,
+          workflowStages: editFormStages.map((s) => ({
+            key: s.key.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
+            label: s.label.trim(),
+            type: s.type,
+            required: s.required,
+          })),
+        }),
+      });
+      setEditingForm(null);
+      await loadData();
+    } catch (err: any) {
+      setEditFormError(err?.message || "Failed to update published form.");
+    } finally {
+      setEditFormSubmitting(false);
+    }
+  };
+
+  const handleDeactivateForm = async (f: any) => {
+    if (!schoolId) return;
+    if (!window.confirm(`Deactivate "${f.title}"? New public submissions will be blocked, while existing applications remain intact.`)) {
+      return;
+    }
+    setError("");
+    try {
+      await apiFetch(`api/v1/admissions/forms/${f.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ schoolId, isActive: false }),
+      });
+      await loadData();
+    } catch (err: any) {
+      setError(err?.message || "Failed to deactivate form.");
+    }
+  };
+
   return (
     <div style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: "1.5rem" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
@@ -308,8 +399,13 @@ export default function AdmissionsDashboardPage() {
           <ul style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
             {forms.map((f) => (
               <li key={f.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", fontSize: "0.88rem" }}>
-                <span>{f.title} — {f.targetClass?.name}</span>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                <span>
+                  {f.title} — {f.targetClass?.name}{" "}
+                  <strong style={{ color: f.isActive ? "#6EE7B7" : "#FCA5A5", fontSize: "0.78rem" }}>
+                    [{f.isActive ? "ACTIVE" : "INACTIVE"}]
+                  </strong>
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
                   <Link href={`/admissions/${f.publicToken}`} style={{ color: "#93C5FD" }}>
                     /admissions/{f.publicToken}
                   </Link>
@@ -321,6 +417,24 @@ export default function AdmissionsDashboardPage() {
                   >
                     {copiedToken === f.publicToken ? "Copied!" : "Copy Link"}
                   </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
+                    onClick={() => openEditForm(f)}
+                  >
+                    Edit
+                  </button>
+                  {f.isActive && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
+                      onClick={() => handleDeactivateForm(f)}
+                    >
+                      Deactivate
+                    </button>
+                  )}
                 </div>
               </li>
             ))}
@@ -485,6 +599,66 @@ export default function AdmissionsDashboardPage() {
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
               <button type="button" className="btn-secondary" onClick={() => setShowFormModal(false)}>Cancel</button>
               <button type="submit" className="btn-primary" disabled={formSubmitting}>{formSubmitting ? "Publishing..." : "Publish Form"}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editingForm && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "1rem", overflowY: "auto" }}>
+          <form onSubmit={handleUpdateForm} className="glass-panel" style={{ width: "100%", maxWidth: "600px", padding: "1.5rem", display: "flex", flexDirection: "column", gap: "0.85rem", maxHeight: "90vh", overflowY: "auto" }}>
+            <h2 style={{ fontSize: "1.15rem", fontWeight: 700 }}>Edit Published Form</h2>
+            {editFormError && <div style={{ color: "#FCA5A5", fontSize: "0.85rem" }}>{editFormError}</div>}
+            <input className="input-field" placeholder="Form Title" value={editFormTitle} onChange={(e) => setEditFormTitle(e.target.value)} required />
+            <textarea className="input-field" placeholder="Description (optional)" value={editFormDescription} onChange={(e) => setEditFormDescription(e.target.value)} />
+            <select
+              className="input-field"
+              value={editFormClassId}
+              onChange={(e) => setEditFormClassId(e.target.value)}
+              disabled={(editingForm._count?.applications || 0) > 0}
+              title={(editingForm._count?.applications || 0) > 0 ? "Target class is locked because applications already exist" : ""}
+            >
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              <strong style={{ fontSize: "0.88rem" }}>Workflow Stages</strong>
+              {editFormStages.map((s, idx) => (
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: "0.4rem" }}>
+                  <input className="input-field" value={s.key} onChange={(e) => { const next = [...editFormStages]; next[idx].key = e.target.value; setEditFormStages(next); }} required />
+                  <input className="input-field" value={s.label} onChange={(e) => { const next = [...editFormStages]; next[idx].label = e.target.value; setEditFormStages(next); }} required />
+                  <select className="input-field" value={s.type} onChange={(e) => { const next = [...editFormStages]; next[idx].type = e.target.value as StageType; setEditFormStages(next); }}>
+                    <option value="DOCUMENT_CHECK">DOCUMENT_CHECK</option>
+                    <option value="INTERVIEW">INTERVIEW</option>
+                    <option value="CUSTOM">CUSTOM</option>
+                    <option value="EXAM">EXAM (Phase 2)</option>
+                  </select>
+                  <button type="button" className="btn-secondary" onClick={() => setEditFormStages(editFormStages.filter((_, i) => i !== idx))} disabled={editFormStages.length <= 1}>×</button>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              <strong style={{ fontSize: "0.88rem" }}>Application Fields</strong>
+              {editFormFields.map((f, idx) => (
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: "0.4rem" }}>
+                  <input className="input-field" value={f.key} onChange={(e) => { const next = [...editFormFields]; next[idx].key = e.target.value; setEditFormFields(next); }} />
+                  <input className="input-field" value={f.label} onChange={(e) => { const next = [...editFormFields]; next[idx].label = e.target.value; setEditFormFields(next); }} />
+                  <select className="input-field" value={f.type} onChange={(e) => { const next = [...editFormFields]; next[idx].type = e.target.value as FieldType; setEditFormFields(next); }}>
+                    <option value="TEXT">TEXT</option>
+                    <option value="TEXTAREA">TEXTAREA</option>
+                    <option value="NUMBER">NUMBER</option>
+                    <option value="DATE">DATE</option>
+                    <option value="SELECT">SELECT</option>
+                    <option value="BOOLEAN">BOOLEAN</option>
+                  </select>
+                  <button type="button" className="btn-secondary" onClick={() => setEditFormFields(editFormFields.filter((_, i) => i !== idx))}>×</button>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
+              <button type="button" className="btn-secondary" onClick={() => setEditingForm(null)}>Cancel</button>
+              <button type="submit" className="btn-primary" disabled={editFormSubmitting}>{editFormSubmitting ? "Saving..." : "Save Form"}</button>
             </div>
           </form>
         </div>

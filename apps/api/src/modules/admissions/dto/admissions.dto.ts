@@ -145,6 +145,41 @@ export class PublishAdmissionFormDto {
   workflowStages!: WorkflowStageDto[];
 }
 
+export class UpdatePublishedAdmissionFormDto {
+  @IsUUID()
+  schoolId!: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsUUID()
+  targetClassId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => FormFieldSchemaDto)
+  fieldsSchema?: FormFieldSchemaDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => WorkflowStageDto)
+  workflowStages?: WorkflowStageDto[];
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
 export class SubmitPublicApplicationDto {
   @IsString()
   @IsNotEmpty()

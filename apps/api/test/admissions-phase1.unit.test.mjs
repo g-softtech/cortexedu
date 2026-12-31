@@ -297,3 +297,37 @@ test("AdmissionsService.validateFormData enforces required fields, types, SELECT
     svc.validateFormData(schema, { prevSchool: "St. Test", age: 11, dob: "2015-05-01", house: "Red", agree: true })
   );
 });
+
+test("AdmissionsService.updatePublishedForm edits schema, locks targetClassId when applications exist, and deactivates", async () => {
+  const origTx = db.$transaction;
+  const svc = new AdmissionsService();
+
+  try {
+    db.$transaction = async (fn) => {
+      const tx = {
+        publishedAdmissionForm: {
+          findFirst: async () => ({ id: "f-1", targetClassId: "c-1", isActive: true }),
+          update: async ({ data }) => ({ id: "f-1", ...data }),
+        },
+        admissionApplication: { count: async () => 1 },
+        securityAuditLog: { create: async () => ({ id: "aud-1" }) },
+      };
+      return fn(tx);
+    };
+
+    await assert.rejects(
+      () => svc.updatePublishedForm("t-1", "s-1", "f-1", "u-1", { schoolId: "s-1", targetClassId: "c-2" }),
+      (err) => err?.status === 409
+    );
+
+    const deactivated = await svc.updatePublishedForm("t-1", "s-1", "f-1", "u-1", {
+      schoolId: "s-1",
+      title: "Updated Form",
+      isActive: false,
+    });
+    assert.equal(deactivated.title, "Updated Form");
+    assert.equal(deactivated.isActive, false);
+  } finally {
+    db.$transaction = origTx;
+  }
+});

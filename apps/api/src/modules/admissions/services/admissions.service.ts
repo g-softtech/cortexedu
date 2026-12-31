@@ -12,6 +12,7 @@ import {
   PublishAdmissionFormDto,
   SubmitAdmissionReviewDto,
   SubmitPublicApplicationDto,
+  UpdatePublishedAdmissionFormDto,
 } from "../dto/admissions.dto.js";
 
 const ADMISSIONS_ADMIN_ROLES = new Set(["SCHOOL_ADMIN", "TENANT_ADMIN", "ACADEMIC_ADMIN", "REGISTRAR"]);
@@ -266,8 +267,79 @@ export class AdmissionsService {
         cycle: { select: { id: true, name: true, status: true, opensAt: true, closesAt: true } },
         targetClass: { select: { id: true, name: true, code: true } },
         academicYear: { select: { id: true, name: true } },
+        _count: { select: { applications: true } },
       },
       orderBy: { createdAt: "desc" },
+    });
+  }
+
+  async updatePublishedForm(
+    tenantId: string,
+    schoolId: string,
+    formId: string,
+    userId: string,
+    dto: UpdatePublishedAdmissionFormDto
+  ) {
+    if (dto.workflowStages) {
+      const keys = dto.workflowStages.map((s) => s.key);
+      if (new Set(keys).size !== keys.length) {
+        throw new BadRequestException("Workflow stage keys must be unique.");
+      }
+    }
+
+    return db.$transaction(async (tx: any) => {
+      const existing = await tx.publishedAdmissionForm.findFirst({
+        where: { id: formId, tenantId, schoolId },
+      });
+      if (!existing) {
+        throw new NotFoundException("Published admission form not found.");
+      }
+
+      if (dto.targetClassId && dto.targetClassId !== existing.targetClassId) {
+        const appCount = await tx.admissionApplication.count({
+          where: { publishedFormId: formId },
+        });
+        if (appCount > 0) {
+          throw new ConflictException("Cannot change target class after applications have been submitted.");
+        }
+        const targetClass = await tx.class.findFirst({
+          where: { id: dto.targetClassId, tenantId, schoolId },
+          select: { id: true },
+        });
+        if (!targetClass) {
+          throw new NotFoundException("Target class not found for this school.");
+        }
+      }
+
+      const updated = await tx.publishedAdmissionForm.update({
+        where: { id: formId },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.description !== undefined ? { description: dto.description.trim() || null } : {}),
+          ...(dto.targetClassId !== undefined ? { targetClassId: dto.targetClassId } : {}),
+          ...(dto.fieldsSchema !== undefined ? { fieldsSchema: dto.fieldsSchema as any } : {}),
+          ...(dto.workflowStages !== undefined ? { workflowStages: dto.workflowStages as any } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        },
+      });
+
+      await tx.securityAuditLog.create({
+        data: {
+          tenant: { connect: { id: tenantId } },
+          user: { connect: { id: userId } },
+          action: "SCHOOL_APPLICATION_SUBMITTED",
+          resource: "admissions",
+          metadata: {
+            event: dto.isActive === false ? "ADMISSION_FORM_DEACTIVATED" : "ADMISSION_FORM_UPDATED",
+            schoolId,
+            entityType: "PublishedAdmissionForm",
+            entityId: formId,
+            isActive: updated.isActive,
+          },
+        },
+      });
+
+      return updated;
     });
   }
 

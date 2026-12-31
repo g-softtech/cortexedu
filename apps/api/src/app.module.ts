@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { IdentityModule } from "./modules/identity/identity.module.js";
 import { AcademicsModule } from "./modules/academics/academics.module.js";
 import { StudentsModule } from "./modules/students/students.module.js";
+import { AdmissionsModule } from "./modules/admissions/admissions.module.js";
 import { StaffModule } from "./modules/staff/staff.module.js";
 import { DepartmentModule } from "./modules/departments/department.module.js";
 import { SubjectModule } from "./modules/subjects/subject.module.js";
@@ -29,6 +30,7 @@ import { InternalCronController } from "./modules/common/cron/internal-cron.cont
     IdentityModule,
     AcademicsModule,
     StudentsModule,
+    AdmissionsModule,
     StaffModule,
     DepartmentModule,
     SubjectModule,

@@ -1,0 +1,279 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { db } from "@schoolos/database";
+import { AdmissionsService, hashTrackingToken } from "../dist/modules/admissions/services/admissions.service.js";
+
+test("AdmissionsService.submitReview blocks EXAM stage in Phase 1 and advances DOCUMENT_CHECK", async () => {
+  const origTx = db.$transaction;
+  const svc = new AdmissionsService();
+
+  try {
+    db.$transaction = async (fn) => {
+      const tx = {
+        admissionApplication: {
+          findFirst: async () => ({
+            id: "app-1",
+            status: "ACKNOWLEDGED",
+            currentStageKey: "EXAM_STAGE",
+            publishedForm: {
+              workflowStages: [
+                { key: "DOC_CHECK", label: "Document Check", type: "DOCUMENT_CHECK" },
+                { key: "EXAM_STAGE", label: "Entrance Exam", type: "EXAM" },
+              ],
+            },
+          }),
+          updateMany: async () => ({ count: 1 }),
+        },
+        admissionReview: { create: async () => ({ id: "rev-1" }) },
+        securityAuditLog: { create: async () => ({ id: "aud-1" }) },
+      };
+      return fn(tx);
+    };
+
+    await assert.rejects(
+      () => svc.submitReview("t-1", "s-1", "app-1", "u-1", {
+        schoolId: "s-1",
+        stageKey: "EXAM_STAGE",
+        decision: "STAGE_PASS",
+      }),
+      (err) => err?.status === 409
+    );
+
+    db.$transaction = async (fn) => {
+      const tx = {
+        admissionApplication: {
+          findFirst: async () => ({
+            id: "app-1",
+            status: "ACKNOWLEDGED",
+            currentStageKey: "DOC_CHECK",
+            publishedForm: {
+              workflowStages: [
+                { key: "DOC_CHECK", label: "Document Check", type: "DOCUMENT_CHECK" },
+                { key: "EXAM_STAGE", label: "Entrance Exam", type: "EXAM" },
+              ],
+            },
+          }),
+          updateMany: async () => ({ count: 1 }),
+        },
+        admissionReview: { create: async () => ({ id: "rev-1" }) },
+        securityAuditLog: { create: async () => ({ id: "aud-1" }) },
+      };
+      return fn(tx);
+    };
+
+    const res = await svc.submitReview("t-1", "s-1", "app-1", "u-1", {
+      schoolId: "s-1",
+      stageKey: "DOC_CHECK",
+      decision: "STAGE_PASS",
+    });
+    assert.equal(res.status, "UNDER_REVIEW");
+    assert.equal(res.currentStageKey, "EXAM_STAGE");
+  } finally {
+    db.$transaction = origTx;
+  }
+});
+
+test("AdmissionsService.acknowledgeApplication enforces SUBMITTED -> ACKNOWLEDGED transition", async () => {
+  const origTx = db.$transaction;
+  const svc = new AdmissionsService();
+
+  try {
+    db.$transaction = async (fn) => {
+      const tx = {
+        admissionApplication: {
+          findFirst: async () => ({
+            id: "app-1",
+            publishedForm: { workflowStages: [{ key: "DOC_CHECK", type: "DOCUMENT_CHECK" }] },
+          }),
+          updateMany: async () => ({ count: 0 }),
+        },
+        securityAuditLog: { create: async () => ({ id: "aud-1" }) },
+      };
+      return fn(tx);
+    };
+
+    await assert.rejects(
+      () => svc.acknowledgeApplication("t-1", "s-1", "app-1", "u-1"),
+      (err) => err?.status === 409
+    );
+  } finally {
+    db.$transaction = origTx;
+  }
+});
+
+test("AdmissionsService.trackByToken hashes raw token before querying DB", async () => {
+  const origModel = db.admissionApplication;
+  const svc = new AdmissionsService();
+  let queriedHash = null;
+
+  try {
+    db.admissionApplication = {
+      findUnique: async ({ where }) => {
+      queriedHash = where?.trackingTokenHash;
+      return {
+        applicationRef: "ADM-ORK-2026-123456",
+        status: "SUBMITTED",
+        currentStageKey: null,
+        submittedAt: new Date(),
+        acknowledgedAt: null,
+        publishedForm: { title: "SS1 Admission", workflowStages: [], school: { name: "Orkridge", code: "ORK" }, targetClass: { name: "SS1", code: "SS1" } },
+      };
+    }
+    };
+
+    const raw = "raw-secret-token-123";
+    const res = await svc.trackByToken(raw);
+    assert.equal(queriedHash, hashTrackingToken(raw));
+    assert.equal(res.applicationRef, "ADM-ORK-2026-123456");
+  } finally {
+    db.admissionApplication = origModel;
+  }
+});
+
+test("AdmissionsService.reissueTrackingToken invalidates previous token hash", async () => {
+  const origTx = db.$transaction;
+  const svc = new AdmissionsService();
+  let updatedHash = null;
+
+  try {
+    db.$transaction = async (fn) => {
+      const tx = {
+        admissionApplication: {
+          findFirst: async () => ({ id: "app-1", applicationRef: "ADM-ORK-2026-111111" }),
+          update: async ({ data }) => {
+            updatedHash = data.trackingTokenHash;
+            return { id: "app-1" };
+          },
+        },
+        securityAuditLog: { create: async () => ({ id: "aud-1" }) },
+      };
+      return fn(tx);
+    };
+
+    const res = await svc.reissueTrackingToken("t-1", "s-1", "app-1", "u-1");
+    assert.ok(res.trackingToken);
+    assert.equal(updatedHash, hashTrackingToken(res.trackingToken));
+    assert.notEqual(updatedHash, hashTrackingToken("old-token"));
+  } finally {
+    db.$transaction = origTx;
+  }
+});
+
+test("AdmissionsService.getPublicForm enforces cycle status and open/close dates", async () => {
+  const origForm = db.publishedAdmissionForm;
+  const svc = new AdmissionsService();
+
+  try {
+    db.publishedAdmissionForm = {
+      findUnique: async () => ({
+        id: "f-1",
+        publicToken: "pub-1",
+        isActive: true,
+        tenantId: "t-1",
+        schoolId: "s-1",
+        academicYearId: "ay-1",
+        targetClassId: "c-1",
+        cycle: { id: "cyc-1", status: "CLOSED", opensAt: null, closesAt: null },
+      }),
+    };
+    await assert.rejects(() => svc.getPublicForm("pub-1"), (err) => err?.status === 409);
+
+    db.publishedAdmissionForm = {
+      findUnique: async () => ({
+        id: "f-1",
+        publicToken: "pub-1",
+        isActive: true,
+        tenantId: "t-1",
+        schoolId: "s-1",
+        academicYearId: "ay-1",
+        targetClassId: "c-1",
+        cycle: { id: "cyc-1", status: "OPEN", opensAt: new Date(Date.now() + 86400000), closesAt: null },
+      }),
+    };
+    await assert.rejects(() => svc.getPublicForm("pub-1"), (err) => err?.status === 409);
+  } finally {
+    db.publishedAdmissionForm = origForm;
+  }
+});
+
+test("AdmissionsService.submitPublicApplication enforces SS1-3 pathway, allows JSS1-3 null, and retries P2002", async () => {
+  const origForm = db.publishedAdmissionForm;
+  const origCfg = db.classPathwayConfig;
+  const origGrp = db.subjectGroup;
+  const origApp = db.admissionApplication;
+  const origTx = db.$transaction;
+  const svc = new AdmissionsService();
+
+  try {
+    db.publishedAdmissionForm = {
+      findUnique: async () => ({
+        id: "f-1",
+        publicToken: "pub-1",
+        isActive: true,
+        tenantId: "t-1",
+        schoolId: "s-1",
+        academicYearId: "ay-1",
+        targetClassId: "c-ss1",
+        school: { id: "s-1", name: "Orkridge", code: "ORK" },
+        cycle: { id: "cyc-1", status: "OPEN", opensAt: null, closesAt: null },
+        targetClass: { id: "c-ss1", name: "SS1", code: "SS1" },
+        academicYear: { id: "ay-1", name: "2026/2027" },
+      }),
+    };
+    db.classPathwayConfig = { findUnique: async () => ({ requiresPathway: true }) };
+    db.subjectGroup = {
+      findMany: async () => [{ id: "grp-sci", name: "Sciences", code: "SCI" }],
+      findFirst: async () => null,
+    };
+
+    // Missing pathway for SS1 rejected
+    await assert.rejects(
+      () => svc.submitPublicApplication("pub-1", {
+        firstName: "Ada",
+        lastName: "Okafor",
+        guardianName: "Chidi Okafor",
+        guardianEmail: "chidi@example.com",
+        guardianPhone: "08012345678",
+        formData: {},
+      }),
+      (err) => err?.status === 400
+    );
+
+    // JSS1 (requiresPathway = false) + P2002 retry succeeds on 2nd attempt
+    db.classPathwayConfig = { findUnique: async () => ({ requiresPathway: false }) };
+    db.admissionApplication = { findFirst: async () => null };
+    let attempts = 0;
+    db.$transaction = async (fn) => {
+      attempts++;
+      if (attempts === 1) {
+        const err = new Error("Unique constraint");
+        err.code = "P2002";
+        throw err;
+      }
+      const tx = {
+        admissionApplicant: { create: async () => ({ id: "appl-1" }) },
+        admissionApplication: { create: async ({ data }) => ({ id: "app-2", applicationRef: data.applicationRef, status: "SUBMITTED" }) },
+        securityAuditLog: { create: async () => ({ id: "aud-1" }) },
+      };
+      return fn(tx);
+    };
+
+    const res = await svc.submitPublicApplication("pub-1", {
+      firstName: "Ada",
+      lastName: "Okafor",
+      guardianName: "Chidi Okafor",
+      guardianEmail: "chidi@example.com",
+      guardianPhone: "08012345678",
+      formData: {},
+    });
+    assert.equal(attempts, 2);
+    assert.equal(res.status, "SUBMITTED");
+    assert.ok(res.trackingToken);
+  } finally {
+    db.publishedAdmissionForm = origForm;
+    db.classPathwayConfig = origCfg;
+    db.subjectGroup = origGrp;
+    db.admissionApplication = origApp;
+    db.$transaction = origTx;
+  }
+});

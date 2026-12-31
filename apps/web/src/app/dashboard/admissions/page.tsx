@@ -1,0 +1,418 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { apiFetch } from "@/lib/api-client";
+import { useAuth } from "@/context/auth-context";
+
+type StageType = "DOCUMENT_CHECK" | "INTERVIEW" | "EXAM" | "CUSTOM";
+type FieldType = "TEXT" | "TEXTAREA" | "NUMBER" | "DATE" | "SELECT" | "BOOLEAN";
+
+interface WorkflowStageInput {
+  key: string;
+  label: string;
+  type: StageType;
+  required: boolean;
+}
+
+interface FormFieldInput {
+  key: string;
+  label: string;
+  type: FieldType;
+  required: boolean;
+  optionsText?: string;
+}
+
+export default function AdmissionsDashboardPage() {
+  const { user, activeWorkspace, workspaces } = useAuth();
+  const currentWs = workspaces?.find((w) => w.type === "TENANT" && w.tenantId === activeWorkspace?.tenantId);
+  const schoolId = user?.schoolId || (currentWs as any)?.schools?.[0]?.schoolId || "";
+
+  const [cycles, setCycles] = useState<any[]>([]);
+  const [forms, setForms] = useState<any[]>([]);
+  const [applications, setApplications] = useState<any[]>([]);
+  const [years, setYears] = useState<any[]>([]);
+  const [classes, setClasses] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [copiedToken, setCopiedToken] = useState("");
+
+  // Create Cycle Modal State
+  const [showCycleModal, setShowCycleModal] = useState(false);
+  const [cycleName, setCycleName] = useState("");
+  const [cycleYearId, setCycleYearId] = useState("");
+  const [cycleStatus, setCycleStatus] = useState<"DRAFT" | "OPEN">("OPEN");
+  const [cycleOpensAt, setCycleOpensAt] = useState("");
+  const [cycleClosesAt, setCycleClosesAt] = useState("");
+  const [cycleSubmitting, setCycleSubmitting] = useState(false);
+  const [cycleError, setCycleError] = useState("");
+
+  // Publish Form Modal State
+  const [showFormModal, setShowFormModal] = useState(false);
+  const [formCycleId, setFormCycleId] = useState("");
+  const [formClassId, setFormClassId] = useState("");
+  const [formTitle, setFormTitle] = useState("");
+  const [formDescription, setFormDescription] = useState("");
+  const [stages, setStages] = useState<WorkflowStageInput[]>([
+    { key: "DOC_CHECK", label: "Document Check", type: "DOCUMENT_CHECK", required: true },
+    { key: "INTERVIEW", label: "Interview", type: "INTERVIEW", required: true },
+  ]);
+  const [fields, setFields] = useState<FormFieldInput[]>([
+    { key: "previousSchool", label: "Previous School", type: "TEXT", required: false },
+  ]);
+  const [formSubmitting, setFormSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  const loadData = useCallback(async () => {
+    if (!schoolId) return;
+    setLoading(true);
+    setError("");
+    try {
+      const [cRes, fRes, aRes, yRes, clRes] = await Promise.all([
+        apiFetch<any[]>(`api/v1/admissions/cycles?schoolId=${encodeURIComponent(schoolId)}`),
+        apiFetch<any[]>(`api/v1/admissions/forms?schoolId=${encodeURIComponent(schoolId)}`),
+        apiFetch<any[]>(`api/v1/admissions/applications?schoolId=${encodeURIComponent(schoolId)}`),
+        apiFetch<any[]>(`api/v1/academics/years?schoolId=${encodeURIComponent(schoolId)}`),
+        apiFetch<any[]>(`api/v1/academics/classes?schoolId=${encodeURIComponent(schoolId)}`),
+      ]);
+      setCycles(cRes.data || []);
+      setForms(fRes.data || []);
+      setApplications(aRes.data || []);
+      setYears(yRes.data || []);
+      setClasses(clRes.data || []);
+    } catch (err: any) {
+      setError(err?.message || "Failed to load admissions data.");
+    } finally {
+      setLoading(false);
+    }
+  }, [schoolId]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleCreateCycle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!schoolId) return;
+    setCycleError("");
+    if (!cycleName.trim() || !cycleYearId) {
+      setCycleError("Cycle name and academic year are required.");
+      return;
+    }
+    if (cycleOpensAt && cycleClosesAt && new Date(cycleClosesAt) <= new Date(cycleOpensAt)) {
+      setCycleError("Closing date must be after opening date.");
+      return;
+    }
+    setCycleSubmitting(true);
+    try {
+      await apiFetch("api/v1/admissions/cycles", {
+        method: "POST",
+        body: JSON.stringify({
+          schoolId,
+          academicYearId: cycleYearId,
+          name: cycleName.trim(),
+          status: cycleStatus,
+          ...(cycleOpensAt ? { opensAt: new Date(cycleOpensAt).toISOString() } : {}),
+          ...(cycleClosesAt ? { closesAt: new Date(cycleClosesAt).toISOString() } : {}),
+        }),
+      });
+      setShowCycleModal(false);
+      setCycleName("");
+      setCycleOpensAt("");
+      setCycleClosesAt("");
+      await loadData();
+    } catch (err: any) {
+      setCycleError(err?.message || "Failed to create admission cycle.");
+    } finally {
+      setCycleSubmitting(false);
+    }
+  };
+
+  const handlePublishForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!schoolId) return;
+    setFormError("");
+    if (!formCycleId || !formClassId || !formTitle.trim()) {
+      setFormError("Cycle, target class, and form title are required.");
+      return;
+    }
+    if (stages.length === 0) {
+      setFormError("At least one workflow stage is required.");
+      return;
+    }
+    setFormSubmitting(true);
+    try {
+      const fieldsSchema = fields
+        .filter((f) => f.key.trim() && f.label.trim())
+        .map((f) => ({
+          key: f.key.trim(),
+          label: f.label.trim(),
+          type: f.type,
+          required: f.required,
+          ...(f.type === "SELECT" && f.optionsText
+            ? { options: f.optionsText.split(",").map((s) => s.trim()).filter(Boolean) }
+            : {}),
+        }));
+
+      await apiFetch("api/v1/admissions/forms/publish", {
+        method: "POST",
+        body: JSON.stringify({
+          schoolId,
+          cycleId: formCycleId,
+          targetClassId: formClassId,
+          title: formTitle.trim(),
+          ...(formDescription.trim() ? { description: formDescription.trim() } : {}),
+          fieldsSchema,
+          workflowStages: stages.map((s) => ({
+            key: s.key.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
+            label: s.label.trim(),
+            type: s.type,
+            required: s.required,
+          })),
+        }),
+      });
+      setShowFormModal(false);
+      setFormTitle("");
+      setFormDescription("");
+      await loadData();
+    } catch (err: any) {
+      setFormError(err?.message || "Failed to publish admission form.");
+    } finally {
+      setFormSubmitting(false);
+    }
+  };
+
+  const copyPublicLink = (publicToken: string) => {
+    const url = `${window.location.origin}/admissions/${publicToken}`;
+    navigator.clipboard?.writeText(url);
+    setCopiedToken(publicToken);
+    setTimeout(() => setCopiedToken(""), 2500);
+  };
+
+  return (
+    <div style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
+        <div>
+          <h1 style={{ fontSize: "1.5rem", fontWeight: 700 }}>Student Admissions</h1>
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.9rem" }}>
+            Manage admission cycles, published application forms, workflow stages, and applicant reviews.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setCycleError("");
+              if (!cycleYearId && years.length > 0) setCycleYearId(years[0].id);
+              setShowCycleModal(true);
+            }}
+          >
+            + Create Admission Cycle
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setFormError("");
+              if (!formCycleId && cycles.length > 0) setFormCycleId(cycles[0].id);
+              if (!formClassId && classes.length > 0) setFormClassId(classes[0].id);
+              setShowFormModal(true);
+            }}
+          >
+            + Publish Admission Form
+          </button>
+        </div>
+      </div>
+
+      {error && <div style={{ color: "#FCA5A5", fontSize: "0.9rem" }}>{error}</div>}
+      {loading && <div style={{ color: "var(--text-secondary)" }}>Loading admissions...</div>}
+
+      <section className="glass-panel" style={{ padding: "1.25rem" }}>
+        <h2 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: "0.75rem" }}>
+          Admission Cycles ({cycles.length})
+        </h2>
+        {cycles.length === 0 ? (
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>No admission cycles configured.</p>
+        ) : (
+          <ul style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+            {cycles.map((c) => (
+              <li key={c.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem" }}>
+                <span>{c.name} ({c.academicYear?.name || "Session"})</span>
+                <span>{c.status}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="glass-panel" style={{ padding: "1.25rem" }}>
+        <h2 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: "0.75rem" }}>
+          Published Forms ({forms.length})
+        </h2>
+        {forms.length === 0 ? (
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>No published forms yet.</p>
+        ) : (
+          <ul style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+            {forms.map((f) => (
+              <li key={f.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", fontSize: "0.88rem" }}>
+                <span>{f.title} — {f.targetClass?.name}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                  <Link href={`/admissions/${f.publicToken}`} style={{ color: "#93C5FD" }}>
+                    /admissions/{f.publicToken}
+                  </Link>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
+                    onClick={() => copyPublicLink(f.publicToken)}
+                  >
+                    {copiedToken === f.publicToken ? "Copied!" : "Copy Link"}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="glass-panel" style={{ padding: "1.25rem" }}>
+        <h2 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: "0.75rem" }}>
+          Applications ({applications.length})
+        </h2>
+        {applications.length === 0 ? (
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>No applications submitted yet.</p>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+            {applications.map((app) => (
+              <div
+                key={app.id}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "0.6rem 0.75rem",
+                  border: "1px solid var(--border-subtle)",
+                  borderRadius: "8px",
+                  fontSize: "0.88rem",
+                }}
+              >
+                <div>
+                  <strong>{app.applicationRef}</strong> — {app.applicant?.firstName} {app.applicant?.lastName} ({app.publishedForm?.targetClass?.name})
+                </div>
+                <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+                  <span>{app.status}</span>
+                  <Link href={`/dashboard/admissions/${app.id}`} className="btn-secondary" style={{ padding: "0.3rem 0.65rem" }}>
+                    Review
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {showCycleModal && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "1rem" }}>
+          <form onSubmit={handleCreateCycle} className="glass-panel" style={{ width: "100%", maxWidth: "480px", padding: "1.5rem", display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+            <h2 style={{ fontSize: "1.15rem", fontWeight: 700 }}>Create Admission Cycle</h2>
+            {cycleError && <div style={{ color: "#FCA5A5", fontSize: "0.85rem" }}>{cycleError}</div>}
+            <input className="input-field" placeholder="Cycle Name (e.g. 2026/2027 Intake)" value={cycleName} onChange={(e) => setCycleName(e.target.value)} required />
+            <select className="input-field" value={cycleYearId} onChange={(e) => setCycleYearId(e.target.value)} required>
+              <option value="">Select Academic Year</option>
+              {years.map((y) => (
+                <option key={y.id} value={y.id}>{y.name}</option>
+              ))}
+            </select>
+            <select className="input-field" value={cycleStatus} onChange={(e) => setCycleStatus(e.target.value as "DRAFT" | "OPEN")}>
+              <option value="OPEN">OPEN</option>
+              <option value="DRAFT">DRAFT</option>
+            </select>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+              <input className="input-field" type="date" value={cycleOpensAt} onChange={(e) => setCycleOpensAt(e.target.value)} aria-label="Opening Date" />
+              <input className="input-field" type="date" value={cycleClosesAt} onChange={(e) => setCycleClosesAt(e.target.value)} aria-label="Closing Date" />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
+              <button type="button" className="btn-secondary" onClick={() => setShowCycleModal(false)}>Cancel</button>
+              <button type="submit" className="btn-primary" disabled={cycleSubmitting}>{cycleSubmitting ? "Creating..." : "Create Cycle"}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showFormModal && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "1rem", overflowY: "auto" }}>
+          <form onSubmit={handlePublishForm} className="glass-panel" style={{ width: "100%", maxWidth: "600px", padding: "1.5rem", display: "flex", flexDirection: "column", gap: "0.85rem", maxHeight: "90vh", overflowY: "auto" }}>
+            <h2 style={{ fontSize: "1.15rem", fontWeight: 700 }}>Publish Admission Form</h2>
+            {formError && <div style={{ color: "#FCA5A5", fontSize: "0.85rem" }}>{formError}</div>}
+            <select className="input-field" value={formCycleId} onChange={(e) => setFormCycleId(e.target.value)} required>
+              <option value="">Select Admission Cycle</option>
+              {cycles.map((c) => (
+                <option key={c.id} value={c.id}>{c.name} ({c.status})</option>
+              ))}
+            </select>
+            <select className="input-field" value={formClassId} onChange={(e) => setFormClassId(e.target.value)} required>
+              <option value="">Select Target Class</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <input className="input-field" placeholder="Form Title" value={formTitle} onChange={(e) => setFormTitle(e.target.value)} required />
+            <textarea className="input-field" placeholder="Description (optional)" value={formDescription} onChange={(e) => setFormDescription(e.target.value)} />
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <strong style={{ fontSize: "0.88rem" }}>Workflow Stages</strong>
+                <button type="button" className="btn-secondary" style={{ padding: "0.2rem 0.5rem", fontSize: "0.78rem" }} onClick={() => setStages([...stages, { key: `STAGE_${stages.length + 1}`, label: "New Stage", type: "CUSTOM", required: true }])}>
+                  + Add Stage
+                </button>
+              </div>
+              {stages.map((s, idx) => (
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: "0.4rem" }}>
+                  <input className="input-field" placeholder="KEY" value={s.key} onChange={(e) => { const next = [...stages]; next[idx].key = e.target.value; setStages(next); }} required />
+                  <input className="input-field" placeholder="Label" value={s.label} onChange={(e) => { const next = [...stages]; next[idx].label = e.target.value; setStages(next); }} required />
+                  <select className="input-field" value={s.type} onChange={(e) => { const next = [...stages]; next[idx].type = e.target.value as StageType; setStages(next); }}>
+                    <option value="DOCUMENT_CHECK">DOCUMENT_CHECK</option>
+                    <option value="INTERVIEW">INTERVIEW</option>
+                    <option value="CUSTOM">CUSTOM</option>
+                    <option value="EXAM">EXAM (Phase 2)</option>
+                  </select>
+                  <button type="button" className="btn-secondary" onClick={() => setStages(stages.filter((_, i) => i !== idx))} disabled={stages.length <= 1}>×</button>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <strong style={{ fontSize: "0.88rem" }}>Application Fields</strong>
+                <button type="button" className="btn-secondary" style={{ padding: "0.2rem 0.5rem", fontSize: "0.78rem" }} onClick={() => setFields([...fields, { key: `field_${fields.length + 1}`, label: "Custom Field", type: "TEXT", required: false }])}>
+                  + Add Field
+                </button>
+              </div>
+              {fields.map((f, idx) => (
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: "0.4rem" }}>
+                  <input className="input-field" placeholder="key" value={f.key} onChange={(e) => { const next = [...fields]; next[idx].key = e.target.value; setFields(next); }} />
+                  <input className="input-field" placeholder="Label" value={f.label} onChange={(e) => { const next = [...fields]; next[idx].label = e.target.value; setFields(next); }} />
+                  <select className="input-field" value={f.type} onChange={(e) => { const next = [...fields]; next[idx].type = e.target.value as FieldType; setFields(next); }}>
+                    <option value="TEXT">TEXT</option>
+                    <option value="TEXTAREA">TEXTAREA</option>
+                    <option value="NUMBER">NUMBER</option>
+                    <option value="DATE">DATE</option>
+                    <option value="SELECT">SELECT</option>
+                    <option value="BOOLEAN">BOOLEAN</option>
+                  </select>
+                  <button type="button" className="btn-secondary" onClick={() => setFields(fields.filter((_, i) => i !== idx))}>×</button>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
+              <button type="button" className="btn-secondary" onClick={() => setShowFormModal(false)}>Cancel</button>
+              <button type="submit" className="btn-primary" disabled={formSubmitting}>{formSubmitting ? "Publishing..." : "Publish Form"}</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

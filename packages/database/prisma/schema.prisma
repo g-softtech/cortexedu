@@ -924,6 +924,11 @@ model School {
   ClassPathwayConfig                 ClassPathwayConfig[]
   StudentPathwayHistory              StudentPathwayHistory[]
   StudentSubjectSelection            StudentSubjectSelection[]
+  admissionCycles                    AdmissionCycle[]
+  publishedAdmissionForms            PublishedAdmissionForm[]
+  admissionApplicants                AdmissionApplicant[]
+  admissionApplications              AdmissionApplication[]
+  admissionReviews                   AdmissionReview[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1338,6 +1343,8 @@ model AcademicYear {
   timetableSchedules            TimetableSchedule[]
   timetableEntries              TimetableAllocationEntry[]
   classPathwayConfigs           ClassPathwayConfig[]
+  admissionCycles               AdmissionCycle[]
+  publishedAdmissionForms       PublishedAdmissionForm[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -1419,6 +1426,7 @@ model Class {
   timetableEntries          TimetableAllocationEntry[]
   marketProducts            MarketProduct[]
   classPathwayConfigs       ClassPathwayConfig[]
+  publishedAdmissionForms   PublishedAdmissionForm[]
 
   @@unique([tenantId, schoolId, id])
   @@unique([schoolId, code])
@@ -1885,6 +1893,7 @@ model SubjectGroup {
   currentPathwayHistory  StudentPathwayHistory[] @relation("CurrentPathwayHistory")
   previousPathwayHistory StudentPathwayHistory[] @relation("PreviousPathwayHistory")
   subjectResults         SubjectResult[]         @relation("SubjectResultPathway")
+  admissionApplications  AdmissionApplication[]  @relation("AdmissionIntendedPathway")
 
   @@unique([tenantId, schoolId, id])
   @@unique([tenantId, schoolId, normalizedName])
@@ -5713,4 +5722,147 @@ model StudentSubjectSelection {
 
   @@index([enrollmentId, classSubjectOfferingId, status])
   @@map("student_subject_selections")
+}
+
+// -------------------------------------------------------------
+// STUDENT ADMISSIONS — PHASE 1
+// -------------------------------------------------------------
+
+enum AdmissionCycleStatus {
+  DRAFT
+  OPEN
+  CLOSED
+  ARCHIVED
+}
+
+enum AdmissionApplicationStatus {
+  SUBMITTED
+  ACKNOWLEDGED
+  UNDER_REVIEW
+  WAITLISTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum AdmissionReviewDecision {
+  STAGE_PASS
+  STAGE_FAIL
+  WAITLIST
+}
+
+model AdmissionCycle {
+  id             String               @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  academicYearId String
+  name           String
+  status         AdmissionCycleStatus @default(DRAFT)
+  opensAt        DateTime?
+  closesAt       DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  school       School                   @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  academicYear AcademicYear             @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  forms        PublishedAdmissionForm[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId, schoolId, status])
+  @@map("adm_cycles")
+}
+
+model PublishedAdmissionForm {
+  id             String   @id @default(uuid())
+  publicToken    String   @unique
+  tenantId       String
+  schoolId       String
+  cycleId        String
+  academicYearId String
+  targetClassId  String
+  title          String
+  description    String?
+  fieldsSchema   Json
+  workflowStages Json
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  school       School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  cycle        AdmissionCycle         @relation(fields: [tenantId, schoolId, cycleId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  academicYear AcademicYear           @relation(fields: [tenantId, schoolId, academicYearId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  targetClass  Class                  @relation(fields: [tenantId, schoolId, targetClassId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  applications AdmissionApplication[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId, schoolId, cycleId])
+  @@map("adm_published_forms")
+}
+
+model AdmissionApplicant {
+  id            String      @id @default(uuid())
+  tenantId      String
+  schoolId      String
+  firstName     String
+  lastName      String
+  dateOfBirth   DateTime?
+  gender        String?
+  guardianName  String
+  guardianEmail String
+  guardianPhone String
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  school       School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  applications AdmissionApplication[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId, schoolId, guardianEmail])
+  @@map("adm_applicants")
+}
+
+model AdmissionApplication {
+  id                     String                     @id @default(uuid())
+  applicationRef         String                     @unique
+  trackingTokenHash      String                     @unique
+  tenantId               String
+  schoolId               String
+  publishedFormId        String
+  applicantId            String
+  intendedSubjectGroupId String?
+  status                 AdmissionApplicationStatus @default(SUBMITTED)
+  currentStageKey        String?
+  formData               Json
+  submittedAt            DateTime                   @default(now())
+  acknowledgedAt         DateTime?
+  createdAt              DateTime                   @default(now())
+  updatedAt              DateTime                   @updatedAt
+
+  school               School                 @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  publishedForm        PublishedAdmissionForm @relation(fields: [tenantId, schoolId, publishedFormId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  applicant            AdmissionApplicant     @relation(fields: [tenantId, schoolId, applicantId], references: [tenantId, schoolId, id], onDelete: Cascade)
+  intendedSubjectGroup SubjectGroup?          @relation("AdmissionIntendedPathway", fields: [tenantId, schoolId, intendedSubjectGroupId], references: [tenantId, schoolId, id], onDelete: Restrict)
+  reviews              AdmissionReview[]
+
+  @@unique([tenantId, schoolId, id])
+  @@index([tenantId, schoolId, status])
+  @@index([publishedFormId, status])
+  @@map("adm_applications")
+}
+
+model AdmissionReview {
+  id             String                  @id @default(uuid())
+  tenantId       String
+  schoolId       String
+  applicationId  String
+  stageKey       String
+  decision       AdmissionReviewDecision
+  comments       String?
+  reviewerUserId String
+  createdAt      DateTime                @default(now())
+
+  school      School               @relation(fields: [tenantId, schoolId], references: [tenantId, id], onDelete: Cascade)
+  application AdmissionApplication @relation(fields: [tenantId, schoolId, applicationId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@index([applicationId, createdAt])
+  @@map("adm_reviews")
 }

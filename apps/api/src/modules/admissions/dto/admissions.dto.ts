@@ -93,6 +93,28 @@ export class UpdateAdmissionCycleStatusDto {
   status!: "DRAFT" | "OPEN" | "CLOSED" | "ARCHIVED";
 }
 
+export class UpdateAdmissionCycleDto {
+  @IsUUID()
+  schoolId!: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  name?: string;
+
+  @IsOptional()
+  @IsEnum(["DRAFT", "OPEN", "CLOSED", "ARCHIVED"])
+  status?: "DRAFT" | "OPEN" | "CLOSED" | "ARCHIVED";
+
+  @IsOptional()
+  @IsDateString()
+  opensAt?: string;
+
+  @IsOptional()
+  @IsDateString()
+  closesAt?: string;
+}
+
 export class PublishAdmissionFormDto {
   @IsUUID()
   schoolId!: string;

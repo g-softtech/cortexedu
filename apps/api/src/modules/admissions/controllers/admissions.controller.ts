@@ -5,6 +5,7 @@ import {
   CreateAdmissionCycleDto,
   PublishAdmissionFormDto,
   SubmitAdmissionReviewDto,
+  UpdateAdmissionCycleDto,
   UpdateAdmissionCycleStatusDto,
 } from "../dto/admissions.dto.js";
 
@@ -43,6 +44,17 @@ export class AdmissionsController {
   ) {
     const auth = await this.service.assertAuthorizedSchoolAccess(this.getActor(req), dto.schoolId, true);
     const data = await this.service.updateCycleStatus(auth.tenantId, dto.schoolId, cycleId, dto.status, auth.userId);
+    return { success: true, data };
+  }
+
+  @Patch("cycles/:cycleId")
+  async updateCycle(
+    @Req() req: any,
+    @Param("cycleId") cycleId: string,
+    @Body() dto: UpdateAdmissionCycleDto
+  ) {
+    const auth = await this.service.assertAuthorizedSchoolAccess(this.getActor(req), dto.schoolId, true);
+    const data = await this.service.updateCycle(auth.tenantId, dto.schoolId, cycleId, dto, auth.userId);
     return { success: true, data };
   }
 

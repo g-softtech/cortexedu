@@ -47,6 +47,15 @@ export default function AdmissionsDashboardPage() {
   const [cycleSubmitting, setCycleSubmitting] = useState(false);
   const [cycleError, setCycleError] = useState("");
 
+  // Edit Cycle Modal State
+  const [editingCycle, setEditingCycle] = useState<any>(null);
+  const [editCycleName, setEditCycleName] = useState("");
+  const [editCycleStatus, setEditCycleStatus] = useState<"DRAFT" | "OPEN" | "CLOSED" | "ARCHIVED">("OPEN");
+  const [editCycleOpensAt, setEditCycleOpensAt] = useState("");
+  const [editCycleClosesAt, setEditCycleClosesAt] = useState("");
+  const [editCycleSubmitting, setEditCycleSubmitting] = useState(false);
+  const [editCycleError, setEditCycleError] = useState("");
+
   // Publish Form Modal State
   const [showFormModal, setShowFormModal] = useState(false);
   const [formCycleId, setFormCycleId] = useState("");
@@ -125,6 +134,44 @@ export default function AdmissionsDashboardPage() {
       setCycleError(err?.message || "Failed to create admission cycle.");
     } finally {
       setCycleSubmitting(false);
+    }
+  };
+
+  const openEditCycle = (c: any) => {
+    setEditCycleError("");
+    setEditingCycle(c);
+    setEditCycleName(c.name || "");
+    setEditCycleStatus(c.status || "OPEN");
+    setEditCycleOpensAt(c.opensAt ? String(c.opensAt).slice(0, 10) : "");
+    setEditCycleClosesAt(c.closesAt ? String(c.closesAt).slice(0, 10) : "");
+  };
+
+  const handleUpdateCycle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!schoolId || !editingCycle) return;
+    setEditCycleError("");
+    if (editCycleOpensAt && editCycleClosesAt && new Date(editCycleClosesAt) < new Date(editCycleOpensAt)) {
+      setEditCycleError("Closing date must not be before opening date.");
+      return;
+    }
+    setEditCycleSubmitting(true);
+    try {
+      await apiFetch(`api/v1/admissions/cycles/${editingCycle.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          schoolId,
+          name: editCycleName.trim(),
+          status: editCycleStatus,
+          ...(editCycleOpensAt ? { opensAt: new Date(editCycleOpensAt).toISOString() } : {}),
+          ...(editCycleClosesAt ? { closesAt: new Date(editCycleClosesAt).toISOString() } : {}),
+        }),
+      });
+      setEditingCycle(null);
+      await loadData();
+    } catch (err: any) {
+      setEditCycleError(err?.message || "Failed to update admission cycle.");
+    } finally {
+      setEditCycleSubmitting(false);
     }
   };
 
@@ -237,9 +284,14 @@ export default function AdmissionsDashboardPage() {
         ) : (
           <ul style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
             {cycles.map((c) => (
-              <li key={c.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem" }}>
+              <li key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", fontSize: "0.88rem" }}>
                 <span>{c.name} ({c.academicYear?.name || "Session"})</span>
-                <span>{c.status}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                  <span>{c.status}</span>
+                  <button type="button" className="btn-secondary" style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }} onClick={() => openEditCycle(c)}>
+                    Edit
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
@@ -335,6 +387,30 @@ export default function AdmissionsDashboardPage() {
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
               <button type="button" className="btn-secondary" onClick={() => setShowCycleModal(false)}>Cancel</button>
               <button type="submit" className="btn-primary" disabled={cycleSubmitting}>{cycleSubmitting ? "Creating..." : "Create Cycle"}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editingCycle && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "1rem" }}>
+          <form onSubmit={handleUpdateCycle} className="glass-panel" style={{ width: "100%", maxWidth: "480px", padding: "1.5rem", display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+            <h2 style={{ fontSize: "1.15rem", fontWeight: 700 }}>Edit Admission Cycle</h2>
+            {editCycleError && <div style={{ color: "#FCA5A5", fontSize: "0.85rem" }}>{editCycleError}</div>}
+            <input className="input-field" placeholder="Cycle Name" value={editCycleName} onChange={(e) => setEditCycleName(e.target.value)} required />
+            <select className="input-field" value={editCycleStatus} onChange={(e) => setEditCycleStatus(e.target.value as any)}>
+              <option value="OPEN">OPEN</option>
+              <option value="DRAFT">DRAFT</option>
+              <option value="CLOSED">CLOSED</option>
+              <option value="ARCHIVED">ARCHIVED</option>
+            </select>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+              <input className="input-field" type="date" value={editCycleOpensAt} onChange={(e) => setEditCycleOpensAt(e.target.value)} aria-label="Opening Date" />
+              <input className="input-field" type="date" value={editCycleClosesAt} onChange={(e) => setEditCycleClosesAt(e.target.value)} aria-label="Closing Date" />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
+              <button type="button" className="btn-secondary" onClick={() => setEditingCycle(null)}>Cancel</button>
+              <button type="submit" className="btn-primary" disabled={editCycleSubmitting}>{editCycleSubmitting ? "Saving..." : "Save Changes"}</button>
             </div>
           </form>
         </div>

@@ -161,6 +161,54 @@ export class AdmissionsService {
     });
   }
 
+  async updateCycle(
+    tenantId: string,
+    schoolId: string,
+    cycleId: string,
+    dto: { name?: string; status?: "DRAFT" | "OPEN" | "CLOSED" | "ARCHIVED"; opensAt?: string; closesAt?: string },
+    userId: string
+  ) {
+    return db.$transaction(async (tx: any) => {
+      const existing = await tx.admissionCycle.findFirst({
+        where: { id: cycleId, tenantId, schoolId },
+      });
+      if (!existing) {
+        throw new NotFoundException("Admission cycle not found.");
+      }
+      const nextOpensAt = dto.opensAt !== undefined ? new Date(dto.opensAt) : existing.opensAt;
+      const nextClosesAt = dto.closesAt !== undefined ? new Date(dto.closesAt) : existing.closesAt;
+      if (nextOpensAt && nextClosesAt && nextClosesAt < nextOpensAt) {
+        throw new BadRequestException("Closing date must not be before opening date.");
+      }
+      const updated = await tx.admissionCycle.update({
+        where: { id: cycleId },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(dto.opensAt !== undefined ? { opensAt: nextOpensAt } : {}),
+          ...(dto.closesAt !== undefined ? { closesAt: nextClosesAt } : {}),
+        },
+      });
+      await tx.securityAuditLog.create({
+        data: {
+          tenant: { connect: { id: tenantId } },
+          user: { connect: { id: userId } },
+          action: "SCHOOL_APPLICATION_SUBMITTED",
+          resource: "admissions",
+          metadata: {
+            event: "ADMISSION_CYCLE_UPDATED",
+            schoolId,
+            entityType: "AdmissionCycle",
+            entityId: cycleId,
+            previousStatus: existing.status,
+            newStatus: updated.status,
+          },
+        },
+      });
+      return updated;
+    });
+  }
+
   async publishForm(tenantId: string, userId: string, dto: PublishAdmissionFormDto) {
     const keys = dto.workflowStages.map((s) => s.key);
     if (new Set(keys).size !== keys.length) {

@@ -277,3 +277,23 @@ test("AdmissionsService.submitPublicApplication enforces SS1-3 pathway, allows J
     db.$transaction = origTx;
   }
 });
+
+test("AdmissionsService.validateFormData enforces required fields, types, SELECT options, and rejects unknown keys", () => {
+  const svc = new AdmissionsService();
+  const schema = [
+    { key: "prevSchool", label: "Previous School", type: "TEXT", required: true },
+    { key: "age", label: "Age", type: "NUMBER", required: false },
+    { key: "dob", label: "Date", type: "DATE", required: false },
+    { key: "house", label: "House", type: "SELECT", required: true, options: ["Red", "Blue"] },
+    { key: "agree", label: "Agree", type: "BOOLEAN", required: true },
+  ];
+
+  assert.throws(() => svc.validateFormData(schema, { house: "Red", agree: true }), (err) => err?.status === 400);
+  assert.throws(() => svc.validateFormData(schema, { prevSchool: "A", house: "Green", agree: true }), (err) => err?.status === 400);
+  assert.throws(() => svc.validateFormData(schema, { prevSchool: "A", house: "Red", agree: true, age: "ten" }), (err) => err?.status === 400);
+  assert.throws(() => svc.validateFormData(schema, { prevSchool: "A", house: "Red", agree: true, extra: "x" }), (err) => err?.status === 400);
+
+  assert.doesNotThrow(() =>
+    svc.validateFormData(schema, { prevSchool: "St. Test", age: 11, dob: "2015-05-01", house: "Red", agree: true })
+  );
+});

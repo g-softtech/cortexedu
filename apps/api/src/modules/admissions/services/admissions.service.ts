@@ -333,6 +333,10 @@ export class AdmissionsService {
 
   async submitPublicApplication(publicToken: string, dto: SubmitPublicApplicationDto) {
     const formContext = await this.getPublicForm(publicToken);
+    this.validateFormData(
+      (formContext.fieldsSchema as any[]) || [],
+      (dto.formData as Record<string, any>) || {}
+    );
     const form = await db.publishedAdmissionForm.findUnique({
       where: { publicToken },
       include: { school: { select: { code: true } } },
@@ -655,5 +659,63 @@ export class AdmissionsService {
 
       return { applicationId, applicationRef: existing.applicationRef, trackingToken: rawToken };
     });
+  }
+
+  validateFormData(
+    fieldsSchema: Array<{ key: string; label?: string; type: string; required?: boolean; options?: string[] }>,
+    formData: Record<string, any>
+  ) {
+    const schema = Array.isArray(fieldsSchema) ? fieldsSchema : [];
+    const data = formData && typeof formData === "object" && !Array.isArray(formData) ? formData : {};
+    const allowedKeys = new Set(schema.map((f) => f.key));
+
+    for (const key of Object.keys(data)) {
+      if (!allowedKeys.has(key)) {
+        throw new BadRequestException(`Unknown form field: ${key}`);
+      }
+    }
+
+    for (const field of schema) {
+      const val = data[field.key];
+      const isEmpty = val === undefined || val === null || (typeof val === "string" && val.trim() === "");
+
+      if (field.required) {
+        if (field.type === "BOOLEAN" ? val !== true : isEmpty) {
+          throw new BadRequestException(`${field.label || field.key} is required.`);
+        }
+      }
+      if (isEmpty) continue;
+
+      switch (field.type) {
+        case "TEXT":
+        case "TEXTAREA":
+          if (typeof val !== "string") {
+            throw new BadRequestException(`${field.label || field.key} must be a string.`);
+          }
+          break;
+        case "NUMBER":
+          if (typeof val !== "number" || !Number.isFinite(val)) {
+            throw new BadRequestException(`${field.label || field.key} must be a valid number.`);
+          }
+          break;
+        case "DATE":
+          if (typeof val !== "string" || Number.isNaN(Date.parse(val))) {
+            throw new BadRequestException(`${field.label || field.key} must be a valid date.`);
+          }
+          break;
+        case "SELECT":
+          if (typeof val !== "string" || !Array.isArray(field.options) || !field.options.includes(val)) {
+            throw new BadRequestException(`${field.label || field.key} must be one of the configured options.`);
+          }
+          break;
+        case "BOOLEAN":
+          if (typeof val !== "boolean") {
+            throw new BadRequestException(`${field.label || field.key} must be a boolean.`);
+          }
+          break;
+        default:
+          throw new BadRequestException(`Unsupported field type for ${field.key}.`);
+      }
+    }
   }
 }

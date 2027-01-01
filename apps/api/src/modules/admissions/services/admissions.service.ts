@@ -210,11 +210,50 @@ export class AdmissionsService {
     });
   }
 
+  private static readonly RESERVED_ADMISSION_FIELD_KEYS = new Set([
+    "firstname",
+    "lastname",
+    "applicantfirstname",
+    "applicantlastname",
+    "applicantname",
+    "applicantfullname",
+    "guardianname",
+    "guardianfullname",
+    "guardianemail",
+    "guardianphone",
+    "intendedsubjectgroupid",
+  ]);
+
+  private normalizeFieldKey(key: string): string {
+    return String(key || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+
+  private validateFieldsSchema(fieldsSchema: Array<{ key?: string; label?: string }>) {
+    const seen = new Set<string>();
+    for (const field of fieldsSchema) {
+      const rawKey = String(field?.key || "").trim();
+      const normalized = this.normalizeFieldKey(rawKey);
+      if (!normalized) {
+        throw new BadRequestException("Each form field must have a valid key.");
+      }
+      if (AdmissionsService.RESERVED_ADMISSION_FIELD_KEYS.has(normalized)) {
+        throw new BadRequestException(
+          `Field key "${rawKey}" is reserved because it duplicates a built-in applicant or guardian field.`
+        );
+      }
+      if (seen.has(normalized)) {
+        throw new BadRequestException(`Duplicate field key "${rawKey}" in form schema.`);
+      }
+      seen.add(normalized);
+    }
+  }
+
   async publishForm(tenantId: string, userId: string, dto: PublishAdmissionFormDto) {
     const keys = dto.workflowStages.map((s) => s.key);
     if (new Set(keys).size !== keys.length) {
       throw new BadRequestException("Workflow stage keys must be unique.");
     }
+    this.validateFieldsSchema(dto.fieldsSchema || []);
 
     const cycle = await db.admissionCycle.findFirst({
       where: { id: dto.cycleId, tenantId, schoolId: dto.schoolId },
@@ -285,6 +324,9 @@ export class AdmissionsService {
       if (new Set(keys).size !== keys.length) {
         throw new BadRequestException("Workflow stage keys must be unique.");
       }
+    }
+    if (dto.fieldsSchema !== undefined) {
+      this.validateFieldsSchema(dto.fieldsSchema);
     }
 
     return db.$transaction(async (tx: any) => {

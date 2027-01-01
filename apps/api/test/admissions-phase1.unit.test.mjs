@@ -331,3 +331,64 @@ test("AdmissionsService.updatePublishedForm edits schema, locks targetClassId wh
     db.$transaction = origTx;
   }
 });
+
+test("AdmissionsService.updatePublishedForm and publishForm reject duplicate and reserved fieldsSchema keys", async () => {
+  const service = new AdmissionsService();
+
+  await assert.rejects(
+    () =>
+      service.publishForm("tenant-1", "user-1", {
+        schoolId: "school-1",
+        cycleId: "cycle-1",
+        targetClassId: "class-1",
+        title: "Form",
+        workflowStages: [{ key: "DOC_CHECK", label: "Doc Check", type: "DOCUMENT_CHECK", order: 1 }],
+        fieldsSchema: [
+          { key: "date_of_birth", label: "Date of Birth", type: "DATE", required: true },
+          { key: "dateOfBirth", label: "DOB", type: "DATE", required: false },
+        ],
+      }),
+    /Duplicate field key/
+  );
+
+  await assert.rejects(
+    () =>
+      service.updatePublishedForm("tenant-1", "school-1", "form-1", "user-1", {
+        schoolId: "school-1",
+        fieldsSchema: [{ key: "guardian_phone", label: "Guardian Phone", type: "TEXT", required: true }],
+      }),
+    /reserved/
+  );
+
+  await assert.rejects(
+    () =>
+      service.updatePublishedForm("tenant-1", "school-1", "form-1", "user-1", {
+        schoolId: "school-1",
+        fieldsSchema: [{ key: "applicantFullName", label: "Applicant Full Name", type: "TEXT", required: true }],
+      }),
+    /reserved/
+  );
+
+  for (const reservedKey of ["guardian_full_name", "applicant_first_name", "applicant_last_name"]) {
+    await assert.rejects(
+      () =>
+        service.publishForm("tenant-1", "user-1", {
+          schoolId: "school-1",
+          cycleId: "cycle-1",
+          targetClassId: "class-1",
+          title: "Form",
+          workflowStages: [{ key: "DOC_CHECK", label: "Doc Check", type: "DOCUMENT_CHECK", order: 1 }],
+          fieldsSchema: [{ key: reservedKey, label: reservedKey, type: "TEXT", required: true }],
+        }),
+      /reserved/
+    );
+    await assert.rejects(
+      () =>
+        service.updatePublishedForm("tenant-1", "school-1", "form-1", "user-1", {
+          schoolId: "school-1",
+          fieldsSchema: [{ key: reservedKey, label: reservedKey, type: "TEXT", required: true }],
+        }),
+      /reserved/
+    );
+  }
+});

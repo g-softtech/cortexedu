@@ -119,7 +119,31 @@ export default function PublicAdmissionFormPage() {
             </select>
           )}
 
-          {fieldsSchema.map((f) => {
+          {(() => {
+            const reservedKeys = new Set([
+              "firstname",
+              "lastname",
+              "applicantfirstname",
+              "applicantlastname",
+              "applicantname",
+              "applicantfullname",
+              "guardianname",
+              "guardianfullname",
+              "guardianemail",
+              "guardianphone",
+              "intendedsubjectgroupid",
+            ]);
+            const seenKeys = new Set<string>();
+            return fieldsSchema.filter((f) => {
+              if (!f?.key || !f?.label) return false;
+              const normalized = String(f.key).trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+              if (!normalized || reservedKeys.has(normalized) || seenKeys.has(normalized)) {
+                return false;
+              }
+              seenKeys.add(normalized);
+              return true;
+            });
+          })().map((f) => {
             if (!f?.key || !f?.label) return null;
             const val = dynamicValues[f.key];
             const setVal = (next: any) => setDynamicValues((prev) => ({ ...prev, [f.key]: next }));

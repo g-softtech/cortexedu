@@ -8,6 +8,69 @@ import { useAuth } from "@/context/auth-context";
 type StageType = "DOCUMENT_CHECK" | "INTERVIEW" | "EXAM" | "CUSTOM";
 type FieldType = "TEXT" | "TEXTAREA" | "NUMBER" | "DATE" | "SELECT" | "BOOLEAN";
 
+const RESERVED_ADMISSION_FIELD_KEYS = new Set([
+  "firstname",
+  "lastname",
+  "applicantsurname",
+  "applicantfirstname",
+  "applicantlastname",
+  "applicantname",
+  "applicantfullname",
+  "guardianname",
+  "guardianfullname",
+  "guardiansfullname",
+  "parentname",
+  "guardianemail",
+  "guardiansemail",
+  "guardianemailaddress",
+  "parentemail",
+  "guardianphone",
+  "guardianphonenumber",
+  "guardiansphonenumber",
+  "parentphone",
+  "intendedsubjectgroupid",
+  "academicpathway",
+  "intendedpathway",
+  "subjectpathway",
+]);
+
+function normalizeFieldToken(v: string): string {
+  return String(v || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function isReservedAdmissionField(key: string, label: string): boolean {
+  const nk = normalizeFieldToken(key);
+  const nl = normalizeFieldToken(label);
+  return (nk !== "" && RESERVED_ADMISSION_FIELD_KEYS.has(nk)) || (nl !== "" && RESERVED_ADMISSION_FIELD_KEYS.has(nl));
+}
+
+function AutomaticallyIncludedFieldsSection() {
+  const builtInFields = [
+    "Applicant First Name",
+    "Applicant Surname",
+    "Guardian's Full Name",
+    "Guardian's Email",
+    "Guardian's Phone Number",
+    "Subject Pathway (when required for the selected class)",
+  ];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", padding: "0.75rem", borderRadius: "0.5rem", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border-subtle)" }}>
+      <strong style={{ fontSize: "0.88rem" }}>SECTION A: Automatically Included Information</strong>
+      <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", margin: 0 }}>
+        These fields are already included in your public admission form. You do not need to add them again.
+      </p>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.35rem", marginTop: "0.25rem" }}>
+        {builtInFields.map((label) => (
+          <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.78rem", padding: "0.3rem 0.5rem", borderRadius: "0.35rem", background: "rgba(255,255,255,0.04)" }}>
+            <span>{label}</span>
+            <span style={{ color: "#6EE7B7", fontSize: "0.72rem", fontWeight: 600 }}>Included automatically</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 interface WorkflowStageInput {
   key: string;
   label: string;
@@ -572,13 +635,23 @@ export default function AdmissionsDashboardPage() {
               ))}
             </div>
 
+            <AutomaticallyIncludedFieldsSection />
+
             <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong style={{ fontSize: "0.88rem" }}>Application Fields</strong>
+                <strong style={{ fontSize: "0.88rem" }}>SECTION B: Additional Application Information</strong>
                 <button type="button" className="btn-secondary" style={{ padding: "0.2rem 0.5rem", fontSize: "0.78rem" }} onClick={() => setFields([...fields, { key: `field_${fields.length + 1}`, label: "Custom Field", type: "TEXT", required: false }])}>
                   + Add Field
                 </button>
               </div>
+              <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", margin: 0 }}>
+                Add only the extra information your school needs from applicants. Applicant names and guardian contact details are already collected automatically.
+              </p>
+              {fields.some((f) => isReservedAdmissionField(f.key, f.label)) && (
+                <div style={{ color: "#FCD34D", fontSize: "0.8rem" }}>
+                  This information is already collected automatically. You do not need to add it again. Choose another field.
+                </div>
+              )}
               {fields.map((f, idx) => (
                 <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: "0.4rem" }}>
                   <input className="input-field" placeholder="key" value={f.key} onChange={(e) => { const next = [...fields]; next[idx].key = e.target.value; setFields(next); }} />
@@ -638,8 +711,18 @@ export default function AdmissionsDashboardPage() {
                 </div>
               ))}
             </div>
+            <AutomaticallyIncludedFieldsSection />
+
             <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-              <strong style={{ fontSize: "0.88rem" }}>Application Fields</strong>
+              <strong style={{ fontSize: "0.88rem" }}>SECTION B: Additional Application Information</strong>
+              <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", margin: 0 }}>
+                Add only the extra information your school needs from applicants. Applicant names and guardian contact details are already collected automatically.
+              </p>
+              {editFormFields.some((f) => isReservedAdmissionField(f.key, f.label)) && (
+                <div style={{ color: "#FCD34D", fontSize: "0.8rem" }}>
+                  This information is already collected automatically. You do not need to add it again. Choose another field.
+                </div>
+              )}
               {editFormFields.map((f, idx) => (
                 <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: "0.4rem" }}>
                   <input className="input-field" value={f.key} onChange={(e) => { const next = [...editFormFields]; next[idx].key = e.target.value; setEditFormFields(next); }} />

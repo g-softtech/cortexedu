@@ -392,3 +392,51 @@ test("AdmissionsService.updatePublishedForm and publishForm reject duplicate and
     );
   }
 });
+
+test("AdmissionsService rejects aliased reserved keys, built-in labels, and duplicate labels across publishForm and updatePublishedForm", async () => {
+  const service = new AdmissionsService();
+
+  for (const alias of [
+    "guardian_phone_number",
+    "guardians_phone_number",
+    "parent_phone",
+    "guardian_email_address",
+    "guardians_email",
+    "parent_email",
+    "parent_name",
+  ]) {
+    await assert.rejects(
+      () =>
+        service.publishForm("tenant-1", "user-1", {
+          schoolId: "school-1",
+          cycleId: "cycle-1",
+          targetClassId: "class-1",
+          title: "Form",
+          workflowStages: [{ key: "DOC_CHECK", label: "Doc Check", type: "DOCUMENT_CHECK", order: 1 }],
+          fieldsSchema: [{ key: alias, label: "Custom Label", type: "TEXT", required: true }],
+        }),
+      /reserved/
+    );
+  }
+
+  await assert.rejects(
+    () =>
+      service.updatePublishedForm("tenant-1", "school-1", "form-1", "user-1", {
+        schoolId: "school-1",
+        fieldsSchema: [{ key: "custom_contact_1", label: "Guardian's Phone Number", type: "TEXT", required: true }],
+      }),
+    /reserved/
+  );
+
+  await assert.rejects(
+    () =>
+      service.updatePublishedForm("tenant-1", "school-1", "form-1", "user-1", {
+        schoolId: "school-1",
+        fieldsSchema: [
+          { key: "prev_school_1", label: "Previous School", type: "TEXT", required: false },
+          { key: "prev_school_2", label: "previous-school", type: "TEXT", required: false },
+        ],
+      }),
+    /Duplicate field label/
+  );
+});

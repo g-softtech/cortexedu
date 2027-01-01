@@ -219,9 +219,18 @@ export class AdmissionsService {
     "applicantfullname",
     "guardianname",
     "guardianfullname",
+    "parentname",
     "guardianemail",
+    "guardiansemail",
+    "guardianemailaddress",
+    "parentemail",
     "guardianphone",
+    "guardianphonenumber",
+    "guardiansphonenumber",
+    "parentphone",
     "intendedsubjectgroupid",
+    "academicpathway",
+    "intendedpathway",
   ]);
 
   private normalizeFieldKey(key: string): string {
@@ -229,22 +238,34 @@ export class AdmissionsService {
   }
 
   private validateFieldsSchema(fieldsSchema: Array<{ key?: string; label?: string }>) {
-    const seen = new Set<string>();
+    const seenKeys = new Set<string>();
+    const seenLabels = new Set<string>();
     for (const field of fieldsSchema) {
       const rawKey = String(field?.key || "").trim();
-      const normalized = this.normalizeFieldKey(rawKey);
-      if (!normalized) {
+      const rawLabel = String(field?.label || "").trim();
+      const normalizedKey = this.normalizeFieldKey(rawKey);
+      const normalizedLabel = this.normalizeFieldKey(rawLabel);
+      if (!normalizedKey) {
         throw new BadRequestException("Each form field must have a valid key.");
       }
-      if (AdmissionsService.RESERVED_ADMISSION_FIELD_KEYS.has(normalized)) {
+      if (
+        AdmissionsService.RESERVED_ADMISSION_FIELD_KEYS.has(normalizedKey) ||
+        (normalizedLabel && AdmissionsService.RESERVED_ADMISSION_FIELD_KEYS.has(normalizedLabel))
+      ) {
         throw new BadRequestException(
-          `Field key "${rawKey}" is reserved because it duplicates a built-in applicant or guardian field.`
+          `Field "${rawLabel || rawKey}" (${rawKey}) is reserved because it duplicates a built-in applicant or guardian field.`
         );
       }
-      if (seen.has(normalized)) {
+      if (seenKeys.has(normalizedKey)) {
         throw new BadRequestException(`Duplicate field key "${rawKey}" in form schema.`);
       }
-      seen.add(normalized);
+      if (normalizedLabel && seenLabels.has(normalizedLabel)) {
+        throw new BadRequestException(`Duplicate field label "${rawLabel}" in form schema.`);
+      }
+      seenKeys.add(normalizedKey);
+      if (normalizedLabel) {
+        seenLabels.add(normalizedLabel);
+      }
     }
   }
 

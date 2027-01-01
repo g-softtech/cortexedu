@@ -129,18 +129,37 @@ export default function PublicAdmissionFormPage() {
               "applicantfullname",
               "guardianname",
               "guardianfullname",
+              "parentname",
               "guardianemail",
+              "guardiansemail",
+              "guardianemailaddress",
+              "parentemail",
               "guardianphone",
+              "guardianphonenumber",
+              "guardiansphonenumber",
+              "parentphone",
               "intendedsubjectgroupid",
+              "academicpathway",
+              "intendedpathway",
             ]);
+            const normalize = (v: string) => String(v || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
             const seenKeys = new Set<string>();
+            const seenLabels = new Set<string>();
             return fieldsSchema.filter((f) => {
               if (!f?.key || !f?.label) return false;
-              const normalized = String(f.key).trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-              if (!normalized || reservedKeys.has(normalized) || seenKeys.has(normalized)) {
+              const normalizedKey = normalize(f.key);
+              const normalizedLabel = normalize(f.label);
+              if (
+                !normalizedKey ||
+                reservedKeys.has(normalizedKey) ||
+                (normalizedLabel && reservedKeys.has(normalizedLabel)) ||
+                seenKeys.has(normalizedKey) ||
+                (normalizedLabel && seenLabels.has(normalizedLabel))
+              ) {
                 return false;
               }
-              seenKeys.add(normalized);
+              seenKeys.add(normalizedKey);
+              if (normalizedLabel) seenLabels.add(normalizedLabel);
               return true;
             });
           })().map((f) => {

@@ -17,7 +17,8 @@ export function sanitizeReturnTo(rawPath?: string | null): string | null {
   if (
     pathOnly === "/login" ||
     pathOnly.startsWith("/activate/") ||
-    pathOnly.startsWith("/cbt/")
+    pathOnly.startsWith("/cbt/") ||
+    pathOnly.startsWith("/admissions/")
   ) {
     return null;
   }
@@ -37,7 +38,8 @@ export function shouldHandleUnauthorizedRedirect(
     cleanEndpoint.startsWith("api/v1/auth/logout") ||
     cleanEndpoint.startsWith("api/v1/auth/activate") ||
     cleanEndpoint.startsWith("api/v1/cbt/access") ||
-    cleanEndpoint.startsWith("api/v1/cbt/student")
+    cleanEndpoint.startsWith("api/v1/cbt/student") ||
+    cleanEndpoint.startsWith("api/v1/public/admissions/")
   ) {
     return false;
   }
@@ -46,7 +48,8 @@ export function shouldHandleUnauthorizedRedirect(
     if (
       currentPathname === "/login" ||
       currentPathname.startsWith("/activate/") ||
-      currentPathname.startsWith("/cbt/")
+      currentPathname.startsWith("/cbt/") ||
+      currentPathname.startsWith("/admissions/")
     ) {
       return false;
     }

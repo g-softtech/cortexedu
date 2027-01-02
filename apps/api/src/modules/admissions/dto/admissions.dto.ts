@@ -5,12 +5,16 @@ import {
   IsDateString,
   IsEmail,
   IsEnum,
+  IsIn,
+  IsInt,
   IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  MaxLength,
+  Min,
   ValidateNested,
 } from "class-validator";
 import { Type } from "class-transformer";
@@ -115,6 +119,29 @@ export class UpdateAdmissionCycleDto {
   closesAt?: string;
 }
 
+export class RequiredDocumentDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  key!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  label!: string;
+
+  @IsBoolean()
+  required!: boolean;
+
+  @IsArray()
+  @IsString({ each: true })
+  allowedTypes!: string[];
+
+  @IsInt()
+  @Min(1)
+  maxSizeBytes!: number;
+}
+
 export class PublishAdmissionFormDto {
   @IsUUID()
   schoolId!: string;
@@ -143,6 +170,12 @@ export class PublishAdmissionFormDto {
   @ValidateNested({ each: true })
   @Type(() => WorkflowStageDto)
   workflowStages!: WorkflowStageDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RequiredDocumentDto)
+  requiredDocuments?: RequiredDocumentDto[];
 }
 
 export class UpdatePublishedAdmissionFormDto {
@@ -178,6 +211,12 @@ export class UpdatePublishedAdmissionFormDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RequiredDocumentDto)
+  requiredDocuments?: RequiredDocumentDto[];
 }
 
 export class SubmitPublicApplicationDto {
@@ -230,4 +269,44 @@ export class SubmitAdmissionReviewDto {
   @IsOptional()
   @IsString()
   comments?: string;
+}
+
+export class CreateDocumentUploadIntentDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  documentKey!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  originalFilename!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  mimeType!: string;
+
+  @IsInt()
+  @Min(1)
+  sizeBytes!: number;
+}
+
+export class ConfirmDocumentUploadDto {
+  @IsString()
+  @IsNotEmpty()
+  intentToken!: string;
+}
+
+export class ReviewAdmissionDocumentDto {
+  @IsUUID()
+  schoolId!: string;
+
+  @IsIn(["APPROVED", "REJECTED", "RESUBMISSION_REQUIRED"])
+  decision!: "APPROVED" | "REJECTED" | "RESUBMISSION_REQUIRED";
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  remarks?: string;
 }

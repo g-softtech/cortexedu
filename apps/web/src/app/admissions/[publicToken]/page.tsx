@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api-client";
+import { uploadAdmissionDocument, RequiredDocumentConfig } from "@/lib/admissions-documents";
 
 interface FieldSchemaItem {
   key: string;
@@ -20,6 +21,7 @@ export default function PublicAdmissionFormPage() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState<any>(null);
+  const [docUploadStatus, setDocUploadStatus] = useState<Record<string, string>>({});
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -81,6 +83,9 @@ export default function PublicAdmissionFormPage() {
   };
 
   if (submitted) {
+    const requiredDocs: RequiredDocumentConfig[] = Array.isArray(form?.requiredDocuments)
+      ? form.requiredDocuments
+      : [];
     return (
       <div style={{ maxWidth: "600px", margin: "3rem auto", padding: "1.5rem" }} className="glass-panel">
         <h1 style={{ fontSize: "1.4rem", fontWeight: 700 }}>Application Submitted</h1>
@@ -89,6 +94,37 @@ export default function PublicAdmissionFormPage() {
         <Link href={`/admissions/track/${submitted.trackingToken}`} style={{ color: "#93C5FD" }}>
           /admissions/track/{submitted.trackingToken}
         </Link>
+        {requiredDocs.length > 0 && (
+          <div style={{ marginTop: "1.5rem", borderTop: "1px solid var(--border-subtle)", paddingTop: "1rem", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+            <h2 style={{ fontSize: "1.05rem", fontWeight: 600 }}>Upload Application Documents</h2>
+            <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", margin: 0 }}>
+              You can upload required documents now or later using your private tracking link.
+            </p>
+            {requiredDocs.map((doc) => (
+              <div key={doc.key} style={{ padding: "0.65rem", borderRadius: "0.45rem", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border-subtle)", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem" }}>
+                  <strong>{doc.label}{doc.required ? " *" : " (Optional)"}</strong>
+                  <span style={{ fontSize: "0.78rem", color: "#93C5FD" }}>{docUploadStatus[doc.key] || "Not uploaded"}</span>
+                </div>
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setDocUploadStatus((prev) => ({ ...prev, [doc.key]: "Uploading..." }));
+                    try {
+                      await uploadAdmissionDocument(submitted.trackingToken, doc.key, file);
+                      setDocUploadStatus((prev) => ({ ...prev, [doc.key]: "Uploaded" }));
+                    } catch (err: any) {
+                      setDocUploadStatus((prev) => ({ ...prev, [doc.key]: err?.message || "Upload failed" }));
+                    }
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   }

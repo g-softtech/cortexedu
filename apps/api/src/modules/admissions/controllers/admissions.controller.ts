@@ -1,9 +1,11 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../../identity/guards/jwt-auth.guard.js";
 import { AdmissionsService } from "../services/admissions.service.js";
+import { AdmissionsDocumentsService } from "../services/admissions-documents.service.js";
 import {
   CreateAdmissionCycleDto,
   PublishAdmissionFormDto,
+  ReviewAdmissionDocumentDto,
   SubmitAdmissionReviewDto,
   UpdateAdmissionCycleDto,
   UpdateAdmissionCycleStatusDto,
@@ -13,7 +15,10 @@ import {
 @Controller("api/v1/admissions")
 @UseGuards(JwtAuthGuard)
 export class AdmissionsController {
-  constructor(private readonly service: AdmissionsService) {}
+  constructor(
+    private readonly service: AdmissionsService,
+    private readonly documentsService: AdmissionsDocumentsService
+  ) {}
 
   private getActor(req: any) {
     return {
@@ -136,6 +141,48 @@ export class AdmissionsController {
   ) {
     const auth = await this.service.assertAuthorizedSchoolAccess(this.getActor(req), schoolId, true);
     const data = await this.service.reissueTrackingToken(auth.tenantId, schoolId, id, auth.userId);
+    return { success: true, data };
+  }
+
+  @Get("applications/:id/documents")
+  async listApplicationDocuments(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Query("schoolId") schoolId: string
+  ) {
+    const auth = await this.service.assertAuthorizedSchoolAccess(this.getActor(req), schoolId, false);
+    const data = await this.documentsService.listDocumentsForAdmin(auth.tenantId, schoolId, id);
+    return { success: true, data };
+  }
+
+  @Get("applications/:id/documents/:documentId/download-url")
+  async getAdminDocumentDownloadUrl(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Param("documentId") documentId: string,
+    @Query("schoolId") schoolId: string
+  ) {
+    const auth = await this.service.assertAuthorizedSchoolAccess(this.getActor(req), schoolId, false);
+    const data = await this.documentsService.getAdminDownloadUrl(auth.tenantId, schoolId, id, documentId);
+    return { success: true, data };
+  }
+
+  @Post("applications/:id/documents/:documentId/review")
+  async reviewApplicationDocument(
+    @Req() req: any,
+    @Param("id") id: string,
+    @Param("documentId") documentId: string,
+    @Body() dto: ReviewAdmissionDocumentDto
+  ) {
+    const auth = await this.service.assertAuthorizedSchoolAccess(this.getActor(req), dto.schoolId, true);
+    const data = await this.documentsService.reviewDocument(
+      auth.tenantId,
+      dto.schoolId,
+      id,
+      documentId,
+      auth.userId,
+      dto
+    );
     return { success: true, data };
   }
 }

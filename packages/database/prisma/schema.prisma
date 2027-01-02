@@ -5781,8 +5781,9 @@ model PublishedAdmissionForm {
   targetClassId  String
   title          String
   description    String?
-  fieldsSchema   Json
-  workflowStages Json
+  fieldsSchema      Json
+  requiredDocuments Json?
+  workflowStages    Json
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -5843,6 +5844,7 @@ model AdmissionApplication {
   intendedSubjectGroup SubjectGroup?          @relation("AdmissionIntendedPathway", fields: [tenantId, schoolId, intendedSubjectGroupId], references: [tenantId, schoolId, id], onDelete: Restrict)
   reviews              AdmissionReview[]
   notifications        AdmNotificationOutbox[]
+  documents            AdmApplicationDocument[]
 
   @@unique([tenantId, schoolId, id])
   @@index([tenantId, schoolId, status])
@@ -5913,4 +5915,36 @@ model AdmNotificationOutbox {
   @@index([status, nextRetryAt])
   @@index([applicationId])
   @@map("adm_notification_outbox")
+}
+
+enum AdmDocumentStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  RESUBMISSION_REQUIRED
+}
+
+model AdmApplicationDocument {
+  id               String            @id @default(uuid())
+  tenantId         String
+  schoolId         String
+  applicationId    String
+  documentKey      String
+  label            String
+  originalFilename String
+  storageKey       String            @unique
+  mimeType         String
+  sizeBytes        Int
+  status           AdmDocumentStatus @default(PENDING_REVIEW)
+  reviewRemarks    String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  application AdmissionApplication @relation(fields: [tenantId, schoolId, applicationId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@index([tenantId, schoolId, applicationId])
+  @@index([applicationId, status])
+  @@map("adm_application_documents")
 }

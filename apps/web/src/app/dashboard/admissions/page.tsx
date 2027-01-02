@@ -8,6 +8,42 @@ import { useAuth } from "@/context/auth-context";
 type StageType = "DOCUMENT_CHECK" | "INTERVIEW" | "EXAM" | "CUSTOM";
 type FieldType = "TEXT" | "TEXTAREA" | "NUMBER" | "DATE" | "SELECT" | "BOOLEAN";
 
+interface RequiredDocDraft {
+  key: string;
+  label: string;
+  required: boolean;
+  allowedTypes: string[];
+  maxSizeMb: number;
+}
+
+function validateRequiredDocs(docs: RequiredDocDraft[]): string | null {
+  const seen = new Set<string>();
+  for (const d of docs) {
+    const k = d.key.trim().toLowerCase();
+    if (!k) return "Each required document must have a key.";
+    if (seen.has(k)) return `Duplicate document key "${d.key}".`;
+    seen.add(k);
+    if (!d.label.trim()) return `Document "${d.key}" must have a display label.`;
+    if (!Array.isArray(d.allowedTypes) || d.allowedTypes.length === 0) {
+      return `Document "${d.label}" must allow at least one file type (PDF, JPG, PNG).`;
+    }
+    if (!Number.isFinite(d.maxSizeMb) || d.maxSizeMb <= 0 || d.maxSizeMb > 25) {
+      return `Document "${d.label}" max size must be between 1 and 25 MB.`;
+    }
+  }
+  return null;
+}
+
+function serializeRequiredDocs(docs: RequiredDocDraft[]) {
+  return docs.map((d) => ({
+    key: d.key.trim(),
+    label: d.label.trim(),
+    required: Boolean(d.required),
+    allowedTypes: d.allowedTypes,
+    maxSizeBytes: Math.round(d.maxSizeMb * 1024 * 1024),
+  }));
+}
+
 const RESERVED_ADMISSION_FIELD_KEYS = new Set([
   "firstname",
   "lastname",
@@ -142,6 +178,8 @@ export default function AdmissionsDashboardPage() {
   const [fields, setFields] = useState<FormFieldInput[]>([
     { key: "previousSchool", label: "Previous School", type: "TEXT", required: false },
   ]);
+  const [requiredDocs, setRequiredDocs] = useState<RequiredDocDraft[]>([]);
+  const [editRequiredDocs, setEditRequiredDocs] = useState<RequiredDocDraft[]>([]);
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
 
@@ -260,6 +298,11 @@ export default function AdmissionsDashboardPage() {
       setFormError("At least one workflow stage is required.");
       return;
     }
+    const docErr = validateRequiredDocs(requiredDocs);
+    if (docErr) {
+      setFormError(docErr);
+      return;
+    }
     setFormSubmitting(true);
     try {
       const fieldsSchema = fields
@@ -283,6 +326,7 @@ export default function AdmissionsDashboardPage() {
           title: formTitle.trim(),
           ...(formDescription.trim() ? { description: formDescription.trim() } : {}),
           fieldsSchema,
+          requiredDocuments: serializeRequiredDocs(requiredDocs),
           workflowStages: stages.map((s) => ({
             key: s.key.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
             label: s.label.trim(),
@@ -325,6 +369,17 @@ export default function AdmissionsDashboardPage() {
           }))
         : []
     );
+    setEditRequiredDocs(
+      Array.isArray(f.requiredDocuments)
+        ? f.requiredDocuments.map((d: any) => ({
+            key: d.key || "",
+            label: d.label || "",
+            required: Boolean(d.required),
+            allowedTypes: Array.isArray(d.allowedTypes) ? d.allowedTypes : ["PDF", "JPG", "PNG"],
+            maxSizeMb: d.maxSizeBytes ? Math.max(1, Math.round(d.maxSizeBytes / (1024 * 1024))) : 5,
+          }))
+        : []
+    );
   };
 
   const handleUpdateForm = async (e: React.FormEvent) => {
@@ -333,6 +388,11 @@ export default function AdmissionsDashboardPage() {
     setEditFormError("");
     if (!editFormTitle.trim() || editFormStages.length === 0) {
       setEditFormError("Form title and at least one workflow stage are required.");
+      return;
+    }
+    const docErr = validateRequiredDocs(editRequiredDocs);
+    if (docErr) {
+      setEditFormError(docErr);
       return;
     }
     setEditFormSubmitting(true);
@@ -356,6 +416,7 @@ export default function AdmissionsDashboardPage() {
           description: editFormDescription.trim(),
           ...((editingForm._count?.applications || 0) === 0 && editFormClassId ? { targetClassId: editFormClassId } : {}),
           fieldsSchema,
+          requiredDocuments: serializeRequiredDocs(editRequiredDocs),
           workflowStages: editFormStages.map((s) => ({
             key: s.key.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
             label: s.label.trim(),
@@ -669,6 +730,27 @@ export default function AdmissionsDashboardPage() {
               ))}
             </div>
 
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <strong style={{ fontSize: "0.88rem" }}>Required Documents</strong>
+                <button type="button" className="btn-secondary" style={{ padding: "0.2rem 0.5rem", fontSize: "0.78rem" }} onClick={() => setRequiredDocs([...requiredDocs, { key: `doc_${requiredDocs.length + 1}`, label: "Supporting Document", required: true, allowedTypes: ["PDF", "JPG", "PNG"], maxSizeMb: 5 }])}>
+                  + Add Document
+                </button>
+              </div>
+              {requiredDocs.map((d, idx) => (
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto auto auto", gap: "0.4rem", alignItems: "center" }}>
+                  <input className="input-field" placeholder="key" value={d.key} onChange={(e) => { const next = [...requiredDocs]; next[idx].key = e.target.value; setRequiredDocs(next); }} />
+                  <input className="input-field" placeholder="Display Label" value={d.label} onChange={(e) => { const next = [...requiredDocs]; next[idx].label = e.target.value; setRequiredDocs(next); }} />
+                  <label style={{ fontSize: "0.78rem", display: "flex", gap: "0.25rem", alignItems: "center" }}>
+                    <input type="checkbox" checked={d.required} onChange={(e) => { const next = [...requiredDocs]; next[idx].required = e.target.checked; setRequiredDocs(next); }} />
+                    Req
+                  </label>
+                  <input className="input-field" type="number" min={1} max={25} style={{ width: "64px" }} value={d.maxSizeMb} onChange={(e) => { const next = [...requiredDocs]; next[idx].maxSizeMb = Number(e.target.value) || 5; setRequiredDocs(next); }} title="Max MB" />
+                  <button type="button" className="btn-secondary" onClick={() => setRequiredDocs(requiredDocs.filter((_, i) => i !== idx))}>×</button>
+                </div>
+              ))}
+            </div>
+
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
               <button type="button" className="btn-secondary" onClick={() => setShowFormModal(false)}>Cancel</button>
               <button type="submit" className="btn-primary" disabled={formSubmitting}>{formSubmitting ? "Publishing..." : "Publish Form"}</button>
@@ -739,6 +821,27 @@ export default function AdmissionsDashboardPage() {
                 </div>
               ))}
             </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <strong style={{ fontSize: "0.88rem" }}>Required Documents</strong>
+                <button type="button" className="btn-secondary" style={{ padding: "0.2rem 0.5rem", fontSize: "0.78rem" }} onClick={() => setEditRequiredDocs([...editRequiredDocs, { key: `doc_${editRequiredDocs.length + 1}`, label: "Supporting Document", required: true, allowedTypes: ["PDF", "JPG", "PNG"], maxSizeMb: 5 }])}>
+                  + Add Document
+                </button>
+              </div>
+              {editRequiredDocs.map((d, idx) => (
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto auto auto", gap: "0.4rem", alignItems: "center" }}>
+                  <input className="input-field" placeholder="key" value={d.key} onChange={(e) => { const next = [...editRequiredDocs]; next[idx].key = e.target.value; setEditRequiredDocs(next); }} />
+                  <input className="input-field" placeholder="Display Label" value={d.label} onChange={(e) => { const next = [...editRequiredDocs]; next[idx].label = e.target.value; setEditRequiredDocs(next); }} />
+                  <label style={{ fontSize: "0.78rem", display: "flex", gap: "0.25rem", alignItems: "center" }}>
+                    <input type="checkbox" checked={d.required} onChange={(e) => { const next = [...editRequiredDocs]; next[idx].required = e.target.checked; setEditRequiredDocs(next); }} />
+                    Req
+                  </label>
+                  <input className="input-field" type="number" min={1} max={25} style={{ width: "64px" }} value={d.maxSizeMb} onChange={(e) => { const next = [...editRequiredDocs]; next[idx].maxSizeMb = Number(e.target.value) || 5; setEditRequiredDocs(next); }} title="Max MB" />
+                  <button type="button" className="btn-secondary" onClick={() => setEditRequiredDocs(editRequiredDocs.filter((_, i) => i !== idx))}>×</button>
+                </div>
+              ))}
+            </div>
+
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
               <button type="button" className="btn-secondary" onClick={() => setEditingForm(null)}>Cancel</button>
               <button type="submit" className="btn-primary" disabled={editFormSubmitting}>{editFormSubmitting ? "Saving..." : "Save Form"}</button>

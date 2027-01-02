@@ -223,6 +223,26 @@ export class LocalStorageProvider implements IStorageProvider {
     }
   }
 
+  async generatePresignedDownloadUrl(
+    storageKey: string,
+    ttlSeconds = 60,
+    downloadFilename?: string
+  ): Promise<string> {
+    const safeName = (downloadFilename || "document").replace(/["\r\n]/g, "_");
+    const secret = process.env.JWT_SECRET || "local-dev-storage-secret";
+    const payload = Buffer.from(
+      JSON.stringify({
+        key: storageKey,
+        filename: safeName,
+        exp: Date.now() + ttlSeconds * 1000,
+      }),
+      "utf8"
+    ).toString("base64url");
+    const sig = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
+    const baseUrl = (process.env.API_PUBLIC_URL || `http://localhost:${process.env.PORT || 3005}`).replace(/\/+$/, "");
+    return `${baseUrl}/api/v1/public/admissions/local-download?token=${payload}.${sig}`;
+  }
+
   getPublicUrl(storageKey: string): string {
     const apiBase = (process.env.API_PUBLIC_URL || "http://localhost:3005").replace(/\/$/, "");
     return `${apiBase}/api/v1/website/media/local-file?key=${encodeURIComponent(storageKey)}`;

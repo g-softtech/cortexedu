@@ -273,12 +273,45 @@ export class AdmissionsService {
     }
   }
 
+  private validateRequiredDocuments(requiredDocuments?: any[]) {
+    if (!requiredDocuments) return;
+    if (!Array.isArray(requiredDocuments)) {
+      throw new BadRequestException("requiredDocuments must be an array.");
+    }
+    const allowedSet = new Set(["PDF", "JPG", "JPEG", "PNG", "APPLICATION/PDF", "IMAGE/JPEG", "IMAGE/PNG"]);
+    const seen = new Set<string>();
+    for (const doc of requiredDocuments) {
+      const key = String(doc?.key || "").trim();
+      const label = String(doc?.label || "").trim();
+      if (!key) throw new BadRequestException("Each required document must have a non-empty key.");
+      const normKey = key.toLowerCase();
+      if (seen.has(normKey)) throw new BadRequestException(`Duplicate document key "${key}".`);
+      seen.add(normKey);
+      if (!label) throw new BadRequestException(`Document "${key}" must have a non-empty label.`);
+      if (typeof doc?.required !== "boolean") {
+        throw new BadRequestException(`Document "${key}" must specify a boolean required flag.`);
+      }
+      if (!Array.isArray(doc?.allowedTypes) || doc.allowedTypes.length === 0) {
+        throw new BadRequestException(`Document "${key}" must specify at least one allowed file type.`);
+      }
+      for (const t of doc.allowedTypes) {
+        if (!allowedSet.has(String(t || "").trim().toUpperCase())) {
+          throw new BadRequestException(`Unsupported document type "${t}" for "${key}". Allowed: PDF, JPG, PNG.`);
+        }
+      }
+      if (typeof doc?.maxSizeBytes !== "number" || !Number.isFinite(doc.maxSizeBytes) || doc.maxSizeBytes <= 0 || doc.maxSizeBytes > 25 * 1024 * 1024) {
+        throw new BadRequestException(`Document "${key}" maxSizeBytes must be between 1 and 26214400.`);
+      }
+    }
+  }
+
   async publishForm(tenantId: string, userId: string, dto: PublishAdmissionFormDto) {
     const keys = dto.workflowStages.map((s) => s.key);
     if (new Set(keys).size !== keys.length) {
       throw new BadRequestException("Workflow stage keys must be unique.");
     }
     this.validateFieldsSchema(dto.fieldsSchema || []);
+    this.validateRequiredDocuments(dto.requiredDocuments);
 
     const cycle = await db.admissionCycle.findFirst({
       where: { id: dto.cycleId, tenantId, schoolId: dto.schoolId },
@@ -307,6 +340,7 @@ export class AdmissionsService {
           title: dto.title.trim(),
           description: dto.description?.trim() || null,
           fieldsSchema: dto.fieldsSchema as any,
+          ...(dto.requiredDocuments !== undefined ? { requiredDocuments: dto.requiredDocuments as any } : {}),
           workflowStages: dto.workflowStages as any,
           isActive: true,
         },
@@ -353,6 +387,9 @@ export class AdmissionsService {
     if (dto.fieldsSchema !== undefined) {
       this.validateFieldsSchema(dto.fieldsSchema);
     }
+    if (dto.requiredDocuments !== undefined) {
+      this.validateRequiredDocuments(dto.requiredDocuments);
+    }
 
     return db.$transaction(async (tx: any) => {
       const existing = await tx.publishedAdmissionForm.findFirst({
@@ -385,6 +422,7 @@ export class AdmissionsService {
           ...(dto.description !== undefined ? { description: dto.description.trim() || null } : {}),
           ...(dto.targetClassId !== undefined ? { targetClassId: dto.targetClassId } : {}),
           ...(dto.fieldsSchema !== undefined ? { fieldsSchema: dto.fieldsSchema as any } : {}),
+          ...(dto.requiredDocuments !== undefined ? { requiredDocuments: dto.requiredDocuments as any } : {}),
           ...(dto.workflowStages !== undefined ? { workflowStages: dto.workflowStages as any } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         },
@@ -464,6 +502,7 @@ export class AdmissionsService {
       academicYear: form.academicYear,
       targetClass: form.targetClass,
       fieldsSchema: form.fieldsSchema,
+      requiredDocuments: form.requiredDocuments,
       workflowStages: form.workflowStages,
       requiresPathway,
       pathways,
@@ -611,6 +650,7 @@ export class AdmissionsService {
           select: {
             title: true,
             workflowStages: true,
+            requiredDocuments: true,
             school: { select: { name: true, code: true } },
             targetClass: { select: { name: true, code: true } },
           },
@@ -667,6 +707,7 @@ export class AdmissionsService {
             id: true,
             title: true,
             workflowStages: true,
+            requiredDocuments: true,
             targetClass: { select: { id: true, name: true, code: true } },
           },
         },

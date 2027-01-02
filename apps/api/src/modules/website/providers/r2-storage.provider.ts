@@ -207,6 +207,20 @@ export class R2StorageProvider implements IStorageProvider {
     }
   }
 
+  async generatePresignedDownloadUrl(
+    storageKey: string,
+    ttlSeconds = 60,
+    downloadFilename?: string
+  ): Promise<string> {
+    const safeName = (downloadFilename || "document").replace(/["\r\n]/g, "_");
+    const command = new GetObjectCommand({
+      Bucket: this.bucketName,
+      Key: storageKey,
+      ResponseContentDisposition: `attachment; filename="${safeName}"`,
+    });
+    return getSignedUrl(this.s3Client, command, { expiresIn: ttlSeconds });
+  }
+
   getPublicUrl(storageKey: string): string {
     const domain = this.publicDomain.replace(/\/$/, "");
     return `${domain}/${storageKey}`;

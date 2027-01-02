@@ -5842,6 +5842,7 @@ model AdmissionApplication {
   applicant            AdmissionApplicant     @relation(fields: [tenantId, schoolId, applicantId], references: [tenantId, schoolId, id], onDelete: Cascade)
   intendedSubjectGroup SubjectGroup?          @relation("AdmissionIntendedPathway", fields: [tenantId, schoolId, intendedSubjectGroupId], references: [tenantId, schoolId, id], onDelete: Restrict)
   reviews              AdmissionReview[]
+  notifications        AdmNotificationOutbox[]
 
   @@unique([tenantId, schoolId, id])
   @@index([tenantId, schoolId, status])
@@ -5865,4 +5866,51 @@ model AdmissionReview {
 
   @@index([applicationId, createdAt])
   @@map("adm_reviews")
+}
+
+enum AdmNotificationEventType {
+  APPLICATION_SUBMITTED
+  APPLICATION_ACKNOWLEDGED
+  STAGE_ADVANCED
+  APPLICATION_WAITLISTED
+  APPLICATION_REJECTED
+  TRACKING_TOKEN_REISSUED
+}
+
+enum AdmNotificationStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+}
+
+model AdmNotificationOutbox {
+  id                String                   @id @default(uuid())
+  tenantId          String
+  schoolId          String
+  applicationId     String
+  recipientEmail    String
+  eventType         AdmNotificationEventType
+  idempotencyKey    String                   @unique
+  subject                String
+  body                   String
+  encryptedTrackingToken String?
+  status            AdmNotificationStatus    @default(PENDING)
+  attemptCount      Int                      @default(0)
+  maxAttempts       Int                      @default(3)
+  nextRetryAt       DateTime?
+  claimedAt         DateTime?
+  claimedBy         String?
+  provider          String?
+  providerMessageId String?
+  lastError         String?
+  sentAt            DateTime?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  application AdmissionApplication @relation(fields: [tenantId, schoolId, applicationId], references: [tenantId, schoolId, id], onDelete: Cascade)
+
+  @@index([status, nextRetryAt])
+  @@index([applicationId])
+  @@map("adm_notification_outbox")
 }

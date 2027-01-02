@@ -8,11 +8,14 @@ export class EmailAdapter implements ChannelAdapter {
   private readonly logger = new Logger(EmailAdapter.name);
   readonly channel = FinNotificationChannel.EMAIL;
 
+  /**
+   * Deterministic provider precedence: RESEND_API_KEY > SENDGRID_API_KEY.
+   * Only providers with real outbound implementations are reported as configured.
+   */
   get hasProviderCredentials(): boolean {
     return Boolean(
-      (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) ||
-      process.env.SENDGRID_API_KEY ||
-      process.env.POSTMARK_API_KEY
+      process.env.RESEND_API_KEY ||
+      process.env.SENDGRID_API_KEY
     );
   }
 
@@ -77,6 +80,53 @@ export class EmailAdapter implements ChannelAdapter {
    */
   private async sendLiveOutbound(recipient: string, subject: string, body: string): Promise<ChannelDeliveryResult> {
     try {
+      const fromEmail =
+        process.env.SENDER_FROM_EMAIL ||
+        process.env.EMAIL_FROM ||
+        'notifications@thecortexsystems.com';
+      const fromName =
+        process.env.RESEND_FROM_NAME ||
+        process.env.SENDER_FROM_NAME ||
+        'CortexEdu';
+
+      if (process.env.RESEND_API_KEY) {
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: `${fromName} <${fromEmail}>`,
+            to: [recipient],
+            subject,
+            text: body,
+          }),
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          return {
+            success: false,
+            status: FinNotificationStatus.FAILED,
+            provider: 'RESEND',
+            providerMessageId: `resend-err-${Date.now()}`,
+            failureReason: `Resend error (${res.status}): ${errText}`,
+            isRetryable: res.status >= 500 || res.status === 429,
+          };
+        }
+
+        const data: any = await res.json().catch(() => ({}));
+        const providerMessageId = data?.id || `resend-${Date.now()}`;
+        return {
+          success: true,
+          status: FinNotificationStatus.SENT,
+          provider: 'RESEND',
+          providerMessageId,
+          providerResponse: { status: res.status, id: providerMessageId },
+        };
+      }
+
       if (process.env.SENDGRID_API_KEY) {
         const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
           method: 'POST',
@@ -117,15 +167,13 @@ export class EmailAdapter implements ChannelAdapter {
         };
       }
 
-      // Default SMTP Relay descriptor
-      const providerMessageId = `smtp-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
-      this.logger.log(`[EmailAdapter] [LIVE] Dispatched email via SMTP_RELAY (${process.env.SMTP_HOST}) to <${recipient}>`);
       return {
-        success: true,
-        status: FinNotificationStatus.SENT,
-        provider: 'SMTP_RELAY',
-        providerMessageId,
-        providerResponse: { accepted: [recipient], mode: 'LIVE_SMTP' },
+        success: false,
+        status: FinNotificationStatus.FAILED,
+        provider: 'EMAIL_NOT_CONFIGURED',
+        providerMessageId: `err-${Date.now()}`,
+        failureReason: 'No live email provider (RESEND_API_KEY or SENDGRID_API_KEY) configured.',
+        isRetryable: true,
       };
     } catch (err: any) {
       return {

@@ -5,7 +5,7 @@ import { AdmissionsService, hashTrackingToken } from "../dist/modules/admissions
 
 test("AdmissionsService.submitReview blocks EXAM stage in Phase 1 and advances DOCUMENT_CHECK", async () => {
   const origTx = db.$transaction;
-  const svc = new AdmissionsService();
+  const svc = new AdmissionsService({ enqueueNotification: async () => null });
 
   try {
     db.$transaction = async (fn) => {
@@ -75,7 +75,7 @@ test("AdmissionsService.submitReview blocks EXAM stage in Phase 1 and advances D
 
 test("AdmissionsService.acknowledgeApplication enforces SUBMITTED -> ACKNOWLEDGED transition", async () => {
   const origTx = db.$transaction;
-  const svc = new AdmissionsService();
+  const svc = new AdmissionsService({ enqueueNotification: async () => null });
 
   try {
     db.$transaction = async (fn) => {
@@ -103,7 +103,7 @@ test("AdmissionsService.acknowledgeApplication enforces SUBMITTED -> ACKNOWLEDGE
 
 test("AdmissionsService.trackByToken hashes raw token before querying DB", async () => {
   const origModel = db.admissionApplication;
-  const svc = new AdmissionsService();
+  const svc = new AdmissionsService({ enqueueNotification: async () => null });
   let queriedHash = null;
 
   try {
@@ -132,7 +132,7 @@ test("AdmissionsService.trackByToken hashes raw token before querying DB", async
 
 test("AdmissionsService.reissueTrackingToken invalidates previous token hash", async () => {
   const origTx = db.$transaction;
-  const svc = new AdmissionsService();
+  const svc = new AdmissionsService({ enqueueNotification: async () => null });
   let updatedHash = null;
 
   try {
@@ -161,7 +161,7 @@ test("AdmissionsService.reissueTrackingToken invalidates previous token hash", a
 
 test("AdmissionsService.getPublicForm enforces cycle status and open/close dates", async () => {
   const origForm = db.publishedAdmissionForm;
-  const svc = new AdmissionsService();
+  const svc = new AdmissionsService({ enqueueNotification: async () => null });
 
   try {
     db.publishedAdmissionForm = {
@@ -202,7 +202,7 @@ test("AdmissionsService.submitPublicApplication enforces SS1-3 pathway, allows J
   const origGrp = db.subjectGroup;
   const origApp = db.admissionApplication;
   const origTx = db.$transaction;
-  const svc = new AdmissionsService();
+  const svc = new AdmissionsService({ enqueueNotification: async () => null });
 
   try {
     db.publishedAdmissionForm = {
@@ -279,7 +279,7 @@ test("AdmissionsService.submitPublicApplication enforces SS1-3 pathway, allows J
 });
 
 test("AdmissionsService.validateFormData enforces required fields, types, SELECT options, and rejects unknown keys", () => {
-  const svc = new AdmissionsService();
+  const svc = new AdmissionsService({ enqueueNotification: async () => null });
   const schema = [
     { key: "prevSchool", label: "Previous School", type: "TEXT", required: true },
     { key: "age", label: "Age", type: "NUMBER", required: false },
@@ -300,7 +300,7 @@ test("AdmissionsService.validateFormData enforces required fields, types, SELECT
 
 test("AdmissionsService.updatePublishedForm edits schema, locks targetClassId when applications exist, and deactivates", async () => {
   const origTx = db.$transaction;
-  const svc = new AdmissionsService();
+  const svc = new AdmissionsService({ enqueueNotification: async () => null });
 
   try {
     db.$transaction = async (fn) => {
@@ -333,7 +333,7 @@ test("AdmissionsService.updatePublishedForm edits schema, locks targetClassId wh
 });
 
 test("AdmissionsService.updatePublishedForm and publishForm reject duplicate and reserved fieldsSchema keys", async () => {
-  const service = new AdmissionsService();
+  const service = new AdmissionsService({ enqueueNotification: async () => null });
 
   await assert.rejects(
     () =>
@@ -394,7 +394,7 @@ test("AdmissionsService.updatePublishedForm and publishForm reject duplicate and
 });
 
 test("AdmissionsService rejects aliased reserved keys, built-in labels, and duplicate labels across publishForm and updatePublishedForm", async () => {
-  const service = new AdmissionsService();
+  const service = new AdmissionsService({ enqueueNotification: async () => null });
 
   for (const alias of [
     "guardian_phone_number",
@@ -439,4 +439,271 @@ test("AdmissionsService rejects aliased reserved keys, built-in labels, and dupl
       }),
     /Duplicate field label/
   );
+});
+
+test("AdmissionsNotificationsService enqueues idempotently and processes pending/retryable emails", async () => {
+  const { AdmissionsNotificationsService } = await import("../dist/modules/admissions/services/admissions-notifications.service.js");
+  const { buildAdmissionsEmailTemplate } = await import("../dist/modules/admissions/notifications/admissions-email-templates.js");
+
+  const tpl = buildAdmissionsEmailTemplate("APPLICATION_SUBMITTED", {
+    schoolName: "Greenfield Academy",
+    applicantName: "Ada Lovelace",
+    guardianName: "Anne Lovelace",
+    applicationRef: "ADM-GFA-2027-0001",
+  });
+  assert.match(tpl.subject, /ADM-GFA-2027-0001/);
+  assert.match(tpl.body, /Ada Lovelace/);
+
+  let sendCount = 0;
+  const mockAdapter = {
+    async send(payload) {
+      sendCount += 1;
+      if (payload.recipient.endsWith("@fail.test")) {
+        return {
+          success: false,
+          provider: "MOCK_EMAIL_SANDBOX",
+          providerMessageId: "err-1",
+          failureReason: "Simulated 550",
+          isRetryable: true,
+        };
+      }
+      return {
+        success: true,
+        provider: "MOCK_EMAIL_SANDBOX",
+        providerMessageId: "msg-1",
+      };
+    },
+  };
+
+  const notifService = new AdmissionsNotificationsService(mockAdapter);
+
+  // Duplicate P2002 should return null without throwing
+  const dupResult = await notifService.enqueueNotification(
+    {
+      admNotificationOutbox: {
+        create: async () => {
+          const err = new Error("Unique constraint");
+          err.code = "P2002";
+          throw err;
+        },
+      },
+    },
+    {
+      tenantId: "t1",
+      schoolId: "s1",
+      applicationId: "a1",
+      recipientEmail: "guardian@example.invalid",
+      eventType: "APPLICATION_SUBMITTED",
+      idempotencyKey: "a1:APPLICATION_SUBMITTED",
+      templateContext: {
+        schoolName: "Greenfield Academy",
+        applicantName: "Ada Lovelace",
+        guardianName: "Anne Lovelace",
+        applicationRef: "ADM-GFA-2027-0001",
+      },
+    }
+  );
+  assert.equal(dupResult, null);
+
+  const updates = [];
+  const summary = await notifService.processPendingNotifications(10, {
+    admNotificationOutbox: {
+      findMany: async () => [
+        { id: "n1", recipientEmail: "ok@example.invalid", subject: "Subj 1", body: "Body 1", attemptCount: 0, maxAttempts: 3 },
+        { id: "n2", recipientEmail: "bounce@fail.test", subject: "Subj 2", body: "Body 2", attemptCount: 0, maxAttempts: 3 },
+      ],
+      update: async ({ where, data }) => {
+        updates.push({ id: where.id, ...data });
+      },
+    },
+  });
+
+  assert.equal(sendCount, 2);
+  assert.deepEqual(summary, { processed: 2, sent: 1, failed: 1 });
+  assert.equal(updates[0].status, "SENT");
+  assert.equal(updates[1].status, "FAILED");
+  assert.equal(updates[1].attemptCount, 1);
+  assert.ok(updates[1].nextRetryAt instanceof Date);
+});
+
+test("AdmissionsNotificationSchedulerService prevents overlap and AdmissionsNotificationsService enforces prod provider safety & atomic claiming", async () => {
+  const { AdmissionsNotificationsService } = await import("../dist/modules/admissions/services/admissions-notifications.service.js");
+  const { AdmissionsNotificationSchedulerService } = await import("../dist/modules/admissions/services/admissions-notification-scheduler.service.js");
+
+  // 1. Scheduler overlap guard
+  let calls = 0;
+  const scheduler = new AdmissionsNotificationSchedulerService({
+    async processPendingNotifications() {
+      calls += 1;
+      await new Promise((r) => setTimeout(r, 20));
+    },
+  });
+  await Promise.all([scheduler.runScheduledCycle(), scheduler.runScheduledCycle()]);
+  assert.equal(calls, 1);
+
+  // 2. Atomic claiming via $transaction + $queryRawUnsafe (FOR UPDATE SKIP LOCKED + 15m recovery)
+  let capturedSql = "";
+  const notifService = new AdmissionsNotificationsService({
+    hasProviderCredentials: false,
+    async send() {
+      throw new Error("Should not be called in production without credentials");
+    },
+  });
+  const claimed = await notifService.claimPendingNotifications(10, {
+    $transaction: async (fn) =>
+      fn({
+        $queryRawUnsafe: async (sql) => {
+          capturedSql = sql;
+          return [{ id: "n-claimed", recipientEmail: "a@example.invalid", subject: "S", body: "B", attemptCount: 0, maxAttempts: 3 }];
+        },
+      }),
+  });
+  assert.equal(claimed.length, 1);
+  assert.match(capturedSql, /FOR UPDATE SKIP LOCKED/);
+  assert.match(capturedSql, /INTERVAL '15 minutes'/);
+
+  // 3. Production mock-delivery safety
+  const prevNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  const prodUpdates = [];
+  try {
+    const prodRes = await notifService.processPendingNotifications(10, {
+      admNotificationOutbox: {
+        findMany: async () => [
+          { id: "n-prod", recipientEmail: "a@example.invalid", subject: "S", body: "B", attemptCount: 0, maxAttempts: 3 },
+        ],
+        update: async ({ data }) => prodUpdates.push(data),
+      },
+    });
+    assert.deepEqual(prodRes, { processed: 1, sent: 0, failed: 1 });
+    assert.equal(prodUpdates[0].status, "FAILED");
+    assert.match(prodUpdates[0].lastError, /No email provider credentials configured in production/);
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+  }
+});
+
+test("InternalAdmissionsNotificationsController enforces CRON_SECRET Bearer auth and invokes processPendingNotifications(25)", async () => {
+  const { InternalAdmissionsNotificationsController } = await import(
+    "../dist/modules/admissions/controllers/internal-admissions-notifications.controller.js"
+  );
+
+  let invokedWith = null;
+  const controller = new InternalAdmissionsNotificationsController({
+    async processPendingNotifications(limit) {
+      invokedWith = limit;
+      return { processed: 2, sent: 2, failed: 0 };
+    },
+  });
+
+  const prevSecret = process.env.CRON_SECRET;
+  try {
+    delete process.env.CRON_SECRET;
+    await assert.rejects(() => controller.processNotifications("Bearer anything"), /Unauthorized/);
+
+    process.env.CRON_SECRET = "test-cron-secret-value";
+    await assert.rejects(() => controller.processNotifications(undefined), /Unauthorized/);
+    await assert.rejects(() => controller.processNotifications("Bearer wrong-secret"), /Unauthorized/);
+
+    const res = await controller.processNotifications("Bearer test-cron-secret-value");
+    assert.equal(invokedWith, 25);
+    assert.deepEqual(res, {
+      success: true,
+      data: { processed: 2, sent: 2, failed: 0 },
+    });
+  } finally {
+    if (prevSecret === undefined) {
+      delete process.env.CRON_SECRET;
+    } else {
+      process.env.CRON_SECRET = prevSecret;
+    }
+  }
+});
+
+test("Tracking token AES-256-GCM encryption, decryption, outbox clearing on SENT, and retention on FAILED", async () => {
+  const { encryptTrackingToken, decryptTrackingToken } = await import(
+    "../dist/modules/admissions/notifications/tracking-token-crypto.js"
+  );
+  const { AdmissionsNotificationsService } = await import(
+    "../dist/modules/admissions/services/admissions-notifications.service.js"
+  );
+
+  const prevKey = process.env.ADMISSIONS_TOKEN_ENCRYPTION_KEY;
+  process.env.ADMISSIONS_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+
+  try {
+    const rawToken = "secret-raw-tracking-token-123";
+    const encrypted = encryptTrackingToken(rawToken);
+    assert.equal(encrypted.includes(rawToken), false);
+    assert.equal(decryptTrackingToken(encrypted), rawToken);
+
+    // Tampered ciphertext must throw
+    const parsed = JSON.parse(encrypted);
+    parsed.ct = Buffer.from("tampered").toString("base64");
+    assert.throws(() => decryptTrackingToken(JSON.stringify(parsed)));
+
+    // Wrong key must throw
+    process.env.ADMISSIONS_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64");
+    assert.throws(() => decryptTrackingToken(encrypted));
+    process.env.ADMISSIONS_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+
+    // Enqueue stores encryptedTrackingToken, never plaintext
+    let createdData = null;
+    const sentBodies = [];
+    const notifService = new AdmissionsNotificationsService({
+      hasProviderCredentials: true,
+      async send(payload) {
+        sentBodies.push(payload.body);
+        if (payload.recipient.endsWith("@fail.test")) {
+          return { success: false, provider: "MOCK", providerMessageId: "e1", failureReason: "550", isRetryable: true };
+        }
+        return { success: true, provider: "MOCK", providerMessageId: "m1" };
+      },
+    });
+
+    await notifService.enqueueNotification(
+      { admNotificationOutbox: { create: async ({ data }) => { createdData = data; return data; } } },
+      {
+        tenantId: "t1",
+        schoolId: "s1",
+        applicationId: "a1",
+        recipientEmail: "ok@example.invalid",
+        eventType: "APPLICATION_SUBMITTED",
+        idempotencyKey: "a1:SUBMITTED",
+        rawTrackingToken: rawToken,
+        templateContext: {
+          schoolName: "Greenfield Academy",
+          applicantName: "Ada Lovelace",
+          guardianName: "Anne Lovelace",
+          applicationRef: "ADM-GFA-2027-0001",
+        },
+      }
+    );
+    assert.equal(createdData.body.includes(rawToken), false);
+    assert.ok(createdData.encryptedTrackingToken);
+
+    // Process: SENT clears encryptedTrackingToken, FAILED retains it
+    const updates = [];
+    await notifService.processPendingNotifications(10, {
+      admNotificationOutbox: {
+        findMany: async () => [
+          { id: "n1", recipientEmail: "ok@example.invalid", subject: "S1", body: "B1", encryptedTrackingToken: encrypted, attemptCount: 0, maxAttempts: 3 },
+          { id: "n2", recipientEmail: "bad@fail.test", subject: "S2", body: "B2", encryptedTrackingToken: encrypted, attemptCount: 0, maxAttempts: 3 },
+        ],
+        update: async ({ where, data }) => updates.push({ id: where.id, ...data }),
+      },
+    });
+
+    assert.match(sentBodies[0], /\/admissions\/track\/secret-raw-tracking-token-123/);
+    assert.equal(updates[0].status, "SENT");
+    assert.equal(updates[0].encryptedTrackingToken, null);
+    assert.equal(updates[1].status, "FAILED");
+    assert.equal(updates[1].encryptedTrackingToken, undefined);
+  } finally {
+    if (prevKey === undefined) {
+      delete process.env.ADMISSIONS_TOKEN_ENCRYPTION_KEY;
+    } else {
+      process.env.ADMISSIONS_TOKEN_ENCRYPTION_KEY = prevKey;
+    }
+  }
 });

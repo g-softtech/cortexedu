@@ -14,6 +14,7 @@ import {
   SubmitPublicApplicationDto,
   UpdatePublishedAdmissionFormDto,
 } from "../dto/admissions.dto.js";
+import { AdmissionsNotificationsService } from "./admissions-notifications.service.js";
 
 const ADMISSIONS_ADMIN_ROLES = new Set(["SCHOOL_ADMIN", "TENANT_ADMIN", "ACADEMIC_ADMIN", "REGISTRAR"]);
 
@@ -34,6 +35,9 @@ function generateApplicationRef(schoolCode: string): string {
 
 @Injectable()
 export class AdmissionsService {
+  constructor(
+    private readonly notifications: AdmissionsNotificationsService
+  ) {}
   async assertAuthorizedSchoolAccess(
     actor: { userId?: string; tenantId?: string; platformRole?: string },
     schoolId: string,
@@ -560,6 +564,22 @@ export class AdmissionsService {
               metadata: { event: "ADMISSION_APPLICATION_SUBMITTED", schoolId: form.schoolId, entityType: "AdmissionApplication", entityId: app.id, applicationRef: app.applicationRef, publishedFormId: form.id },
             },
           });
+
+          await this.notifications.enqueueNotification(tx, {
+            tenantId: form.tenantId,
+            schoolId: form.schoolId,
+            applicationId: app.id,
+            recipientEmail: dto.guardianEmail.trim(),
+            eventType: "APPLICATION_SUBMITTED",
+            idempotencyKey: `${app.id}:APPLICATION_SUBMITTED`,
+            rawTrackingToken,
+            templateContext: {
+              schoolName: formContext.school?.name || "School",
+              applicantName: `${dto.firstName.trim()} ${dto.lastName.trim()}`.trim(),
+              guardianName: dto.guardianName.trim(),
+              applicationRef: app.applicationRef,
+            },
+          });
           return app;
         });
         break;
@@ -693,6 +713,23 @@ export class AdmissionsService {
         },
       });
 
+      if (app.applicant?.guardianEmail) {
+        await this.notifications.enqueueNotification(tx, {
+          tenantId,
+          schoolId,
+          applicationId,
+          recipientEmail: app.applicant.guardianEmail,
+          eventType: "APPLICATION_ACKNOWLEDGED",
+          idempotencyKey: `${applicationId}:APPLICATION_ACKNOWLEDGED`,
+          templateContext: {
+            schoolName: "Admissions",
+            applicantName: `${app.applicant.firstName} ${app.applicant.lastName}`.trim(),
+            guardianName: app.applicant.guardianName || "Parent/Guardian",
+            applicationRef: app.applicationRef,
+          },
+        });
+      }
+
       return { id: applicationId, status: "ACKNOWLEDGED", currentStageKey: firstStageKey };
     });
   }
@@ -761,6 +798,31 @@ export class AdmissionsService {
         },
       });
 
+      if (app.applicant?.guardianEmail) {
+        const eventType =
+          dto.decision === "WAITLIST"
+            ? "APPLICATION_WAITLISTED"
+            : dto.decision === "STAGE_FAIL"
+            ? "APPLICATION_REJECTED"
+            : "STAGE_ADVANCED";
+        await this.notifications.enqueueNotification(tx, {
+          tenantId,
+          schoolId,
+          applicationId,
+          recipientEmail: app.applicant.guardianEmail,
+          eventType,
+          idempotencyKey: `${applicationId}:${eventType}:${dto.stageKey}`,
+          templateContext: {
+            schoolName: "Admissions",
+            applicantName: `${app.applicant.firstName} ${app.applicant.lastName}`.trim(),
+            guardianName: app.applicant.guardianName || "Parent/Guardian",
+            applicationRef: app.applicationRef,
+            stageLabel: nextStageKey || dto.stageKey,
+            comments: dto.comments,
+          },
+        });
+      }
+
       return { id: applicationId, status: nextStatus, currentStageKey: nextStageKey };
     });
   }
@@ -791,6 +853,24 @@ export class AdmissionsService {
           metadata: { event: "ADMISSION_TRACKING_TOKEN_REISSUED", schoolId, entityType: "AdmissionApplication", entityId: applicationId, applicationRef: existing.applicationRef },
         },
       });
+
+      if (existing.applicant?.guardianEmail) {
+        await this.notifications.enqueueNotification(tx, {
+          tenantId,
+          schoolId,
+          applicationId,
+          recipientEmail: existing.applicant.guardianEmail,
+          eventType: "TRACKING_TOKEN_REISSUED",
+          idempotencyKey: `${applicationId}:TRACKING_TOKEN_REISSUED:${Date.now()}`,
+          rawTrackingToken: rawToken,
+          templateContext: {
+            schoolName: "Admissions",
+            applicantName: `${existing.applicant.firstName} ${existing.applicant.lastName}`.trim(),
+            guardianName: existing.applicant.guardianName || "Parent/Guardian",
+            applicationRef: existing.applicationRef,
+          },
+        });
+      }
 
       return { applicationId, applicationRef: existing.applicationRef, trackingToken: rawToken };
     });

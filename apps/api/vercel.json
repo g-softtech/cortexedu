@@ -11,12 +11,5 @@
       "path": "/api/v1/internal/cron/application-retention",
       "schedule": "0 2 * * *"
     }
-  ],
-  "schedules": [
-    {
-      "path": "/api/v1/internal/admissions/notifications/process",
-      "schedule": "*/15 * * * *",
-      "requestMethod": "POST"
-    }
   ]
 }

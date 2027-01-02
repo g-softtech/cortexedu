@@ -5936,6 +5936,8 @@ model AdmApplicationDocument {
   mimeType         String
   sizeBytes        Int
   status           AdmDocumentStatus @default(PENDING_REVIEW)
+  isCurrent        Boolean           @default(true)
+  version          Int               @default(1)
   reviewRemarks    String?
   reviewedById     String?
   reviewedAt       DateTime?
@@ -5946,5 +5948,6 @@ model AdmApplicationDocument {
 
   @@index([tenantId, schoolId, applicationId])
   @@index([applicationId, status])
+  @@index([tenantId, schoolId, applicationId, documentKey, isCurrent], map: "adm_application_documents_tenantId_schoolId_applicationId_doc_i")
   @@map("adm_application_documents")
 }

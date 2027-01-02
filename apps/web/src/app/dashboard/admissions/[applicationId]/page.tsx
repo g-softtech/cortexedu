@@ -243,48 +243,99 @@ export default function AdmissionApplicationDetailPage() {
           </div>
 
           <div className="glass-panel" style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.65rem" }}>
-            <h2 style={{ fontSize: "1.05rem", fontWeight: 700 }}>Submitted Documents ({documents.length})</h2>
-            {documents.length === 0 ? (
-              <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>No documents uploaded yet.</p>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
-                {documents.map((doc) => (
-                  <div key={doc.id} style={{ padding: "0.75rem", border: "1px solid var(--border-subtle)", borderRadius: "8px", display: "flex", flexDirection: "column", gap: "0.45rem", fontSize: "0.85rem" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
-                      <span><strong>{doc.label}</strong> — {doc.originalFilename}</span>
-                      <span><strong>{doc.status}</strong></span>
+            {(() => {
+              const groups = new Map<string, { current: any; history: any[] }>();
+              for (const d of documents) {
+                const key = d.documentKey || d.id;
+                const existing = groups.get(key);
+                if (!existing) {
+                  groups.set(key, { current: d, history: [] });
+                } else if (d.isCurrent && !existing.current.isCurrent) {
+                  existing.history.push(existing.current);
+                  existing.current = d;
+                } else {
+                  existing.history.push(d);
+                }
+              }
+              const groupedDocs = Array.from(groups.values());
+              return (
+                <>
+                  <h2 style={{ fontSize: "1.05rem", fontWeight: 700 }}>Submitted Documents ({groupedDocs.length})</h2>
+                  {groupedDocs.length === 0 ? (
+                    <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>No documents uploaded yet.</p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+                      {groupedDocs.map(({ current: doc, history }) => {
+                        const canReview = doc.isCurrent !== false && doc.status === "PENDING_REVIEW";
+                        return (
+                          <div key={doc.id} style={{ padding: "0.75rem", border: "1px solid var(--border-subtle)", borderRadius: "8px", display: "flex", flexDirection: "column", gap: "0.45rem", fontSize: "0.85rem" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+                              <span><strong>{doc.label}</strong> (v{doc.version ?? 1}) — {doc.originalFilename}</span>
+                              <span><strong>{doc.status}</strong></span>
+                            </div>
+                            <div style={{ color: "var(--text-secondary)", fontSize: "0.78rem" }}>
+                              Uploaded: {doc.createdAt ? new Date(doc.createdAt).toLocaleString() : "—"}
+                            </div>
+                            {doc.reviewRemarks && (
+                              <div style={{ color: "#FCD34D", fontSize: "0.8rem" }}>Remarks: {doc.reviewRemarks}</div>
+                            )}
+                            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                              <button type="button" className="btn-secondary" onClick={() => handleDownloadDocument(doc.id)}>
+                                View / Download
+                              </button>
+                              {canReview ? (
+                                <>
+                                  <input
+                                    className="input-field"
+                                    style={{ flex: 1, minWidth: "160px" }}
+                                    placeholder="Review remarks (optional)"
+                                    value={docRemarks[doc.id] || ""}
+                                    onChange={(e) => setDocRemarks((prev) => ({ ...prev, [doc.id]: e.target.value }))}
+                                  />
+                                  <button type="button" className="btn-primary" disabled={reviewingDocId === doc.id} onClick={() => handleReviewDocument(doc.id, "APPROVED")}>
+                                    Approve
+                                  </button>
+                                  <button type="button" className="btn-secondary" disabled={reviewingDocId === doc.id} onClick={() => handleReviewDocument(doc.id, "RESUBMISSION_REQUIRED")}>
+                                    Request Resubmission
+                                  </button>
+                                  <button type="button" className="btn-secondary" disabled={reviewingDocId === doc.id} onClick={() => handleReviewDocument(doc.id, "REJECTED")}>
+                                    Reject
+                                  </button>
+                                </>
+                              ) : (
+                                <span style={{ color: "var(--text-secondary)", fontSize: "0.78rem" }}>
+                                  {doc.status === "RESUBMISSION_REQUIRED"
+                                    ? "Awaiting applicant resubmission — review actions disabled."
+                                    : `Review completed (${doc.status}).`}
+                                </span>
+                              )}
+                            </div>
+                            {history.length > 0 && (
+                              <details style={{ marginTop: "0.35rem", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+                                <summary style={{ cursor: "pointer" }}>Previous submissions ({history.length})</summary>
+                                <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginTop: "0.4rem", paddingLeft: "0.5rem", borderLeft: "2px solid var(--border-subtle)" }}>
+                                  {history.map((h) => (
+                                    <div key={h.id} style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.4rem", alignItems: "center" }}>
+                                      <span>
+                                        v{h.version ?? 1} (Superseded) — {h.originalFilename} · {h.status} · {h.createdAt ? new Date(h.createdAt).toLocaleString() : "—"}
+                                        {h.reviewRemarks ? ` · Remarks: ${h.reviewRemarks}` : ""}
+                                      </span>
+                                      <button type="button" className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.45rem" }} onClick={() => handleDownloadDocument(h.id)}>
+                                        Download
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              </details>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                    <div style={{ color: "var(--text-secondary)", fontSize: "0.78rem" }}>
-                      Uploaded: {doc.createdAt ? new Date(doc.createdAt).toLocaleString() : "—"}
-                    </div>
-                    {doc.reviewRemarks && (
-                      <div style={{ color: "#FCD34D", fontSize: "0.8rem" }}>Remarks: {doc.reviewRemarks}</div>
-                    )}
-                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-                      <button type="button" className="btn-secondary" onClick={() => handleDownloadDocument(doc.id)}>
-                        View / Download
-                      </button>
-                      <input
-                        className="input-field"
-                        style={{ flex: 1, minWidth: "160px" }}
-                        placeholder="Review remarks (optional)"
-                        value={docRemarks[doc.id] || ""}
-                        onChange={(e) => setDocRemarks((prev) => ({ ...prev, [doc.id]: e.target.value }))}
-                      />
-                      <button type="button" className="btn-primary" disabled={reviewingDocId === doc.id} onClick={() => handleReviewDocument(doc.id, "APPROVED")}>
-                        Approve
-                      </button>
-                      <button type="button" className="btn-secondary" disabled={reviewingDocId === doc.id} onClick={() => handleReviewDocument(doc.id, "RESUBMISSION_REQUIRED")}>
-                        Request Resubmission
-                      </button>
-                      <button type="button" className="btn-secondary" disabled={reviewingDocId === doc.id} onClick={() => handleReviewDocument(doc.id, "REJECTED")}>
-                        Reject
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  )}
+                </>
+              );
+            })()}
           </div>
 
           <div className="glass-panel" style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.65rem" }}>

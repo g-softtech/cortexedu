@@ -211,6 +211,39 @@ export class AdmissionsDocumentsService {
 
     try {
       return await client.$transaction(async (tx: any) => {
+        const existingDocs = await tx.admApplicationDocument.findMany({
+          where: {
+            tenantId: app.tenantId,
+            schoolId: app.schoolId,
+            applicationId: app.id,
+            documentKey: intent.documentKey,
+          },
+          orderBy: [{ version: "desc" }, { createdAt: "desc" }],
+          select: { id: true, status: true, isCurrent: true, version: true },
+        });
+
+        const currentDoc = existingDocs.find((d: any) => d.isCurrent) ?? existingDocs[0];
+        if (currentDoc) {
+          if (currentDoc.status === "APPROVED") {
+            throw new ConflictException("Approved document cannot be replaced.");
+          }
+          if (currentDoc.status !== "RESUBMISSION_REQUIRED" && currentDoc.status !== "REJECTED") {
+            throw new ConflictException("Document is already submitted and awaiting review.");
+          }
+          await tx.admApplicationDocument.updateMany({
+            where: {
+              tenantId: app.tenantId,
+              schoolId: app.schoolId,
+              applicationId: app.id,
+              documentKey: intent.documentKey,
+              isCurrent: true,
+            },
+            data: { isCurrent: false },
+          });
+        }
+
+        const nextVersion = (existingDocs[0]?.version ?? 0) + 1;
+
         const doc = await tx.admApplicationDocument.create({
           data: {
             tenantId: app.tenantId,
@@ -223,6 +256,8 @@ export class AdmissionsDocumentsService {
             mimeType: intent.mimeType,
             sizeBytes: head.contentLength,
             status: "PENDING_REVIEW",
+            isCurrent: true,
+            version: nextVersion,
           },
         });
 
@@ -238,6 +273,7 @@ export class AdmissionsDocumentsService {
               entityId: doc.id,
               applicationId: app.id,
               documentKey: intent.documentKey,
+              version: nextVersion,
             },
           },
         });
@@ -250,6 +286,8 @@ export class AdmissionsDocumentsService {
           mimeType: doc.mimeType,
           sizeBytes: doc.sizeBytes,
           status: doc.status,
+          isCurrent: doc.isCurrent,
+          version: doc.version,
           createdAt: doc.createdAt,
         };
       });
@@ -269,7 +307,7 @@ export class AdmissionsDocumentsService {
       throw new NotFoundException("Application not found.");
     }
     return client.admApplicationDocument.findMany({
-      where: { applicationId: app.id },
+      where: { applicationId: app.id, isCurrent: true },
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
@@ -279,6 +317,8 @@ export class AdmissionsDocumentsService {
         mimeType: true,
         sizeBytes: true,
         status: true,
+        isCurrent: true,
+        version: true,
         reviewRemarks: true,
         reviewedAt: true,
         createdAt: true,
@@ -320,7 +360,7 @@ export class AdmissionsDocumentsService {
   async listDocumentsForAdmin(tenantId: string, schoolId: string, applicationId: string, client: any = db) {
     return client.admApplicationDocument.findMany({
       where: { tenantId, schoolId, applicationId },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ isCurrent: "desc" }, { version: "desc" }, { createdAt: "desc" }],
     });
   }
 
@@ -374,15 +414,28 @@ export class AdmissionsDocumentsService {
       if (!doc) {
         throw new NotFoundException("Document not found.");
       }
+      if (!doc.isCurrent) {
+        throw new ConflictException("Historical or superseded document versions cannot be reviewed.");
+      }
+      if (doc.status !== "PENDING_REVIEW") {
+        throw new ConflictException(`Document cannot be reviewed while in ${doc.status} status.`);
+      }
 
-      const updated = await tx.admApplicationDocument.update({
-        where: { id: documentId },
+      const reviewResult = await tx.admApplicationDocument.updateMany({
+        where: { id: documentId, isCurrent: true, status: "PENDING_REVIEW" },
         data: {
           status: dto.decision,
           reviewRemarks: dto.remarks?.trim() || null,
           reviewedById: reviewerUserId,
           reviewedAt: new Date(),
         },
+      });
+      if (reviewResult.count === 0) {
+        throw new ConflictException("Document is no longer eligible for review.");
+      }
+
+      const updated = await tx.admApplicationDocument.findUnique({
+        where: { id: documentId },
       });
 
       await tx.securityAuditLog.create({

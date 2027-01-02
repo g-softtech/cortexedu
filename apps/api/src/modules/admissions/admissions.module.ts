@@ -31,12 +31,14 @@ import { createStorageProvider } from "../website/providers/storage.provider.fac
         const env = process.env.NODE_ENV?.toLowerCase() || "development";
         if (env === "production" || env === "staging") {
           const bucketName = process.env.ADMISSIONS_R2_BUCKET_NAME?.trim();
-          if (!bucketName) {
+          const accessKeyId = process.env.ADMISSIONS_R2_ACCESS_KEY_ID?.trim();
+          const secretAccessKey = process.env.ADMISSIONS_R2_SECRET_ACCESS_KEY?.trim();
+          if (!bucketName || !accessKeyId || !secretAccessKey) {
             throw new Error(
-              `ADMISSIONS_R2_BUCKET_NAME is required in ${env} environment for private Admissions document storage.`
+              `ADMISSIONS_R2_BUCKET_NAME, ADMISSIONS_R2_ACCESS_KEY_ID, and ADMISSIONS_R2_SECRET_ACCESS_KEY are required in ${env} environment for private Admissions document storage.`
             );
           }
-          return new R2StorageProvider({ bucketName });
+          return new R2StorageProvider({ bucketName, accessKeyId, secretAccessKey });
         }
         return createStorageProvider();
       },

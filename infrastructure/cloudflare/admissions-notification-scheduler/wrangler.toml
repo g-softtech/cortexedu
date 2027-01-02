@@ -1,0 +1,9 @@
+name = "cortexedu-admissions-notification-scheduler"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[vars]
+API_BASE_URL = "https://api.thecortexsystems.com"

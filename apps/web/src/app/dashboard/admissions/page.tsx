@@ -733,14 +733,14 @@ export default function AdmissionsDashboardPage() {
             <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <strong style={{ fontSize: "0.88rem" }}>Required Documents</strong>
-                <button type="button" className="btn-secondary" style={{ padding: "0.2rem 0.5rem", fontSize: "0.78rem" }} onClick={() => setRequiredDocs([...requiredDocs, { key: `doc_${requiredDocs.length + 1}`, label: "Supporting Document", required: true, allowedTypes: ["PDF", "JPG", "PNG"], maxSizeMb: 5 }])}>
+                <button type="button" className="btn-secondary" style={{ padding: "0.2rem 0.5rem", fontSize: "0.78rem" }} onClick={() => setRequiredDocs([...requiredDocs, { key: "", label: "", required: true, allowedTypes: ["PDF", "JPG", "PNG"], maxSizeMb: 5 }])}>
                   + Add Document
                 </button>
               </div>
               {requiredDocs.map((d, idx) => (
                 <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto auto auto", gap: "0.4rem", alignItems: "center" }}>
-                  <input className="input-field" placeholder="key" value={d.key} onChange={(e) => { const next = [...requiredDocs]; next[idx].key = e.target.value; setRequiredDocs(next); }} />
-                  <input className="input-field" placeholder="Display Label" value={d.label} onChange={(e) => { const next = [...requiredDocs]; next[idx].label = e.target.value; setRequiredDocs(next); }} />
+                  <input className="input-field" placeholder="birth_cert" value={d.key} onChange={(e) => { const next = [...requiredDocs]; next[idx].key = e.target.value; setRequiredDocs(next); }} />
+                  <input className="input-field" placeholder="Birth Certificate" value={d.label} onChange={(e) => { const next = [...requiredDocs]; next[idx].label = e.target.value; setRequiredDocs(next); }} />
                   <label style={{ fontSize: "0.78rem", display: "flex", gap: "0.25rem", alignItems: "center" }}>
                     <input type="checkbox" checked={d.required} onChange={(e) => { const next = [...requiredDocs]; next[idx].required = e.target.checked; setRequiredDocs(next); }} />
                     Req
@@ -824,14 +824,14 @@ export default function AdmissionsDashboardPage() {
             <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <strong style={{ fontSize: "0.88rem" }}>Required Documents</strong>
-                <button type="button" className="btn-secondary" style={{ padding: "0.2rem 0.5rem", fontSize: "0.78rem" }} onClick={() => setEditRequiredDocs([...editRequiredDocs, { key: `doc_${editRequiredDocs.length + 1}`, label: "Supporting Document", required: true, allowedTypes: ["PDF", "JPG", "PNG"], maxSizeMb: 5 }])}>
+                <button type="button" className="btn-secondary" style={{ padding: "0.2rem 0.5rem", fontSize: "0.78rem" }} onClick={() => setEditRequiredDocs([...editRequiredDocs, { key: "", label: "", required: true, allowedTypes: ["PDF", "JPG", "PNG"], maxSizeMb: 5 }])}>
                   + Add Document
                 </button>
               </div>
               {editRequiredDocs.map((d, idx) => (
                 <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto auto auto", gap: "0.4rem", alignItems: "center" }}>
-                  <input className="input-field" placeholder="key" value={d.key} onChange={(e) => { const next = [...editRequiredDocs]; next[idx].key = e.target.value; setEditRequiredDocs(next); }} />
-                  <input className="input-field" placeholder="Display Label" value={d.label} onChange={(e) => { const next = [...editRequiredDocs]; next[idx].label = e.target.value; setEditRequiredDocs(next); }} />
+                  <input className="input-field" placeholder="birth_cert" value={d.key} onChange={(e) => { const next = [...editRequiredDocs]; next[idx].key = e.target.value; setEditRequiredDocs(next); }} />
+                  <input className="input-field" placeholder="Birth Certificate" value={d.label} onChange={(e) => { const next = [...editRequiredDocs]; next[idx].label = e.target.value; setEditRequiredDocs(next); }} />
                   <label style={{ fontSize: "0.78rem", display: "flex", gap: "0.25rem", alignItems: "center" }}>
                     <input type="checkbox" checked={d.required} onChange={(e) => { const next = [...editRequiredDocs]; next[idx].required = e.target.checked; setEditRequiredDocs(next); }} />
                     Req

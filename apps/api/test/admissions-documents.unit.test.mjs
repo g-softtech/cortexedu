@@ -231,3 +231,24 @@ test("AdmissionsService validates requiredDocuments on publishForm and updatePub
     /Unsupported document type/
   );
 });
+
+test("AdmissionsService rejects empty requiredDocuments label", async () => {
+  const { AdmissionsService } = await import("../dist/modules/admissions/services/admissions.service.js");
+  const service = new AdmissionsService({ enqueueNotification: async () => null });
+
+  await assert.rejects(
+    () =>
+      service.publishForm("t1", "u1", {
+        schoolId: "s1",
+        cycleId: "c1",
+        targetClassId: "cl1",
+        title: "Form",
+        workflowStages: [{ key: "DOC", label: "Doc", type: "DOCUMENT_CHECK", order: 1 }],
+        fieldsSchema: [],
+        requiredDocuments: [
+          { key: "birth_cert", label: "   ", required: true, allowedTypes: ["PDF"], maxSizeBytes: 5_000_000 },
+        ],
+      }),
+    /non-empty label/
+  );
+});
